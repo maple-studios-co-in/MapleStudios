@@ -6,6 +6,29 @@ import {
   editShared,
 } from "../modules/content/workflow.js";
 describe("editorial review", () => {
+  it("preserves the reviewed script when a new draft invalidates approval", () => {
+    const item = createItem("p", { title: "Reel", channels: ["instagram", "linkedin"] }, "editor");
+    const variant = item.variants[0]!;
+    editVariant(variant, { script: "Hook\nScene one\nCall to action", caption: "Public caption" });
+    review(item, variant, "submit", "editor", false, {});
+    expect(variant.snapshot?.script).toBe("Hook\nScene one\nCall to action");
+    review(item, variant, "approve", "reviewer", false, {});
+    review(item, variant, "publish", "reviewer", false, { publishedUrl: "https://example.org/reel" });
+    editVariant(variant, { script: "A revised scene" });
+    expect(variant.status).toBe("in_production");
+    expect(variant.approvedBy).toBeNull();
+    expect(variant.snapshot).toBeNull();
+    expect(variant.publications[0]?.snapshot.script).toBe("Hook\nScene one\nCall to action");
+    expect(item.variants[1]?.script).toBe("");
+  });
+
+  it("submits older saved variants without a script as an empty script", () => {
+    const item = createItem("p", { title: "Existing post", channels: ["instagram"] }, "editor");
+    const variant = item.variants[0]!;
+    Reflect.deleteProperty(variant, "script");
+    review(item, variant, "submit", "editor", false, {});
+    expect(variant.snapshot?.script).toBe("");
+  });
   it("binds approval to a submission and requires an explicit owner self-review reason", () => {
     const item = createItem(
       "p",

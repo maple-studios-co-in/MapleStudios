@@ -40,6 +40,7 @@ export const variantInput = z
     revision,
     variantRevision: revision,
     caption: z.string().max(6000).optional(),
+    script: z.string().max(20000).optional(),
     assets: z.array(id).max(10).refine(unique).optional(),
     intendedAt: instant.optional(),
     sourceUrl: z.union([z.literal(""), https]).optional(),
@@ -58,6 +59,7 @@ export type Asset = { id: string; size: number; mime: string; sha256: string };
 type Working = {
   channel: Channel;
   caption: string;
+  script: string;
   assets: Asset[];
   intendedAt: string | null;
   sourceUrl: string;
@@ -110,6 +112,7 @@ export function newVariant(channel: Channel): Variant {
   return {
     channel,
     caption: "",
+    script: "",
     assets: [],
     intendedAt: null,
     sourceUrl: "",
@@ -205,7 +208,7 @@ export function review(
     if (["published", "in_review", "approved"].includes(v.status))
       throw conflict();
     const { title, brief, campaign, audience, format, briefRevision } = item;
-    const { caption, channel, sourceUrl, intendedAt } = v;
+    const { caption, channel, sourceUrl, intendedAt, script = "" } = v;
     v.snapshot = {
       title,
       brief,
@@ -214,6 +217,7 @@ export function review(
       format,
       briefRevision,
       caption,
+      script,
       channel,
       sourceUrl,
       intendedAt,

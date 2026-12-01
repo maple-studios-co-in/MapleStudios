@@ -80,6 +80,22 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllEnvs());
 describe("project-scoped content", () => {
+  it("saves a separate script and rejects a stale script revision", async () => {
+    const saved = await request(app).put(item + "/variants/x")
+      .set("Authorization", token(member))
+      .send({ revision: 0, variantRevision: 0, script: "Slide 1: Hook\nSlide 2: Evidence", caption: "Caption" });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const detail = await request(app).get(item).set("Authorization", token(member));
+    expect(detail.body.item.variants.find((v: {channel: string}) => v.channel === "x").script).toBe("Slide 1: Hook\nSlide 2: Evidence");
+    const stale = await request(app).put(item + "/variants/x")
+      .set("Authorization", token(member))
+      .send({ revision: 0, variantRevision: 0, script: "Overwritten script" });
+    expect(stale.status).toBe(409);
+    const tooLong = await request(app).put(item + "/variants/x")
+      .set("Authorization", token(member))
+      .send({ revision: 1, variantRevision: 1, script: "x".repeat(20001) });
+    expect(tooLong.status).toBe(400);
+  });
   it("projects small planner rows and returns complete evidence only on detail", async () => {
     const note = "private historical note";
     await request(app)

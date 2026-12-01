@@ -25,6 +25,7 @@ export type Asset = { id: string; mime: string; size: number };
 export type Working = {
   channel: Channel;
   caption: string;
+  script?: string;
   intendedAt: string | null;
   sourceUrl: string;
   assets: Asset[];

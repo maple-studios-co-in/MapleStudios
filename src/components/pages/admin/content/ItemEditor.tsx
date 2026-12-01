@@ -202,7 +202,8 @@ function ReviewSnapshot({ snapshot, projectId, person }: {
           <div key={label} className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="wrap-anywhere">{value}</dd></div>
         ))}
       </dl>
-      {snapshot.caption && <p className="wrap-anywhere whitespace-pre-wrap rounded-md border p-3">{snapshot.caption}</p>}
+      {snapshot.script && <section className="space-y-2"><h4 className="font-medium">Script / slide copy</h4><p className="wrap-anywhere whitespace-pre-wrap rounded-md border p-3">{snapshot.script}</p></section>}
+      {snapshot.caption && <section className="space-y-2"><h4 className="font-medium">Caption</h4><p className="wrap-anywhere whitespace-pre-wrap rounded-md border p-3">{snapshot.caption}</p></section>}
       <AssetList assets={snapshot.assets} projectId={projectId} />
       <ExternalLink href={snapshot.sourceUrl}>Open source reference</ExternalLink>
     </div>
@@ -328,7 +329,7 @@ function ReviewActionForm({ actions, onAction, version, requiresReason }: {
             onAction(action, { ...(reason ? { reason } : {}), ...(publishedUrl ? { publishedUrl } : {}) });
           }}
         >
-          <p className="text-sm">{action === "submit" ? "Send the saved brief, caption and attachments to review." : `Review snapshot version ${version}.`}</p>
+          <p className="text-sm">{action === "submit" ? "Send the saved brief, script, caption and attachments to review." : `Review snapshot version ${version}.`}</p>
           {(action === "changes" || (action === "approve" && requiresReason)) && (
             <Field id={`${field}-review-reason`} label={action === "changes" ? "Requested changes" : "Reason for approving your own submission"}>
               <Textarea id={`${field}-review-reason`} name="reason" required maxLength={1000} />
@@ -381,12 +382,13 @@ function VariantPanel({
     const schedule = text(data, "intendedAt");
     const fields = {
       caption: String(data.get("caption") ?? ""),
+      script: String(data.get("script") ?? ""),
       intendedAt: schedule === localInput(variant?.intendedAt) ? variant?.intendedAt ?? null : toInstant(schedule),
       sourceUrl: text(data, "sourceUrl"),
       assets: assets.map(({ id }) => id),
     };
     const edits = variant ? (
-      fields.caption !== variant.caption || fields.intendedAt !== variant.intendedAt || fields.sourceUrl !== variant.sourceUrl ||
+      fields.caption !== variant.caption || fields.script !== (variant.script ?? "") || fields.intendedAt !== variant.intendedAt || fields.sourceUrl !== variant.sourceUrl ||
       fields.assets.join(",") !== variant.assets.map(({ id }) => id).join(",") || (isEditableStatus && state !== variant.status)
     ) : true;
     if (edits) onSave(channel, { ...fields, ...(isEditableStatus ? { status: state } : {}) });
@@ -406,6 +408,10 @@ function VariantPanel({
       <form onSubmit={save} onChange={(event) => {
         if (!(event.target instanceof HTMLInputElement && event.target.type === "file")) setDirty(true);
       }} className="space-y-4">
+        <Field id={`${field}-channel-script`} label="Script / slide copy">
+          <Textarea id={`${field}-channel-script`} className="min-h-48" name="script" maxLength={20000} readOnly={!canEdit} defaultValue={variant?.script ?? ""} placeholder="Reel: hook, narration and scene directions. Carousel: copy for each slide. Story: copy and directions for each frame." />
+          <p className="text-xs text-muted-foreground">Production copy for this channel, separate from the published caption. Included when you submit for review.</p>
+        </Field>
         <Field id={`${field}-channel-caption`} label="Caption">
           <Textarea id={`${field}-channel-caption`} className="min-h-28" name="caption" maxLength={6000} readOnly={!canEdit} defaultValue={variant?.caption} />
         </Field>
