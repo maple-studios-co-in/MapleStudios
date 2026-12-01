@@ -1,4 +1,6 @@
 "use client";
+import { useAdmin } from "../AdminShell";
+import { canAccess } from "@/lib/admin/permissions";
 
 import { useMemo, useState } from "react";
 import { Download, Plus, Trash2 } from "lucide-react";
@@ -27,7 +29,21 @@ import type { Subscriber } from "@/lib/admin/cms/types";
 
 /** Subscribers and growth signal. */
 export default function Newsletter() {
-  const { data, loading, error, create, update, remove } = useCollection<Subscriber>("newsletter");
+  const { account } = useAdmin();
+  return canAccess(account, "audience.newsletter", "read") ? (
+    <NewsletterContent />
+  ) : (
+    <p>You do not have access to this page.</p>
+  );
+}
+function NewsletterContent() {
+  const { account } = useAdmin();
+  const permitted = (action: string) =>
+    canAccess(account, "audience.newsletter", action);
+  const { data, loading, error, create, update, remove } =
+    useCollection<Subscriber>("newsletter");
+  const canAdd = permitted("create") && permitted("consent");
+  const canChangeConsent = permitted("update") && permitted("consent");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [adding, setAdding] = useState(false);
@@ -56,7 +72,10 @@ export default function Newsletter() {
   }, [all]);
 
   if (loading) return <Spinner />;
-  if (error) return <p className="font-sans-luxury text-[13px] text-[#a3231b]">{error}</p>;
+  if (error)
+    return (
+      <p className="font-sans-luxury text-[13px] text-[#a3231b]">{error}</p>
+    );
 
   return (
     <>
@@ -65,25 +84,29 @@ export default function Newsletter() {
         sub="Subscribers and growth signal."
         action={
           <>
-            <Btn onClick={() => setAdding(true)}>
-              <Plus size={12} /> Add
-            </Btn>
-            <Btn
-              onClick={() =>
-                downloadCsv(
-                  `maple-subscribers-${new Date().toISOString().slice(0, 10)}.csv`,
-                  all.map((s) => ({
-                    email: s.email,
-                    source: s.source,
-                    status: s.status,
-                    joined: s.createdAt,
-                  }))
-                )
-              }
-              disabled={!all.length}
-            >
-              <Download size={12} /> Export CSV
-            </Btn>
+            {canAdd ? (
+              <Btn onClick={() => setAdding(true)}>
+                <Plus size={12} /> Add
+              </Btn>
+            ) : null}
+            {permitted("export") ? (
+              <Btn
+                onClick={() =>
+                  downloadCsv(
+                    `maple-subscribers-${new Date().toISOString().slice(0, 10)}.csv`,
+                    all.map((s) => ({
+                      email: s.email,
+                      source: s.source,
+                      status: s.status,
+                      joined: s.createdAt,
+                    })),
+                  )
+                }
+                disabled={!all.length}
+              >
+                <Download size={12} /> Export CSV
+              </Btn>
+            ) : null}
           </>
         }
       />
@@ -94,15 +117,27 @@ export default function Newsletter() {
         <StatCard
           label="Top source"
           value={
-            stats.top ? <span className="text-[24px] leading-tight">{stats.top[0]}</span> : "—"
+            stats.top ? (
+              <span className="text-[24px] leading-tight">{stats.top[0]}</span>
+            ) : (
+              "—"
+            )
           }
-          hint={stats.top ? `${stats.top[1]} sign-up${stats.top[1] === 1 ? "" : "s"}` : undefined}
+          hint={
+            stats.top
+              ? `${stats.top[1]} sign-up${stats.top[1] === 1 ? "" : "s"}`
+              : undefined
+          }
         />
       </div>
 
       <div className="mb-4 flex flex-wrap gap-3">
         <div className="w-full max-w-[340px]">
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email…" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search email…"
+          />
         </div>
         <div className="w-full max-w-[220px]">
           <Select
@@ -117,7 +152,10 @@ export default function Newsletter() {
         </div>
       </div>
 
-      <Table head={["Email", "Source", "Status", "Joined", "Actions"]} empty="No subscribers yet.">
+      <Table
+        head={["Email", "Source", "Status", "Joined", "Actions"]}
+        empty="No subscribers yet."
+      >
         {rows.map((s) => (
           <Tr key={s.id}>
             <Td>{s.email}</Td>
@@ -128,29 +166,38 @@ export default function Newsletter() {
             <Td className="text-[#8b8178]">{shortDate(s.createdAt)}</Td>
             <Td className="whitespace-nowrap text-right">
               <div className="flex items-center justify-end gap-1.5">
-                <Btn
-                  onClick={async () => {
-                    const next = s.status === "active" ? "unsubscribed" : "active";
-                    await update(s.id, { status: next });
-                    show(next === "active" ? "Resubscribed" : "Marked unsubscribed");
-                  }}
-                >
-                  {s.status === "active" ? "Mark unsub" : "Resubscribe"}
-                </Btn>
-                <button
-                  aria-label="Delete subscriber"
-                  onClick={() => setConfirming(s)}
-                  className="cursor-pointer rounded-full p-1.5 text-[#8b8178] transition-colors hover:bg-[#a3231b]/10 hover:text-[#a3231b]"
-                >
-                  <Trash2 size={14} />
-                </button>
+                {canChangeConsent ? (
+                  <Btn
+                    onClick={async () => {
+                      const next =
+                        s.status === "active" ? "unsubscribed" : "active";
+                      await update(s.id, { status: next });
+                      show(
+                        next === "active"
+                          ? "Resubscribed"
+                          : "Marked unsubscribed",
+                      );
+                    }}
+                  >
+                    {s.status === "active" ? "Mark unsub" : "Resubscribe"}
+                  </Btn>
+                ) : null}
+                {permitted("delete") ? (
+                  <button
+                    aria-label="Delete subscriber"
+                    onClick={() => setConfirming(s)}
+                    className="cursor-pointer rounded-full p-1.5 text-[#8b8178] transition-colors hover:bg-[#a3231b]/10 hover:text-[#a3231b]"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                ) : null}
               </div>
             </Td>
           </Tr>
         ))}
       </Table>
 
-      {adding ? (
+      {adding && canAdd ? (
         <AddSubscriber
           onCancel={() => setAdding(false)}
           onSave={async (email, source) => {
@@ -161,7 +208,7 @@ export default function Newsletter() {
         />
       ) : null}
 
-      {confirming ? (
+      {confirming && permitted("delete") ? (
         <Confirm
           title="Delete this subscriber?"
           body={`${confirming.email} will be removed from the list permanently. To keep the record but stop sending, use "Mark unsub" instead.`}
@@ -194,14 +241,21 @@ function AddSubscriber({
     <Modal title="Add subscriber" onClose={onCancel}>
       <div className="space-y-4">
         <Field label="Email" required>
-          <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
+          <Input
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@example.com"
+          />
         </Field>
         <Field label="Source" hint="where the sign-up came from">
           <Input value={source} onChange={(e) => setSource(e.target.value)} />
         </Field>
       </div>
       {problem ? (
-        <p role="alert" className="mt-3 font-sans-luxury text-[12.5px] text-[#a3231b]">
+        <p
+          role="alert"
+          className="mt-3 font-sans-luxury text-[12.5px] text-[#a3231b]"
+        >
           {problem}
         </p>
       ) : null}

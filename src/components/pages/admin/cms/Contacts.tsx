@@ -1,4 +1,6 @@
 "use client";
+import { useAdmin } from "../AdminShell";
+import { canAccess } from "@/lib/admin/permissions";
 
 import { useMemo, useState } from "react";
 import { Download, Trash2 } from "lucide-react";
@@ -31,7 +33,19 @@ const LABEL = new Map(STATUSES.map((s) => [s.value, s.label]));
 
 /** Briefs, leads, and replies — list on the left, the brief on the right. */
 export default function Contacts() {
-  const { data, loading, error, update, remove } = useCollection<Contact>("contacts");
+  const { account } = useAdmin();
+  return canAccess(account, "audience.contacts", "read") ? (
+    <ContactsContent />
+  ) : (
+    <p>You do not have access to this page.</p>
+  );
+}
+function ContactsContent() {
+  const { account } = useAdmin();
+  const permitted = (action: string) =>
+    canAccess(account, "audience.contacts", action);
+  const { data, loading, error, update, remove } =
+    useCollection<Contact>("contacts");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -45,7 +59,9 @@ export default function Contacts() {
       if (status && c.status !== status) return false;
       if (!needle) return true;
       return [c.name, c.email, c.message, c.project].some((v) =>
-        String(v ?? "").toLowerCase().includes(needle)
+        String(v ?? "")
+          .toLowerCase()
+          .includes(needle),
       );
     });
   }, [data, q, status]);
@@ -53,7 +69,10 @@ export default function Contacts() {
   const active = rows.find((c) => c.id === selected) ?? null;
 
   if (loading) return <Spinner />;
-  if (error) return <p className="font-sans-luxury text-[13px] text-[#a3231b]">{error}</p>;
+  if (error)
+    return (
+      <p className="font-sans-luxury text-[13px] text-[#a3231b]">{error}</p>
+    );
 
   return (
     <>
@@ -61,27 +80,29 @@ export default function Contacts() {
         title="Contacts"
         sub="Briefs, leads, and replies."
         action={
-          <Btn
-            onClick={() =>
-              downloadCsv(
-                `maple-contacts-${new Date().toISOString().slice(0, 10)}.csv`,
-                (data ?? []).map((c) => ({
-                  name: c.name,
-                  email: c.email,
-                  company: c.company,
-                  project: c.project,
-                  budget: c.budget,
-                  timeline: c.timeline,
-                  status: c.status,
-                  message: c.message,
-                  received: c.createdAt,
-                }))
-              )
-            }
-            disabled={!data?.length}
-          >
-            <Download size={12} /> Export CSV
-          </Btn>
+          permitted("export") ? (
+            <Btn
+              onClick={() =>
+                downloadCsv(
+                  `maple-contacts-${new Date().toISOString().slice(0, 10)}.csv`,
+                  (data ?? []).map((c) => ({
+                    name: c.name,
+                    email: c.email,
+                    company: c.company,
+                    project: c.project,
+                    budget: c.budget,
+                    timeline: c.timeline,
+                    status: c.status,
+                    message: c.message,
+                    received: c.createdAt,
+                  })),
+                )
+              }
+              disabled={!data?.length}
+            >
+              <Download size={12} /> Export CSV
+            </Btn>
+          ) : null
         }
       />
 
@@ -115,7 +136,9 @@ export default function Contacts() {
                   <button
                     onClick={() => setSelected(c.id)}
                     className={`flex w-full cursor-pointer items-start justify-between gap-2 border-b border-[#d8c3a5]/35 px-4 py-3 text-left transition-colors ${
-                      active?.id === c.id ? "bg-[#741a14]/8" : "hover:bg-[#f3e8d5]/60"
+                      active?.id === c.id
+                        ? "bg-[#741a14]/8"
+                        : "hover:bg-[#f3e8d5]/60"
                     }`}
                   >
                     <span className="min-w-0">
@@ -126,7 +149,9 @@ export default function Contacts() {
                         {c.project || "—"} · {shortDate(c.createdAt)}
                       </span>
                     </span>
-                    <Badge tone={statusTone(c.status)}>{LABEL.get(c.status) ?? c.status}</Badge>
+                    <Badge tone={statusTone(c.status)}>
+                      {LABEL.get(c.status) ?? c.status}
+                    </Badge>
                   </button>
                 </li>
               ))}
@@ -148,21 +173,26 @@ export default function Contacts() {
                 <div className="flex items-center gap-2">
                   <div className="w-[150px]">
                     <Select
+                      disabled={!permitted("update")}
                       value={active.status}
                       onChange={async (e) => {
-                        await update(active.id, { status: e.target.value as ContactStatus });
+                        await update(active.id, {
+                          status: e.target.value as ContactStatus,
+                        });
                         show("Status updated");
                       }}
                       options={STATUSES}
                     />
                   </div>
-                  <button
-                    aria-label="Delete submission"
-                    onClick={() => setConfirming(active)}
-                    className="cursor-pointer rounded-full p-2 text-[#8b8178] transition-colors hover:bg-[#a3231b]/10 hover:text-[#a3231b]"
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                  {permitted("delete") ? (
+                    <button
+                      aria-label="Delete submission"
+                      onClick={() => setConfirming(active)}
+                      className="cursor-pointer rounded-full p-2 text-[#8b8178] transition-colors hover:bg-[#a3231b]/10 hover:text-[#a3231b]"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
@@ -172,7 +202,10 @@ export default function Contacts() {
                 <Detail label="Project" value={active.project} />
                 <Detail label="Budget" value={active.budget} />
                 <Detail label="Timeline" value={active.timeline} />
-                <Detail label="When" value={new Date(active.createdAt).toLocaleString()} />
+                <Detail
+                  label="When"
+                  value={new Date(active.createdAt).toLocaleString()}
+                />
               </dl>
 
               <div className="mt-5 border-t border-[#d8c3a5]/45 pt-4">
@@ -187,7 +220,7 @@ export default function Contacts() {
               {active.email ? (
                 <a
                   href={`mailto:${active.email}?subject=${encodeURIComponent(
-                    `Re: your enquiry to Maple Studios`
+                    `Re: your enquiry to Maple Studios`,
                   )}`}
                   className="mt-5 inline-block font-sans-luxury text-[11px] font-bold uppercase tracking-[0.14em] text-[#741a14] underline underline-offset-4 transition-opacity hover:opacity-70"
                 >
@@ -199,7 +232,7 @@ export default function Contacts() {
         </Card>
       </div>
 
-      {confirming ? (
+      {confirming && permitted("delete") ? (
         <Confirm
           title="Delete this submission?"
           body={`The brief from ${confirming.name || confirming.email} will be removed permanently.`}
@@ -224,7 +257,10 @@ function Detail({ label, value }: { label: string; value: string }) {
       <dt className="font-sans-luxury text-[10px] font-bold uppercase tracking-[0.16em] text-[#8b8178]">
         {label}
       </dt>
-      <dd className="mt-0.5 truncate font-sans-luxury text-[13px] text-[#11100e]" title={value}>
+      <dd
+        className="mt-0.5 truncate font-sans-luxury text-[13px] text-[#11100e]"
+        title={value}
+      >
         {value || "—"}
       </dd>
     </div>

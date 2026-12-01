@@ -1,4 +1,6 @@
 "use client";
+import { useAdmin } from "../AdminShell";
+import { canAccess } from "@/lib/admin/permissions";
 
 import { useEffect, useState } from "react";
 
@@ -25,6 +27,17 @@ import type { Service } from "@/lib/admin/cms/types";
  * constraint, not a missing feature.
  */
 export default function Services() {
+  const { account } = useAdmin();
+  return canAccess(account, "website.services", "read") ? (
+    <ServicesContent />
+  ) : (
+    <p>You do not have access to this page.</p>
+  );
+}
+function ServicesContent() {
+  const { account } = useAdmin();
+  const permitted = (action: string) =>
+    canAccess(account, "website.services", action);
   const { data, loading, error, update } = useCollection<Service>("services");
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Service | null>(null);
@@ -42,12 +55,16 @@ export default function Services() {
   }, [active, draft]);
 
   if (loading) return <Spinner />;
-  if (error) return <p className="font-sans-luxury text-[13px] text-[#a3231b]">{error}</p>;
+  if (error)
+    return (
+      <p className="font-sans-luxury text-[13px] text-[#a3231b]">{error}</p>
+    );
 
   const set = <K extends keyof Service>(k: K, v: Service[K]) =>
     setDraft((d) => (d ? { ...d, [k]: v } : d));
 
   const save = async () => {
+    if (!permitted("update")) return;
     if (!draft) return;
     setSaving(true);
     try {
@@ -62,8 +79,14 @@ export default function Services() {
 
   return (
     <>
-      <PageHead title="Services" sub={`Edit the ${rows.length} services. The slugs are fixed.`} />
-      <LivePreview targets={[{ label: "Services page", path: "/services" }]} refreshKey={saved} />
+      <PageHead
+        title="Services"
+        sub={`Edit the ${rows.length} services. The slugs are fixed.`}
+      />
+      <LivePreview
+        targets={[{ label: "Services page", path: "/services" }]}
+        refreshKey={saved}
+      />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_1fr]">
         <Card pad={false} className="h-fit overflow-hidden">
@@ -105,49 +128,59 @@ export default function Services() {
 
         {draft ? (
           <Card>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Title">
-                <Input value={draft.title} onChange={(e) => set("title", e.target.value)} />
-              </Field>
-              <Field label="Tagline">
-                <Input value={draft.tagline} onChange={(e) => set("tagline", e.target.value)} />
-              </Field>
-              <div className="sm:col-span-2">
-                <Field label="Overview">
-                  <Textarea
-                    rows={4}
-                    value={draft.overview}
-                    onChange={(e) => set("overview", e.target.value)}
+            <fieldset disabled={!permitted("update")}>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Title">
+                  <Input
+                    value={draft.title}
+                    onChange={(e) => set("title", e.target.value)}
                   />
                 </Field>
+                <Field label="Tagline">
+                  <Input
+                    value={draft.tagline}
+                    onChange={(e) => set("tagline", e.target.value)}
+                  />
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field label="Overview">
+                    <Textarea
+                      rows={4}
+                      value={draft.overview}
+                      onChange={(e) => set("overview", e.target.value)}
+                    />
+                  </Field>
+                </div>
+                <LinesField
+                  label="Who it's for"
+                  value={draft.audience}
+                  onChange={(v) => set("audience", v)}
+                />
+                <LinesField
+                  label="What we build"
+                  value={draft.weBuild}
+                  onChange={(v) => set("weBuild", v)}
+                />
+                <LinesField
+                  label="Example use cases"
+                  value={draft.exampleUseCases}
+                  onChange={(v) => set("exampleUseCases", v)}
+                />
+                <LinesField
+                  label="Deliverables"
+                  value={draft.deliverables}
+                  onChange={(v) => set("deliverables", v)}
+                />
               </div>
-              <LinesField
-                label="Who it's for"
-                value={draft.audience}
-                onChange={(v) => set("audience", v)}
-              />
-              <LinesField
-                label="What we build"
-                value={draft.weBuild}
-                onChange={(v) => set("weBuild", v)}
-              />
-              <LinesField
-                label="Example use cases"
-                value={draft.exampleUseCases}
-                onChange={(v) => set("exampleUseCases", v)}
-              />
-              <LinesField
-                label="Deliverables"
-                value={draft.deliverables}
-                onChange={(v) => set("deliverables", v)}
-              />
-            </div>
 
-            <div className="mt-5 flex justify-end border-t border-[#d8c3a5]/45 pt-4">
-              <Btn variant="primary" onClick={save} disabled={saving}>
-                {saving ? "Saving…" : "Save service"}
-              </Btn>
-            </div>
+              {permitted("update") ? (
+                <div className="mt-5 flex justify-end border-t border-[#d8c3a5]/45 pt-4">
+                  <Btn variant="primary" onClick={save} disabled={saving}>
+                    {saving ? "Saving…" : "Save service"}
+                  </Btn>
+                </div>
+              ) : null}
+            </fieldset>
           </Card>
         ) : null}
       </div>
