@@ -19,7 +19,6 @@ import {
   excludeExample,
   listLearningExamples,
   updateCandidateRule,
-  createManualRule,
 } from "../modules/content/learning.js";
 const projectId = MARKETING_PROJECT_ID,
   actor = new mongoose.mongo.ObjectId().toHexString();
@@ -564,4 +563,18 @@ describe("editorial library management", () => {
     await activateRule(projectId, rule._id, 2, actor);
     await expect(updateCandidateRule(projectId, rule._id, {revision: 2, text: "Silent change to active rule"}, actor)).rejects.toThrow();
   });
+});
+it("guards example text and candidate edits with separate scoped permissions", async()=>{
+  await Project.create({_id:projectId,title:"Marketing",kind:"internal",status:"active"});
+  const role=await AccessRole.create({name:"Learning reader",grants:[{resource:"learning",action:"read",scope:"all"}]});
+  const member=await AdminUser.create({name:"Learning reader",email:"learning-controls@example.test",role:"member",passwordHash:"unused",accessRoles:[{roleId:role.id,projectIds:[projectId]}]});
+  const token=signAccessToken({sub:member.id,email:member.email,role:"member",ver:0});
+  await approved();const candidate=await createManualRule(projectId,{text:"Use everyday language"},actor);
+  expect((await request(app).get(base+"/examples").auth(token,{type:"bearer"})).status).toBe(403);
+  expect((await request(app).patch(base+"/rules/"+candidate._id).auth(token,{type:"bearer"}).send({revision:1,text:"Use simple examples"})).status).toBe(403);
+  role.grants.push({resource:"content",action:"read",scope:"all"},{resource:"learning",action:"propose",scope:"all"});await role.save();
+  expect((await request(app).get(base+"/examples").auth(token,{type:"bearer"})).body.examples).toHaveLength(1);
+  expect((await request(app).patch(base+"/rules/"+candidate._id).auth(token,{type:"bearer"}).send({revision:1,text:"Use simple examples"})).status).toBe(200);
+  const other=new mongoose.mongo.ObjectId().toHexString();await Project.create({_id:other,title:"Other",kind:"internal",status:"active"});
+  expect((await request(app).get(base.replace(projectId,other)+"/examples").auth(token,{type:"bearer"})).status).toBe(403);
 });
