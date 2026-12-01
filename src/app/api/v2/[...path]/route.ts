@@ -83,6 +83,12 @@ async function proxy(req: Request, { params }: Context) {
   const content = group === "content";
   const contentUpload = content && path.length === 6 && resource === "projects"
     && normalizedPath[3] === "items" && normalizedPath[5] === "assets" && req.method === "POST";
+  const uploadSession = content && resource === "projects" && normalizedPath[3] === "items" && normalizedPath[5] === "uploads";
+  const contentChunk = uploadSession && path.length === 9 && normalizedPath[7] === "chunks" && req.method === "PUT";
+  const contentComplete = uploadSession && path.length === 8 && normalizedPath[7] === "complete" && req.method === "POST";
+  const streamedUpload = contentUpload || contentChunk;
+  const maxContentBytes = contentChunk ? 8 * 1024 * 1024 : 25 * 1024 * 1024;
+  const sizeError = contentChunk ? "The chunk exceeds 8 MiB." : "The asset exceeds 25 MiB.";
   const contentAsset = content && path.length === 5 && resource === "projects" && normalizedPath[3] === "assets";
   const errorHeaders = offers || personal || content ? noStore : undefined;
   const token = sessionToken(req.headers.get("cookie"));
@@ -93,7 +99,8 @@ async function proxy(req: Request, { params }: Context) {
     );
   const headers = new Headers();
   const requestHeaders = ["content-type", "x-forwarded-for", "user-agent"];
-  if (signedUpload || contentUpload) requestHeaders.push("content-encoding");
+  if (signedUpload || streamedUpload) requestHeaders.push("content-encoding");
+  if (contentChunk) requestHeaders.push("x-chunk-sha256");
   for (const name of requestHeaders) {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
@@ -111,26 +118,25 @@ async function proxy(req: Request, { params }: Context) {
       const denied = await checkSignedUploadAccess(apiBase, headers, personal);
       if (denied) return denied;
     }
-    const maxContentBytes = 25 * 1024 * 1024;
     const uploadLength = req.headers.get("content-length");
-    if (contentUpload && uploadLength !== null && (!/^\d+$/.test(uploadLength) || !Number.isSafeInteger(Number(uploadLength)) || Number(uploadLength) < 1))
+    if (streamedUpload && uploadLength !== null && (!/^\d+$/.test(uploadLength) || !Number.isSafeInteger(Number(uploadLength)) || Number(uploadLength) < 1))
       return NextResponse.json({ error: "Invalid asset length.", code: "BAD_REQUEST" }, { status: 400, headers: noStore });
-    if (contentUpload && Number(uploadLength) > maxContentBytes)
-      return NextResponse.json({ error: "The asset exceeds 25 MiB.", code: "PAYLOAD_TOO_LARGE" }, { status: 413, headers: noStore });
-    if (contentUpload && uploadLength !== null) headers.set("content-length", uploadLength);
+    if (streamedUpload && Number(uploadLength) > maxContentBytes)
+      return NextResponse.json({ error: sizeError, code: "PAYLOAD_TOO_LARGE" }, { status: 413, headers: noStore });
+    if (streamedUpload && uploadLength !== null) headers.set("content-length", uploadLength);
     let streamedBytes = 0;
-    const contentBody = contentUpload ? req.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    const contentBody = streamedUpload ? req.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         streamedBytes += chunk.byteLength;
         if (streamedBytes > maxContentBytes) {
           uploadTooLarge = true;
-          controller.error(new Error("Asset exceeds 25 MiB."));
+          controller.error(new Error(sizeError));
           return;
         }
         controller.enqueue(chunk);
       },
     })) : undefined;
-    const body = contentUpload ? contentBody : signedUpload
+    const body = streamedUpload ? contentBody : signedUpload
       ? await signedPdfBody(req)
       : ["GET", "HEAD"].includes(req.method)
         ? undefined
@@ -147,8 +153,8 @@ async function proxy(req: Request, { params }: Context) {
         headers,
         body,
         cache: "no-store",
-        signal: AbortSignal.any([req.signal, AbortSignal.timeout(contentUpload ? 120000 : 30000)]),
-        ...(contentUpload ? { duplex: "half" } : {}),
+        signal: AbortSignal.any([req.signal, AbortSignal.timeout(streamedUpload || contentComplete ? 120000 : 30000)]),
+        ...(streamedUpload ? { duplex: "half" } : {}),
         redirect: "error",
       } as RequestInit,
     );
@@ -172,7 +178,7 @@ async function proxy(req: Request, { params }: Context) {
     });
   } catch {
     if (uploadTooLarge)
-      return NextResponse.json({ error: "The asset exceeds 25 MiB.", code: "PAYLOAD_TOO_LARGE" }, { status: 413, headers: noStore });
+      return NextResponse.json({ error: sizeError, code: "PAYLOAD_TOO_LARGE" }, { status: 413, headers: noStore });
     return NextResponse.json(
       { error: "The service is temporarily unavailable." },
       { status: 503, headers: errorHeaders },
