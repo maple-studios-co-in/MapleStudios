@@ -76,8 +76,6 @@ teamRoutes.post("/employees", manager, async (req, res) => {
   const input = employeeInput.parse(req.body);
   if (input.contractStatus === "signed" && !input.contractStart)
     throw AppError.badRequest("Confirm the signed contract start date.");
-  if (input.contractStatus === "signed" && !input.contractReference)
-    throw AppError.badRequest("Add the signed contract reference.");
   res
     .status(201)
     .json({
@@ -88,8 +86,6 @@ teamRoutes.patch("/employees/:id", manager, async (req, res) => {
   const input = employeeInput.omit({ email: true }).parse(req.body);
   if (input.contractStatus === "signed" && !input.contractStart)
     throw AppError.badRequest("Confirm the signed contract start date.");
-  if (input.contractStatus === "signed" && !input.contractReference)
-    throw AppError.badRequest("Add the signed contract reference.");
   const item = await Employee.findByIdAndUpdate(
     id.parse(req.params.id),
     { $set: { ...input, updatedBy: req.admin?.email } },

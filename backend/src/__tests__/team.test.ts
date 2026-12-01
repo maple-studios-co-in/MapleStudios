@@ -207,3 +207,15 @@ it("serializes concurrent payroll edit and approval against the reviewed revisio
   ]);
   expect(results.map(r=>r.status).sort()).toEqual([200,409]);
 });
+it('allows signed employee metadata without a contract reference and preserves existing references', async () => {
+  const input = {name:'Signed employee',email:'signed@example.test',title:'Designer',contractStart:'2026-12-01',contractStatus:'signed',contractReference:'',status:'active'};
+  const created = await call('post','/employees',owner).send(input);
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const {email: _email, ...edit} = input;
+  const saved = await call('patch',`/employees/${created.body.item.id}`,owner).send({...edit,contractReference:'Existing real reference'});
+  expect(saved.status).toBe(200);
+  expect(saved.body.item.contractReference).toBe('Existing real reference');
+  const cleared = await call('patch',`/employees/${created.body.item.id}`,owner).send(edit);
+  expect(cleared.status).toBe(200);
+  expect(cleared.body.item.contractReference).toBe('');
+});

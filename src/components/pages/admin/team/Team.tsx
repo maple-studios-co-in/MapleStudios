@@ -155,7 +155,7 @@ export default function Team() {
                     email: "Work email",
                     title: "Job title",
                     contractStart: "Contract start (when confirmed)",
-                    contractReference: "Signed contract link or reference",
+                    contractReference: "Signed contract link or reference (optional)",
                   }[key]
                 }
               >
