@@ -33,12 +33,15 @@ describe('generation durability',()=>{
   const {Project}=await import('../modules/business/business.model.js');
   const {Employee}=await import('../modules/team/team.model.js');
   const {AdminUser}=await import('../modules/auth/admin.model.js');
+  await AdminUser.create({_id:'b'.repeat(24),name:'Owner',email:'owner@example.test',role:'owner',active:true,passwordHash:'unused'});
   await Project.create({_id:marketingProject,title:'Marketing',status:'planned',memberships:[{userId:'a'.repeat(24),role:'contributor'}]});
   await AdminUser.create({_id:'a'.repeat(24),name:'Maker',email:'maker@example.test',role:'member',active:true,passwordHash:'unused'});
   await Employee.create({name:'Maker',email:'maker@example.test',status:'active',contractStart:'2026-01-01'});
   const itemId=new mongoose.default.Types.ObjectId().toHexString(),taskId=new mongoose.default.Types.ObjectId().toHexString();
   const job={_id:'durability',projectId:marketingProject,kind:'draft' as const,state:'generated' as const,createdAt:new Date().toISOString(),provider:'anthropic' as const,ideaId:'durability-idea',channel:'instagram' as const,format:'reel' as const,assigneeId:'a'.repeat(24),actor:'b'.repeat(24),itemId,taskId,result:{script:'First draft',caption:'Caption'}};
   await ideas().insertOne({_id:'durability-idea',projectId:marketingProject,title:'A topic',angle:'Context',sources:[],createdAt:job.createdAt,managerId:job.actor,state:'selected',provenance:{provider:'test',model:'test',runId:'test'}});
+  const {settings}=await import('../modules/content/automation.js');
+  await settings().updateOne({_id:marketingProject},{$set:{enabled:true,revision:0}},{upsert:true});
   await jobs().insertOne(job);await materializeDraft(job);
   const oid=new mongoose.default.Types.ObjectId(itemId);
   await items().updateOne({_id:oid},{$set:{'variants.0.script':'Human revision'}});
@@ -51,7 +54,8 @@ describe('generation durability',()=>{
   const {Project}=await import('../modules/business/business.model.js');
   await Project.create({_id:marketingProject,title:'Marketing',status:'planned'});
   await settings().updateOne({_id:marketingProject},{$set:{enabled:true,provider:'anthropic',time:'09:00',count:10,monthlyUsd:10,managerId:'a'.repeat(24),brief:'AI news',revision:0}},{upsert:true});
-  await jobs().insertOne({_id:'bad-output',projectId:marketingProject,kind:'ideas',state:'queued',createdAt:'2026-12-01T04:00:00Z',provider:'anthropic',count:10,brief:'AI news',managerId:'a'.repeat(24)});
+  const {AdminUser}=await import('../modules/auth/admin.model.js');await AdminUser.create({_id:'b'.repeat(24),name:'Owner',email:'owner@example.test',role:'owner',active:true,passwordHash:'unused'});
+  await jobs().insertOne({actor:'b'.repeat(24),_id:'bad-output',projectId:marketingProject,kind:'ideas',state:'queued',createdAt:'2026-12-01T04:00:00Z',provider:'anthropic',count:10,brief:'AI news',managerId:'a'.repeat(24)});
   vi.stubEnv('ANTHROPIC_API_KEY','test-key-not-used');
   const generate=vi.fn(async()=>({output:{ideas:[{title:'False',angle:'Unknown',sourceIds:['invented']}]},model:'test',usage:{input_tokens:1,output_tokens:1},costMicros:12}));
   const discoverSources=async()=>[{id:'real',title:'Real news',url:'https://openai.com/news',publishedAt:'2026-12-01T00:00:00Z',retrievedAt:'2026-12-01T04:00:00Z',excerpt:'News'}];
@@ -66,8 +70,21 @@ it('does not reserve money for a request that cannot be sent',async()=>{
  const {Project}=await import('../modules/business/business.model.js');
  await Project.create({_id:marketingProject,title:'Marketing',status:'planned'});
  await settings().updateOne({_id:marketingProject},{$set:{enabled:true,provider:'anthropic',time:'09:00',count:10,monthlyUsd:10,managerId:'a'.repeat(24),brief:'AI news',revision:0}},{upsert:true});
- await jobs().insertOne({_id:'unsent',projectId:marketingProject,kind:'ideas',state:'queued',createdAt:'2026-11-01T04:00:00Z',provider:'anthropic',count:10,brief:'AI news',managerId:'a'.repeat(24)});
+ const {AdminUser}=await import('../modules/auth/admin.model.js');await AdminUser.create({_id:'b'.repeat(24),name:'Owner',email:'owner@example.test',role:'owner',active:true,passwordHash:'unused'});
+ await jobs().insertOne({actor:'b'.repeat(24),_id:'unsent',projectId:marketingProject,kind:'ideas',state:'queued',createdAt:'2026-11-01T04:00:00Z',provider:'anthropic',count:10,brief:'AI news',managerId:'a'.repeat(24)});
  vi.stubEnv('ANTHROPIC_API_KEY','');
  await processJob('unsent',new Date('2026-11-01T04:00:00Z'),{generate:async()=>{throw new Error('No key');},discoverSources:async()=>[{id:'unsent-source',title:'News',url:'https://openai.com/news',publishedAt:'2026-11-01T00:00:00Z',retrievedAt:'2026-11-01T04:00:00Z',excerpt:'News'}]});
  const budget=await db().collection('content_ai_budget').findOne({_id:(marketingProject+':2026-11') as never});expect(budget?.reservedMicros??0).toBe(0);
+});
+
+it('freezes model and editorial choices when a daily job is queued',async()=>{
+ const {ensureDailyJob,settings,jobs,marketingProject}=await import('../modules/content/automation.js');
+ const {Project}=await import('../modules/business/business.model.js');
+ await Project.create({_id:marketingProject,title:'Marketing',status:'planned'});
+ const {AdminUser}=await import('../modules/auth/admin.model.js');await AdminUser.create({_id:'b'.repeat(24),name:'Owner',email:'owner@example.test',role:'owner',active:true,passwordHash:'unused'});
+ const config={_id:marketingProject,authorizedBy:'b'.repeat(24),enabled:true,provider:'anthropic' as const,time:'09:00',count:10,monthlyUsd:10,managerId:'a'.repeat(24),brief:'Current technology stories',revision:1,generation:{topicModel:'claude-opus-5-5',editorial:{tone:'Practical and precise'},research:{mode:'feeds'}}};
+ await ensureDailyJob(config as never,new Date('2026-12-01T04:00:00Z'));
+ await settings().updateOne({_id:marketingProject},{$set:{...config,generation:{topicModel:'claude-haiku-5-5'}}},{upsert:true});
+ const job=await jobs().findOne({_id:marketingProject+':ideas:2026-12-01'});
+ expect(job?.generation?.topicModel).toBe('claude-opus-5-5');expect(job?.generation?.editorial.tone).toBe('Practical and precise');
 });

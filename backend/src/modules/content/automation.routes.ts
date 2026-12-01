@@ -2,66 +2,107 @@ import mongoose from "mongoose";
 import { Router, type Request } from "express";
 import { z } from "zod";
 import { AppError } from "../../lib/AppError.js";
-import { isManager, projectFor, projectRole, projectMemberships, validateAssignments } from "../business/business.access.js";
+import { projectMemberships, validateAssignments } from "../business/business.access.js";
 import { db, withWrite, items } from "./storage.js";
 import { channel, id, revision } from "./workflow.js";
 import { assertScope, settings, ideas, jobs, settingsInput, selectIdea, formats, ensureDailyJob } from "./automation.js";
 import { AdminUser } from "../auth/admin.model.js";
 import { Employee } from "../team/team.model.js";
+import {can,assertPermission} from '../access/policy.js';
+import {Project} from '../business/business.model.js';
+import {availableModels,type modelOptions} from './model-catalog.js';
+import {normalizeGeneration} from './generation-settings.js';
 import { providerOptions } from "./automation-provider.js";
+import {editorialRoutes} from './editorial.routes.js';
+import {captureEditorialContext} from './learning.js';
+import {withEditorialMutation} from './references.js';
+import {callTotals} from './generation-budget.js';
 export const automationRoutes=Router();
+automationRoutes.use(editorialRoutes);
 const base="/projects/:projectId";
-async function context(req:Request,lead=false) {
-  const projectId=id.parse(req.params.projectId);const project=await projectFor(req,projectId);assertScope(projectId);
-  if(lead&&projectRole(req,project)!=="lead")throw AppError.forbidden();
-  if(lead&&["archived","completed"].includes(project.status))throw AppError.conflict("Reopen the project before changing content.");
-  return {projectId,project};
+async function context(req:Request,resource:string,action:string,write=false) {
+ const projectId=id.parse(req.params.projectId);assertScope(projectId);
+ await assertPermission(req,resource,action,{projectId});
+ const project=await Project.findById(projectId);if(!project)throw AppError.notFound();
+ if(write&&["archived","completed"].includes(project.status))throw AppError.conflict("Reopen the project before changing content.");
+ return {projectId,project};
 }
+automationRoutes.get(base+"/ideas",async(req,res)=>{
+ const {projectId}=await context(req,'ideas','read');
+ const topicRows=await ideas().find({projectId,archived:{$ne:true},deleted:{$ne:true}}).sort({createdAt:-1,_id:1}).limit(100).toArray();
+ const deliveries=await jobs().find({projectId,kind:'draft',ideaId:{$in:topicRows.map(i=>i._id)}},{projection:{_id:1,ideaId:1,channel:1,format:1,state:1,itemId:1,taskId:1}}).limit(1500).toArray();
+ res.json({ideas:topicRows,deliveries,capabilities:{select:await can(req,'ideas','select',{projectId})&&await can(req,'generation','run',{projectId}),dismiss:await can(req,'ideas','update',{projectId}),retry:await can(req,'generation','run',{projectId}),feedback:await can(req,'content','review',{projectId})}});
+});
 automationRoutes.get(base+"/automation",async(req,res)=>{
-  const {projectId}=await context(req);
-  const config=await settings().findOne({_id:projectId});
-  const month=new Date(Date.now()+330*60000).toISOString().slice(0,7);
-  const budget=await db().collection<{_id:string;reservedMicros:number}>("content_ai_budget").findOne({_id:projectId+":"+month});
-  const topicRows=await ideas().find({projectId}).sort({createdAt:-1,_id:1}).limit(100).toArray();
-  const deliveries=await jobs().find({projectId,kind:"draft",ideaId:{$in:topicRows.map(i=>i._id)}},{projection:{_id:1,ideaId:1,channel:1,format:1,state:1,itemId:1,taskId:1,error:1}}).limit(1500).toArray();
-  const manager=config?await AdminUser.findById(config.managerId).select("name setupPending"):null;
-  res.json({config,manager:manager?{id:manager.id,name:manager.name,pending:manager.setupPending===true}:null,deliveries,providers:Object.entries(providerOptions).map(([id,p])=>({id,model:p.model,configured:!!process.env[p.key]})),budgetMicros:budget?.reservedMicros??0,jobs:await jobs().find({projectId},{projection:{result:0,sources:0,brief:0}}).sort({createdAt:-1}).limit(30).toArray(),ideas:topicRows});
+ const {projectId,project}=await context(req,'generation','read');
+ const config=await settings().findOne({_id:projectId});
+ const costs=await can(req,'generation','costs',{projectId});
+ const month=new Date(Date.now()+330*60000).toISOString().slice(0,7);
+ const budget=costs?await db().collection<{_id:string;reservedMicros:number}>("content_ai_budget").findOne({_id:projectId+":"+month}):null;
+ const members=projectMemberships(project).filter(m=>m.role!=='viewer').map(m=>m.userId);
+ const managers=await AdminUser.find({_id:{$in:members},$or:[{active:true},{setupPending:true}]}).select('name');
+ const providers=await Promise.all(Object.entries(providerOptions).map(async([id,p])=>{
+  let models:typeof modelOptions=[];let error:string|undefined;
+  try{models=await availableModels(id as 'anthropic'|'openai');}catch{error='Model availability could not be verified.';}
+  return {id,configured:!!process.env[p.key],models:models.map(m=>({id:m.id,name:m.name,efforts:m.efforts})),error};
+ }));
+ const safeConfig=config?{...config,generation:normalizeGeneration(config)}:null;
+ if(safeConfig&&!costs){delete (safeConfig as Partial<typeof safeConfig>).monthlyUsd;delete (safeConfig.generation as Partial<typeof safeConfig.generation>).perRunUsd;delete (safeConfig.generation as Partial<typeof safeConfig.generation>).dailyUsd;}
+ const jobRows=await jobs().find({projectId},{projection:{result:0,sources:0,ideaSnapshot:0,applyToken:0,brief:0,generation:0,editorialContext:0,...(!costs?{costMicros:0,reservationMicros:0,researchCostMicros:0,researchReservationMicros:0,usage:0,researchUsage:0}:{})}}).sort({createdAt:-1}).limit(30).toArray();
+ if(costs){const totals=await callTotals(projectId,jobRows.map(job=>job._id));for(const job of jobRows){const total=totals.get(job._id);if(total){job.costMicros=total.generation;job.researchCostMicros=total.research;}}}
+ res.json({config:safeConfig,managers:managers.map(m=>({id:m.id,name:m.name})),providers,jobs:jobRows,...(costs?{budgetMicros:budget?.reservedMicros??0}:{}),capabilities:{update:await can(req,'generation','update',{projectId}),run:await can(req,'generation','run',{projectId}),costs}});
 });
 automationRoutes.put(base+"/automation",async(req,res)=>withWrite(async()=>{
-  const {projectId,project}=await context(req,true);if(!isManager(req))throw AppError.forbidden("Only an administrator can change API spending settings.");
-  const {revision:expected,...input}=settingsInput.extend({revision}).parse(req.body);
-  if(!projectMemberships(project).some(m=>m.userId===input.managerId&&m.role==="lead"))throw AppError.badRequest("Choose a project lead as content manager.");
+  const {projectId,project}=await context(req,'generation','update',true);
+  const existing=await settings().findOne({_id:projectId});
+  const previousGeneration=normalizeGeneration(existing??{provider:'anthropic'});
+  const {revision:expected,...input}=settingsInput.extend({revision}).parse({...req.body,monthlyUsd:req.body.monthlyUsd??existing?.monthlyUsd??10,generation:{...(req.body.generation??existing?.generation??{}),perRunUsd:req.body.generation?.perRunUsd??previousGeneration.perRunUsd,dailyUsd:req.body.generation?.dailyUsd??previousGeneration.dailyUsd}});
+  const changingCosts=input.monthlyUsd!==(existing?.monthlyUsd??10)||input.generation!.perRunUsd!==previousGeneration.perRunUsd||input.generation!.dailyUsd!==previousGeneration.dailyUsd;
+  if(!projectMemberships(project).some(m=>m.userId===input.managerId&&m.role!=="viewer"))throw AppError.badRequest("Choose a project member as content manager.");
   const manager=await AdminUser.findOne({_id:input.managerId,$or:[{active:true},{setupPending:true}]});
   if(!manager || !await Employee.exists({email:manager.email,status:{$in:["active","onboarding"]}}))throw AppError.badRequest("Choose an active or invited content manager.");
+  if(input.enabled)await assertPermission(req,'generation','run',{projectId});
   if(input.enabled&&!process.env[providerOptions[input.provider].key])throw AppError.badRequest("Configure this provider key on the server first.");
-  const existing=await settings().findOne({_id:projectId});
-  if(!existing) {if(expected!==0)throw AppError.conflict("Refresh settings.");await settings().insertOne({_id:projectId,...input,revision:1});}
-  else {const result=await settings().updateOne({_id:projectId,revision:expected},{$set:input,$inc:{revision:1}});if(!result.modifiedCount)throw AppError.conflict("Refresh settings.");}
-  res.json({config:await settings().findOne({_id:projectId})});
+  if(changingCosts)await assertPermission(req,'generation','costs',{projectId});
+  input.generation=normalizeGeneration(input);
+  if(input.enabled){const available=await availableModels(input.provider);if(![input.generation.topicModel,input.generation.scriptModel].every(model=>available.some(m=>m.id===model)))throw AppError.badRequest('Choose models available to this API account.');if(input.generation.research.mode==='web'&&!(await availableModels('anthropic')).some(m=>m.id===input.generation!.research.model))throw AppError.badRequest('Choose an available research model.');}
+  await assertPermission(req,'generation','update',{projectId});
+  if(changingCosts)await assertPermission(req,'generation','costs',{projectId});
+  await withEditorialMutation(projectId,async()=>{
+   await assertPermission(req,'generation','update',{projectId});
+   if(input.enabled)await assertPermission(req,'generation','run',{projectId});
+   if(changingCosts)await assertPermission(req,'generation','costs',{projectId});
+   const authorizedBy=input.enabled?req.admin!.id:existing?.authorizedBy;
+   if(!existing) {if(expected!==0)throw AppError.conflict("Refresh settings.");await settings().insertOne({_id:projectId,...input,authorizedBy,revision:1});}
+   else {const result=await settings().updateOne({_id:projectId,revision:expected},{$set:{...input,authorizedBy},$inc:{revision:1}});if(!result.modifiedCount)throw AppError.conflict("Refresh settings.");}
+  });
+  const saved=await settings().findOne({_id:projectId});if(saved&&!await can(req,'generation','costs',{projectId})){delete (saved as Partial<typeof saved>).monthlyUsd;if(saved.generation){delete (saved.generation as Partial<typeof saved.generation>).perRunUsd;delete (saved.generation as Partial<typeof saved.generation>).dailyUsd;}}res.json({config:saved});
 }));
 automationRoutes.post(base+"/automation/run",async(req,res)=>withWrite(async()=>{
-  const {projectId}=await context(req,true);z.object({}).strict().parse(req.body);
+  const {projectId}=await context(req,'generation','run',true);z.object({}).strict().parse(req.body);
   const config=await settings().findOne({_id:projectId});if(!config?.enabled)throw AppError.conflict("Enable daily generation first.");
   // Same daily key as the scheduler; repeated clicks cannot create another paid run.
-  await ensureDailyJob({...config,time:"00:00"},new Date());res.status(202).json({queued:true});
+  await ensureDailyJob({...config,time:"00:00"},new Date(),req.admin!.id);res.status(202).json({queued:true});
 }));
 automationRoutes.post(base+"/ideas/:ideaId/select",async(req,res)=>withWrite(async()=>{
-  const {projectId,project}=await context(req,true);
-  const input=z.object({channel,format:formats,assigneeId:id}).strict().parse(req.body);
+  const {projectId,project}=await context(req,'ideas','select',true);
+  const input=z.object({channel,format:formats,assigneeId:id,ideaRevision:revision.optional()}).strict().parse(req.body);
   if(input.channel==="x"&&["reel","story","carousel"].includes(input.format))throw AppError.badRequest("Choose image or text for X.");
   if(input.channel==="linkedin"&&["reel","story"].includes(input.format))throw AppError.badRequest("Choose carousel, image or text for LinkedIn.");
   if(input.channel==="instagram"&&input.format==="text")throw AppError.badRequest("Instagram needs a visual format.");
   if(!projectMemberships(project).some(m=>m.userId===input.assigneeId&&m.role!=="viewer"))throw AppError.badRequest("Add the maker as a project contributor first.");
   await validateAssignments([input.assigneeId]);
-  res.json({job:await selectIdea({...input,projectId,ideaId:z.string().max(200).parse(req.params.ideaId),actor:req.admin!.id})});
+  await assertPermission(req,'ideas','select',{projectId});
+  await assertPermission(req,'generation','run',{projectId});
+  const job=await selectIdea({...input,projectId,ideaId:z.string().max(200).parse(req.params.ideaId),actor:req.admin!.id});res.json({job:{_id:job._id,state:job.state,itemId:job.itemId,taskId:job.taskId}});
 }));
 automationRoutes.post(base+"/ideas/:ideaId/dismiss",async(req,res)=>withWrite(async()=>{
-  const {projectId}=await context(req,true);z.object({}).strict().parse(req.body);
+  const {projectId}=await context(req,'ideas','update',true);z.object({}).strict().parse(req.body);
   const result=await ideas().updateOne({_id:z.string().max(200).parse(req.params.ideaId),projectId,state:"new"},{$set:{state:"dismissed"}});
   if(!result.modifiedCount)throw AppError.conflict("Only an unselected topic can be dismissed.");res.json({dismissed:true});
 }));
 automationRoutes.post(base+"/automation/jobs/:jobId/retry",async(req,res)=>withWrite(async()=>{
-  const {projectId,project}=await context(req,true);
+  const {projectId,project}=await context(req,'generation','run',true);
   const input=z.object({assigneeId:id.optional()}).strict().parse(req.body);
   const job=await jobs().findOne({_id:z.string().max(250).parse(req.params.jobId),projectId});
   if(!job||!["failed","generated"].includes(job.state))throw AppError.conflict("This job is not available for retry.");
@@ -72,7 +113,11 @@ automationRoutes.post(base+"/automation/jobs/:jobId/retry",async(req,res)=>withW
     await validateAssignments([input.assigneeId]);
     if(input.assigneeId!==job.assigneeId && await items().findOne({_id:new mongoose.mongo.ObjectId(job.itemId)}))throw AppError.conflict("A production item already exists. Reassign through that item.");
   }
-  const result=await jobs().updateOne({_id:job._id,state:job.state,attempts:job.attempts===undefined?{$exists:false}:job.attempts},{$set:{state:job.state==="generated"?"generated":"queued",...(input.assigneeId?{assigneeId:input.assigneeId}:{}),lastApplyAt:new Date(0).toISOString()},$unset:{error:""},$inc:{attempts:1}});
+  await assertPermission(req,'generation','run',{projectId});
+  if(job.kind==='draft')await assertPermission(req,'ideas','select',{projectId});
+  const config=await settings().findOne({_id:projectId});if(!config?.enabled)throw AppError.conflict('Enable generation before retrying.');
+  const fresh=job.state==='failed'?{editorialContext:await captureEditorialContext(projectId,job.format,job.channel),generation:normalizeGeneration(config),settingsRevision:config.revision,provider:config.provider,brief:config.brief}:{};
+  const result=await jobs().updateOne({_id:job._id,state:job.state,attempts:job.attempts===undefined?{$exists:false}:job.attempts},{$set:{actor:req.admin!.id,state:job.state==="generated"?"generated":"queued",...fresh,...(input.assigneeId?{assigneeId:input.assigneeId}:{}),lastApplyAt:new Date(0).toISOString()},$unset:{error:""},$inc:{attempts:1}});
   if(!result.modifiedCount)throw AppError.conflict("Job changed. Refresh first.");
-  res.json({job:await jobs().findOne({_id:job._id})});
+  const latest=await jobs().findOne({_id:job._id});res.json({job:latest?{_id:latest._id,state:latest.state,itemId:latest.itemId,taskId:latest.taskId}:null});
 }));
