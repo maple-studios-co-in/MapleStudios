@@ -1,5 +1,10 @@
 // Run with the repository's installed backend dependencies.
 import { isDeepStrictEqual } from "node:util";
+import {
+  validateR2AssetMetadata,
+  verifyR2Asset,
+  openRecoveryStore,
+} from "./r2-media-recovery.mjs";
 import { createRequire } from "node:module";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -137,96 +142,166 @@ async function verifyReferences(db) {
     }
   }
 }
-export async function inspect(db) {
+export async function inspect(db, options = {}) {
   await verifyReferences(db);
   const bucket = new GridFSBucket(db, { bucketName: "content_media" });
   let bytes = 0,
     count = 0;
-  for await (const asset of db.collection("content_assets").find()) {
-    if (
-      !(await db
-        .collection("content_items")
-        .findOne(
-          { _id: new ObjectId(asset.itemId), projectId: asset.projectId },
-          { projection: { _id: 1 } },
-        ))
-    )
-      throw Error(
-        "Missing parent item or conflicting project for asset " + asset._id,
-      );
-    const file = await db
-      .collection("content_media.files")
-      .findOne({ _id: asset._id });
-    if (!file || file.length !== asset.size)
-      throw Error("Missing or truncated GridFS file " + asset._id);
-    const hash = createHash("sha256");
-    let size = 0;
-    for await (const chunk of bucket.openDownloadStream(asset._id)) {
-      hash.update(chunk);
-      size += chunk.length;
+  let remoteStore = options.store;
+  try {
+    for await (const asset of db.collection("content_assets").find()) {
+      if (
+        !(await db
+          .collection("content_items")
+          .findOne(
+            { _id: new ObjectId(asset.itemId), projectId: asset.projectId },
+            { projection: { _id: 1 } },
+          ))
+      )
+        throw Error(
+          "Missing parent item or conflicting project for asset " + asset._id,
+        );
+      if (asset.storage === "r2") {
+        validateR2AssetMetadata(asset, remoteStore?.config);
+        if (options.remoteVerification !== "metadata") {
+          remoteStore ??= await openRecoveryStore();
+          await verifyR2Asset(asset, { ...options, store: remoteStore });
+        }
+        bytes += asset.size;
+        count++;
+        continue;
+      }
+      const file = await db
+        .collection("content_media.files")
+        .findOne({ _id: asset._id });
+      if (!file || file.length !== asset.size)
+        throw Error("Missing or truncated GridFS file " + asset._id);
+      const hash = createHash("sha256");
+      let size = 0;
+      for await (const chunk of bucket.openDownloadStream(asset._id)) {
+        hash.update(chunk);
+        size += chunk.length;
+      }
+      if (size !== asset.size || hash.digest("hex") !== asset.sha256)
+        throw Error("Media digest mismatch " + asset._id);
+      bytes += size;
+      count++;
     }
-    if (size !== asset.size || hash.digest("hex") !== asset.sha256)
-      throw Error("Media digest mismatch " + asset._id);
-    bytes += size;
-    count++;
-  }
-  for await (const file of db
-    .collection("content_media.files")
-    .find({}, { projection: { _id: 1 } })) {
-    if (!(await db.collection("content_assets").findOne({ _id: file._id })))
-      throw Error("Untracked GridFS file " + file._id);
-  }
-  const orphan = await db
-    .collection("content_media.chunks")
-    .aggregate([
-      {
-        $lookup: {
-          from: "content_media.files",
-          localField: "files_id",
-          foreignField: "_id",
-          as: "file",
+    for await (const file of db
+      .collection("content_media.files")
+      .find({}, { projection: { _id: 1 } })) {
+      if (!(await db.collection("content_assets").findOne({ _id: file._id })))
+        throw Error("Untracked GridFS file " + file._id);
+    }
+    const orphan = await db
+      .collection("content_media.chunks")
+      .aggregate([
+        {
+          $lookup: {
+            from: "content_media.files",
+            localField: "files_id",
+            foreignField: "_id",
+            as: "file",
+          },
         },
-      },
-      { $match: { "file.0": { $exists: false } } },
-      { $limit: 1 },
-      { $project: { _id: 1 } },
-    ])
-    .next();
-  if (orphan) throw Error("Interrupted upload left orphan chunks");
-  const quota = await db
-    .collection("content_control")
-    .findOne({ _id: "quota" });
-  const reservations=quota?.reservations??{};
-  let reserved=0;
-  for(const [ticket,amount] of Object.entries(reservations)) {
-    const session=await db.collection("content_upload_sessions").findOne({_id:ticket,state:{$in:["initializing","open","completing"]}});
-    if(!session||!Number.isSafeInteger(amount)||amount<16||amount>250*1024*1024||amount!==session.size||session.mime!=="video/mp4"||!/^[a-f0-9]{64}$/.test(session.sha256)||!ObjectId.isValid(session.actor)||!await db.collection("content_items").findOne({_id:new ObjectId(session.itemId),projectId:session.projectId}))throw Error("Quota reservation lacks a valid resumable upload");
-    reserved+=amount;
+        { $match: { "file.0": { $exists: false } } },
+        { $limit: 1 },
+        { $project: { _id: 1 } },
+      ])
+      .next();
+    if (orphan) throw Error("Interrupted upload left orphan chunks");
+    const quota = await db
+      .collection("content_control")
+      .findOne({ _id: "quota" });
+    const reservations = quota?.reservations ?? {};
+    let reserved = 0;
+    for (const [ticket, amount] of Object.entries(reservations)) {
+      const session = await db
+        .collection("content_upload_sessions")
+        .findOne({
+          _id: ticket,
+          state: { $in: ["initializing", "open", "completing"] },
+        });
+      if (
+        !session ||
+        !Number.isSafeInteger(amount) ||
+        amount < 16 ||
+        amount > 250 * 1024 * 1024 ||
+        amount !== session.size ||
+        session.mime !== "video/mp4" ||
+        !/^[a-f0-9]{64}$/.test(session.sha256) ||
+        !ObjectId.isValid(session.actor) ||
+        !(await db
+          .collection("content_items")
+          .findOne({
+            _id: new ObjectId(session.itemId),
+            projectId: session.projectId,
+          }))
+      )
+        throw Error("Quota reservation lacks a valid resumable upload");
+      reserved += amount;
+    }
+    for await (const session of db
+      .collection("content_upload_sessions")
+      .find({ state: { $in: ["open", "completing"] } })) {
+      if (reservations[session._id] !== session.size)
+        throw Error("Resumable upload lost its quota reservation");
+    }
+    for await (const chunk of db.collection("content_upload_chunks").find()) {
+      const session = await db
+        .collection("content_upload_sessions")
+        .findOne({
+          _id: chunk.sessionId,
+          state: { $in: ["open", "completing", "complete"] },
+        });
+      if (
+        !session ||
+        !Number.isInteger(chunk.index) ||
+        chunk.index < 0 ||
+        chunk.index >= Math.ceil(session.size / (8 * 1024 * 1024)) ||
+        chunk._id !== session._id + ":" + chunk.index
+      )
+        throw Error("Untracked resumable upload chunk");
+      const data = Buffer.from(chunk.data.buffer),
+        expected = Math.min(
+          8 * 1024 * 1024,
+          session.size - chunk.index * 8 * 1024 * 1024,
+        );
+      if (
+        data.length !== expected ||
+        chunk.size !== expected ||
+        createHash("sha256").update(data).digest("hex") !== chunk.sha256
+      )
+        throw Error("Resumable upload chunk integrity mismatch");
+    }
+    if ((quota?.bytes ?? 0) !== bytes + reserved)
+      throw Error("Quota does not match stored media");
+    const gate = await db
+      .collection("content_control")
+      .findOne({ _id: "gate" });
+    if (gate?.active?.length)
+      throw Error("Unfinished content writes require offline reconciliation");
+    return { count, bytes };
+  } finally {
+    if (remoteStore && !options.store) remoteStore.close();
   }
-  for await(const session of db.collection("content_upload_sessions").find({state:{$in:["open","completing"]}})) {
-    if(reservations[session._id]!==session.size)throw Error("Resumable upload lost its quota reservation");
-  }
-  for await(const chunk of db.collection("content_upload_chunks").find()) {
-    const session=await db.collection("content_upload_sessions").findOne({_id:chunk.sessionId,state:{$in:["open","completing","complete"]}});
-    if(!session||!Number.isInteger(chunk.index)||chunk.index<0||chunk.index>=Math.ceil(session.size/(8*1024*1024))||chunk._id!==session._id+":"+chunk.index)throw Error("Untracked resumable upload chunk");
-    const data=Buffer.from(chunk.data.buffer),expected=Math.min(8*1024*1024,session.size-chunk.index*8*1024*1024);
-    if(data.length!==expected||chunk.size!==expected||createHash("sha256").update(data).digest("hex")!==chunk.sha256)throw Error("Resumable upload chunk integrity mismatch");
-  }
-  if((quota?.bytes??0)!==bytes+reserved)throw Error("Quota does not match stored media");
-  const gate = await db.collection("content_control").findOne({ _id: "gate" });
-  if (gate?.active?.length)
-    throw Error("Unfinished content writes require offline reconciliation");
-  return { count, bytes };
 }
 // BSON documents include their own length. Stable _id ordering makes deletions,
 // substitutions and complete namespace loss detectable across a logical restore.
-async function inventory(db, signal, uploadEvidence=true) {
+async function inventory(
+  db,
+  signal,
+  uploadEvidence = true,
+  remoteEvidence = true,
+) {
   const evidence = {};
   for (const name of [
     "content_items",
     "content_assets",
     "content_media.files",
-    ...(uploadEvidence?["content_upload_sessions","content_upload_chunks"]:[]),
+    ...(uploadEvidence
+      ? ["content_upload_sessions", "content_upload_chunks"]
+      : []),
   ]) {
     const hash = createHash("sha256");
     let count = 0;
@@ -240,12 +315,34 @@ async function inventory(db, signal, uploadEvidence=true) {
     }
     evidence[name] = { count, sha256: hash.digest("hex") };
   }
+  if (remoteEvidence) {
+    const hash = createHash("sha256");
+    let count = 0,
+      bytes = 0;
+    for await (const asset of db
+      .collection("content_assets")
+      .find({ storage: "r2" })
+      .sort({ _id: 1 })) {
+      signal?.throwIfAborted();
+      const reference = validateR2AssetMetadata(asset);
+      hash.update(BSON.serialize(reference));
+      count++;
+      bytes += reference.size;
+    }
+    evidence.r2_media_references = { count, bytes, sha256: hash.digest("hex") };
+  }
   return evidence;
 }
-export async function verify(db, manifest, expectedSource, mediaItemId) {
+export async function verify(
+  db,
+  manifest,
+  expectedSource,
+  mediaItemId,
+  options = {},
+) {
   if (
     !manifest ||
-    ![1,2].includes(manifest.schema) ||
+    ![1, 2, 3].includes(manifest.schema) ||
     !manifest.backupId ||
     !expectedSource ||
     manifest.sourceDatabase !== expectedSource
@@ -259,10 +356,46 @@ export async function verify(db, manifest, expectedSource, mediaItemId) {
     snapshot?.sourceDatabase !== expectedSource
   )
     throw Error("Restored backup identity differs from the source manifest");
-  const result = await inspect(db);
-  if(manifest.schema===1&&(await db.collection("content_upload_sessions").countDocuments()||await db.collection("content_upload_chunks").countDocuments()))throw Error("Legacy backup does not authenticate upload sessions");
-  if (!isDeepStrictEqual(await inventory(db,undefined,manifest.schema===2), manifest.evidence))
+  if (
+    manifest.schema === 1 &&
+    ((await db.collection("content_upload_sessions").countDocuments()) ||
+      (await db.collection("content_upload_chunks").countDocuments()))
+  )
+    throw Error("Legacy backup does not authenticate upload sessions");
+  if (
+    manifest.schema < 3 &&
+    (await db.collection("content_assets").countDocuments({ storage: "r2" }))
+  )
+    throw Error("Legacy backup does not authenticate R2-primary media");
+  const result = await inspect(db, {
+    ...options,
+    remoteVerification: "metadata",
+  });
+  if (
+    !isDeepStrictEqual(
+      await inventory(
+        db,
+        undefined,
+        manifest.schema >= 2,
+        manifest.schema >= 3,
+      ),
+      manifest.evidence,
+    )
+  )
     throw Error("Restored inventory differs from the drained source manifest");
+  // Check local structure and manifest custody before touching remote media.
+  // Legacy GridFS hashes were already checked by the metadata-mode inspection.
+  let remoteStore = options.store;
+  try {
+    for await (const asset of db
+      .collection("content_assets")
+      .find({ storage: "r2" })) {
+      remoteStore ??= await openRecoveryStore();
+      await verifyR2Asset(asset, { ...options, store: remoteStore });
+    }
+  } finally {
+    if (remoteStore && !options.store) remoteStore.close();
+  }
   if (mediaItemId !== undefined) {
     if (!ObjectId.isValid(mediaItemId))
       throw Error("Supply the known media-bearing item ID");
@@ -340,7 +473,7 @@ export async function backup(
       archive = join(temp, "backup.gz");
     await writeFile(config, JSON.stringify({ uri }), { mode: 0o600 });
     const manifest = {
-      schema: 2,
+      schema: 3,
       backupId: token,
       sourceDatabase: db.databaseName,
       createdAt: new Date().toISOString(),
@@ -396,14 +529,19 @@ export async function backup(
   }
 }
 // Requires every writer process stopped. No online caller can safely discard abandoned write markers.
-export async function reconcileOffline(db, limit = 100) {
+export async function reconcileOffline(db, limit = 100, options = {}) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+    throw Error("Choose an offline reconciliation limit between1 and100");
   await verifyReferences(db);
   const assets = db.collection("content_assets"),
     files = db.collection("content_media.files"),
     chunks = db.collection("content_media.chunks");
   let removed = 0;
   const cutoff = new Date(Date.now() - 7 * 86400000);
-  for await (const a of assets.find({ createdAt: { $lt: cutoff } })) {
+  for await (const a of assets.find({
+    createdAt: { $lt: cutoff },
+    storage: { $ne: "r2" },
+  })) {
     if (removed >= limit) break;
     const item = await db
       .collection("content_items")
@@ -415,7 +553,9 @@ export async function reconcileOffline(db, limit = 100) {
   // Bound actual removals. Re-running finishes a larger interruption in batches.
   for await (const f of files.find({}, { projection: { _id: 1 } })) {
     if (removed >= limit) break;
-    if (!(await assets.findOne({ _id: f._id }))) {
+    const asset = await assets.findOne({ _id: f._id });
+    if (!asset || asset.storage === "r2") {
+      if (asset) await verifyR2Asset(asset, options);
       await chunks.deleteMany({ files_id: f._id });
       await files.deleteOne({ _id: f._id });
       removed++;
@@ -430,10 +570,40 @@ export async function reconcileOffline(db, limit = 100) {
   }
   // Offline recovery deliberately ends incomplete sessions before resetting
   // reservations. Completed, fully validated assets remain unchanged.
-  for await(const session of db.collection("content_upload_sessions").find({state:{$ne:"complete"}})) {
-    const asset=session.attemptId?await assets.findOne({_id:new ObjectId(session.attemptId)}):null;
-    if(asset)await db.collection("content_upload_sessions").updateOne({_id:session._id},{$set:{state:"complete",asset:{id:String(asset._id),mime:asset.mime,size:asset.size,sha256:asset.sha256}},$unset:{prepared:"",token:"",error:""}});
-    else await db.collection("content_upload_sessions").updateOne({_id:session._id},{$set:{state:"cancelled",cleaned:false},$unset:{prepared:"",token:""}});
+  for await (const session of db
+    .collection("content_upload_sessions")
+    .find({ state: { $ne: "complete" } })) {
+    const asset = session.attemptId
+      ? await assets.findOne({ _id: new ObjectId(session.attemptId) })
+      : null;
+    if (asset)
+      await db
+        .collection("content_upload_sessions")
+        .updateOne(
+          { _id: session._id },
+          {
+            $set: {
+              state: "complete",
+              asset: {
+                id: String(asset._id),
+                mime: asset.mime,
+                size: asset.size,
+                sha256: asset.sha256,
+              },
+            },
+            $unset: { prepared: "", token: "", error: "" },
+          },
+        );
+    else
+      await db
+        .collection("content_upload_sessions")
+        .updateOne(
+          { _id: session._id },
+          {
+            $set: { state: "cancelled", cleaned: false },
+            $unset: { prepared: "", token: "" },
+          },
+        );
   }
   await db.collection("content_upload_chunks").deleteMany({});
   const total = await assets

@@ -1,87 +1,104 @@
 # Private content storage and backup on Cloudflare R2
 
-Verified 1 December 2026. The private `maple-studios-marketing` bucket and its
-Object Read & Write credential are configured. The credential is limited to
-that bucket and server IPv4 `147.79.68.35`; its private environment file is
-`/home/deploy/private/maple-r2.env` (mode 600). The client pins IPv4 because the
-server's IPv6 egress does not match the approved credential restriction.
+The private `maple-studios-marketing` bucket uses an Object Read & Write credential
+restricted to that bucket and server IPv4 `147.79.68.35`. Credentials stay in
+`/home/deploy/private/maple-r2.env` (mode 600); the SDK pins IPv4. Public development
+access and public custom domains remain disabled. No browser credential or
+presigned upload URL is used.
 
-A real asset PUT/GET passed. Encrypted backup retrieval, decryption and isolated
-Mongo restoration passed with an approved media object and matching inventory,
-review links and SHA-256. Evidence is stored privately in
+## Storage modes and configuration
+
+Server-only configuration includes `CONTENT_R2_ENDPOINT`, `CONTENT_R2_BUCKET`,
+`CONTENT_R2_ACCESS_KEY_ID`, `CONTENT_R2_SECRET_ACCESS_KEY`,
+`CONTENT_R2_PREFIX=maple-studios`, `CONTENT_MEDIA_STORAGE=r2`, and
+`CONTENT_R2_STORAGE_VERIFIED=true` after the live storage drill.
+
+With `CONTENT_R2_PRIMARY=true`, newly completed assets record `storage:'r2'`.
+They have an original under `maple-studios/assets/<project>/<item>/<asset>` and
+an independently encrypted recovery object under
+`maple-studios/backups/media/<project>/<item>/<asset>.enc`. The recovery envelope
+uses AES-256-GCM, the `MSBKP001` format, and the **existing** 32-byte key selected by
+`CONTENT_BACKUP_KEY_FILE=/home/deploy/private/content-local-backup.key`.
+The key also needs its existing private off-server escrow; never put it in the
+R2 bucket or a chat.
+
+Completion verifies the file and encrypted remote copy before recording the
+asset, then removes its temporary GridFS copy. Local capacity is used for bounded
+staging and verification rather than the entire media library. Logical library
+quota and in-flight staging limits are separate operator settings. R2 operation
+or storage charges are not API-generation spending.
+
+Assets created without the `storage:'r2'` marker retain their GridFS recovery
+contract. Existing records are not silently migrated. Turning off R2-primary
+only changes future writes; it does **not** make primary assets readable from
+GridFS. Existing primary records still require private R2 access and their
+recovery key. Rollback must preserve this reader and recovery capability.
+
+Downloads continue through the authenticated project asset endpoint. Each R2
+read is privately staged and fully checked for size and SHA-256 before response
+bytes are sent. The verified file is unlinked after its private descriptor opens
+and freed on close. Authorization is checked again after retrieval.
+
+## Daily encrypted database backups
+
+`operations/content/backup-r2.sh` creates the encrypted database archive and
+manifest and then uploads and reads back that pair. Backup schema 3 authenticates
+asset metadata, upload sessions/chunks, and an explicit digest of R2 original
+and recovery references. Ordinary backups validate those references without
+reading the entire R2 media library while the database write gate is held.
+Legacy GridFS files remain part of the database dump.
+
+Backup archive objects live under `maple-studios/backups/<timestamp>-<uuid>/`;
+per-asset encrypted recovery objects live under `backups/media/`. These are
+different retention scopes. Local database archives retain seven daily copies.
+No bucket-wide lifecycle deletion, remote backup deletion, or existing-object
+migration is part of this change. In particular, do not expire a per-asset
+recovery object while any current or retained database backup references it.
+
+Schema 1 and 2 backups remain verifiable for their original storage contracts.
+They cannot claim recovery coverage for new R2-primary records.
+
+## Full verification and individual recovery
+
+After restoring a database backup to an isolated database, run the existing
+`media.mjs verify MANIFEST SOURCE_DATABASE MEDIA_ITEM_ID` (or `verify-planning`
+without the known reviewed item). Schema3 verification checks the metadata
+inventory **before** remote access, then verifies every R2 original hash and
+fully authenticates/decrypts its independent recovery copy. Legacy assets still
+receive complete GridFS hash checks. This explicit full drill is separate from
+the daily metadata backup and can read a large library; files are processed
+sequentially with bounded memory and temporary disk.
+
+For a single asset, configure the intended database, private R2 credentials and
+existing backup key, then use:
+
+```
+node operations/content/r2-media-recovery.mjs verify ASSET_ID
+node operations/content/r2-media-recovery.mjs restore ASSET_ID
+```
+
+Restore decrypts and authenticates just that asset into a private temporary file,
+checks its original digest, puts a missing original using a no-overwrite request,
+and verifies the restored object. A valid existing original is left unchanged.
+A proven corrupt existing original requires the explicit `--replace-corrupt`
+flag; network or authorization failures never trigger replacement. The helper
+never deletes any remote original or encrypted recovery object and removes its
+local temporary file on every exit path.
+
+If a completed primary upload left GridFS bytes after a process interruption,
+stop all writers and run `media.mjs reconcile-offline DATABASE`. It verifies both
+remote copies before removing the exact leftover local file/chunks, in bounded
+batches. R2 asset mappings are retained even when the asset is not yet attached
+to a review. Unknown remote objects are reconciled separately from inventory
+evidence, never blindly deleted.
+
+## Prior evidence and activation
+
+The initial private PUT/GET and encrypted database restore drill passed on
+1 December 2026; its private receipt is
 `/home/deploy/private/r2-recovery-drill-20261201-aMKpO9/recovery-verification.json`.
-The backup decryption key also has a private off-server copy on the owner's
-computer, outside the R2 bucket. Production activation remains part of the
-coordinated access/generation release; preparation alone does not change uploads.
-
-## Access and object layout
-
-Use the user-created bucket in admin@maplestudios.ai's Cloudflare account. Keep
-public development access and public custom domains disabled for this bucket.
-Use a dedicated Object Read & Write credential restricted to that bucket. Never
-commit credentials, return them through APIs, or include them in client bundles.
-
-Server-only configuration:
-
-- `CONTENT_R2_ENDPOINT`: the bucket's Cloudflare S3 endpoint (HTTPS)
-- `CONTENT_R2_BUCKET`: the verified existing bucket name
-- `CONTENT_R2_ACCESS_KEY_ID` and `CONTENT_R2_SECRET_ACCESS_KEY`
-- `CONTENT_R2_PREFIX=maple-studios`
-- `CONTENT_MEDIA_STORAGE=r2` after the live asset drill
-- `CONTENT_R2_STORAGE_VERIFIED=true` after that drill
-
-New creative assets use immutable keys under
-`maple-studios/assets/<project>/<item>/<asset>`. Uploads retain the validated
-GridFS copy while also writing the private R2 object. Metadata records both
-locations. Downloads still pass through the authenticated project asset endpoint;
-R2 is never exposed as a public URL. The proxy stages each R2 read in a private temporary file and verifies the
-complete length and SHA-256 before sending any response bytes. On the Linux server, the verified file is unlinked after its private read
-descriptor opens; the OS releases its bytes on close or process exit. Failure
-paths remove temporary files before returning an error. Existing uploads continue to use GridFS. Setting storage back to GridFS
-is a reversible rollback because the local recovery copy is retained.
-
-An R2 failure does not silently acknowledge an upload. Incomplete local records
-and quota reservations are cleaned. An uncertain remote PUT can leave an
-unreferenced private object; do not blindly delete existing objects. Reconcile
-such objects separately using inventory evidence.
-
-## Encrypted backup transfer
-
-`operations/content/backup-r2.sh` first creates the existing encrypted local
-backup, then runs `r2-backup.mjs upload LOCAL_LATEST_JSON RECEIPT_PATH`.
-Only files with the encrypted backup header are accepted. Archive and manifest
-are uploaded separately and retrieved to verify their exact bytes. A per-backup
-receipt and latest pointer appear only after the pair passes read-back checks.
-Partial transfers never replace the previous verified pointer. Backup objects
-are private under `maple-studios/backups/<timestamp>-<uuid>/`.
-
-`r2-backup.mjs retrieve RECEIPT_PATH NEW_DIRECTORY` downloads a particular
-receipt's pair, checks the configured bucket/endpoint, matches pair identities,
-verifies file sizes and SHA-256, and writes into a new private directory. It
-refuses to reuse an existing output directory.
-
-The local seven-copy retention remains in place. This initial integration does
-not delete remote backups or apply a bucket-wide lifecycle policy to user data.
-Retention can be set for the backup prefix separately after inventory/recovery
-requirements are agreed.
-
-## Recovery and activation gates
-
-1. Confirm the bucket name, account and disabled public access.
-2. Install only the scoped server credentials using a private environment file.
-3. Run a known synthetic asset PUT/GET verification with the real S3 endpoint.
-4. Upload an encrypted backup containing known approved media, then retrieve it
-   from R2, decrypt it, restore into an isolated MongoDB, and compare media hashes,
-   review records and inventory digests using `operations/content/media.mjs`.
-5. Securely escrow `/home/deploy/private/content-local-backup.key` outside the
-   production host. Do not put that decryption key in the same R2 bucket or chat.
-   An off-server archive alone cannot recover after both the host and key are lost.
-6. Only then mark off-server recovery verified, activate R2 uploads, and replace
-   the existing nightly local-only command with `backup-r2.sh`, preserving cron
-   timing, locking, existing backups and unrelated jobs.
-
-No existing files or buckets are destructively migrated. A retained GridFS copy
-means server disk usage does not decrease during this first transition.
-
-References: [Cloudflare JavaScript SDK example](https://developers.cloudflare.com/r2/examples/aws/aws-sdk-js-v3/),
-[S3 API compatibility](https://developers.cloudflare.com/r2/api/s3/api/).
+The later 200 MiB dual-copy drill is recorded in `resumable-video-uploads.md`.
+Those historical checks do not substitute for the R2-primary drill: activate
+primary mode only after testing a primary upload with no retained GridFS bytes,
+a schema 3 backup restore, and individual original recovery from the encrypted
+copy, while retaining the existing key escrow and all earlier backups.
