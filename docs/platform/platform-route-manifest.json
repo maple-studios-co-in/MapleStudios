@@ -1,5 +1,60 @@
 [
   {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/items/:id/uploads",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.read",
+      "content.upload"
+    ],
+    "note": "Handler requires both grants against the current item, plus session creator ownership; rechecks before chunks and completion."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/items/:id/uploads/:uploadId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.read",
+      "content.upload"
+    ],
+    "note": "Handler requires both grants against the current item, plus session creator ownership; rechecks before chunks and completion."
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/content/projects/:projectId/items/:id/uploads/:uploadId/chunks/:index",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.read",
+      "content.upload"
+    ],
+    "note": "Handler requires both grants against the current item, plus session creator ownership; rechecks before chunks and completion."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/items/:id/uploads/:uploadId/complete",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.read",
+      "content.upload"
+    ],
+    "note": "Handler requires both grants against the current item, plus session creator ownership; rechecks before chunks and completion."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/content/projects/:projectId/items/:id/uploads/:uploadId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.read",
+      "content.upload"
+    ],
+    "note": "Handler requires both grants against the current item, plus session creator ownership; rechecks before chunks and completion."
+  },
+  {
     "method": "GET",
     "path": "/api/v1/content/projects/:projectId/idea-library",
     "public": false,
