@@ -260,7 +260,7 @@ for (const action of ["archive", "restore", "delete"] as const) {
       // Same short lease as materialization: never archive between the applying
       // claim's active-job check and its production writes. Unrelated jobs retain
       // their editorial revision because this changes an idea, not the references.
-      return withEditorialContextLock(projectId, state.revision, async () => {
+      const result = await withEditorialContextLock(projectId, state.revision, async () => {
         const old = await rows().findOne({
           _id: ideaId,
           projectId,
@@ -304,8 +304,9 @@ for (const action of ["archive", "restore", "delete"] as const) {
         if (!updated)
           throw AppError.conflict("The topic changed. Refresh first.");
         await record(updated, req.admin!.id, action);
-        res.json({ idea: updated });
+        return { idea: updated };
       });
+      res.json(result);
     });
   if (action === "delete")
     ideaCrudRoutes.delete(base + "/ideas/:ideaId", handler);
