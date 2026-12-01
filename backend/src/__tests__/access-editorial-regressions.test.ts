@@ -1,6 +1,5 @@
 import { it, expect, beforeEach } from "vitest";
 import request from "supertest";
-import mongoose from "mongoose";
 import { createApp } from "../app.js";
 import { AdminUser } from "../modules/auth/admin.model.js";
 import { AccessRole } from "../modules/access/model.js";

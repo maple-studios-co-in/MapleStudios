@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
 import {
   PageHead,
@@ -58,8 +59,13 @@ const placeholders = [
   "notes",
 ];
 export default function Company() {
-  const { account } = useAdmin(),
-    owner = account?.role === "owner";
+  const { account } = useAdmin();
+  const canReadCompany = canAccess(account, "company", "read"),
+    canReadTemplates = canAccess(account, "documentTemplates", "read");
+  const canEditCompany = canAccess(account, "company", "update"),
+    canCreateTemplate = canAccess(account, "documentTemplates", "create"),
+    canUpdateTemplate = canAccess(account, "documentTemplates", "update"),
+    canPublish = canAccess(account, "documentTemplates", "publish");
   const [profile, setProfile] = useState<Profile>(),
     [templates, setTemplates] = useState<Template[]>([]),
     [edit, setEdit] = useState<Partial<Template>>(),
@@ -68,15 +74,23 @@ export default function Company() {
     [busy, setBusy] = useState(false),
     [uploading, setUploading] = useState(false),
     [notice, setNotice] = useState("");
+  const canEditTemplate =
+    canReadTemplates &&
+    (edit?.id ? canUpdateTemplate : canCreateTemplate) &&
+    (edit?.status !== "published" || canPublish);
   useEffect(() => {
     let alive = true;
     Promise.all([
-      api<{ item: Profile }>("/company"),
-      api<{ items: Template[] }>("/templates"),
+      canReadCompany
+        ? api<{ item: Profile }>("/company")
+        : Promise.resolve(null),
+      canReadTemplates
+        ? api<{ items: Template[] }>("/templates")
+        : Promise.resolve({ items: [] as Template[] }),
     ])
       .then(([p, t]) => {
         if (alive) {
-          setProfile(p.item);
+          setProfile(p?.item);
           setTemplates(t.items);
         }
       })
@@ -86,8 +100,9 @@ export default function Company() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [canReadCompany, canReadTemplates]);
   async function uploadQr(file: File) {
+    if (!canEditCompany) return;
     setError("");
     setNotice("");
     setUploading(true);
@@ -132,6 +147,7 @@ export default function Company() {
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (!canEditCompany) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -150,6 +166,7 @@ export default function Company() {
   }
   async function saveTemplate(e: React.FormEvent) {
     e.preventDefault();
+    if (!edit || !canEditTemplate) return;
     setBusy(true);
     setFormError("");
     try {
@@ -162,11 +179,13 @@ export default function Company() {
       setBusy(false);
     }
   }
+  if (!canReadCompany && !canReadTemplates)
+    return <p>You do not have access to company settings.</p>;
   return (
     <>
       <PageHead
         title="Company & templates"
-        sub="Shared branding and reusable client documents. Only the Owner can change these settings."
+        sub="Shared branding and reusable client documents. Available actions follow your assigned permissions."
       />
       <ErrorBox error={error} />
       {notice && (
@@ -174,7 +193,7 @@ export default function Company() {
           {notice}
         </p>
       )}
-      {profile && (
+      {profile && canReadCompany && (
         <Card>
           <form onSubmit={save} className="space-y-4">
             <h2 className="font-serif-luxury text-2xl">Company details</h2>
@@ -187,7 +206,7 @@ export default function Company() {
                 <Field key={key} label={label}>
                   {["address", "paymentInstructions"].includes(key) ? (
                     <Textarea
-                      disabled={!owner || busy || uploading}
+                      disabled={!canEditCompany || busy || uploading}
                       value={profile[key as keyof typeof fields]}
                       onChange={(e) =>
                         setProfile({ ...profile, [key]: e.target.value })
@@ -195,7 +214,7 @@ export default function Company() {
                     />
                   ) : (
                     <Input
-                      disabled={!owner || busy || uploading}
+                      disabled={!canEditCompany || busy || uploading}
                       required={key === "name"}
                       type={
                         key === "email"
@@ -232,7 +251,7 @@ export default function Company() {
                 {Object.entries(paymentFields).map(([key, label]) => (
                   <Field key={key} label={label}>
                     <Input
-                      disabled={!owner || busy || uploading}
+                      disabled={!canEditCompany || busy || uploading}
                       value={profile[key as keyof typeof paymentFields] || ""}
                       maxLength={
                         key === "bankAccount"
@@ -263,7 +282,7 @@ export default function Company() {
                   aria-label="Payment QR image (optional)"
                   type="file"
                   accept="image/png,image/jpeg"
-                  disabled={!owner || busy || uploading}
+                  disabled={!canEditCompany || busy || uploading}
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     e.target.value = "";
@@ -275,8 +294,8 @@ export default function Company() {
               <p className="text-sm">
                 Upload your bank or UPI app’s QR as PNG or JPEG, up to 2 MB.
                 Crop to the QR with its white border. Scan the saved preview to
-                confirm the recipient; uploading does not verify bank ownership
-                or track payments.
+                confirm the recipient; uploading does not verify bank
+                ownership or track payments.
               </p>
               {uploading && <p role="status">Preparing QR preview…</p>}
               {profile.paymentQr && (
@@ -288,7 +307,7 @@ export default function Company() {
                     alt="Payment QR preview"
                     className="max-h-52 max-w-52 rounded border border-[#d8c3a5] bg-white p-2"
                   />
-                  {owner && (
+                  {canEditCompany && (
                     <Btn
                       type="button"
                       disabled={busy || uploading}
@@ -306,7 +325,7 @@ export default function Company() {
               )}
               <Field label="Payment instructions / terms">
                 <Textarea
-                  disabled={!owner || busy || uploading}
+                  disabled={!canEditCompany || busy || uploading}
                   maxLength={1500}
                   rows={3}
                   value={profile.paymentInstructions}
@@ -320,7 +339,7 @@ export default function Company() {
                 />
               </Field>
             </section>
-            {owner && (
+            {canEditCompany && (
               <Btn type="submit" variant="primary" disabled={busy || uploading}>
                 Save company details
               </Btn>
@@ -328,61 +347,67 @@ export default function Company() {
           </form>
         </Card>
       )}
-      <div className="my-6 flex items-center justify-between gap-3">
-        <h2 className="font-serif-luxury text-2xl">Document templates</h2>
-        {owner && (
-          <Btn
-            onClick={() => {
-              setFormError("");
-              setEdit({
-                name: "",
-                kind: "confidentiality",
-                subject: "",
-                body: "",
-                status: "draft",
-                revision: 0,
-              });
-            }}
-          >
-            New template
-          </Btn>
-        )}
-      </div>
-      <p className="mb-4 text-sm">
-        Agreement templates remain drafts until the Owner reviews their terms
-        and publishes them. Publishing makes a template available to the team;
-        it does not sign or send anything.
-      </p>
-      <div className="space-y-3">
-        {templates.map((t) => (
-          <Card key={t.id}>
-            <div className="flex flex-wrap justify-between gap-3">
-              <h3 className="font-serif-luxury text-xl">{t.name}</h3>
-              <Badge>
-                {t.status} · v{t.revision}
-              </Badge>
-            </div>
-            <p className="my-2 text-sm">{t.kind}</p>
-            <Btn
-              onClick={() => {
-                setFormError("");
-                setEdit({
-                  id: t.id,
-                  revision: t.revision,
-                  name: t.name,
-                  kind: t.kind,
-                  subject: t.subject,
-                  body: t.body,
-                  status: t.status,
-                });
-              }}
-            >
-              {owner ? "Review / edit" : "View template"}
-            </Btn>
-          </Card>
-        ))}
-      </div>
-      {edit && (
+      {canReadTemplates ? (
+        <>
+          <div className="my-6 flex items-center justify-between gap-3">
+            <h2 className="font-serif-luxury text-2xl">Document templates</h2>
+            {canCreateTemplate && (
+              <Btn
+                onClick={() => {
+                  setFormError("");
+                  setEdit({
+                    name: "",
+                    kind: "confidentiality",
+                    subject: "",
+                    body: "",
+                    status: "draft",
+                    revision: 0,
+                  });
+                }}
+              >
+                New template
+              </Btn>
+            )}
+          </div>
+          <p className="mb-4 text-sm">
+            Agreement templates remain drafts until an authorized publisher
+            reviews their terms and publishes them. Publishing makes a template
+            available to the team; it does not sign or send anything.
+          </p>
+          <div className="space-y-3">
+            {templates.map((t) => (
+              <Card key={t.id}>
+                <div className="flex flex-wrap justify-between gap-3">
+                  <h3 className="font-serif-luxury text-xl">{t.name}</h3>
+                  <Badge>
+                    {t.status} · v{t.revision}
+                  </Badge>
+                </div>
+                <p className="my-2 text-sm">{t.kind}</p>
+                <Btn
+                  onClick={() => {
+                    setFormError("");
+                    setEdit({
+                      id: t.id,
+                      revision: t.revision,
+                      name: t.name,
+                      kind: t.kind,
+                      subject: t.subject,
+                      body: t.body,
+                      status: t.status,
+                    });
+                  }}
+                >
+                  {canUpdateTemplate && (t.status !== "published" || canPublish)
+                    ? "Review / edit"
+                    : "View template"}
+                </Btn>
+              </Card>
+            ))}
+          </div>
+        </>
+      ) : null}
+      {edit && canReadTemplates && (
         <Modal
           title="Document template"
           wide
@@ -394,7 +419,7 @@ export default function Company() {
             <Field label="Template name">
               <Input
                 required
-                disabled={!owner || busy || uploading}
+                disabled={!canEditTemplate || busy || uploading}
                 value={edit.name}
                 maxLength={160}
                 onChange={(e) => setEdit({ ...edit, name: e.target.value })}
@@ -403,7 +428,7 @@ export default function Company() {
             <div className="grid grid-cols-2 gap-3">
               <Field label="Type">
                 <Select
-                  disabled={!owner || busy || uploading}
+                  disabled={!canEditTemplate || busy || uploading}
                   value={edit.kind}
                   options={labels(["onboarding", "update", "confidentiality"])}
                   onChange={(e) => setEdit({ ...edit, kind: e.target.value })}
@@ -411,10 +436,12 @@ export default function Company() {
               </Field>
               <Field label="Availability">
                 <Select
-                  disabled={!owner || busy || uploading}
+                  disabled={
+                    !canEditTemplate || !canPublish || busy || uploading
+                  }
                   value={edit.status}
                   options={[
-                    { value: "draft", label: "Draft — Owner review" },
+                    { value: "draft", label: "Draft — awaiting review" },
                     {
                       value: "published",
                       label: "Published — available to team",
@@ -426,7 +453,7 @@ export default function Company() {
             </div>
             <Field label="Subject">
               <Input
-                disabled={!owner || busy || uploading}
+                disabled={!canEditTemplate || busy || uploading}
                 maxLength={300}
                 value={edit.subject}
                 onChange={(e) => setEdit({ ...edit, subject: e.target.value })}
@@ -435,7 +462,7 @@ export default function Company() {
             <Field label="Template text">
               <Textarea
                 required
-                disabled={!owner || busy || uploading}
+                disabled={!canEditTemplate || busy || uploading}
                 rows={16}
                 maxLength={40000}
                 value={edit.body}
@@ -451,7 +478,7 @@ export default function Company() {
               </p>
             </details>
             <ErrorBox error={formError} />
-            {owner && (
+            {canEditTemplate && (
               <Btn type="submit" disabled={busy} variant="primary">
                 {edit.status === "published"
                   ? "Save & publish template"

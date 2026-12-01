@@ -1,4 +1,6 @@
 "use client";
+import { useAdmin } from "../AdminShell";
+import { canAccess } from "@/lib/admin/permissions";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { sessionFetch } from "@/lib/admin/session-client";
@@ -28,6 +30,20 @@ import {
 import { ErrorBox, Pager, Filters, useList } from "./shared";
 import InvoiceEditor, { newInvoice } from "./InvoiceEditor";
 export default function Drafts({ projectId }: { projectId?: string }) {
+  const { account } = useAdmin();
+  return canAccess(account, "documents", "read") &&
+    canAccess(account, "commercial", "read") ? (
+    <DraftsContent projectId={projectId} />
+  ) : (
+    <p>You do not have access to client documents.</p>
+  );
+}
+function DraftsContent({ projectId }: { projectId?: string }) {
+  const { account } = useAdmin();
+  const permitted = (action: string) => canAccess(account, "documents", action);
+  const canGenerate =
+      permitted("generate") && canAccess(account, "projects", "read"),
+    canTemplates = canAccess(account, "documentTemplates", "read");
   const [q, setQ] = useState(""),
     [page, setPage] = useState(1),
     [open, setOpen] = useState(false),
@@ -55,12 +71,15 @@ export default function Drafts({ projectId }: { projectId?: string }) {
     `/drafts?q=${encodeURIComponent(q)}&page=${page}${projectId ? `&projectId=${projectId}` : ""}`,
   );
   async function openGenerator(d?: Draft) {
+    if (!canGenerate || (!d && !permitted("create"))) return;
     setError("");
     setBusy(true);
     try {
       const [p, t] = await Promise.all([
         all<Project>("/projects"),
-        api<{ items: Template[] }>("/templates"),
+        canTemplates
+          ? api<{ items: Template[] }>("/templates")
+          : Promise.resolve({ items: [] as Template[] }),
       ]);
       setProjects(p);
       setTemplates(t.items);
@@ -87,6 +106,7 @@ export default function Drafts({ projectId }: { projectId?: string }) {
   }
   async function generate(e: React.FormEvent) {
     e.preventDefault();
+    if (!canGenerate || (!regenerate && !permitted("create"))) return;
     setBusy(true);
     setError("");
     try {
@@ -126,7 +146,7 @@ export default function Drafts({ projectId }: { projectId?: string }) {
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!edit) return;
+    if (!edit || !permitted("update")) return;
     setBusy(true);
     setError("");
     try {
@@ -148,6 +168,7 @@ export default function Drafts({ projectId }: { projectId?: string }) {
     }
   }
   async function exportDraft(d: Draft, format: string) {
+    if (!permitted("export")) return;
     setBusy(true);
     setError("");
     try {
@@ -190,13 +211,15 @@ export default function Drafts({ projectId }: { projectId?: string }) {
         title="Client drafts"
         sub="Generate, edit and export. Nothing is emailed or signed automatically."
         action={
-          <Btn
-            variant="primary"
-            disabled={busy}
-            onClick={() => openGenerator()}
-          >
-            Generate draft
-          </Btn>
+          canGenerate && permitted("create") ? (
+            <Btn
+              variant="primary"
+              disabled={busy}
+              onClick={() => openGenerator()}
+            >
+              Generate draft
+            </Btn>
+          ) : null
         }
       />
       <Filters
@@ -229,12 +252,14 @@ export default function Drafts({ projectId }: { projectId?: string }) {
                   setError("");
                 }}
               >
-                Edit & export
+                {permitted("update") ? "Edit draft" : "View draft"}
               </Btn>
               <Btn onClick={() => history(d)}>Versions</Btn>
-              <Btn disabled={busy} onClick={() => openGenerator(d)}>
-                Regenerate
-              </Btn>
+              {canGenerate ? (
+                <Btn disabled={busy} onClick={() => openGenerator(d)}>
+                  Regenerate
+                </Btn>
+              ) : null}
             </div>
           </Card>
         ))}
@@ -246,7 +271,7 @@ export default function Drafts({ projectId }: { projectId?: string }) {
         </Card>
       )}
       <Pager meta={list.data?.meta} page={page} setPage={setPage} />
-      {open && (
+      {open && canGenerate && (regenerate || permitted("create")) && (
         <Modal
           title={
             regenerate ? "Regenerate as a new version" : "Generate client draft"
@@ -297,7 +322,7 @@ export default function Drafts({ projectId }: { projectId?: string }) {
                 />
               </Field>
             </div>
-            {form.kind !== "invoice" && (
+            {form.kind !== "invoice" && canTemplates && (
               <Field label="Template">
                 <Select
                   required={form.kind === "confidentiality"}
@@ -401,7 +426,7 @@ export default function Drafts({ projectId }: { projectId?: string }) {
       )}
       {edit && !open && (
         <Modal
-          title="Edit client draft"
+          title={permitted("update") ? "Edit client draft" : "Client draft"}
           wide
           onClose={() => {
             if (!busy) setEdit(undefined);
@@ -412,39 +437,46 @@ export default function Drafts({ projectId }: { projectId?: string }) {
               Saved v{edit.revision} · {edit.snapshot.client.name}. Exports use
               the last saved version.
             </p>
-            <Field label="Title">
-              <Input
-                required
-                maxLength={200}
-                value={edit.title}
-                onChange={(e) => setEdit({ ...edit, title: e.target.value })}
-              />
-            </Field>
-            <Field label="Subject">
-              <Input
-                maxLength={300}
-                value={edit.subject}
-                onChange={(e) => setEdit({ ...edit, subject: e.target.value })}
-              />
-            </Field>
-            <Field label="Draft text">
-              <Textarea
-                required
-                rows={12}
-                maxLength={50000}
-                value={edit.body}
-                onChange={(e) => setEdit({ ...edit, body: e.target.value })}
-              />
-            </Field>
-            {edit.snapshot.invoice && (
-              <InvoiceEditor
-                key={`${edit.id}-${edit.revision}`}
-                value={edit.snapshot.invoice}
-                onChange={(invoice) =>
-                  setEdit({ ...edit, snapshot: { ...edit.snapshot, invoice } })
-                }
-              />
-            )}
+            <fieldset disabled={!permitted("update")} className="space-y-4">
+              <Field label="Title">
+                <Input
+                  required
+                  maxLength={200}
+                  value={edit.title}
+                  onChange={(e) => setEdit({ ...edit, title: e.target.value })}
+                />
+              </Field>
+              <Field label="Subject">
+                <Input
+                  maxLength={300}
+                  value={edit.subject}
+                  onChange={(e) =>
+                    setEdit({ ...edit, subject: e.target.value })
+                  }
+                />
+              </Field>
+              <Field label="Draft text">
+                <Textarea
+                  required
+                  rows={12}
+                  maxLength={50000}
+                  value={edit.body}
+                  onChange={(e) => setEdit({ ...edit, body: e.target.value })}
+                />
+              </Field>
+              {edit.snapshot.invoice && (
+                <InvoiceEditor
+                  key={`${edit.id}-${edit.revision}`}
+                  value={edit.snapshot.invoice}
+                  onChange={(invoice) =>
+                    setEdit({
+                      ...edit,
+                      snapshot: { ...edit.snapshot, invoice },
+                    })
+                  }
+                />
+              )}
+            </fieldset>
             <ErrorBox error={error} />
             {edit.missing.length > 0 && (
               <p className="text-sm text-red-800">
@@ -453,32 +485,39 @@ export default function Drafts({ projectId }: { projectId?: string }) {
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              <Btn type="submit" variant="primary" disabled={busy}>
-                Save new version
-              </Btn>
-              <Btn
-                type="button"
-                disabled={busy || !!edit.missing.length}
-                onClick={() => exportDraft(edit, "html")}
-              >
-                Preview / Save PDF
-              </Btn>
-              <Btn
-                type="button"
-                disabled={busy || !!edit.missing.length}
-                onClick={() => exportDraft(edit, "docx")}
-              >
-                Download Word
-              </Btn>
-              {["onboarding", "update"].includes(edit.kind) && (
+              {permitted("update") ? (
+                <Btn type="submit" variant="primary" disabled={busy}>
+                  Save new version
+                </Btn>
+              ) : null}
+              {permitted("export") ? (
                 <Btn
                   type="button"
                   disabled={busy || !!edit.missing.length}
-                  onClick={() => exportDraft(edit, "txt")}
+                  onClick={() => exportDraft(edit, "html")}
                 >
-                  Download email text
+                  Preview / Save PDF
                 </Btn>
-              )}
+              ) : null}
+              {permitted("export") ? (
+                <Btn
+                  type="button"
+                  disabled={busy || !!edit.missing.length}
+                  onClick={() => exportDraft(edit, "docx")}
+                >
+                  Download Word
+                </Btn>
+              ) : null}
+              {permitted("export") &&
+                ["onboarding", "update"].includes(edit.kind) && (
+                  <Btn
+                    type="button"
+                    disabled={busy || !!edit.missing.length}
+                    onClick={() => exportDraft(edit, "txt")}
+                  >
+                    Download email text
+                  </Btn>
+                )}
             </div>
           </form>
         </Modal>
@@ -515,7 +554,7 @@ export default function Drafts({ projectId }: { projectId?: string }) {
           </div>
         </Modal>
       )}
-      {preview && (
+      {preview && permitted("export") && (
         <Modal title="Print preview" wide onClose={() => setPreview("")}>
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <Btn onClick={() => frame.current?.contentWindow?.print()}>

@@ -1,4 +1,6 @@
 "use client";
+import { useAdmin } from "../AdminShell";
+import { canAccess } from "@/lib/admin/permissions";
 import Link from "next/link";
 import { onboardingEnabled } from "./api";
 import { useState } from "react";
@@ -26,6 +28,19 @@ const blank = {
   status: "active",
 };
 export default function Clients() {
+  const { account } = useAdmin();
+  return canAccess(account, "clients", "read") ? (
+    <ClientsContent />
+  ) : (
+    <p>You do not have access to clients.</p>
+  );
+}
+function ClientsContent() {
+  const { account } = useAdmin();
+  const permitted = (action: string) => canAccess(account, "clients", action);
+  const commercialRead = canAccess(account, "commercial", "read"),
+    commercialEdit =
+      commercialRead && canAccess(account, "commercial", "update");
   const [q, setQ] = useState(""),
     [status, setStatus] = useState(""),
     [page, setPage] = useState(1),
@@ -45,9 +60,9 @@ export default function Clients() {
             contactName: c.contactName,
             email: c.email,
             phone: c.phone,
-            billingAddress: c.billingAddress,
-            gstin: c.gstin,
-            notes: c.notes,
+            billingAddress: c.billingAddress ?? "",
+            gstin: c.gstin ?? "",
+            notes: c.notes ?? "",
             status: c.status,
           }
         : blank,
@@ -56,13 +71,30 @@ export default function Clients() {
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (!permitted(edit ? "update" : "create")) return;
     setBusy(true);
     setError("");
     try {
       await api(
         edit ? `/clients/${edit.id}` : "/clients",
         edit ? "PATCH" : "POST",
-        { ...form, ...(edit ? { revision: edit.revision } : {}) },
+        {
+          name: form.name,
+          contactName: form.contactName,
+          email: form.email,
+          phone: form.phone,
+          ...(commercialEdit
+            ? {
+                billingAddress: form.billingAddress,
+                gstin: form.gstin,
+                notes: form.notes,
+              }
+            : {}),
+          ...(!edit || form.status !== edit.status
+            ? { status: form.status }
+            : {}),
+          ...(edit ? { revision: edit.revision } : {}),
+        },
       );
       setEdit(undefined);
       list.reload();
@@ -78,9 +110,11 @@ export default function Clients() {
         title="Clients"
         sub="Contacts, billing details and the context behind each relationship."
         action={
-          <Btn variant="primary" onClick={() => open(null)}>
-            Add client
-          </Btn>
+          permitted("create") ? (
+            <Btn variant="primary" onClick={() => open(null)}>
+              Add client
+            </Btn>
+          ) : null
         }
       />
       <Filters
@@ -112,7 +146,9 @@ export default function Clients() {
               {c.email || "Email not set"}
             </p>
             <div className="flex items-center gap-4">
-              <Btn onClick={() => open(c)}>Edit details</Btn>
+              {permitted("update") ? (
+                <Btn onClick={() => open(c)}>Edit details</Btn>
+              ) : null}
               {onboardingEnabled && (
                 <Link
                   href={"/admin/clients/" + c.id}
@@ -131,7 +167,7 @@ export default function Clients() {
         </Card>
       )}
       <Pager meta={list.data?.meta} page={page} setPage={setPage} />
-      {edit !== undefined && (
+      {edit !== undefined && permitted(edit ? "update" : "create") && (
         <Modal
           title={edit ? "Edit client" : "New client"}
           onClose={() => {
@@ -148,43 +184,59 @@ export default function Clients() {
                   ["phone", "Phone"],
                   ["gstin", "GSTIN (optional)"],
                 ] as const
-              ).map(([key, label]) => (
-                <Field key={key} label={label}>
-                  <Input
-                    required={key === "name"}
-                    type={key === "email" ? "email" : "text"}
-                    value={form[key]}
-                    maxLength={key === "gstin" ? 15 : 160}
-                    onChange={(e) =>
-                      setForm({ ...form, [key]: e.target.value })
-                    }
-                  />
-                </Field>
-              ))}
+              )
+                .filter(([key]) => key !== "gstin" || commercialRead)
+                .map(([key, label]) => (
+                  <Field key={key} label={label}>
+                    <Input
+                      readOnly={key === "gstin" && !commercialEdit}
+                      required={key === "name"}
+                      type={key === "email" ? "email" : "text"}
+                      value={form[key]}
+                      maxLength={key === "gstin" ? 15 : 160}
+                      onChange={(e) =>
+                        setForm({ ...form, [key]: e.target.value })
+                      }
+                    />
+                  </Field>
+                ))}
               <Field label="Status">
                 <Select
                   value={form.status}
+                  disabled={
+                    edit?.status === "archived"
+                      ? !permitted("restore")
+                      : !permitted("archive")
+                  }
                   options={labels(["active", "archived"])}
                   onChange={(e) => setForm({ ...form, status: e.target.value })}
                 />
               </Field>
             </div>
-            <Field label="Billing address">
-              <Textarea
-                value={form.billingAddress}
-                maxLength={1500}
-                onChange={(e) =>
-                  setForm({ ...form, billingAddress: e.target.value })
-                }
-              />
-            </Field>
-            <Field label="Private client notes">
-              <Textarea
-                value={form.notes}
-                maxLength={5000}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              />
-            </Field>
+            {commercialRead ? (
+              <>
+                <Field label="Billing address">
+                  <Textarea
+                    readOnly={!commercialEdit}
+                    value={form.billingAddress}
+                    maxLength={1500}
+                    onChange={(e) =>
+                      setForm({ ...form, billingAddress: e.target.value })
+                    }
+                  />
+                </Field>
+                <Field label="Private client notes">
+                  <Textarea
+                    readOnly={!commercialEdit}
+                    value={form.notes}
+                    maxLength={5000}
+                    onChange={(e) =>
+                      setForm({ ...form, notes: e.target.value })
+                    }
+                  />
+                </Field>
+              </>
+            ) : null}
             <ErrorBox error={error} />
             <Btn variant="primary" disabled={busy} type="submit">
               {busy ? "Saving…" : "Save client"}
