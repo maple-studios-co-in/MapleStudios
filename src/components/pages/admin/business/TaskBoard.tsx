@@ -36,6 +36,7 @@ const lanes = [
 const priorities = ["low", "normal", "high", "urgent"];
 type Kind = "tasks" | "milestones";
 type Work = {
+  contentItemId?: string;
   id: string;
   revision: number;
   kind: Kind;
@@ -364,6 +365,7 @@ export default function TaskBoard({
                   : "Record the title, assignment and target date."}
               </DialogDescription>
             </DialogHeader>
+            {draft.contentItemId && <p className="text-sm"><a className="font-medium underline" href={`/admin/content?project=${project.id}&item=${draft.contentItemId}`}>Open production item</a> to edit the script, upload final assets, change assignment or submit for review.</p>}
             <form className="space-y-4" onSubmit={save}>
               {field("title", "Title", !(lead && editable))}
               {field("description", "Description", !(lead && editable))}
@@ -371,7 +373,7 @@ export default function TaskBoard({
               {draft.kind === "tasks" && (
                 <>
                   <Choice
-                    disabled={!(lead && editable)}
+                    disabled={!!draft.contentItemId || !(lead && editable)}
                     label="Assignee"
                     value={draft.assigneeId}
                     options={[
@@ -424,7 +426,7 @@ export default function TaskBoard({
               {(draft.id || draft.kind === "milestones") && (
                 <Choice
                   label="Status"
-                  disabled={!writable || (acceptedTask && !lead)}
+                  disabled={!!draft.contentItemId || !writable || (acceptedTask && !lead)}
                   value={draft.status}
                   options={labels(
                     draft.kind === "tasks"

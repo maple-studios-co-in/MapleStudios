@@ -100,3 +100,44 @@ larger edited reels; increasing it alone is not a complete upload solution.
 
 Provider references: [OpenAI structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs),
 [Claude structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs).
+
+## 1 December 2026 automation delivery
+
+The user chose ten topics at 09:00 Asia/Kolkata, with the proposed USD 10 monthly
+API cap retained. Claude is configured first; the UI also offers OpenAI once a
+server key is supplied. Both adapters are restricted to the Marketing project.
+Official publisher and technology-news feeds supply dated evidence (72-hour
+window). The generator may return fewer than ten distinct suitable stories.
+Daily jobs are idempotent by project/day; managers can explicitly retry failures.
+Unknown API charges keep a conservative reservation. Model drafts never approve
+content. A selected platform/format creates a separate content item and maker
+task, so different formats can have independent assignments and approvals.
+
+Aditya Thakur is the requested content manager; Aditya Agrawal retains owner
+access. A pending individual member account can have lead membership in this
+project, but cannot sign in until completing the invitation. Content management
+does not grant organization administration or payroll access. Access onboarding
+can leave contract start unknown; payroll requires that date to be confirmed.
+
+The supplied Google Doc is retained as an unapproved reference topic/draft, not a
+live Drive sync. Future daily batches come from the server worker. Its factual
+claims remain subject to human verification.
+
+### Local media decision
+
+The user explicitly selected the existing server for media and backups and will
+provide Cloudflare R2 later. This supersedes the earlier off-server prerequisite
+for this deployment. Local encrypted backup and isolated media restore must pass
+before setting CONTENT_MEDIA_BACKUP_MODE=local,
+CONTENT_MEDIA_LOCAL_RECOVERY_VERIFIED=true and CONTENT_PRIVATE_UPLOADS_ENABLED=true.
+CONTENT_MEDIA_RECOVERY_VERIFIED remains false: off-server recovery is not claimed.
+Assets remain private, project-authorized GridFS files, limited to 25 MiB each and
+the configured storage quota. Local backup archives and manifests use streaming
+AES-256-GCM and a separate server-owned key. R2 transfer and recovery remain pending.
+
+For assigned production items, submission checks final media against the chosen
+format and requires the script. Task status and assignment follow the content
+item. Review approval is still bound to the immutable submission version. A planned
+publishing time is not a provider job. No social app credentials or connected
+accounts existed at this delivery: automatic account-bound publishing is still
+pending, including provider-specific reels/carousel/story adapters.

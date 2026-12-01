@@ -10,7 +10,7 @@ const blank = {
   name: "",
   email: "",
   title: "",
-  contractStart: "2026-12-01",
+  contractStart: "",
   contractStatus: "draft",
   contractReference: "",
   status: "onboarding",
@@ -154,7 +154,7 @@ export default function Team() {
                     name: "Name",
                     email: "Work email",
                     title: "Job title",
-                    contractStart: "Contract start",
+                    contractStart: "Contract start (when confirmed)",
                     contractReference: "Signed contract link or reference",
                   }[key]
                 }
@@ -168,7 +168,7 @@ export default function Team() {
                         ? "email"
                         : "text"
                   }
-                  required={["name", "email", "contractStart"].includes(key)}
+                  required={["name", "email"].includes(key)}
                   disabled={key === "email" && Boolean(editing)}
                   value={draft[key]}
                   onChange={(e) =>
@@ -221,7 +221,7 @@ export default function Team() {
             {manager ? (
               <>
                 <p className="mt-3 text-sm">
-                  Contract: {e.contractStart} · {e.contractStatus}
+                  Contract: {e.contractStart || "Start not confirmed"} · {e.contractStatus}
                 </p>
                 <Btn
                   className="mt-3"
@@ -229,7 +229,7 @@ export default function Team() {
                     setDraft({
                       ...blank,
                       ...e,
-                      contractStart: e.contractStart || blank.contractStart,
+                      contractStart: e.contractStart || "",
                       contractStatus: e.contractStatus || "draft",
                       contractReference: e.contractReference || "",
                       status: e.status || "onboarding",

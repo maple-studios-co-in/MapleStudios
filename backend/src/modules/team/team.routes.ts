@@ -16,7 +16,7 @@ const employeeInput = z
     name: z.string().trim().min(1).max(120),
     email: z.string().trim().toLowerCase().email(),
     title: z.string().trim().max(160).default(""),
-    contractStart: date,
+    contractStart: z.union([date,z.literal("")]).default(""),
     contractStatus: z.enum(["draft", "signed"]).default("draft"),
     contractReference: z.string().trim().max(500).default(""),
     status: z.enum(["onboarding", "active", "inactive"]).default("onboarding"),
@@ -74,6 +74,8 @@ teamRoutes.get("/employees", async (req, res) => {
 });
 teamRoutes.post("/employees", manager, async (req, res) => {
   const input = employeeInput.parse(req.body);
+  if (input.contractStatus === "signed" && !input.contractStart)
+    throw AppError.badRequest("Confirm the signed contract start date.");
   if (input.contractStatus === "signed" && !input.contractReference)
     throw AppError.badRequest("Add the signed contract reference.");
   res
@@ -84,6 +86,8 @@ teamRoutes.post("/employees", manager, async (req, res) => {
 });
 teamRoutes.patch("/employees/:id", manager, async (req, res) => {
   const input = employeeInput.omit({ email: true }).parse(req.body);
+  if (input.contractStatus === "signed" && !input.contractStart)
+    throw AppError.badRequest("Confirm the signed contract start date.");
   if (input.contractStatus === "signed" && !input.contractReference)
     throw AppError.badRequest("Add the signed contract reference.");
   const item = await Employee.findByIdAndUpdate(
@@ -220,6 +224,7 @@ teamRoutes.post("/payroll", owner, async (req, res) => {
   const input = payInput.parse(req.body);
   const employee = await Employee.findById(input.employeeId);
   if (!employee) throw AppError.notFound("Employee not found.");
+  if (!employee.contractStart) throw AppError.badRequest("Confirm the contract start before preparing payroll.");
   if (input.period < String(employee.contractStart).slice(0, 7))
     throw AppError.badRequest("Payroll period precedes the contract start.");
   res

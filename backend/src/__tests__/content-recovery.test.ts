@@ -1,4 +1,4 @@
-import { it, expect } from "vitest";
+import { it, expect, afterEach } from "vitest";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, access, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,6 +21,7 @@ import {
   uploadsEnabled,
 } from "../modules/content/assets.js";
 import { vi } from "vitest";
+afterEach(() => vi.unstubAllEnvs());
 it("accepts supported signature prefixes and keeps production uploads behind both switches", () => {
   for (const [mime, prefix] of [
     ["image/jpeg", "ffd8ff"],
@@ -273,4 +274,10 @@ it("rejects inconsistent approved unpublished snapshots, actors, events and self
       .collection("content_items")
       .replaceOne({ _id: itemId }, { _id: itemId, ...item });
   }
+});
+
+it('requires an explicit verified local-backup mode for local-only media storage',()=>{
+ vi.stubEnv('NODE_ENV','production');vi.stubEnv('CONTENT_PRIVATE_UPLOADS_ENABLED','true');vi.stubEnv('CONTENT_MEDIA_RECOVERY_VERIFIED','false');
+ vi.stubEnv('CONTENT_MEDIA_LOCAL_RECOVERY_VERIFIED','true');vi.stubEnv('CONTENT_MEDIA_BACKUP_MODE','');expect(uploadsEnabled()).toBe(false);
+ vi.stubEnv('CONTENT_MEDIA_BACKUP_MODE','local');expect(uploadsEnabled()).toBe(true);
 });

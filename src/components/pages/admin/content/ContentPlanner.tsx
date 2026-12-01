@@ -12,6 +12,7 @@ import { useAdmin } from "../AdminShell";
 import { all, api, message, type Person, type Project } from "../business/api";
 import { contentApi, dayKey, getItems, isAccessDenied, summarizeItem, type ItemSummary } from "./api";
 import ItemEditor from "./ItemEditor";
+import IdeaInbox from "./IdeaInbox";
 import { Choice, option, statusOptions, channelOptions, WorkBoard, WorkCalendar, WorkList, type Row } from "./views";
 
 type ProjectData = { items: ItemSummary[]; people: Person[]; project: Project };
@@ -40,7 +41,7 @@ export default function ContentPlanner() {
         if (!active) return;
         setConfig(config);
         setProjects(projects);
-        setProjectId((current) => projects.some(({ id }) => id === current) ? current : projects[0]?.id ?? "");
+        setProjectId((current) => projects.some(({ id }) => id === current) ? current : projects.find(p => p.id === new URLSearchParams(window.location.search).get("project"))?.id ?? projects.find(p=>p.id==="6b0edcdd63642319d8242c9b")?.id ?? projects[0]?.id ?? "");
       })
       .catch((error) => { if (active) clearProjects(error); });
     return () => { active = false; };
@@ -50,7 +51,7 @@ export default function ContentPlanner() {
     <div className="maple-workspace min-w-0 space-y-6 bg-background text-foreground">
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Content planner</h1>
-        <p className="max-w-prose text-sm text-muted-foreground">Plan channel schedules, review versions, and record publication manually.</p>
+        <p className="max-w-prose text-sm text-muted-foreground">Choose daily topics, assign production, and review each version before publication.</p>
       </header>
       {error ? (
         <Card><CardContent className="space-y-3"><p role="alert" className="text-sm text-destructive">{error}</p><Button variant="outline" onClick={() => { setError(""); setReload((current) => current + 1); }}>Retry</Button></CardContent></Card>
@@ -101,7 +102,12 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost }: {
       getItems(projectId).catch(checkAccess),
     ])
       .then(([{ item, people }, items]) => {
-        if (active) setData({ project: item, people, items });
+        if (active) {
+          setData({ project: item, people, items });
+          const target = new URLSearchParams(window.location.search).get("item");
+          const found = items.find(i=>i.id===target);
+          if (found) setActive({item:found,variant:found.variants[0]});
+        }
       })
       .catch((error) => { if (active) setError(message(error)); })
       .finally(() => { if (active) setLoading(false); });
@@ -154,6 +160,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost }: {
 
   return (
     <div className="min-w-0 space-y-5" ref={fallback} tabIndex={-1}>
+      {projectId === "6b0edcdd63642319d8242c9b" && <IdeaInbox project={project} people={people} currentUserId={account.id} canConfigure={["owner","admin"].includes(account.role)} onOpen={async id=>{try{const latest=await getItems(projectId);setData(current=>current&&({...current,items:latest}));const found=latest.find(i=>i.id===id);if(found)setActive({item:found,variant:found.variants[0]});}catch(e){setError(message(e));}}}/>}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="grid w-full min-w-0 gap-3 sm:flex-1 sm:grid-cols-3">
           <Choice label="Channel" value={channel} onChange={setChannel} options={[option("all", "All channels"), ...channelOptions]} />

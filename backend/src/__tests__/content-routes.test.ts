@@ -355,3 +355,27 @@ describe("project-scoped content", () => {
     ).toBe(503);
   });
 });
+
+describe('editorial selection',()=>{
+ it('reserves the provider for Marketing, restricts selection to leads, and deduplicates production',async()=>{
+  const {marketingProject,settings,ideas,jobs}=await import('../modules/content/automation.js');
+  for(const c of [settings(),ideas(),jobs()])await c.deleteMany({});
+  await Project.create({_id:marketingProject,title:'Maple Studios Marketing',kind:'internal',status:'planned',memberships:[{userId:member,role:'contributor'}]});
+  const url=root+marketingProject;
+  await settings().insertOne({_id:marketingProject,enabled:false,provider:'anthropic',time:'09:00',count:10,monthlyUsd:10,managerId:owner,brief:'Calm explainers about AI and technology',revision:0});
+  await ideas().insertOne({_id:'topic-1',projectId:marketingProject,title:'Evidence-led idea',angle:'Useful context',sources:[],createdAt:new Date().toISOString(),managerId:owner,state:'new',provenance:{provider:'test',model:'test',runId:'test'}});
+  expect((await request(app).post(url+'/ideas/topic-1/select').set('Authorization',token(member)).send({channel:'instagram',format:'reel',assigneeId:member})).status).toBe(403);
+  expect((await request(app).post(url+'/ideas/topic-1/select').set('Authorization',token(owner)).send({channel:'instagram',format:'reel',assigneeId:foreign})).status).toBe(400);
+  const body={channel:'instagram',format:'reel',assigneeId:member};
+  const selected=await request(app).post(url+'/ideas/topic-1/select').set('Authorization',token(owner)).send(body);
+  expect(selected.status,JSON.stringify(selected.body)).toBe(200);
+  const again=await request(app).post(url+'/ideas/topic-1/select').set('Authorization',token(owner)).send(body);
+  expect(again.body.job.itemId).toBe(selected.body.job.itemId);
+  expect(await jobs().countDocuments({})).toBe(1);
+  await jobs().updateOne({_id:selected.body.job._id},{$set:{state:'failed',error:'Temporary provider error'}});
+  const retried=await request(app).post(url+'/automation/jobs/'+encodeURIComponent(selected.body.job._id)+'/retry').set('Authorization',token(owner)).send({assigneeId:member});
+  expect(retried.status,JSON.stringify(retried.body)).toBe(200);
+  expect((await jobs().findOne({_id:selected.body.job._id}))?.state).toBe('queued');
+  expect((await request(app).get(other+'/automation').set('Authorization',token(owner))).status).toBe(403);
+ });
+});

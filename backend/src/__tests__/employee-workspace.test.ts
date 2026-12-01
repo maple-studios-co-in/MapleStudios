@@ -97,3 +97,13 @@ it('includes only assigned tasks and deliverables in current project memberships
  const response=await get();expect(response.body.tasks.map((x:{id:string})=>x.id)).toEqual([task.id]);expect(response.body.deliverables.map((x:{id:string})=>x.id)).toEqual([deliverable.id]);
  await Project.updateOne({_id:p.id},{$set:{memberships:[]}});const revoked=await get();expect(revoked.body.tasks).toEqual([]);expect(revoked.body.deliverables).toEqual([]);
 });
+it('can invite a content manager without inventing contract dates',async()=>{
+ const e=await Employee.create({name:'Content Manager',email:'content-manager@example.com',title:'Content Manager',status:'onboarding'});
+ expect(e.contractStart).toBe('');
+ const r=await auth('/employee-invitations').send({employeeId:e.id});expect(r.status).toBe(201);
+});
+it('can deactivate an access-only employee without inventing a contract date',async()=>{
+ const e=await Employee.create({name:'Access only',email:'access@example.com',status:'onboarding'});
+ const changed=await request(app).patch('/api/v1/team/employees/'+e.id).auth(owner,{type:'bearer'}).send({name:e.name,title:'Content Manager',contractStart:'',contractStatus:'draft',contractReference:'',status:'inactive'});
+ expect(changed.status,JSON.stringify(changed.body)).toBe(200);expect((await Employee.findById(e.id))?.contractStart).toBe('');
+});

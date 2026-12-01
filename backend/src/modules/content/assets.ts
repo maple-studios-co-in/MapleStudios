@@ -11,7 +11,8 @@ export const maxBytes = 25 * 1024 * 1024;
 export const uploadsEnabled = () =>
   process.env.NODE_ENV !== "production" ||
   (process.env.CONTENT_PRIVATE_UPLOADS_ENABLED === "true" &&
-    process.env.CONTENT_MEDIA_RECOVERY_VERIFIED === "true");
+    (process.env.CONTENT_MEDIA_RECOVERY_VERIFIED === "true" ||
+      (process.env.CONTENT_MEDIA_BACKUP_MODE === "local" && process.env.CONTENT_MEDIA_LOCAL_RECOVERY_VERIFIED === "true")));
 const extensions: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",

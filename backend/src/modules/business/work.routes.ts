@@ -60,6 +60,8 @@ const workSchema = new Schema(
     blockedReason: { type: String, default: "" },
     reference: { type: String, default: "" },
     revision: { type: Number, default: 0 },
+    contentItemId: String,
+    contentRevision: Number,
     history: {
       type: [
         new Schema(
@@ -124,7 +126,7 @@ for (const kind of ["tasks", "milestones"] as const) {
     const [items, total, done] = await Promise.all([
       Work.find(filter)
         .select(
-          "title status dueDate assigneeId milestoneId priority blockedReason revision kind",
+          "title status dueDate assigneeId milestoneId priority blockedReason revision kind contentItemId",
         )
         .sort({ _id: 1 })
         .skip((page - 1) * limit)
@@ -260,6 +262,8 @@ for (const kind of ["tasks", "milestones"] as const) {
     if (row.revision !== rev)
       throw AppError.conflict("Work changed. Refresh before saving.");
     if (kind === "tasks") {
+      if (row.contentItemId && ("assigneeId" in fields || "status" in fields))
+        throw AppError.conflict("Change assignment and production status through the linked content item.");
       if ("assigneeId" in fields || "milestoneId" in fields)
         await checkAssignment(
           p,

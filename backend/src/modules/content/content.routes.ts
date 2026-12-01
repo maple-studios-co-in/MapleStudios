@@ -36,6 +36,9 @@ import {
 } from "./workflow.js";
 import { upload, download, uploadsEnabled } from "./assets.js";
 
+import { automationRoutes } from "./automation.routes.js";
+import { syncProductionTask } from "./production.js";
+
 export const contentRoutes = Router();
 contentRoutes.use(authenticate, noLegacy);
 contentRoutes.use((_req, _res, next) => {
@@ -44,6 +47,7 @@ contentRoutes.use((_req, _res, next) => {
     String(process.env.NODE_ENV !== "production");
   next(enabled === "true" ? undefined : AppError.notFound());
 });
+contentRoutes.use(automationRoutes);
 const base = "/projects/:projectId/items",
   path = base + "/:id",
   variant = path + "/variants/:channel";
@@ -122,6 +126,7 @@ async function change(
     );
     if (!updated.modifiedCount)
       throw AppError.conflict("Reload the latest item.");
+    await syncProductionTask(item);
     return { item: wire(item) };
   });
 }

@@ -70,3 +70,11 @@ describe("editorial review", () => {
     expect(item.variants.every((v) => v.approvedBy === null)).toBe(true);
   });
 });
+
+it('requires final media matching the format for assigned production work',()=>{
+ const item=createItem('a'.repeat(24),{title:'Reel',format:'reel',channels:['instagram']},'owner') as ReturnType<typeof createItem> & {productionTaskId:string};item.productionTaskId='b'.repeat(24);
+ const v=item.variants[0]!;v.script='Narration';
+ expect(()=>review(item,v,'submit','maker',false,{})).toThrow();
+ v.assets=[{id:'c'.repeat(24),mime:'video/mp4',size:123,sha256:'hash'}];
+ review(item,v,'submit','maker',false,{});expect(v.status).toBe('in_review');
+});

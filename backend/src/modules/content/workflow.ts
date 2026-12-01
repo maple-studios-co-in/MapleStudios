@@ -157,7 +157,7 @@ export function createItem(
     history: [{ action: "create", actor, at: now() }] as Event[],
   };
 }
-export type Item = ReturnType<typeof createItem>;
+export type Item = ReturnType<typeof createItem> & { productionTaskId?: string; ideaId?: string };
 function invalidate(v: Variant) {
   if (
     ["approved", "in_review", "published", "changes_requested"].includes(
@@ -205,6 +205,13 @@ export function review(
       "This action is unavailable for the current variant status.",
     );
   if (action === "submit") {
+    if (item.productionTaskId) {
+      const images=v.assets.filter(a=>["image/jpeg","image/png","image/webp"].includes(a.mime)).length;
+      const videos=v.assets.filter(a=>a.mime==="video/mp4").length;
+      const valid=item.format==="text" ? v.assets.length===0 : item.format==="reel" ? videos===1&&images<=1&&v.assets.length===videos+images : item.format==="carousel" ? images>=2&&images===v.assets.length : item.format==="story" ? images+videos>0&&images+videos===v.assets.length : item.format==="image" ? images===1&&v.assets.length===1 : false;
+      if(!valid)throw AppError.badRequest("Attach the final media for this format before submitting: reel video, carousel images, story frames or one image post.");
+      if(!v.script.trim())throw AppError.badRequest("Save the production script before submitting.");
+    }
     if (["published", "in_review", "approved"].includes(v.status))
       throw conflict();
     const { title, brief, campaign, audience, format, briefRevision } = item;

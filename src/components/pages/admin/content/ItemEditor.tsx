@@ -416,7 +416,7 @@ function VariantPanel({
           <Textarea id={`${field}-channel-caption`} className="min-h-28" name="caption" maxLength={6000} readOnly={!canEdit} defaultValue={variant?.caption} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field id={`${field}-channel-intended`} label="Scheduled time (IST)">
+          <Field id={`${field}-channel-intended`} label="Planned publishing time (IST)">
             <Input id={`${field}-channel-intended`} name="intendedAt" type="datetime-local" readOnly={!canEdit} defaultValue={localInput(variant?.intendedAt)} />
           </Field>
           <Choice label="Working status" value={state} disabled={!canEdit} options={[
@@ -427,6 +427,7 @@ function VariantPanel({
         <Field id={`${field}-channel-source`} label="Source reference (HTTPS)">
           <Input id={`${field}-channel-source`} name="sourceUrl" type="url" maxLength={2048} readOnly={!canEdit} defaultValue={variant?.sourceUrl} />
         </Field>
+        <p className="text-xs text-muted-foreground">A planned time does not queue a social post. Automatic publishing requires a connected destination account.</p>
         <ExternalLink href={variant?.sourceUrl ?? ""}>Open saved source reference</ExternalLink>
         <div className="space-y-2">
           <h4 className="text-sm font-medium">Review assets</h4>

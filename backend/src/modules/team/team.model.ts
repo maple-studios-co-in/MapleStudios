@@ -20,7 +20,8 @@ const EmployeeSchema = new Schema(
     name: { type: String, required: true },
     email: { type: String, required: true, unique: true, lowercase: true },
     title: { type: String, default: "" },
-    contractStart: { type: String, required: true },
+    // Access onboarding may precede confirmed employment terms.
+    contractStart: { type: String, default: "" },
     contractStatus: {
       type: String,
       enum: ["draft", "signed"],
