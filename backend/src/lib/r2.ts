@@ -41,10 +41,12 @@ export class R2Store {
  }
  async put(key:string,body:Readable|Buffer,size:number,sha256:string,contentType='application/octet-stream',replace=false):Promise<StoredObject>{
   if(!Number.isSafeInteger(size)||size<0||! /^[a-f0-9]{64}$/.test(sha256))throw Error('Invalid object metadata');
+  try {
   await this.client.send(new PutObjectCommand({Bucket:this.config.bucket,Key:this.key(key),Body:body,ContentLength:size,ContentType:contentType,ChecksumSHA256:Buffer.from(sha256,'hex').toString('base64'),Metadata:{sha256},...(replace?{}:{IfNoneMatch:'*'})}),{abortSignal:AbortSignal.timeout(120000)});
   const result=await this.head(key);
   if(result.size!==size||result.sha256!==sha256)throw Error('Remote object verification failed');
   return {key,bucket:this.config.bucket,endpoint:this.config.endpoint};
+  } finally { if(body instanceof Readable)body.destroy(); }
  }
  async head(key:string){
   const result=await this.client.send(new HeadObjectCommand({Bucket:this.config.bucket,Key:this.key(key)}),{abortSignal:AbortSignal.timeout(30000)});

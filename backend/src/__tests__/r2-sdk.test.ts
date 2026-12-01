@@ -23,3 +23,10 @@ it('uses private S3 requests with immutable writes and verified streamed reads',
   const chunks=[];for await(const part of await store.get('assets/a/b/c',bytes.length,sha))chunks.push(part);expect(Buffer.concat(chunks)).toEqual(bytes);
  }finally{store.close();server.close();await once(server,'close');}
 });
+it('closes the local source when remote storage rejects an upload',async()=>{
+ const {Readable}=await import('node:stream');const {vi}=await import('vitest');
+ const client=new S3Client({region:'auto'}),source=Readable.from([Buffer.from('test')]);
+ vi.spyOn(client,'send').mockRejectedValueOnce(Error('Remote unavailable'));
+ const store=new R2Store({endpoint:'https://account.r2.cloudflarestorage.com',bucket:'test-bucket',prefix:'maple-studios',accessKeyId:'unused',secretAccessKey:'unused'},client);
+ try{await expect(store.put('assets/a/b/c',source,4,createHash('sha256').update('test').digest('hex'))).rejects.toThrow('Remote unavailable');expect(source.destroyed).toBe(true);}finally{store.close();}
+});
