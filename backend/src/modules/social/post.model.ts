@@ -1,7 +1,7 @@
 import mongoose, { Schema, model, type HydratedDocument, type Model } from "mongoose";
 import { PLATFORMS, type Platform } from "../../lib/social/types.js";
 
-export const POST_STATUSES = ["draft", "scheduled", "publishing", "published", "partial", "failed"] as const;
+export const POST_STATUSES = ["draft", "paused", "scheduled", "publishing", "published", "partial", "failed"] as const;
 export type PostStatus = (typeof POST_STATUSES)[number];
 
 export const RESULT_STATUSES = ["pending", "published", "failed"] as const;
@@ -18,6 +18,9 @@ export interface PostResult {
 }
 
 export interface ISocialPost {
+  pauseReason?: string;
+  pausedAt?: Date;
+  previousStatus?: string;
   text: string;
   /** absolute https URLs; Instagram requires at least one */
   mediaUrls: string[];
@@ -35,6 +38,8 @@ const iso = (d?: Date | null) => (d ? new Date(d).toISOString() : null);
 export function socialPostWire(p: ISocialPost & { _id: unknown }) {
   return {
     id: String(p._id),
+    pauseReason: p.pauseReason ?? null,
+    previousStatus: p.previousStatus ?? null,
     text: p.text,
     mediaUrls: p.mediaUrls ?? [],
     platforms: p.platforms ?? [],
@@ -68,6 +73,9 @@ const ResultSchema = new Schema<PostResult>(
 
 const SocialPostSchema = new Schema<ISocialPost>(
   {
+    pauseReason: String,
+    pausedAt: Date,
+    previousStatus: String,
     text: { type: String, required: true, maxlength: 3000 },
     mediaUrls: { type: [String], default: [] },
     platforms: { type: [{ type: String, enum: PLATFORMS }], required: true },

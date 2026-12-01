@@ -1,3 +1,5 @@
+import { assertPermission, can } from "../access/policy.js";
+import { AdminUser } from "../auth/admin.model.js";
 import crypto from "node:crypto";
 import { DateTime } from "luxon";
 import type { Types } from "mongoose";
@@ -58,7 +60,6 @@ const STUCK_SENDING_MS = 10 * 60_000;
 const WEBHOOK_TOLERANCE_S = 5 * 60;
 
 const EDITABLE_STATUSES: readonly CampaignStatus[] = ["draft", "scheduled"];
-const DELETABLE_STATUSES: readonly CampaignStatus[] = ["draft", "cancelled", "completed"];
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -140,7 +141,7 @@ export async function updateCampaign(id: string, patch: PatchCampaignInput) {
 
 export async function deleteCampaign(id: string): Promise<void> {
   const campaign = await getCampaign(id);
-  if (!DELETABLE_STATUSES.includes(campaign.status)) {
+  if (campaign.status !== "draft" || await CampaignMessage.exists({campaignId: campaign._id})) {
     throw AppError.conflict("Cancel the campaign before deleting it.");
   }
   await CampaignMessage.deleteMany({ campaignId: campaign._id }).exec();
@@ -163,6 +164,7 @@ async function enrol(campaign: CampaignDoc, now: Date): Promise<number> {
   if (fresh.length === 0) return 0;
 
   const scheduledFor = campaign.schedule.startAt > now ? campaign.schedule.startAt : now;
+  await authorizeCampaignActor(campaign.actorId);
   await CampaignMessage.insertMany(
     fresh.map((l) => newMessage({ campaignId: campaign._id, leadId: l._id, step: 0, scheduledFor }))
   );
@@ -178,17 +180,21 @@ async function enrol(campaign: CampaignDoc, now: Date): Promise<number> {
   return fresh.length;
 }
 
-export async function startCampaign(id: string, now = new Date()) {
+export async function startCampaign(id: string, now = new Date(), actorId?: string) {
   const campaign = await getCampaign(id);
   if (!EDITABLE_STATUSES.includes(campaign.status)) {
     throw AppError.conflict(`A ${campaign.status} campaign cannot be started.`);
   }
+  await authorizeCampaignActor(actorId);
+  campaign.actorId = actorId;
+  campaign.policyRevision = (await AdminUser.findById(actorId))?.accessVersion;
   const joined = await enrol(campaign, now);
   if (joined === 0 && !(await CampaignMessage.exists({ campaignId: campaign._id }).exec())) {
     throw AppError.badRequest(
       "Nobody in this audience can be emailed - check for missing addresses, unsubscribes and the suppression list."
     );
   }
+  await authorizeCampaignActor(campaign.actorId);
   campaign.status = "running";
   campaign.startedAt ??= now;
   await campaign.save();
@@ -208,10 +214,18 @@ async function transition(id: string, from: readonly CampaignStatus[], to: Campa
   throw AppError.conflict(`A ${current.status} campaign cannot be ${verb}.`);
 }
 
-export const pauseCampaign = (id: string) => transition(id, ["running"], "paused", "paused");
-export const resumeCampaign = (id: string) => transition(id, ["paused"], "running", "resumed");
+export const pauseCampaign = (id: string, _now?: Date, _actorId?: string) => transition(id, ["running"], "paused", "paused");
+export async function resumeCampaign(id: string, _now?: Date, actorId?: string) {
+  await authorizeCampaignActor(actorId);
+  const campaign = await getCampaign(id);
+  if (campaign.status !== "paused") throw AppError.conflict("Only paused campaigns can resume.");
+  campaign.actorId = actorId;
+  campaign.policyRevision = (await AdminUser.findById(actorId))?.accessVersion;
+  await campaign.save();
+  return transition(id, ["paused"], "running", "resumed");
+}
 
-export async function cancelCampaign(id: string) {
+export async function cancelCampaign(id: string, _now?: Date, _actorId?: string) {
   const campaign = await getCampaign(id);
   if (TERMINAL_CAMPAIGN_STATUSES.includes(campaign.status)) {
     throw AppError.conflict(`A ${campaign.status} campaign cannot be cancelled.`);
@@ -414,8 +428,11 @@ async function processMessage(
     ...leadContext(lead),
   });
   const attempts = message.attempts + 1;
+  let accepted = false;
 
   try {
+    await authorizeCampaignActor(campaign.actorId);
+    if (!await Campaign.exists({_id:campaign._id,status:"running",actorId:campaign.actorId})) throw AppError.forbidden("Campaign authorization changed.");
     const { id } = await provider.send({
       to: lead.email,
       from: { name: campaign.from.name, email: campaign.from.email },
@@ -428,6 +445,7 @@ async function processMessage(
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
     });
+    accepted = true;
     await setMessage(message._id, {
       $set: { status: "sent", sentAt: now, providerMessageId: id, attempts },
       $unset: { error: 1 },
@@ -438,20 +456,18 @@ async function processMessage(
       `Sent "${rendered.subject}" (${campaign.name}, step ${message.step + 1})`.slice(0, 400),
       String(campaign._id)
     );
-    await scheduleNextStep(campaign, message, now);
+    if (await canCampaignRun(campaign.actorId)) await scheduleNextStep(campaign, message, now);
     return "sent";
   } catch (err) {
-    const error = (err instanceof Error ? err.message : String(err)).slice(0, 1000);
-    const retry = attempts < MAX_SEND_ATTEMPTS;
-    await setMessage(message._id, {
-      $set: {
-        status: retry ? "queued" : "failed",
-        error,
-        attempts,
-        ...(retry ? { scheduledFor: new Date(now.getTime() + RETRY_DELAY_MS) } : {}),
-      },
-    });
-    logger.warn({ err, messageId: String(message._id), attempts, retry }, "campaigns: provider refused message");
+    // A timeout may arrive after provider acceptance. Never guess that a retry
+    // is safe; retain the evidence for manual provider reconciliation.
+    if (accepted) {
+      logger.error({err,messageId:String(message._id)}, 'campaigns: accepted send bookkeeping interrupted; not retried');
+      return 'sent';
+    }
+    const error = ('Delivery outcome uncertain; reconcile with provider before retry. ' + (err instanceof Error ? err.message : String(err))).slice(0,1000);
+    await setMessage(message._id, {$set:{status:'failed',error,attempts}});
+    logger.warn({err,messageId:String(message._id),attempts}, 'campaigns: send stopped; automatic retry disabled');
     return "provider_error";
   }
 }
@@ -499,6 +515,10 @@ async function tickCampaign(campaign: CampaignDoc, now: Date): Promise<void> {
 export async function runCampaignTick(now: Date = new Date()): Promise<void> {
   const running = await Campaign.find({ status: "running" }).sort({ startedAt: 1 }).exec();
   for (const campaign of running) {
+    if (!await canCampaignRun(campaign.actorId)) {
+      await Campaign.updateOne({_id:campaign._id,status:"running"},{$set:{status:"paused"}});
+      continue;
+    }
     try {
       await tickCampaign(campaign, now);
     } catch (err) {
@@ -668,3 +688,19 @@ export async function removeSuppression(id: string): Promise<void> {
 
 // The scheduler never runs under test; tests call runCampaignTick(now) directly.
 registerTick("campaigns", runCampaignTick);
+
+async function authorizeCampaignActor(actorId?: string) {
+  const req = {admin: actorId ? {id:actorId,email:'',role:'member' as const} : undefined};
+  for (const [resource,action] of [['campaigns','send'],['campaigns','schedule'],['leads','read'],['templates','read']]) await assertPermission(req,resource!,action!);
+}
+async function canCampaignRun(actorId?: string) {
+  const req = {admin: actorId ? {id:actorId,email:'',role:'member' as const} : undefined};
+  for (const [resource,action] of [['campaigns','send'],['campaigns','schedule'],['leads','read'],['templates','read']]) if (!await can(req,resource!,action!)) return false;
+  return true;
+}
+
+export async function updateSuppressionNote(id:string,note:string) {
+  const record=await Suppression.findByIdAndUpdate(id,{$set:{note}},{new:true,runValidators:true});
+  if(!record) throw AppError.notFound('That suppression no longer exists.');
+  return record;
+}

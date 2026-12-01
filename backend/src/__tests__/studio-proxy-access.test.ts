@@ -1,0 +1,20 @@
+import {afterAll,beforeAll,beforeEach,expect,it,vi} from 'vitest';
+import type {Server} from 'node:http';
+import {createApp} from '../app.js';
+import {AdminUser} from '../modules/auth/admin.model.js';
+import {AccessRole} from '../modules/access/model.js';
+import {signAccessToken} from '../middleware/auth.js';
+const context=vi.hoisted(()=>({headers:new Headers()}));
+vi.mock('next/headers',()=>({headers:async()=>context.headers}));
+import {GET as inquiries,PATCH as updateInquiry} from '../../../src/app/api/admin/inquiries/route';
+import {GET as summary} from '../../../src/app/api/admin/summary/route';
+import {POST as createSlot} from '../../../src/app/api/admin/slots/route';
+let server:Server;let id:string;
+beforeAll(async()=>{server=createApp().listen(0,'127.0.0.1');await new Promise<void>(r=>server.once('listening',r));process.env.GROWTH_API_ORIGIN=`http://127.0.0.1:${(server.address() as {port:number}).port}`;});
+afterAll(async()=>{await new Promise<void>(r=>server.close(()=>r()));});
+beforeEach(async()=>{const a=await AdminUser.create({name:'Studio',email:'studio@example.test',role:'member',passwordHash:'unused'});id=a.id;context.headers=new Headers({cookie:'maple-session='+signAccessToken({sub:id,email:a.email,role:'member',ver:0})});});
+async function grant(...keys:string[]){const role=await AccessRole.create({name:'Studio role',grants:keys.map(k=>{const [resource,action]=k.split('.');return {resource,action,scope:'all'};})});await AdminUser.updateOne({_id:id},{$set:{accessRoles:[{roleId:role.id,projectIds:null}]}});}
+const req=(path:string,method='GET',body?:unknown,origin='http://localhost')=>new Request('http://localhost/api/admin/'+path,{method,headers:{cookie:context.headers.get('cookie')!,origin,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+it('uses Studio permission instead of the CMS path guard and preserves denial status',async()=>{expect((await inquiries(req('inquiries'))).status).toBe(403);await grant('inquiries.read');expect((await inquiries(req('inquiries'))).status).toBe(200);expect((await updateInquiry(req('inquiries','PATCH',{id:'a00000000000000000000001',status:'replied'}))).status).toBe(403);});
+it('forwards only authorized summary sections',async()=>{await grant('overview.read','inquiries.read');const response=await summary(req('summary'));expect(response.status).toBe(200);const body=await response.json();expect(body.inquiries).toBeDefined();expect(body.calls).toBeUndefined();});
+it('refuses a cross-origin cookie-authenticated mutation before any write',async()=>{await grant('availability.create');expect((await createSlot(req('slots','POST',{date:'2099-01-01',time:'10:00'},'https://attacker.example'))).status).toBe(403);});

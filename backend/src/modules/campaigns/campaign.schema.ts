@@ -120,3 +120,5 @@ export const createSuppressionSchema = z.object({
 });
 
 export const suppressionIdParam = z.object({ id: objectId });
+
+export const patchSuppressionSchema = z.object({ note: z.string().trim().max(400) }).strict();

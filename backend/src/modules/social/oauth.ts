@@ -75,6 +75,7 @@ export class OAuthError extends Error {
 export const STATE_TTL_MS = 10 * 60_000;
 
 interface IOAuthState {
+  actorId?: string;
   nonce: string;
   platform: Platform;
   codeVerifier?: string;
@@ -83,6 +84,7 @@ interface IOAuthState {
 
 const OAuthStateSchema = new Schema<IOAuthState>(
   {
+    actorId: String,
     nonce: { type: String, required: true, unique: true },
     platform: { type: String, required: true },
     codeVerifier: { type: String },
@@ -97,10 +99,11 @@ export const SocialOAuthState: Model<IOAuthState> =
   (mongoose.models.SocialOAuthState as Model<IOAuthState> | undefined) ??
   model<IOAuthState>("SocialOAuthState", OAuthStateSchema);
 
-async function issueState(platform: Platform, codeVerifier?: string): Promise<string> {
+async function issueState(platform: Platform, codeVerifier?: string, actorId?: string): Promise<string> {
   const nonce = randomToken();
   await SocialOAuthState.create({
     nonce,
+    actorId,
     platform,
     ...(codeVerifier ? { codeVerifier } : {}),
     expiresAt: new Date(Date.now() + STATE_TTL_MS),
@@ -109,12 +112,12 @@ async function issueState(platform: Platform, codeVerifier?: string): Promise<st
 }
 
 /** null for anything unknown, tampered, expired, replayed or issued for another platform. */
-export async function consumeState(platform: Platform, state: string): Promise<{ codeVerifier?: string } | null> {
+export async function consumeState(platform: Platform, state: string): Promise<{ codeVerifier?: string; actorId?: string } | null> {
   const nonce = readSignedId(state);
   if (!nonce) return null;
   const row = await SocialOAuthState.findOneAndDelete({ nonce, platform }).exec();
   if (!row || row.expiresAt.getTime() < Date.now()) return null;
-  return { codeVerifier: row.codeVerifier };
+  return { codeVerifier: row.codeVerifier, actorId: row.actorId };
 }
 
 // ---------------------------------------------------------------------------
@@ -128,7 +131,7 @@ function withQuery(base: string, params: Record<string, string>): string {
   return url.toString();
 }
 
-export async function authorizeUrl(platform: Platform): Promise<string> {
+export async function authorizeUrl(platform: Platform, actorId: string): Promise<string> {
   const { clientId } = requireConfig(platform);
   const redirect_uri = redirectUri(platform);
 
@@ -136,7 +139,7 @@ export async function authorizeUrl(platform: Platform): Promise<string> {
     // PKCE S256: X requires it even for confidential clients.
     const verifier = randomToken(32);
     const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
-    const state = await issueState("x", verifier);
+    const state = await issueState("x", verifier, actorId);
     return withQuery(X_API.authorize, {
       response_type: "code",
       client_id: clientId,
@@ -149,7 +152,7 @@ export async function authorizeUrl(platform: Platform): Promise<string> {
   }
 
   if (platform === "instagram") {
-    const state = await issueState("instagram");
+    const state = await issueState("instagram", undefined, actorId);
     return withQuery(META_API.dialog, {
       client_id: clientId,
       redirect_uri,
@@ -159,7 +162,7 @@ export async function authorizeUrl(platform: Platform): Promise<string> {
     });
   }
 
-  const state = await issueState("linkedin");
+  const state = await issueState("linkedin", undefined, actorId);
   return withQuery(LINKEDIN_API.authorize, {
     response_type: "code",
     client_id: clientId,

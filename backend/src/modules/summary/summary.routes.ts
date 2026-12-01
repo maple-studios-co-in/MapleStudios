@@ -1,5 +1,6 @@
+import { requirePermission, can } from "../access/policy.js";
 import { Router } from "express";
-import { requireAdmin } from "../../middleware/auth.js";
+import { authenticate } from "../../middleware/auth.js";
 import { Inquiry } from "../inquiries/inquiry.model.js";
 import { Slot, slotWire } from "../slots/slot.model.js";
 
@@ -27,17 +28,20 @@ interface Facet {
 }
 
 export const summaryRoutes = Router();
-summaryRoutes.use(requireAdmin);
+summaryRoutes.use(authenticate);
 
 /**
  * Dashboard payload. The inquiry half is a single $facet aggregation - one
  * round trip for five counts plus the recent stream, instead of six queries.
  */
-summaryRoutes.get("/summary", async (_req, res) => {
+summaryRoutes.get("/summary", requirePermission("overview", "read"), async (req, res) => {
   const weekAgo = new Date(Date.now() - 7 * 86_400_000);
   const now = new Date();
 
-  const facets = await Inquiry.aggregate<Facet>([
+  const showInquiries = await can(req, "inquiries", "read");
+  const showBookings = await can(req, "bookings", "read");
+  const showAvailability = await can(req, "availability", "read");
+  const facets = showInquiries ? await Inquiry.aggregate<Facet>([
     {
       $facet: {
         byStatus: [{ $group: { _id: "$status", n: { $sum: 1 } } }],
@@ -61,7 +65,7 @@ summaryRoutes.get("/summary", async (_req, res) => {
         ],
       },
     },
-  ]);
+  ]) : [];
 
   const facet: Facet = facets[0] ?? {
     byStatus: [],
@@ -73,15 +77,15 @@ summaryRoutes.get("/summary", async (_req, res) => {
   const statusCount = (s: string) => facet.byStatus.find((b) => b._id === s)?.n ?? 0;
 
   const [bookedRecent, openCount, bookedCount, nextCall] = await Promise.all([
-    Slot.find({ booking: { $ne: null } })
+    showBookings ? Slot.find({ booking: { $ne: null } })
       .sort({ "booking.at": -1 })
       .limit(12)
-      .exec(),
-    Slot.countDocuments({ booking: null, startsAt: { $gt: now } }).exec(),
-    Slot.countDocuments({ booking: { $ne: null } }).exec(),
-    Slot.findOne({ booking: { $ne: null }, startsAt: { $gt: now } })
+      .exec() : Promise.resolve([]),
+    showAvailability ? Slot.countDocuments({ booking: null, startsAt: { $gt: now } }).exec() : Promise.resolve(0),
+    showBookings ? Slot.countDocuments({ booking: { $ne: null } }).exec() : Promise.resolve(0),
+    showBookings ? Slot.findOne({ booking: { $ne: null }, startsAt: { $gt: now } })
       .sort({ startsAt: 1 })
-      .exec(),
+      .exec() : Promise.resolve(null),
   ]);
 
   const bookingActivity: RecentRow[] = bookedRecent.map((s) => ({
@@ -100,19 +104,18 @@ summaryRoutes.get("/summary", async (_req, res) => {
     .map((a) => ({ ...a, at: new Date(a.at).toISOString() }));
 
   res.json({
-    inquiries: {
+    ...(showInquiries ? { inquiries: {
       total: facet.total[0]?.n ?? 0,
       new: statusCount("new"),
       read: statusCount("read"),
       replied: statusCount("replied"),
       archived: statusCount("archived"),
       lastSevenDays: facet.lastSevenDays[0]?.n ?? 0,
-    },
-    calls: {
-      open: openCount,
-      booked: bookedCount,
-      next: nextCall ? slotWire(nextCall) : null,
-    },
+    }} : {}),
+    ...(showBookings || showAvailability ? { calls: {
+      ...(showAvailability ? {open: openCount} : {}),
+      ...(showBookings ? {booked: bookedCount, next: nextCall ? slotWire(nextCall) : null} : {}),
+    }} : {}),
     activity,
   });
 });

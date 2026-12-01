@@ -132,3 +132,12 @@ export async function removeSlot(
     );
   throw AppError.notFound("That slot no longer exists.");
 }
+
+/** Only an unbooked slot can move; the atomic predicate defeats a concurrent claim. */
+export async function updateSlot(id:string,date:string,time:string) {
+  const old=splitId(id);
+  const updated=await Slot.findOneAndUpdate({...old,booking:null},{$set:{date,time,startsAt:toStartsAt(date,time)}},{new:true,runValidators:true});
+  if(updated) return updated;
+  if(await Slot.exists(old)) throw AppError.conflict('Cancel the booking before moving this slot.');
+  throw AppError.notFound('That slot no longer exists.');
+}

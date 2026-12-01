@@ -1,49 +1,14 @@
-import { denyIfUnauthorized } from "@/lib/admin/cms/guard";
-import { NextResponse } from "next/server";
-import { deleteInquiry, listInquiries, setInquiryStatus, type InquiryStatus } from "@/lib/inquiries";
-
-export const dynamic = "force-dynamic";
-
-/** Studio access is verified against the current individual account. */
-const STATUSES: InquiryStatus[] = ["new", "read", "replied", "archived"];
-
-export async function GET(req: Request) {
-  const denied = await denyIfUnauthorized(req);
-  if (denied) return denied;
-  const inquiries = await listInquiries();
-  return NextResponse.json({ inquiries });
+import { NextResponse } from 'next/server';
+import { studioProxy } from '@/lib/admin/studio-proxy';
+export const dynamic='force-dynamic';
+export async function GET(req:Request) {return studioProxy(req,'/admin/inquiries'+new URL(req.url).search);}
+export async function PATCH(req:Request) {
+  let body; try {body=await req.json();}catch{return NextResponse.json({error:'Invalid JSON body.'},{status:400});}
+  if(typeof body?.id!=='string') return NextResponse.json({error:'id is required.'},{status:400});
+  return studioProxy(req,'/admin/inquiries/'+encodeURIComponent(body.id),{status:body.status});
 }
-
-/** Move one inquiry between new / read / archived: { id, status }. */
-export async function PATCH(req: Request) {
-  const denied = await denyIfUnauthorized(req);
-  if (denied) return denied;
-  let body: { id?: string; status?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
-  }
-  const id = (body.id ?? "").trim();
-  const status = (body.status ?? "") as InquiryStatus;
-  if (!id || !STATUSES.includes(status)) {
-    return NextResponse.json(
-      { error: `id and a status of ${STATUSES.join(" | ")} are required.` },
-      { status: 400 }
-    );
-  }
-  const result = await setInquiryStatus(id, status);
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 404 });
-  return NextResponse.json({ inquiry: result.inquiry });
-}
-
-/** Permanently drop one inquiry (?id=...). */
-export async function DELETE(req: Request) {
-  const denied = await denyIfUnauthorized(req);
-  if (denied) return denied;
-  const id = new URL(req.url).searchParams.get("id") ?? "";
-  if (!id) return NextResponse.json({ error: "id is required." }, { status: 400 });
-  const result = await deleteInquiry(id);
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 404 });
-  return NextResponse.json({ ok: true });
+export async function DELETE(req:Request) {
+  const id=new URL(req.url).searchParams.get('id');
+  if(!id) return NextResponse.json({error:'id is required.'},{status:400});
+  return studioProxy(req,'/admin/inquiries/'+encodeURIComponent(id));
 }

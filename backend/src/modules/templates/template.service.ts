@@ -1,3 +1,4 @@
+import { assertPermission, type PolicyRequest } from "../access/policy.js";
 import { DateTime } from "luxon";
 import { EmailTemplate, type EmailTemplateDoc, type IEmailTemplate, type TemplateCategory, type TemplateChannel } from "./template.model.js";
 import { Campaign } from "../campaigns/campaign.model.js";
@@ -189,12 +190,15 @@ export async function renderTemplate(id: string, opts: { leadId?: string; sample
   return renderWith(doc, await contextFor(opts.leadId, opts.sample));
 }
 
-export async function testSend(id: string, opts: { to: string; leadId?: string }) {
+export async function testSend(id: string, opts: { to: string; leadId?: string }, actor: PolicyRequest) {
   const doc = await getTemplate(id);
   if (doc.channel !== "email") throw AppError.badRequest("Only email templates can be sent.");
 
   const rendered = renderWith(doc, await contextFor(opts.leadId, undefined));
   const provider = getMailProvider();
+  await assertPermission(actor, "templates", "test");
+  await assertPermission(actor, "templates", "read");
+  if (opts.leadId) await assertPermission(actor, "leads", "read");
   const { id: providerId } = await provider.send({
     to: opts.to,
     from: defaultSender(),

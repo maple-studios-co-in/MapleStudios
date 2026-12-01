@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 
-import { EmptyState } from "../AdminShell";
+import { canAccess } from "@/lib/admin/permissions";
+import { useAdmin, EmptyState } from "../AdminShell";
 import { Badge, Btn, Card, Confirm, PageHead, SectionLabel, Spinner, Table, Td, Tr, useToast } from "../cms/ui";
 import { ApiError, useAction, useApi, useItem, useList } from "./api";
 import SocialComposer from "./SocialComposer";
@@ -41,6 +42,7 @@ const DOT: Record<Platform, string> = {
 };
 
 const STATUS_RING: Record<SocialPost["status"], string> = {
+  paused: "border-[#e0a12a] text-[#6b4a00]",
   draft: "border-[#d8c3a5] text-[#7d6f5f]",
   scheduled: "border-[#741a14]/50 text-[#741a14]",
   publishing: "border-[#e0a12a]/70 text-[#6b4a00]",
@@ -60,11 +62,12 @@ function dayOf(p: SocialPost): string {
 }
 
 export default function Social() {
+  const {account}=useAdmin();
   const api = useApi();
   const { show, node: toast } = useToast();
   const { busy, run } = useAction(show);
 
-  const accounts = useList<SocialAccount>("/social/accounts");
+  const accounts = useList<SocialAccount>(canAccess(account,"socialAccounts","read")?"/social/accounts":null);
   const [notConfigured, setNotConfigured] = useState<Partial<Record<Platform, string>>>({});
   const [confirmDisconnect, setConfirmDisconnect] = useState<SocialAccount | null>(null);
 
@@ -86,7 +89,7 @@ export default function Social() {
     return { first, last, start, end, days };
   }, [month]);
 
-  const posts = useList<SocialPost>("/social/posts", { from: range.start, to: range.end });
+  const posts = useList<SocialPost>(canAccess(account,"socialPosts","read")?"/social/posts":null, { from: range.start, to: range.end });
   const byDay = useMemo(() => {
     const m = new Map<string, SocialPost[]>();
     const drafts: SocialPost[] = [];
@@ -141,10 +144,10 @@ export default function Social() {
   return (
     <>
       <PageHead
-        title="Social"
-        sub="Connected accounts, the posting calendar, and a composer that writes once and publishes to X, Instagram and LinkedIn."
+        title="Publishing"
+        sub="Connected accounts, saved drafts and posting history. Approval-to-publishing integration is pending; planned content dates do not create outbound jobs."
         action={
-          <Btn variant="primary" onClick={() => setComposing({ post: null, date: selectedDay })}>
+          <Btn disabled={!canAccess(account,"socialPosts","create")} variant="primary" onClick={() => setComposing({ post: null, date: selectedDay })}>
             <Plus size={13} /> New post
           </Btn>
         }
@@ -163,7 +166,7 @@ export default function Social() {
                   <span className={`inline-block h-2.5 w-2.5 rounded-full ${DOT[platform]}`} />
                   {PLATFORM_LABEL[platform]}
                 </p>
-                <Btn onClick={() => connect(platform)} disabled={busy !== null}>
+                <Btn onClick={() => connect(platform)} disabled={busy !== null || !canAccess(account,"socialAccounts","connect")}>
                   {busy === `connect-${platform}` ? "Opening…" : mine.length ? "Connect another" : "Connect"}
                 </Btn>
               </div>
@@ -196,11 +199,12 @@ export default function Social() {
                       </div>
                       <Badge tone={growthTone(a.status)}>{a.status}</Badge>
                       {a.status !== "connected" ? (
-                        <Btn onClick={() => connect(platform)} disabled={busy !== null}>
+                        <Btn onClick={() => connect(platform)} disabled={busy !== null || !canAccess(account,"socialAccounts","connect")}>
                           Reconnect
                         </Btn>
                       ) : null}
                       <button
+                        disabled={!canAccess(account,"socialAccounts","disconnect")}
                         aria-label={`Disconnect ${a.handle}`}
                         onClick={() => setConfirmDisconnect(a)}
                         className="cursor-pointer rounded-full p-1.5 text-[#8b8178] transition-colors hover:bg-[#a3231b]/10 hover:text-[#a3231b]"
@@ -275,7 +279,7 @@ export default function Social() {
                     tabIndex={0}
                     onClick={() => setSelectedDay(k)}
                     onKeyDown={(e) => e.key === "Enter" && setSelectedDay(k)}
-                    onDoubleClick={() => setComposing({ post: null, date: k })}
+                    onDoubleClick={() => { if(canAccess(account,"socialPosts","create")) setComposing({post:null,date:k}); }}
                     className={`min-h-[84px] cursor-pointer border-b border-r border-[#d8c3a5]/30 p-1.5 text-left transition-colors ${
                       isSel ? "bg-[#741a14]/8" : "hover:bg-[#f3e8d5]/50"
                     } ${inMonth ? "" : "opacity-45"}`}
@@ -423,7 +427,7 @@ export default function Social() {
       {confirmDisconnect ? (
         <Confirm
           title={`Disconnect @${confirmDisconnect.handle.replace(/^@/, "")}?`}
-          body="Scheduled posts for this platform will fail until an account is connected again. Tokens are deleted."
+          body="This removes the stored account connection and tokens. Posting history is retained."
           confirmLabel="Disconnect"
           onCancel={() => setConfirmDisconnect(null)}
           onConfirm={() => {
@@ -461,6 +465,7 @@ function PostDrawer({
   onEdit: (p: SocialPost) => void;
   show: (text: string, bad?: boolean) => void;
 }) {
+  const {account}=useAdmin();
   const api = useApi();
   const { item: p, loading, error, setItem, reload } = useItem<SocialPost>(`/social/posts/${id}`);
   const { busy, run } = useAction(show);
@@ -484,7 +489,7 @@ function PostDrawer({
       done
     );
 
-  const editable = p ? p.status === "draft" || p.status === "scheduled" || p.status === "failed" : false;
+  const editable = !!p && !p.results.length && p.previousStatus !== "publishing" && ["draft","paused","scheduled","failed"].includes(p.status);
 
   return (
     <Drawer
@@ -501,23 +506,23 @@ function PostDrawer({
       footer={
         p ? (
           <>
-            <Btn variant="quiet" onClick={() => setConfirming("delete")} disabled={busy !== null}>
+            <Btn variant="quiet" onClick={() => setConfirming("delete")} disabled={busy !== null || !editable || !canAccess(account,"socialPosts","delete")}>
               <Trash2 size={12} /> Delete
             </Btn>
             <span className="flex-1" />
-            {p.status === "scheduled" ? (
+            {(p.status === "scheduled" || p.status === "paused") && p.previousStatus !== "publishing" && canAccess(account,"socialPosts","cancel") ? (
               <Btn onClick={() => post("cancel", "Back to draft")} disabled={busy !== null}>
                 Unschedule
               </Btn>
             ) : null}
-            {editable ? (
+            {editable && canAccess(account,"socialPosts","update") ? (
               <Btn onClick={() => onEdit(p)} disabled={busy !== null}>
                 <Pencil size={12} /> Edit
               </Btn>
             ) : null}
             {editable || p.status === "partial" ? (
-              <Btn variant="primary" onClick={() => setConfirming("publish")} disabled={busy !== null}>
-                {busy === "publish-now" ? "Publishing…" : "Publish now"}
+              <Btn variant="primary" disabled>
+                Publish unavailable
               </Btn>
             ) : null}
           </>
@@ -528,6 +533,7 @@ function PostDrawer({
       {loading && !p ? <Spinner /> : null}
       {p ? (
         <>
+          <Notice>{p.pauseReason || "Publishing requires an approved content version linked to a project and destination account. That integration is pending."}</Notice>
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={growthTone(p.status)}>{p.status}</Badge>
             {p.platforms.map((pl) => (

@@ -179,7 +179,7 @@ describe("campaigns: auth and validation", () => {
     expect((await post(campaignBody(id, { schedule: { startAt: "tomorrow-ish" } }))).status).toBe(400);
   });
 
-  it("edits drafts only and deletes only inactive campaigns", async () => {
+  it("edits and deletes unused drafts but preserves cancelled campaign evidence", async () => {
     const template = await makeTemplate();
     await makeLead();
     const created = await createCampaign(campaignBody(String(template._id)));
@@ -194,8 +194,8 @@ describe("campaigns: auth and validation", () => {
     expect((await auth(request(app).delete(`/api/v1/admin/campaigns/${created.id}`))).status).toBe(409);
 
     await auth(request(app).post(`/api/v1/admin/campaigns/${created.id}/cancel`));
-    expect((await auth(request(app).delete(`/api/v1/admin/campaigns/${created.id}`))).status).toBe(200);
-    expect(await CampaignMessage.countDocuments({ campaignId: created.id }).exec()).toBe(0);
+    expect((await auth(request(app).delete(`/api/v1/admin/campaigns/${created.id}`))).status).toBe(409);
+    expect(await CampaignMessage.countDocuments({ campaignId: created.id }).exec()).toBeGreaterThan(0);
   });
 });
 
@@ -362,31 +362,14 @@ describe("campaigns: the tick", () => {
     expect((await getCampaign(campaign.id)).stats).toMatchObject({ sent: 1, replied: 1, queued: 1 });
   });
 
-  it("retries a provider failure twice, fifteen minutes apart, then gives up", async () => {
-    const { campaign } = await runningCampaign(1, {}, 1);
-    fakeProvider({ fail: true });
-    const id = { campaignId: campaign.id };
-
+  it("does not retry an uncertain provider outcome automatically", async () => {
+    const {campaign}=await runningCampaign(1,{},1);let attempts=0;
+    setMailProvider({name:'resend',async send(){attempts++;throw new Error('Socket closed after request was sent');}});
     await runCampaignTick(MON_1030);
-    let message = await CampaignMessage.findOne(id).exec();
-    expect(message).toMatchObject({ status: "queued", attempts: 1 });
-    expect(message?.error).toContain("Resend 500");
-    expect(message?.scheduledFor.getTime()).toBe(plusMinutes(MON_1030, 15).getTime());
-
-    await runCampaignTick(plusMinutes(MON_1030, 5));
-    expect((await CampaignMessage.findOne(id).exec())?.attempts).toBe(1);
-
-    await runCampaignTick(plusMinutes(MON_1030, 15));
-    message = await CampaignMessage.findOne(id).exec();
-    expect(message).toMatchObject({ status: "queued", attempts: 2 });
-
-    await runCampaignTick(plusMinutes(MON_1030, 30));
-    message = await CampaignMessage.findOne(id).exec();
-    expect(message).toMatchObject({ status: "failed", attempts: 3 });
-
-    const item = await getCampaign(campaign.id);
-    expect(item.stats).toMatchObject({ failed: 1, sent: 0, queued: 0 });
-    expect(item.status).toBe("completed");
+    await runCampaignTick(plusMinutes(MON_1030,30));
+    expect(attempts).toBe(1);
+    const message=await CampaignMessage.findOne({campaignId:campaign.id});
+    expect(message?.status).toBe('failed');expect(message?.error).toMatch(/reconcile/i);
   });
 
   it("pauses, resumes and cancels", async () => {
@@ -561,3 +544,17 @@ describe("campaigns: suppressions", () => {
 });
 
 beforeEach(async () => { await AdminUser.create({_id:"000000000000000000000002",email:"owner@test.local",name:"Owner",role:"owner",passwordHash:"unused-fixture",tokenVersion:0}); });
+
+it('pauses a campaign if the enqueueing account is disabled before the worker runs',async()=>{
+  const sent=fakeProvider();const {campaign}=await runningCampaign();
+  await AdminUser.updateOne({_id:'000000000000000000000002'},{$set:{active:false}});
+  await runCampaignTick(MON_1030);expect(sent).toHaveLength(0);
+  const {Campaign}=await import('../modules/campaigns/campaign.model.js');
+  expect((await Campaign.findById(campaign.id))?.status).toBe('paused');
+});
+it('rechecks actor authorization between messages within a worker batch',async()=>{
+  const {campaign}=await runningCampaign(2,{},1);let sends=0;
+  setMailProvider({name:'resend',async send(){sends++;await AdminUser.updateOne({_id:'000000000000000000000002'},{$set:{active:false}});return {id:'sent-before-revocation'};}});
+  await runCampaignTick(MON_1030);expect(sends).toBe(1);
+  expect(await CampaignMessage.countDocuments({campaignId:campaign.id,status:'sent'})).toBe(1);
+});

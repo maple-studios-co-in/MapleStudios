@@ -1,3 +1,5 @@
+import { assertPermission } from "../access/policy.js";
+import { AccessAudit } from "../access/model.js";
 import { DateTime } from "luxon";
 import { env } from "../../config/env.js";
 import { AppError } from "../../lib/AppError.js";
@@ -48,8 +50,9 @@ export async function deleteAccount(id: string): Promise<void> {
   if (!deleted) throw AppError.notFound("That account is no longer connected.");
 }
 
-export async function startConnect(platform: Platform): Promise<{ url: string }> {
-  return { url: await authorizeUrl(platform) };
+export async function startConnect(platform: Platform, actorId: string): Promise<{ url: string }> {
+  await assertPermission(actorRequest(actorId), "socialAccounts", "connect");
+  return { url: await authorizeUrl(platform, actorId) };
 }
 
 export interface CallbackQuery {
@@ -71,7 +74,9 @@ export async function finishConnect(platform: Platform, q: CallbackQuery): Promi
   if (!state) return consoleUrl("error=invalid_state");
 
   try {
+    await assertPermission(actorRequest(state.actorId), "socialAccounts", "connect");
     const resolved = await completeConnection(platform, q.code, state.codeVerifier);
+    await assertPermission(actorRequest(state.actorId), "socialAccounts", "connect");
     await upsertAccount(platform, resolved);
     return consoleUrl(`connected=${platform}`);
   } catch (err) {
@@ -172,6 +177,7 @@ function assertFuture(at: Date, now: Date) {
 }
 
 function assertEditable(post: SocialPostDoc) {
+  if (post.results.length || post.previousStatus === "publishing") throw AppError.conflict("Publishing history and uncertain outcomes must be retained.");
   if (post.status === "publishing") throw AppError.conflict("This post is being published right now.");
   if (post.status === "published") {
     throw AppError.conflict("This post has already been published — create a new one instead.");
@@ -180,6 +186,7 @@ function assertEditable(post: SocialPostDoc) {
 
 export async function createPost(input: CreatePostInput, now = new Date()) {
   if (input.scheduledAt) {
+    assertApprovedPublishing();
     assertPublishable(input);
     assertFuture(input.scheduledAt, now);
   }
@@ -209,7 +216,7 @@ export async function updatePost(id: string, patch: PatchPostInput, now = new Da
     post.status = "scheduled";
   }
   // Editing a scheduled post must not sneak past the checks scheduling ran.
-  if (post.status === "scheduled") assertPublishable(post);
+  if (post.status === "scheduled") { assertApprovedPublishing(); assertPublishable(post); }
 
   await post.save();
   return post;
@@ -217,13 +224,14 @@ export async function updatePost(id: string, patch: PatchPostInput, now = new Da
 
 export async function deletePost(id: string): Promise<void> {
   const post = await getPost(id);
-  if (post.status === "publishing") throw AppError.conflict("This post is being published right now.");
+  if (post.status === "publishing" || post.status === "published" || post.results.length || post.previousStatus === "publishing") throw AppError.conflict("Publishing history must be retained.");
   await post.deleteOne();
 }
 
 export async function schedulePost(id: string, scheduledAt: Date, now = new Date()) {
   const post = await getPost(id);
   assertEditable(post);
+  assertApprovedPublishing();
   assertFuture(scheduledAt, now);
   assertPublishable(post);
   post.scheduledAt = scheduledAt;
@@ -234,7 +242,8 @@ export async function schedulePost(id: string, scheduledAt: Date, now = new Date
 
 export async function cancelPost(id: string) {
   const post = await getPost(id);
-  if (post.status !== "scheduled") throw AppError.conflict("Only a scheduled post can be cancelled.");
+  if (post.previousStatus === "publishing") throw AppError.conflict("Reconcile the uncertain provider outcome before changing this record.");
+  if (post.status !== "scheduled" && post.status !== "paused") throw AppError.conflict("Only a scheduled or paused post can be cancelled.");
   // The slot is kept so the draft still shows where it was on the calendar.
   post.status = "draft";
   await post.save();
@@ -251,6 +260,7 @@ async function claim(id: string, from: PostStatus[]): Promise<SocialPostDoc | nu
 }
 
 export async function publishNow(id: string, now = new Date()) {
+  assertApprovedPublishing();
   const post = await getPost(id);
   assertEditable(post);
   assertPublishable(post);
@@ -267,38 +277,39 @@ export async function publishNow(id: string, now = new Date()) {
 
 /** Refresh when this close to expiry, so a token never dies mid-publish. */
 const REFRESH_WINDOW_MS = 5 * 60_000;
-/** A post left in `publishing` this long was interrupted; let the operator at it again. */
-const STUCK_MS = 15 * 60_000;
-const DUE_BATCH = 25;
 
-export async function runSocialTick(now: Date): Promise<void> {
-  // A crash mid-publish would otherwise lock a post forever (PATCH and DELETE
-  // refuse while publishing).
-  await SocialPost.updateMany(
-    { status: "publishing", updatedAt: { $lt: new Date(now.getTime() - STUCK_MS) } },
-    { $set: { status: "failed" } }
-  ).exec();
 
-  const due = await SocialPost.find({ status: "scheduled", scheduledAt: { $lte: now } })
-    .sort({ scheduledAt: 1 })
-    .limit(DUE_BATCH)
-    .exec();
+export async function runSocialTick(_now: Date): Promise<void> {
+  // No unreviewed legacy job may reach a provider. Keep interrupted outcomes
+  // blocked too: automatically retrying one may duplicate a successful send.
+  await pauseUnlinkedSocialQueue({ apply: true, actor: 'service:social-boundary' });
+}
 
-  for (const post of due) {
-    const claimed = await claim(String(post._id), ["scheduled"]);
-    if (!claimed) continue;
-    try {
-      await publishPost(claimed, now);
-    } catch (err) {
-      logger.error({ err, post: String(post._id) }, "social: publish failed");
-      await SocialPost.updateOne({ _id: post._id, status: "publishing" }, { $set: { status: "failed" } }).exec();
-    }
+/** Dry-run by default; release migration must retain this report with its backup. */
+export async function pauseUnlinkedSocialQueue({ apply = false, actor = 'migration:platform-access' } = {}) {
+  const posts = await SocialPost.find({ status: { $in: ['scheduled', 'publishing'] } });
+  const report = posts.map(p => ({ id: String(p._id), status: p.status, scheduledAt: p.scheduledAt,
+    reason: p.status === 'publishing' ? 'Uncertain provider outcome; reconcile manually before any retry.' : 'Approved immutable content, project and destination account linkage required.' }));
+  if (apply) for (const row of report) {
+    const audit = await AccessAudit.create({ actor, operation: 'social.pause-unlinked', target: row.id,
+      before: {status: row.status}, after: {status: 'paused', reason: row.reason}, status: 'pending' });
+    const updated = await SocialPost.updateOne({_id:row.id,status:row.status}, {$set:{status:'paused',previousStatus:row.status,pauseReason:row.reason,pausedAt:new Date()}});
+    audit.status = updated.modifiedCount ? 'applied' : 'failed';
+    await audit.save();
   }
+  return report;
+}
+
+function actorRequest(id?: string) { return {admin: id ? {id, email:'', role:'member' as const} : undefined}; }
+/** Intentionally closed until approved-version AND destination binding are implemented. */
+export function assertApprovedPublishing(): void {
+  throw AppError.conflict('Publishing requires approved immutable content linked to its project and destination account. This integration is not yet available; save a draft instead.');
 }
 
 registerTick("social", runSocialTick);
 
 async function publishPost(post: SocialPostDoc, now: Date): Promise<SocialPostDoc> {
+  assertApprovedPublishing();
   const previous = new Map(post.results.map((r) => [r.platform, r]));
   const results: PostResult[] = [];
   for (const platform of post.platforms) {

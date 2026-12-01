@@ -1,7 +1,8 @@
+import { requirePermission, assertPermission, can } from "../access/policy.js";
 import { Router } from "express";
 import { validate, body, params, query } from "../../middleware/validate.js";
 import { writeLimiter } from "../../middleware/rateLimit.js";
-import { requireAdmin } from "../../middleware/auth.js";
+import { authenticate } from "../../middleware/auth.js";
 import { slotWire } from "./slot.model.js";
 import {
   createBookingSchema,
@@ -44,15 +45,18 @@ publicSlotRoutes.post(
 
 /** Admin: the availability calendar. */
 export const adminSlotRoutes = Router();
-adminSlotRoutes.use(requireAdmin);
+adminSlotRoutes.use(authenticate);
 
-adminSlotRoutes.get("/slots", async (_req, res) => {
-  const all = await slots.listAllSlots();
-  res.json({ slots: all.map((s) => slotWire(s)) });
+adminSlotRoutes.get("/slots", async (req, res) => {
+  const showAvailability = await can(req, "availability", "read");
+  const showBookings = await can(req, "bookings", "read");
+  if (!showAvailability && !showBookings) await assertPermission(req, "availability", "read");
+  const all = (await slots.listAllSlots()).filter(s => showAvailability || !!s.booking);
+  res.json({ slots: all.map((s) => { const row = slotWire(s); return showBookings ? row : { ...row, booking: null, booked: !!s.booking }; }) });
 });
 
 adminSlotRoutes.post(
-  "/slots",
+  "/slots", requirePermission("availability", "create"),
   validate({ body: createSlotSchema }),
   async (req, res) => {
     const { date, time } = body(req, createSlotSchema);
@@ -67,7 +71,15 @@ adminSlotRoutes.delete(
   async (req, res) => {
     const { id } = params(req, slotIdParam);
     const { force, free, expectedBooking } = query(req, removeSlotQuery);
+    if (!free) await assertPermission(req, "availability", "delete");
+    if (force || free) await assertPermission(req, "bookings", "cancel");
     await slots.removeSlot(id, force, free, expectedBooking);
     res.json({ ok: true });
   },
 );
+
+adminSlotRoutes.patch('/slots/:id', requirePermission('availability','update'), validate({params:slotIdParam,body:createSlotSchema}), async(req,res)=>{
+  const {id}=params(req,slotIdParam);
+  const {date,time}=body(req,createSlotSchema);
+  res.json({slot:slotWire(await slots.updateSlot(id,date,time))});
+});

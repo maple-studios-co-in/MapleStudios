@@ -44,6 +44,8 @@ export interface CampaignStats {
 }
 
 export interface ICampaign {
+  actorId?: string;
+  policyRevision?: number;
   name: string;
   status: CampaignStatus;
   from: { name: string; email: string };
@@ -171,6 +173,8 @@ const StatsSchema = new Schema<CampaignStats>(
 
 const CampaignSchema = new Schema<ICampaign>(
   {
+    actorId: String,
+    policyRevision: Number,
     name: { type: String, required: true, trim: true, maxlength: 160 },
     status: { type: String, enum: CAMPAIGN_STATUSES, default: "draft" },
     from: {

@@ -1,6 +1,7 @@
+import { requirePermission, assertPermission } from "../access/policy.js";
 import express, { Router, type Request, type Response } from "express";
 import { validate, body, params, query } from "../../middleware/validate.js";
-import { requireAdmin } from "../../middleware/auth.js";
+import { authenticate } from "../../middleware/auth.js";
 import { AppError } from "../../lib/AppError.js";
 import { env } from "../../config/env.js";
 import { campaignWire } from "./campaign.model.js";
@@ -14,6 +15,7 @@ import {
   listMessagesQuery,
   listSuppressionsQuery,
   patchCampaignSchema,
+  patchSuppressionSchema,
   previewQuery,
   suppressionIdParam,
 } from "./campaign.schema.js";
@@ -111,39 +113,48 @@ publicCampaignRoutes.post(
 // --- admin ----------------------------------------------------------------
 
 export const adminCampaignRoutes = Router();
-adminCampaignRoutes.use(requireAdmin);
+adminCampaignRoutes.use(authenticate);
 
-adminCampaignRoutes.get("/campaigns", validate({ query: listCampaignsQuery }), async (req, res) => {
+adminCampaignRoutes.get("/campaigns", requirePermission("campaigns", "read"), validate({ query: listCampaignsQuery }), async (req, res) => {
   const { items, total, page: p, limit, pages } = await campaigns.listCampaigns(query(req, listCampaignsQuery));
   res.json({ items: items.map((c) => campaignWire(c)), meta: { total, page: p, limit, pages } });
 });
 
-adminCampaignRoutes.post("/campaigns", validate({ body: createCampaignSchema }), async (req, res) => {
+adminCampaignRoutes.post("/campaigns", requirePermission("campaigns", "create"), validate({ body: createCampaignSchema }), async (req, res) => {
+  await assertPermission(req, "leads", "read");
+  await assertPermission(req, "templates", "read");
+  if (req.body.audience?.segmentId) await assertPermission(req, "segments", "read");
+  await assertPermission(req, "campaigns", "schedule");
   const created = await campaigns.createCampaign(body(req, createCampaignSchema));
   res.status(201).json({ item: campaignWire(created) });
 });
 
 /** Live recipient count for the composer, before anything is saved. */
-adminCampaignRoutes.post("/campaigns/audience/count", validate({ body: audienceSchema }), async (req, res) => {
+adminCampaignRoutes.post("/campaigns/audience/count", requirePermission("campaigns", "read"), requirePermission("leads", "read"), validate({ body: audienceSchema }), async (req, res) => {
+  if (req.body.segmentId) await assertPermission(req, "segments", "read");
   res.json(await campaigns.countAudience(body(req, audienceSchema)));
 });
 
-adminCampaignRoutes.get("/campaigns/:id", validate({ params: campaignIdParam }), async (req, res) => {
+adminCampaignRoutes.get("/campaigns/:id", requirePermission("campaigns", "read"), validate({ params: campaignIdParam }), async (req, res) => {
   const { id } = params(req, campaignIdParam);
   res.json({ item: campaignWire(await campaigns.getCampaign(id)) });
 });
 
 adminCampaignRoutes.patch(
-  "/campaigns/:id",
+  "/campaigns/:id", requirePermission("campaigns", "update"),
   validate({ params: campaignIdParam, body: patchCampaignSchema }),
   async (req, res) => {
     const { id } = params(req, campaignIdParam);
+    if (req.body.steps) await assertPermission(req, "templates", "read");
+    if (req.body.audience) await assertPermission(req, "leads", "read");
+    if (req.body.audience?.segmentId) await assertPermission(req, "segments", "read");
+    if (req.body.schedule) await assertPermission(req, "campaigns", "schedule");
     const updated = await campaigns.updateCampaign(id, body(req, patchCampaignSchema));
     res.json({ item: campaignWire(updated) });
   }
 );
 
-adminCampaignRoutes.delete("/campaigns/:id", validate({ params: campaignIdParam }), async (req, res) => {
+adminCampaignRoutes.delete("/campaigns/:id", requirePermission("campaigns", "delete"), validate({ params: campaignIdParam }), async (req, res) => {
   const { id } = params(req, campaignIdParam);
   await campaigns.deleteCampaign(id);
   res.json({ ok: true });
@@ -159,22 +170,29 @@ const lifecycle = {
 for (const [action, run] of Object.entries(lifecycle)) {
   adminCampaignRoutes.post(`/campaigns/:id/${action}`, validate({ params: campaignIdParam }), async (req, res) => {
     const { id } = params(req, campaignIdParam);
-    res.json({ item: campaignWire(await run(id)) });
+    await assertPermission(req, "campaigns", action === "start" || action === "resume" ? "send" : action);
+    if (action === "start" || action === "resume") {
+      await assertPermission(req, "campaigns", "schedule");
+      await assertPermission(req, "leads", "read");
+      await assertPermission(req, "templates", "read");
+    }
+    res.json({ item: campaignWire(await run(id, undefined, req.admin!.id)) });
   });
 }
 
 adminCampaignRoutes.get(
-  "/campaigns/:id/preview",
+  "/campaigns/:id/preview", requirePermission("campaigns", "read"), requirePermission("leads", "read"),
   validate({ params: campaignIdParam, query: previewQuery }),
   async (req, res) => {
     const { id } = params(req, campaignIdParam);
     const { limit } = query(req, previewQuery);
+    await assertPermission(req, "templates", "read");
     res.json(await campaigns.previewCampaign(id, limit));
   }
 );
 
 adminCampaignRoutes.get(
-  "/campaigns/:id/messages",
+  "/campaigns/:id/messages", requirePermission("campaigns", "read"), requirePermission("leads", "read"),
   validate({ params: campaignIdParam, query: listMessagesQuery }),
   async (req, res) => {
     const { id } = params(req, campaignIdParam);
@@ -183,18 +201,23 @@ adminCampaignRoutes.get(
   }
 );
 
-adminCampaignRoutes.get("/suppressions", validate({ query: listSuppressionsQuery }), async (req, res) => {
+adminCampaignRoutes.get("/suppressions", requirePermission("suppressions", "read"), validate({ query: listSuppressionsQuery }), async (req, res) => {
   const { items, total, page: p, limit, pages } = await campaigns.listSuppressions(query(req, listSuppressionsQuery));
   res.json({ items: items.map((s) => suppressionWire(s)), meta: { total, page: p, limit, pages } });
 });
 
-adminCampaignRoutes.post("/suppressions", validate({ body: createSuppressionSchema }), async (req, res) => {
+adminCampaignRoutes.post("/suppressions", requirePermission("suppressions", "create"), requirePermission("leads", "consent"), validate({ body: createSuppressionSchema }), async (req, res) => {
   const { email, note } = body(req, createSuppressionSchema);
   res.status(201).json({ item: suppressionWire(await campaigns.addSuppression(email, note)) });
 });
 
-adminCampaignRoutes.delete("/suppressions/:id", validate({ params: suppressionIdParam }), async (req, res) => {
+adminCampaignRoutes.delete("/suppressions/:id", requirePermission("suppressions", "delete"), requirePermission("leads", "consent"), validate({ params: suppressionIdParam }), async (req, res) => {
   const { id } = params(req, suppressionIdParam);
   await campaigns.removeSuppression(id);
   res.json({ ok: true });
+});
+
+adminCampaignRoutes.patch('/suppressions/:id', requirePermission('suppressions','update'), validate({params:suppressionIdParam,body:patchSuppressionSchema}), async(req,res)=>{
+  const {id}=params(req,suppressionIdParam);
+  res.json({item:suppressionWire(await campaigns.updateSuppressionNote(id,body(req,patchSuppressionSchema).note))});
 });

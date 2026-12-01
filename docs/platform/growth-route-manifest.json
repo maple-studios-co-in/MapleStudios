@@ -1,0 +1,593 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/v1/unsubscribe/:token",
+    "public": true,
+    "permissions": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/unsubscribe/:token",
+    "public": true,
+    "permissions": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/webhooks/resend",
+    "public": true,
+    "permissions": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/campaigns",
+    "public": false,
+    "permissions": [
+      "campaigns.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/campaigns",
+    "public": false,
+    "permissions": [
+      "campaigns.create"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/campaigns/audience/count",
+    "public": false,
+    "permissions": [
+      "campaigns.read",
+      "leads.read"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/campaigns/:id",
+    "public": false,
+    "permissions": [
+      "campaigns.read"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/campaigns/:id",
+    "public": false,
+    "permissions": [
+      "campaigns.update"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/campaigns/:id",
+    "public": false,
+    "permissions": [
+      "campaigns.delete"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/campaigns/:id/preview",
+    "public": false,
+    "permissions": [
+      "campaigns.read",
+      "leads.read"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/campaigns/:id/messages",
+    "public": false,
+    "permissions": [
+      "campaigns.read",
+      "leads.read"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/suppressions",
+    "public": false,
+    "permissions": [
+      "suppressions.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/suppressions",
+    "public": false,
+    "permissions": [
+      "suppressions.create",
+      "leads.consent"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/suppressions/:id",
+    "public": false,
+    "permissions": [
+      "suppressions.delete",
+      "leads.consent"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/suppressions/:id",
+    "public": false,
+    "permissions": [
+      "suppressions.update"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/leads",
+    "public": false,
+    "permissions": [
+      "leads.read"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/leads.csv",
+    "public": false,
+    "permissions": [
+      "leads.export",
+      "leads.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/leads",
+    "public": false,
+    "permissions": [
+      "leads.create"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/leads/bulk",
+    "public": false,
+    "permissions": [
+      "leads.update"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/leads/import/preview",
+    "public": false,
+    "permissions": [
+      "leads.read",
+      "leads.import"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/leads/import",
+    "public": false,
+    "permissions": [
+      "leads.import"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/leads/:id",
+    "public": false,
+    "permissions": [
+      "leads.read"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/leads/:id",
+    "public": false,
+    "permissions": [
+      "leads.update"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/leads/:id",
+    "public": false,
+    "permissions": [
+      "leads.delete"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/leads/:id/notes",
+    "public": false,
+    "permissions": [
+      "leads.update"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/segments",
+    "public": false,
+    "permissions": [
+      "segments.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/segments",
+    "public": false,
+    "permissions": [
+      "segments.create"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/segments/:id",
+    "public": false,
+    "permissions": [
+      "segments.update"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/segments/:id",
+    "public": false,
+    "permissions": [
+      "segments.delete"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/segments/:id/count",
+    "public": false,
+    "permissions": [
+      "segments.read",
+      "leads.read"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/templates",
+    "public": false,
+    "permissions": [
+      "templates.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/templates",
+    "public": false,
+    "permissions": [
+      "templates.create"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/templates/:id",
+    "public": false,
+    "permissions": [
+      "templates.read"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/templates/:id",
+    "public": false,
+    "permissions": [
+      "templates.update"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/templates/:id",
+    "public": false,
+    "permissions": [
+      "templates.delete"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/templates/:id/render",
+    "public": false,
+    "permissions": [
+      "templates.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/templates/:id/test-send",
+    "public": false,
+    "permissions": [
+      "templates.test"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/outreach",
+    "public": false,
+    "permissions": [
+      "outreach.read"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/outreach/due",
+    "public": false,
+    "permissions": [
+      "outreach.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/outreach",
+    "public": false,
+    "permissions": [
+      "outreach.create"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/outreach/:id",
+    "public": false,
+    "permissions": [
+      "outreach.read"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/outreach/:id",
+    "public": false,
+    "permissions": [
+      "outreach.update"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/outreach/:id",
+    "public": false,
+    "permissions": [
+      "outreach.delete"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/outreach/:id/advance",
+    "public": false,
+    "permissions": [
+      "outreach.advance"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/outreach/:id/render",
+    "public": false,
+    "permissions": [
+      "outreach.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/outreach/:id/notes",
+    "public": false,
+    "permissions": [
+      "outreach.update"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inquiries",
+    "public": true,
+    "permissions": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/inquiries",
+    "public": false,
+    "permissions": [
+      "inquiries.read"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/inquiries.csv",
+    "public": false,
+    "permissions": [
+      "inquiries.export",
+      "inquiries.read"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/inquiries/:id",
+    "public": false,
+    "permissions": [
+      "inquiries.update"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/inquiries/:id",
+    "public": false,
+    "permissions": [
+      "inquiries.delete"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/slots",
+    "public": true,
+    "permissions": []
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/bookings",
+    "public": true,
+    "permissions": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/slots",
+    "public": false,
+    "permissions": [],
+    "conditional": "availability.read OR bookings.read, with field/record redaction"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/slots",
+    "public": false,
+    "permissions": [
+      "availability.create"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/slots/:id",
+    "public": false,
+    "permissions": [],
+    "conditional": "free=true: bookings.cancel; otherwise availability.delete, plus bookings.cancel when force=true"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/slots/:id",
+    "public": false,
+    "permissions": [
+      "availability.update"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/summary",
+    "public": false,
+    "permissions": [
+      "overview.read"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/connect/:platform/callback",
+    "public": true,
+    "permissions": []
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/social/accounts",
+    "public": false,
+    "permissions": [
+      "socialAccounts.read"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/social/accounts/:id",
+    "public": false,
+    "permissions": [
+      "socialAccounts.disconnect"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/social/connect/:platform",
+    "public": false,
+    "permissions": [
+      "socialAccounts.connect"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/social/posts",
+    "public": false,
+    "permissions": [
+      "socialPosts.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/social/posts",
+    "public": false,
+    "permissions": [
+      "socialPosts.create"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/social/posts/:id",
+    "public": false,
+    "permissions": [
+      "socialPosts.read"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/social/posts/:id",
+    "public": false,
+    "permissions": [
+      "socialPosts.update"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/social/posts/:id",
+    "public": false,
+    "permissions": [
+      "socialPosts.delete"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/social/posts/:id/schedule",
+    "public": false,
+    "permissions": [
+      "socialPosts.schedule"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/social/posts/:id/publish-now",
+    "public": false,
+    "permissions": [
+      "socialPosts.publish"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/social/posts/:id/cancel",
+    "public": false,
+    "permissions": [
+      "socialPosts.cancel"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/campaigns/:id/start",
+    "public": false,
+    "permissions": [
+      "campaigns.send",
+      "campaigns.schedule",
+      "leads.read",
+      "templates.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/campaigns/:id/resume",
+    "public": false,
+    "permissions": [
+      "campaigns.send",
+      "campaigns.schedule",
+      "leads.read",
+      "templates.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/campaigns/:id/pause",
+    "public": false,
+    "permissions": [
+      "campaigns.pause"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/campaigns/:id/cancel",
+    "public": false,
+    "permissions": [
+      "campaigns.cancel"
+    ]
+  }
+]

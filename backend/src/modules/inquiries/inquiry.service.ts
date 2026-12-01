@@ -63,3 +63,9 @@ export async function deleteInquiry(id: string): Promise<void> {
   const deleted = await Inquiry.findByIdAndDelete(id).exec();
   if (!deleted) throw AppError.notFound("That inquiry no longer exists.");
 }
+
+export async function getInquiry(id: string) {
+  const row = await Inquiry.findById(id);
+  if (!row) throw AppError.notFound("That inquiry no longer exists.");
+  return row;
+}

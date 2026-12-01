@@ -1,12 +1,8 @@
 import request from "supertest";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 
-// env.ts reads the key when it is first imported, and imports are hoisted
-// above ordinary statements - so this assignment has to be hoisted too.
-vi.hoisted(() => {
-  process.env.LEGACY_ADMIN_KEY = "test-admin-key";
-});
-
+import { AdminUser } from '../modules/auth/admin.model.js';
+import { signAccessToken } from '../middleware/auth.js';
 import { createApp } from "../app.js";
 import { Lead } from "../modules/leads/lead.model.js";
 import { Segment } from "../modules/leads/segment.model.js";
@@ -15,11 +11,12 @@ import { isValidE164, normalisePhone } from "../lib/phone.js";
 import { parseCsv } from "../lib/csvParse.js";
 
 const app = createApp();
-const KEY = "test-admin-key";
-const get = (path: string) => request(app).get(path).set("x-admin-key", KEY);
-const post = (path: string) => request(app).post(path).set("x-admin-key", KEY);
-const patch = (path: string) => request(app).patch(path).set("x-admin-key", KEY);
-const del = (path: string) => request(app).delete(path).set("x-admin-key", KEY);
+const KEY = `Bearer ${signAccessToken({sub:'000000000000000000000003',email:'owner@example.test',role:'owner',ver:0})}`;
+beforeEach(async()=>{await AdminUser.create({_id:'000000000000000000000003',email:'owner@example.test',name:'Owner',role:'owner',passwordHash:'unused'});});
+const get = (path: string) => request(app).get(path).set("authorization", KEY);
+const post = (path: string) => request(app).post(path).set("authorization", KEY);
+const patch = (path: string) => request(app).patch(path).set("authorization", KEY);
+const del = (path: string) => request(app).delete(path).set("authorization", KEY);
 const importCsv = (path: string, csv: string, q: Record<string, string> = {}) =>
   post(path).query(q).set("content-type", "text/csv").send(csv);
 
@@ -99,7 +96,7 @@ describe("lib/csvParse", () => {
 });
 
 describe("admin lead routes", () => {
-  it("requires the admin key", async () => {
+  it("requires an authenticated account", async () => {
     expect((await request(app).get("/api/v1/admin/leads")).status).toBe(401);
     expect((await request(app).get("/api/v1/admin/leads").set("x-admin-key", "wrong")).status).toBe(401);
     expect((await request(app).post("/api/v1/admin/leads/import").set("content-type", "text/csv").send("a,b")).status).toBe(401);
@@ -237,7 +234,7 @@ describe("admin lead routes", () => {
     expect(res.status).toBe(200);
     expect(res.body.item.notes).toHaveLength(1);
     expect(res.body.item.notes[0].text).toBe("Met at the Jaipur expo.");
-    expect(res.body.item.notes[0].by).toBe("legacy@maplestudios");
+    expect(res.body.item.notes[0].by).toBe("owner@example.test");
     expect(res.body.item.activities.map((x: { type: string }) => x.type)).toContain("note");
 
     expect((await post(`/api/v1/admin/leads/${a.id}/notes`).send({ text: "" })).status).toBe(400);

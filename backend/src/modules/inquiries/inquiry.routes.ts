@@ -1,7 +1,8 @@
+import { requirePermission, assertPermission } from "../access/policy.js";
 import { Router } from "express";
 import { validate, body, params, query } from "../../middleware/validate.js";
 import { writeLimiter } from "../../middleware/rateLimit.js";
-import { requireAdmin } from "../../middleware/auth.js";
+import { authenticate } from "../../middleware/auth.js";
 import { toCsv } from "../../lib/csv.js";
 import { inquiryWire } from "./inquiry.model.js";
 import {
@@ -34,10 +35,10 @@ publicInquiryRoutes.post(
 
 /** Admin: the inbox. */
 export const adminInquiryRoutes = Router();
-adminInquiryRoutes.use(requireAdmin);
+adminInquiryRoutes.use(authenticate);
 
 adminInquiryRoutes.get(
-  "/inquiries",
+  "/inquiries", requirePermission("inquiries", "read"),
   validate({ query: listInquiriesQuery }),
   async (req, res) => {
     const opts = query(req, listInquiriesQuery);
@@ -47,7 +48,7 @@ adminInquiryRoutes.get(
 );
 
 adminInquiryRoutes.get(
-  "/inquiries.csv",
+  "/inquiries.csv", requirePermission("inquiries", "export"), requirePermission("inquiries", "read"),
   validate({ query: exportInquiriesQuery }),
   async (req, res) => {
     const { status } = query(req, exportInquiriesQuery);
@@ -70,18 +71,24 @@ adminInquiryRoutes.get(
 );
 
 adminInquiryRoutes.patch(
-  "/inquiries/:id",
+  "/inquiries/:id", requirePermission("inquiries", "update"),
   validate({ params: inquiryIdParam, body: patchInquirySchema }),
   async (req, res) => {
     const { id } = params(req, inquiryIdParam);
     const { status } = body(req, patchInquirySchema);
+    if (status === "replied") await assertPermission(req, "inquiries", "reply");
+    if (status === "archived") await assertPermission(req, "inquiries", "archive");
+    if (status !== "archived") {
+      const current = await inquiries.getInquiry(id);
+      if (current.status === "archived") await assertPermission(req, "inquiries", "restore");
+    }
     const updated = await inquiries.setStatus(id, status);
     res.json({ inquiry: inquiryWire(updated) });
   }
 );
 
 adminInquiryRoutes.delete(
-  "/inquiries/:id",
+  "/inquiries/:id", requirePermission("inquiries", "delete"),
   validate({ params: inquiryIdParam }),
   async (req, res) => {
     const { id } = params(req, inquiryIdParam);

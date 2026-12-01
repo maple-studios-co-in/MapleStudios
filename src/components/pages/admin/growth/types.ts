@@ -336,6 +336,7 @@ export type SocialAccount = {
 
 export const POST_STATUSES = [
   "draft",
+  "paused",
   "scheduled",
   "publishing",
   "published",
@@ -354,6 +355,8 @@ export type PostResult = {
 };
 
 export type SocialPost = {
+  pauseReason?: string;
+  previousStatus?: string;
   id: string;
   text: string;
   mediaUrls: string[];

@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { useAdmin } from "../AdminShell";
+import { canAccess } from "@/lib/admin/permissions";
 import { ImagePlus, Plus, Trash2 } from "lucide-react";
 
 import { useCollection } from "../cms/useCms";
-import { Btn, Confirm, Field, Input, Modal, SectionLabel, Spinner, Textarea } from "../cms/ui";
+import { Btn, Field, Input, Modal, SectionLabel, Spinner, Textarea } from "../cms/ui";
 import type { MediaAsset } from "@/lib/admin/cms/types";
 import { useAction, useApi } from "./api";
-import { Muted, TogglePill, isoToIstInput, istInputToIso } from "./shared";
+import { Muted, TogglePill } from "./shared";
 import {
   PLATFORMS,
   PLATFORM_LABEL,
@@ -25,7 +27,6 @@ import {
  */
 export default function SocialComposer({
   post,
-  defaultDate,
   onClose,
   onSaved,
   show,
@@ -42,45 +43,24 @@ export default function SocialComposer({
   const [text, setText] = useState(post?.text ?? "");
   const [media, setMedia] = useState<string[]>(post?.mediaUrls ?? []);
   const [platforms, setPlatforms] = useState<Platform[]>(post?.platforms ?? ["linkedin"]);
-  const [when, setWhen] = useState(
-    post?.scheduledAt ? isoToIstInput(post.scheduledAt) : defaultDate ? `${defaultDate}T10:00` : ""
-  );
   const [picking, setPicking] = useState(false);
-  const [confirmPublish, setConfirmPublish] = useState(false);
+  const {account}=useAdmin();
+  const canSave=canAccess(account,"socialPosts",post?"update":"create");
 
-  const over = platforms.filter((p) => text.length > PLATFORM_LIMIT[p]);
   const needsImage = platforms.includes("instagram") && media.filter((u) => u.trim()).length === 0;
   const badMedia = media.some((u) => u.trim() && !/^https:\/\//i.test(u.trim()));
-  const ready = text.trim().length > 0 && platforms.length > 0 && over.length === 0 && !needsImage && !badMedia;
-  const whenIso = istInputToIso(when);
 
   const body = (): SocialPostInput => ({
     text,
     mediaUrls: media.map((u) => u.trim()).filter(Boolean),
     platforms,
-    scheduledAt: whenIso || undefined,
   });
 
-  /** Create or update, then optionally schedule / publish. */
-  const commit = (after: "none" | "schedule" | "publish") =>
-    run(
-      after,
-      async () => {
-        const saved = post
-          ? await api.request<{ item: SocialPost }>("PATCH", `/social/posts/${post.id}`, body())
-          : await api.request<{ item: SocialPost }>("POST", "/social/posts", body());
-        let final = saved.item;
-        if (after === "schedule") {
-          final = (
-            await api.request<{ item: SocialPost }>("POST", `/social/posts/${final.id}/schedule`, { scheduledAt: whenIso })
-          ).item;
-        } else if (after === "publish") {
-          final = (await api.request<{ item: SocialPost }>("POST", `/social/posts/${final.id}/publish-now`)).item;
-        }
-        onSaved(final);
-      },
-      after === "none" ? "Draft saved" : after === "schedule" ? "Post scheduled" : "Publishing…"
-    );
+  const commit = () => run('save', async () => {
+    if(!canSave) return;
+    const saved=post ? await api.request<{item:SocialPost}>('PATCH',`/social/posts/${post.id}`,body()) : await api.request<{item:SocialPost}>('POST','/social/posts',body());
+    onSaved(saved.item);
+  }, 'Draft saved');
 
   return (
     <Modal title={post ? "Edit post" : "New post"} onClose={onClose} wide>
@@ -156,7 +136,7 @@ export default function SocialComposer({
                 <Btn onClick={() => setMedia([...media, ""])}>
                   <Plus size={12} /> Add URL
                 </Btn>
-                <Btn onClick={() => setPicking(true)}>
+                <Btn disabled={!canAccess(account,"site.media","read")} onClick={() => setPicking(true)}>
                   <ImagePlus size={12} /> Pick from Media library
                 </Btn>
               </div>
@@ -175,9 +155,7 @@ export default function SocialComposer({
         </div>
 
         <div>
-          <Field label="Schedule (IST)" hint="Leave empty to keep it as a draft">
-            <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-          </Field>
+          <p className="text-sm text-[#6b6259]">Drafts stay here until an approved content version is linked to its project and publishing account. Scheduling and publishing are unavailable while that connection is being built.</p>
 
           {media.filter((u) => /^https:\/\//i.test(u.trim())).length ? (
             <div className="mt-4">
@@ -194,11 +172,11 @@ export default function SocialComposer({
           ) : null}
 
           <div className="mt-4 rounded-[10px] border border-[#d8c3a5]/60 bg-[#f3e8d5]/40 p-3">
-            <SectionLabel>How it goes out</SectionLabel>
+            <SectionLabel>Publishing requirements</SectionLabel>
             <ul className="space-y-1 font-sans-luxury text-[11.5px] leading-[1.5] text-[#6b6259]">
-              <li>Each selected platform needs a connected account; others are skipped with an error.</li>
+              <li>Each destination needs a connected account and approved content.</li>
               <li>X and LinkedIn are text-only in this phase; media is used by Instagram.</li>
-              <li>Scheduled posts go out within a minute of their time (IST shown, stored as an instant).</li>
+              <li>A planned content date does not create an outbound publishing job.</li>
             </ul>
           </div>
         </div>
@@ -208,15 +186,11 @@ export default function SocialComposer({
         <Btn onClick={onClose} disabled={busy !== null}>
           Cancel
         </Btn>
-        <Btn onClick={() => commit("none")} disabled={!text.trim() || busy !== null}>
-          {busy === "none" ? "Saving…" : "Save draft"}
+        <Btn onClick={commit} disabled={!canSave || !text.trim() || platforms.length === 0 || badMedia || busy !== null}>
+          {busy === "save" ? "Saving…" : "Save draft"}
         </Btn>
-        <Btn onClick={() => commit("schedule")} disabled={!ready || !whenIso || busy !== null}>
-          {busy === "schedule" ? "Scheduling…" : "Schedule"}
-        </Btn>
-        <Btn variant="primary" onClick={() => setConfirmPublish(true)} disabled={!ready || busy !== null}>
-          {busy === "publish" ? "Publishing…" : "Publish now"}
-        </Btn>
+        <Btn disabled>Schedule unavailable</Btn>
+        <Btn disabled>Publish unavailable</Btn>
       </div>
 
       {picking ? (
@@ -229,18 +203,7 @@ export default function SocialComposer({
         />
       ) : null}
 
-      {confirmPublish ? (
-        <Confirm
-          title="Publish now?"
-          body={`This posts to ${platforms.map((p) => PLATFORM_LABEL[p]).join(", ")} immediately. Published posts cannot be edited here.`}
-          confirmLabel="Publish"
-          onCancel={() => setConfirmPublish(false)}
-          onConfirm={() => {
-            setConfirmPublish(false);
-            void commit("publish");
-          }}
-        />
-      ) : null}
+
     </Modal>
   );
 }

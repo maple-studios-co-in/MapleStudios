@@ -1,6 +1,7 @@
+import { requirePermission, assertPermission } from "../access/policy.js";
 import { Router } from "express";
 import { validate, body, params, query } from "../../middleware/validate.js";
-import { requireAdmin } from "../../middleware/auth.js";
+import { authenticate } from "../../middleware/auth.js";
 import { outreachWire } from "./outreach.model.js";
 import {
   advanceSchema,
@@ -17,65 +18,75 @@ import * as outreach from "./outreach.service.js";
 export const publicOutreachRoutes = Router();
 
 export const adminOutreachRoutes = Router();
-adminOutreachRoutes.use(requireAdmin);
+adminOutreachRoutes.use(authenticate);
 
-adminOutreachRoutes.get("/outreach", validate({ query: listTargetsQuery }), async (req, res) => {
+adminOutreachRoutes.get("/outreach", requirePermission("outreach", "read"), validate({ query: listTargetsQuery }), async (req, res) => {
   const { items, total, page, limit, pages } = await outreach.listTargets(query(req, listTargetsQuery));
   res.json({ items: items.map((t) => outreachWire(t)), meta: { total, page, limit, pages } });
 });
 
 // Before /outreach/:id, or "due" would be rejected as a malformed id.
-adminOutreachRoutes.get("/outreach/due", async (_req, res) => {
+adminOutreachRoutes.get("/outreach/due", requirePermission("outreach", "read"), async (_req, res) => {
   const items = await outreach.listDue();
   res.json({ items: items.map((t) => outreachWire(t)) });
 });
 
-adminOutreachRoutes.post("/outreach", validate({ body: createTargetSchema }), async (req, res) => {
+adminOutreachRoutes.post("/outreach", requirePermission("outreach", "create"), validate({ body: createTargetSchema }), async (req, res) => {
+  if (req.body.leadId) await assertPermission(req, "leads", "read");
+  if (req.body.templateId) await assertPermission(req, "templates", "read");
+  if (req.body.stage && req.body.stage !== "identified") await assertPermission(req, "outreach", "advance");
+  if (req.body.nextActionAt) await assertPermission(req, "outreach", "schedule");
   const created = await outreach.createTarget(body(req, createTargetSchema));
   res.status(201).json({ item: outreachWire(created) });
 });
 
-adminOutreachRoutes.get("/outreach/:id", validate({ params: idParam }), async (req, res) => {
+adminOutreachRoutes.get("/outreach/:id", requirePermission("outreach", "read"), validate({ params: idParam }), async (req, res) => {
   const { id } = params(req, idParam);
   res.json({ item: outreachWire(await outreach.getTarget(id)) });
 });
 
 adminOutreachRoutes.patch(
-  "/outreach/:id",
+  "/outreach/:id", requirePermission("outreach", "update"),
   validate({ params: idParam, body: patchTargetSchema }),
   async (req, res) => {
     const { id } = params(req, idParam);
+    if (req.body.leadId) await assertPermission(req, "leads", "read");
+    if (req.body.templateId) await assertPermission(req, "templates", "read");
+    if (req.body.nextActionAt !== undefined) await assertPermission(req, "outreach", "schedule");
     res.json({ item: outreachWire(await outreach.updateTarget(id, body(req, patchTargetSchema))) });
   }
 );
 
-adminOutreachRoutes.delete("/outreach/:id", validate({ params: idParam }), async (req, res) => {
+adminOutreachRoutes.delete("/outreach/:id", requirePermission("outreach", "delete"), validate({ params: idParam }), async (req, res) => {
   const { id } = params(req, idParam);
   await outreach.deleteTarget(id);
   res.json({ ok: true });
 });
 
 adminOutreachRoutes.post(
-  "/outreach/:id/advance",
+  "/outreach/:id/advance", requirePermission("outreach", "advance"),
   validate({ params: idParam, body: advanceSchema }),
   async (req, res) => {
     const { id } = params(req, idParam);
+    if (req.body.nextActionAt !== undefined) await assertPermission(req, "outreach", "schedule");
     res.json({ item: outreachWire(await outreach.advanceTarget(id, body(req, advanceSchema))) });
   }
 );
 
 adminOutreachRoutes.post(
-  "/outreach/:id/render",
+  "/outreach/:id/render", requirePermission("outreach", "read"),
   validate({ params: idParam, body: renderSchema }),
   async (req, res) => {
     const { id } = params(req, idParam);
     const { templateId } = body(req, renderSchema);
+    await assertPermission(req, "templates", "read");
+    await assertPermission(req, "leads", "read");
     res.json(await outreach.renderForTarget(id, templateId));
   }
 );
 
 adminOutreachRoutes.post(
-  "/outreach/:id/notes",
+  "/outreach/:id/notes", requirePermission("outreach", "update"),
   validate({ params: idParam, body: noteSchema }),
   async (req, res) => {
     const { id } = params(req, idParam);

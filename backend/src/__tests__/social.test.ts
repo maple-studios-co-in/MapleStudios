@@ -23,7 +23,6 @@ import { signAccessToken } from "../middleware/auth.js";
 import { decrypt, encrypt, readSignedId } from "../lib/crypto.js";
 import { studioToday } from "../lib/time.js";
 import {
-  PublishError,
   setPublisher,
   setSocialHttp,
   type Platform,
@@ -38,7 +37,7 @@ import { META_API, instagramPublisher } from "../lib/social/instagram.js";
 import { SocialAccount, type ISocialAccount } from "../modules/social/account.model.js";
 import { SocialPost, type ISocialPost } from "../modules/social/post.model.js";
 import { OAuthError, SocialOAuthState, completeConnection } from "../modules/social/oauth.js";
-import { runSocialTick } from "../modules/social/social.service.js";
+import { runSocialTick, assertPublishable, pauseUnlinkedSocialQueue } from "../modules/social/social.service.js";
 
 const app = createApp();
 const auth = {
@@ -410,12 +409,11 @@ describe("social: posts", () => {
     expect((await request(app).get(`${admin}/posts/${item.id}`).set(auth)).status).toBe(404);
   });
 
-  it("schedules on create when scheduledAt is given", async () => {
+  it("blocks unlinked scheduling on create", async () => {
     const at = new Date(Date.now() + 3_600_000).toISOString();
     const res = await request(app).post(`${admin}/posts`).set(auth).send({ text: "Later", platforms: ["x"], scheduledAt: at });
-    expect(res.status).toBe(201);
-    expect(res.body.item.status).toBe("scheduled");
-    expect(res.body.item.scheduledAt).toBe(at);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/approved immutable content/i);
   });
 
   it("filters the calendar by studio-timezone day range, platform and status", async () => {
@@ -443,43 +441,28 @@ describe("social: posts", () => {
     expect((await request(app).get(`${admin}/posts?from=2026-13-01`).set(auth)).status).toBe(400);
   });
 
-  it("refuses to schedule an Instagram post without an image", async () => {
-    const post = await SocialPost.create({ text: "No image", mediaUrls: [], platforms: ["instagram"], status: "draft", results: [] });
-    const at = new Date(Date.now() + 3_600_000).toISOString();
-    const res = await request(app).post(`${admin}/posts/${post._id}/schedule`).set(auth).send({ scheduledAt: at });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/Instagram needs at least one image/);
-    expect((await SocialPost.findById(post._id).exec())?.status).toBe("draft");
-
-    const direct = await request(app)
-      .post(`${admin}/posts`)
-      .set(auth)
-      .send({ text: "No image", platforms: ["instagram", "x"], scheduledAt: at });
-    expect(direct.status).toBe(400);
-    expect(direct.body.error).toMatch(/image/i);
-
-    const ok = await request(app)
-      .post(`${admin}/posts/${post._id}/schedule`)
-      .set(auth)
-      .send({ scheduledAt: at })
-      .then(() => request(app).patch(`${admin}/posts/${post._id}`).set(auth).send({ mediaUrls: ["https://cdn.example.com/a.jpg"], scheduledAt: at }));
-    expect(ok.status).toBe(200);
-    expect(ok.body.item.status).toBe("scheduled");
+  it("retains platform validation and blocks scheduling even with valid media", async () => {
+    expect(()=>assertPublishable({text:'No image',mediaUrls:[],platforms:['instagram']})).toThrow(/image/);
+    const post=await SocialPost.create({text:'Draft',mediaUrls:['https://cdn.example.com/a.jpg'],platforms:['instagram']});
+    const at=new Date(Date.now()+3600000).toISOString();
+    expect((await request(app).post(`${admin}/posts/${post.id}/schedule`).set(auth).send({scheduledAt:at})).status).toBe(409);
+    expect((await request(app).patch(`${admin}/posts/${post.id}`).set(auth).send({scheduledAt:at})).status).toBe(409);
+    expect((await SocialPost.findById(post.id))?.status).toBe('draft');
   });
 
   it("validates per-platform length, future dates, https media and the platform list", async () => {
     const at = new Date(Date.now() + 3_600_000).toISOString();
     const long = await SocialPost.create({ text: "x".repeat(281), mediaUrls: [], platforms: ["x"], status: "draft", results: [] });
     const tooLong = await request(app).post(`${admin}/posts/${long._id}/schedule`).set(auth).send({ scheduledAt: at });
-    expect(tooLong.status).toBe(400);
-    expect(tooLong.body.error).toMatch(/X allows 280 characters/);
+    expect(tooLong.status).toBe(409);
+    expect(()=>assertPublishable({text:"x".repeat(281),mediaUrls:[],platforms:["x"]})).toThrow(/X allows 280/);
 
     const past = await request(app)
       .post(`${admin}/posts/${long._id}/schedule`)
       .set(auth)
       .send({ scheduledAt: new Date(Date.now() - 3_600_000).toISOString() });
-    expect(past.status).toBe(400);
-    expect(past.body.error).toMatch(/future/i);
+    expect(past.status).toBe(409);
+    expect(past.body.error).toMatch(/approved/i);
 
     const http = await request(app).post(`${admin}/posts`).set(auth).send({ text: "Hi", platforms: ["x"], mediaUrls: ["http://cdn.example.com/a.jpg"] });
     expect(http.status).toBe(400);
@@ -515,169 +498,47 @@ describe("social: posts", () => {
   });
 });
 
-describe("social: publishing", () => {
-  it("publishes due posts per platform and records a partial result", async () => {
-    await connectedAccount("x");
-    await connectedAccount("linkedin");
-    const x = fakePublisher({ externalId: "x-1", url: "https://x.com/maple-x/status/x-1" });
-    const li = fakePublisher(new PublishError("rejected", "LinkedIn 422: commentary rejected"));
-    setPublisher("x", x.impl);
-    setPublisher("linkedin", li.impl);
-
-    const due = await duePost({ platforms: ["x", "linkedin"] });
-    const later = await duePost({ platforms: ["x"], scheduledAt: new Date(Date.now() + 3_600_000) });
+describe("social: approved publishing boundary", () => {
+  it("pauses every unlinked queued post and never invokes any platform publisher", async () => {
+    await connectedAccount('x'); await connectedAccount('linkedin');
+    const x=fakePublisher({externalId:'never'});const li=fakePublisher({externalId:'never'});
+    setPublisher('x',x.impl);setPublisher('linkedin',li.impl);
+    const due=await duePost({platforms:['x','linkedin']});
+    const future=await duePost({scheduledAt:new Date(Date.now()+3600000)});
     await runSocialTick(new Date());
-
-    const post = await SocialPost.findById(due._id).exec();
-    expect(post?.status).toBe("partial");
-    expect(post?.publishedAt).toBeNull();
-    expect(post?.results.map((r) => [r.platform, r.status])).toEqual([
-      ["x", "published"],
-      ["linkedin", "failed"],
-    ]);
-    expect(post?.results[0]).toMatchObject({ externalId: "x-1", url: "https://x.com/maple-x/status/x-1" });
-    expect(post?.results[0]?.publishedAt).toBeInstanceOf(Date);
-    expect(post?.results[1]?.error).toMatch(/422/);
-
-    // The publisher saw the decrypted token and the post body; the future post was left alone.
-    expect(x.calls).toHaveLength(1);
-    expect(x.calls[0]?.account).toMatchObject({ platform: "x", handle: "maple-x", accessToken: "x-token" });
-    expect(x.calls[0]?.post.text).toBe("Hello from Maple");
-    expect((await SocialPost.findById(later._id).exec())?.status).toBe("scheduled");
+    expect(x.calls).toHaveLength(0);expect(li.calls).toHaveLength(0);
+    for(const post of [due,future]) { const row=await SocialPost.findById(post.id);expect(row?.status).toBe('paused');expect(row?.text).toBe(post.text);expect(row?.results).toHaveLength(0); }
   });
-
-  it("marks a post published when every platform succeeds, failed when none does", async () => {
-    await connectedAccount("x");
-    await connectedAccount("linkedin");
-    setPublisher("x", fakePublisher({ externalId: "x-2" }).impl);
-    setPublisher("linkedin", fakePublisher({ externalId: "urn:li:share:2" }).impl);
-    const good = await duePost({ platforms: ["x", "linkedin"] });
-    await runSocialTick(new Date());
-    const published = await SocialPost.findById(good._id).exec();
-    expect(published?.status).toBe("published");
-    expect(published?.publishedAt).toBeInstanceOf(Date);
-
-    setPublisher("x", fakePublisher(new Error("socket hang up")).impl);
-    setPublisher("linkedin", fakePublisher(new PublishError("rejected", "LinkedIn 500")).impl);
-    const bad = await duePost({ platforms: ["x", "linkedin"] });
-    await runSocialTick(new Date());
-    const failed = await SocialPost.findById(bad._id).exec();
-    expect(failed?.status).toBe("failed");
-    expect(failed?.results.map((r) => r.error)).toEqual(["socket hang up", "LinkedIn 500"]);
+  it('does not refresh tokens or call a provider for an unlinked queued post',async()=>{
+    const account=await connectedAccount('x',{expiresAt:new Date(0),refreshTokenEnc:encrypt('refresh-old')});
+    const calls=scriptHttp(()=>json({access_token:'must-not-be-used'}));
+    await duePost();await runSocialTick(new Date());expect(calls).toHaveLength(0);
+    expect((await SocialAccount.findById(account.id))?.status).toBe('connected');
   });
-
-  it("fails a platform with no connected account instead of crashing", async () => {
-    setPublisher("linkedin", fakePublisher({ externalId: "never" }).impl);
-    const post = await duePost({ platforms: ["linkedin"] });
-    await runSocialTick(new Date());
-    const saved = await SocialPost.findById(post._id).exec();
-    expect(saved?.status).toBe("failed");
-    expect(saved?.results[0]?.error).toMatch(/No LinkedIn account is connected/);
+  it('refuses publish-now for drafts and preserves partial publishing evidence',async()=>{
+    for(const status of ['draft','partial'] as const) {
+      const post=await duePost({status,results:status==='partial'?[{platform:'x',status:'published',externalId:'original'}]:[]});
+      const res=await request(app).post(`${admin}/posts/${post.id}/publish-now`).set(auth);
+      expect(res.status).toBe(409);expect((await SocialPost.findById(post.id))?.status).toBe(status);
+    }
   });
-
-  it("retries only the failed platforms of a partial post on publish-now", async () => {
-    await connectedAccount("x");
-    await connectedAccount("linkedin");
-    const x = fakePublisher({ externalId: "x-1" });
-    setPublisher("x", x.impl);
-    setPublisher("linkedin", fakePublisher(new PublishError("rejected", "LinkedIn 503")).impl);
-    const post = await duePost({ platforms: ["x", "linkedin"] });
-    await runSocialTick(new Date());
-    expect((await SocialPost.findById(post._id).exec())?.status).toBe("partial");
-
-    setPublisher("linkedin", fakePublisher({ externalId: "urn:li:share:9" }).impl);
-    const res = await request(app).post(`${admin}/posts/${post._id}/publish-now`).set(auth);
-    expect(res.status).toBe(200);
-    expect(res.body.item.status).toBe("published");
-    expect(res.body.item.results).toMatchObject([
-      { platform: "x", status: "published", externalId: "x-1" },
-      { platform: "linkedin", status: "published", externalId: "urn:li:share:9" },
-    ]);
-    expect(x.calls).toHaveLength(1);
+  it('provides a read-only queue migration report and idempotent applied audit',async()=>{
+    const post=await duePost();const report=await pauseUnlinkedSocialQueue();expect(report[0]?.id).toBe(post.id);
+    expect((await SocialPost.findById(post.id))?.status).toBe('scheduled');
+    await pauseUnlinkedSocialQueue({apply:true});expect(await pauseUnlinkedSocialQueue()).toEqual([]);
   });
-
-  it("publish-now runs the same path for a draft and gives it a slot", async () => {
-    await connectedAccount("x");
-    setPublisher("x", fakePublisher({ externalId: "x-3" }).impl);
-    const draft = await SocialPost.create({ text: "Now", mediaUrls: [], platforms: ["x"], status: "draft", results: [] });
-    const res = await request(app).post(`${admin}/posts/${draft._id}/publish-now`).set(auth);
-    expect(res.status).toBe(200);
-    expect(res.body.item.status).toBe("published");
-    expect(res.body.item.scheduledAt).not.toBeNull();
-    expect(res.body.item.results[0]).toMatchObject({ platform: "x", status: "published", externalId: "x-3" });
+  it('keeps uncertain interrupted publication locked without retry',async()=>{
+    const post=await duePost({status:'publishing'});await runSocialTick(new Date());
+    expect((await SocialPost.findById(post.id))?.pauseReason).toMatch(/Uncertain/);
+    expect((await request(app).patch(`${admin}/posts/${post.id}`).set(auth).send({text:'new'})).status).toBe(409);
+    expect((await request(app).delete(`${admin}/posts/${post.id}`).set(auth)).status).toBe(409);
   });
-
-  it("flags an expired account and asks for a reconnect without calling the publisher", async () => {
-    const account = await connectedAccount("linkedin", { expiresAt: new Date(Date.now() - 3_600_000) });
-    const li = fakePublisher({ externalId: "never" });
-    setPublisher("linkedin", li.impl);
-    const post = await duePost({ platforms: ["linkedin"] });
-    await runSocialTick(new Date());
-
-    const saved = await SocialPost.findById(post._id).exec();
-    expect(saved?.status).toBe("failed");
-    expect(saved?.results[0]?.error).toMatch(/reconnect/i);
-    expect(li.calls).toHaveLength(0);
-    expect((await SocialAccount.findById(account._id).exec())?.status).toBe("expired");
-
-    // Next time round the account is no longer `connected`, so the message changes but it still never crashes.
-    const again = await duePost({ platforms: ["linkedin"] });
-    await runSocialTick(new Date());
-    expect((await SocialPost.findById(again._id).exec())?.results[0]?.error).toMatch(/reconnect/i);
-  });
-
-  it("marks the account revoked when the provider rejects the token mid-publish", async () => {
-    const account = await connectedAccount("x");
-    setPublisher("x", fakePublisher(new PublishError("reconnect", "X rejected the access token — reconnect the account.")).impl);
-    const post = await duePost({ platforms: ["x"] });
-    await runSocialTick(new Date());
-    expect((await SocialPost.findById(post._id).exec())?.results[0]?.error).toMatch(/reconnect/);
-    expect((await SocialAccount.findById(account._id).exec())?.status).toBe("revoked");
-  });
-
-  it("refreshes an X token that is about to expire and stores the rotated pair", async () => {
-    const now = new Date();
-    const account = await connectedAccount("x", {
-      expiresAt: new Date(now.getTime() + 2 * 60_000),
-      refreshTokenEnc: encrypt("refresh-old"),
-    });
-    const calls = scriptHttp((url) =>
-      endpoint(url) === X_API.token ? json({ access_token: "access-new", refresh_token: "refresh-new", expires_in: 7200 }) : undefined
-    );
-    const x = fakePublisher({ externalId: "x-4" });
-    setPublisher("x", x.impl);
-
-    const post = await duePost({ platforms: ["x"] });
-    await runSocialTick(now);
-
-    expect(x.calls[0]?.account.accessToken).toBe("access-new");
-    expect((await SocialPost.findById(post._id).exec())?.status).toBe("published");
-
-    const form = formOf(calls[0]?.init);
-    expect(form.get("grant_type")).toBe("refresh_token");
-    expect(form.get("refresh_token")).toBe("refresh-old");
-    expect(calls[0]?.headers.get("authorization")).toBe(`Basic ${Buffer.from("x-client:x-secret").toString("base64")}`);
-
-    const reloaded = await SocialAccount.findById(account._id).select("+accessTokenEnc +refreshTokenEnc").exec();
-    expect(decrypt(reloaded?.accessTokenEnc ?? "")).toBe("access-new");
-    expect(decrypt(reloaded?.refreshTokenEnc ?? "")).toBe("refresh-new");
-    expect(reloaded?.expiresAt?.getTime()).toBeGreaterThan(now.getTime() + 3_600_000);
-    expect(reloaded?.status).toBe("connected");
-  });
-
-  it("expires the X account when the refresh is refused", async () => {
-    const account = await connectedAccount("x", {
-      expiresAt: new Date(Date.now() + 60_000),
-      refreshTokenEnc: encrypt("refresh-dead"),
-    });
-    scriptHttp(() => json({ error: "invalid_grant" }, 400));
-    const x = fakePublisher({ externalId: "never" });
-    setPublisher("x", x.impl);
-    const post = await duePost({ platforms: ["x"] });
-    await runSocialTick(new Date());
-    expect((await SocialPost.findById(post._id).exec())?.results[0]?.error).toMatch(/reconnect/);
-    expect((await SocialAccount.findById(account._id).exec())?.status).toBe("expired");
-    expect(x.calls).toHaveLength(0);
+  it('rechecks the OAuth initiator before exchanging the callback code',async()=>{
+    const started=await request(app).get(`${admin}/connect/x`).set(auth);const state=new URL(started.body.url).searchParams.get('state');
+    await AdminUser.updateOne({_id:'000000000000000000000001'},{$set:{active:false}});
+    const calls=scriptHttp(()=>json({access_token:'must-not-be-used'}));
+    const callback=await request(app).get('/api/v1/connect/x/callback').query({state,code:'code'});
+    expect(callback.headers.location).toContain('error=connect_failed');expect(calls).toHaveLength(0);expect(await SocialAccount.countDocuments()).toBe(0);
   });
 });
 
