@@ -30,7 +30,7 @@ export function createApp(): Express {
       },
       serializers: {
         req: (req) => {
-          // Searches can include employee names. Retain the route, without its query.
+          // Keep query strings out of offer logs, including rejected URL searches.
           if (/^\/api\/v1\/team\/offers(?:[/?]|$)/i.test(req.url)) {
             req.url = req.url.split("?")[0];
             req.query = undefined;

@@ -111,13 +111,21 @@ export const offerChecklistInput = z.object({
 }).strict();
 
 const queryInteger = z.string().regex(/^\d+$/).transform(Number);
-export const offerListInput = z.object({
-  page: queryInteger.pipe(z.number().int().min(1).max(100_000)).optional().default("1"),
-  limit: queryInteger.pipe(z.number().int().min(1).max(100)).optional().default("25"),
+const offerPage = z.number().int().min(1).max(100_000);
+const offerPageSize = z.number().int().min(1).max(100);
+const offerFilters = z.object({
   employeeId: offerId.optional(),
   status: z.enum(offerStatuses).optional(),
-  search: z.string().trim().max(120).optional(),
 }).strict();
+export const offerListInput = offerFilters.extend({
+  page: queryInteger.pipe(offerPage).default("1"),
+  limit: queryInteger.pipe(offerPageSize).default("25"),
+});
+export const offerSearchInput = offerFilters.extend({
+  page: offerPage.default(1),
+  limit: offerPageSize.default(25),
+  search: z.string().trim().max(120).optional(),
+});
 export const offerUploadInput = z.object({ revision: queryInteger.pipe(revision) }).strict();
 export const offerPdfInput = z.object({ source: z.enum(["original", "generated"]).optional().default("generated") }).strict();
 

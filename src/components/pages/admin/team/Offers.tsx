@@ -30,13 +30,14 @@ export default function Offers() {
 
   useEffect(() => {
     let active = true;
-    const query = new URLSearchParams({ page: String(page) });
-    if (employeeId) query.set("employeeId", employeeId);
-    if (status) query.set("status", status);
-    if (search) query.set("search", search);
     setLoading(true);
     setError("");
-    void teamRequest<OfferList>(`${offersPath}?${query}`).then(
+    void teamRequest<OfferList>(`${offersPath}/search`, "POST", {
+      page,
+      employeeId: employeeId || undefined,
+      status: status || undefined,
+      search: search || undefined,
+    }).then(
       (data) => {
         if (!active) return;
         setResult(data);

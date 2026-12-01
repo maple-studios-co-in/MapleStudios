@@ -13,6 +13,7 @@
 - Issued PDF <=2MiB; signed PDF <=2MiB; private Mongo buffers, attachment-only/no-store/nosniff downloads.
 - No automatic mail, signatures, login provisioning, payroll or separate NDA completion.
 - No personal employee data or original letter in Git/test fixtures.
+- Send free-text searches in an authenticated JSON body to keep names out of request URLs.
 - Never rewrite the supplied original dates or infer signed status.
 
 ## Review Focus
@@ -24,7 +25,7 @@
 
 ### Task 1: Backend offers and branded PDF
 **Files:** backend/src/modules/team/offers.{model,schema,pdf,service,routes}.ts; backend/src/routes.ts; backend/src/__tests__/offers.test.ts; backend/assets/offers/; backend/package{,-lock}.json.
-**Interfaces:** /api/v1/team/offers list/create; /:id get/patch; /:id/actions POST {action,revision,...}; /:id/pdf GET; /:id/signed PUT application/pdf revision query; /:id/signed GET; /:id/checklist PATCH. Export typed schemas/DTO details in report for UI.
+**Interfaces:** `GET /api/v1/team/offers` lists by employee, status and page. `POST /api/v1/team/offers/search` adds free-text search in a JSON body. `POST /api/v1/team/offers` creates a draft. Relative paths include `GET` or `PATCH /:id`, `POST /:id/actions` with action and revision, `GET /:id/pdf`, `PUT /:id/signed` with a PDF body and revision query parameter, `GET /:id/signed`, and `PATCH /:id/checklist`. Export typed schemas and DTO details for the UI.
 - [ ] Add failing synthetic tests for lifecycle, roles, original reference/import, CAS and PDF download/privacy; capture RED.
 - [ ] Implement schema/data snapshots/counters, safe binary API and generation matching spec. Pin PDFKit/types/fonts; reuse tested font-loading pattern from security branch by reference only, not cherry-picking unrelated code.
 - [ ] Add fixed-template synthetic PDF generation fixtures for controller visual verification; expose generated paths, no real personal data.
@@ -32,7 +33,7 @@
 
 ### Task 2: Offers & onboarding UI and BFF
 **Files:** src/components/pages/admin/team/{Offers,OfferForm,OfferDetail}.tsx (split as needed), src/components/pages/admin/team/offers-api.ts; src/app/admin/offers/page.tsx; src/components/pages/admin/AdminShell.tsx; src/app/api/v2/[...path]/route.ts; relevant BFF tests.
-**Interfaces:** consume Task1 schemas/DTOs; use existing sessionFetch and teamRequest. Keep browser file uploads binary and downloads as object URLs with safe filenames/revocation.
+**Interfaces:** Consume Task 1 schemas and DTOs using `sessionFetch` and `teamRequest`. Submit offer search and list filters in JSON through `POST /api/v2/team/offers/search`. Keep browser file uploads binary and revoke object URLs after download.
 - [ ] Add targeted proxy regression for authenticated same-origin signed upload limit and binary response headers; capture RED.
 - [ ] Implement role-hidden navigation, accessible list/create/edit/detail/actions, PDF download, signed upload with confirmation, independent checklist, revision-error refresh and busy controls. Include internship/employment and paid/unpaid field differences; no fabricated employee data.
 - [ ] BFF bounds offer upload2MiB before buffering, keeps CSRF and auth, forwards no-store/nosniff/content-disposition for documents without weakening other routes.

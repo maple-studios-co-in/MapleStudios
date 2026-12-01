@@ -22,6 +22,9 @@ delivery time and the agreed acceptance deadline in IST.
 | Declined | Staff recorded the recipient's decline after delivery. |
 | Expired | Staff marked a sent offer expired after its recorded deadline. |
 
+If the offer was already open when its deadline passed, reload the detail
+to enable **Mark expired**.
+
 Upload the returned signed PDF while the offer is approved or sent. Record
 acceptance after delivery using the acceptance date and the review checkbox.
 The record stores the reviewer and the returned file's SHA-256 digest.
@@ -142,7 +145,8 @@ session is required for all endpoints, including files. Responses carry
 
 | Method and path relative to base | Use |
 | --- | --- |
-| `GET /` | List summaries and status counts. Use `employeeId`, `status`, `search`, `page` and `limit` (maximum 100). |
+| `GET /` | List summaries and status counts. Query filters are `employeeId`, `status`, `page` and `limit`. |
+| `POST /search` | List summaries and status counts using an `application/json` body. Send optional `search` (up to 120 characters), `employeeId`, `status`, and integer `page` and `limit`. |
 | `POST /` | Create a draft with `employeeId`, `terms` and optional `reference` and `notes`. |
 | `GET /:id` | Read terms, history, checklist and file metadata. |
 | `PATCH /:id` | Edit draft terms or notes with the current `revision`. |
@@ -156,6 +160,12 @@ Missing authentication returns 401. Members and shared-key sessions receive
 403. A missing PDF returns 404. Duplicate references and conflicts with the
 current revision or lifecycle return 409. Reload the detail and review its
 current state before retrying a conflicting change.
+
+Both list endpoints default to page 1 with 25 items and accept up to 100
+items per page. Status counts reflect the employee and search filters across
+all statuses. Use the JSON body for name and reference searches so the terms
+stay out of request URLs and access logs. A `search` query parameter on the
+GET list or any query parameter on `POST /search` returns 400.
 
 ## Backup and recovery
 

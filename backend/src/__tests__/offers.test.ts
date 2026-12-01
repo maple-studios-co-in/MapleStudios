@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { GET as proxyGet, PUT as proxyPut } from "../../../src/app/api/v2/[...path]/route";
+import { GET as proxyGet, POST as proxyPost, PUT as proxyPut } from "../../../src/app/api/v2/[...path]/route";
 import { createApp } from "../app.js";
 import { env } from "../config/env.js";
 import { signAccessToken } from "../middleware/auth.js";
@@ -101,10 +101,64 @@ it("normalizes and reserves a manual reference while concurrent auto allocations
   expect((await create({ reference: `MS/${year}/015` })).status).toBe(409);
   const more = await Promise.all([draft(), draft()]);
   expect(more.map((x) => x.reference).sort()).toEqual([`MS/${year}/016`, `MS/${year}/017`]);
-  const page = await call("get", `?employeeId=${employeeId}&status=draft&search=mira&limit=2&page=2`);
-  expect(page.body).toMatchObject({ total: 3, counts: { draft: 3 }, page: 2, limit: 2 });
-  expect(page.body.items[0]).toMatchObject({ id: first.id, employeeName: "Mira Example" });
+});
+
+it("searches by name or reference from JSON while preserving filters, pagination and status counts", async () => {
+  await draft({ reference: "TEST-FIRST" });
+  await draft({ reference: "TEST-SECOND" });
+  const approved = await draft({ reference: "TEST-APPROVED" });
+  expect((await action(approved.id, "approve", 0)).status).toBe(200);
+  const other = await Employee.create({
+    name: "Dana Example", email: "dana@example.com", title: terms.title, contractStart: terms.startDate,
+  });
+  await draft({ employeeId: other.id, reference: "TEST-OTHER" });
+
+  const page = await call("post", "/search").send({ employeeId, status: "draft", search: " mira ", limit: 1, page: 2 });
+  expect(page.status).toBe(200);
+  expect(page.body).toMatchObject({ total: 2, counts: { draft: 2, approved: 1 }, page: 2, limit: 1 });
+  expect(page.body.items).toHaveLength(1);
+  expect(page.body.items[0]).toMatchObject({ employeeName: "Mira Example", status: "draft" });
   expect(JSON.stringify(page.body)).not.toContain(terms.deliveryEmail);
+
+  const ref = await call("post", "/search", "owner").send({ search: "test-approved" });
+  expect(ref.status).toBe(200);
+  expect(ref.body).toMatchObject({ total: 1, counts: { draft: 0, approved: 1 }, page: 1, limit: 25 });
+  expect(ref.body.items[0].id).toBe(approved.id);
+
+  const noMatch = await call("post", "/search").send({ employeeId: other.id, search: "mira" });
+  expect(noMatch.status).toBe(200);
+  expect(noMatch.body).toMatchObject({ total: 0, items: [], counts: { draft: 0, approved: 0 } });
+});
+
+it("keeps GET filters available and rejects URL search terms", async () => {
+  const { id } = await draft();
+  const page = await call("get", `?employeeId=${employeeId}&status=draft&limit=2&page=1`);
+  expect(page.status).toBe(200);
+  expect(page.body).toMatchObject({ total: 1, items: [{ id }], page: 1, limit: 2, counts: { draft: 1 } });
+  expect((await call("get", "?search=mira")).status).toBe(400);
+  expect((await call("post", "/search?search=mira").send({})).status).toBe(400);
+});
+
+it("requires a personal Owner or Admin for offer search", async () => {
+  const query = { search: "mira" };
+  expect((await request(app).post(`${base}/search`).send(query)).status).toBe(401);
+  expect((await call("post", "/search", "member").send(query)).status).toBe(403);
+  const testEnv = env as { legacyAdminKey?: string };
+  const prior = testEnv.legacyAdminKey;
+  testEnv.legacyAdminKey = "test-legacy-offers";
+  try {
+    expect((await request(app).post(`${base}/search`).set("x-admin-key", testEnv.legacyAdminKey).send(query)).status).toBe(403);
+  } finally {
+    testEnv.legacyAdminKey = prior;
+  }
+});
+
+it("validates search JSON and applies the existing request body limit", async () => {
+  expect((await call("post", "/search").type("form").send({ search: "mira" })).status).toBe(415);
+  for (const input of [{ search: "a".repeat(121) }, { limit: 101 }, { page: 0 }, { extra: true }]) {
+    expect((await call("post", "/search").send(input)).status).toBe(400);
+  }
+  expect((await call("post", "/search").send({ search: "a".repeat(100 * 1024) })).status).toBe(413);
 });
 
 it("requires real ordered dates and positive integer monthly paise for employment", async () => {
@@ -280,6 +334,19 @@ it("rejects unsupported printable content before approval and exports synthetic 
   }
 });
 
+it("rejects approval above the PDF page limit without changing the draft or issuing bytes", async () => {
+  const { id } = await draft({
+    terms: { ...terms, paragraphs: [{ label: "Many lines", body: "Line\n".repeat(1150).trimEnd() }] },
+  });
+  const rejected = await action(id, "approve", 0);
+  expect(rejected.status).toBe(400);
+  expect(rejected.body.error).toMatch(/PDF page limit/);
+  const unchanged = await call("get", `/${id}`);
+  expect(unchanged.body.item).toMatchObject({ status: "draft", revision: 0, issued: null });
+  const stored = await TeamOffer.findById(id).select("+issuedPdf");
+  expect(stored?.issuedPdf).toBeUndefined();
+});
+
 describe("Offers BFF", () => {
   const origin = "http://localhost:3106";
   const maxBytes = 2 * 1024 * 1024;
@@ -295,6 +362,27 @@ describe("Offers BFF", () => {
   afterAll(async () => {
     vi.unstubAllEnvs();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it("forwards an authorized JSON search and rejects a foreign cookie origin", async () => {
+    const { id } = await draft();
+    const path = { params: Promise.resolve({ path: ["team", "offers", "search"] }) };
+    const search = (requestOrigin: string, term = "Mira") => new Request(`${origin}/api/v2/team/offers/search`, {
+      method: "POST",
+      headers: { origin: requestOrigin, cookie: `maple-session=${tokens.admin}`, "content-type": "application/json" },
+      body: JSON.stringify({ search: term }),
+    });
+    const accepted = await proxyPost(search(origin), path);
+    expect(accepted.status).toBe(200);
+    expect(accepted.headers.get("cache-control")).toBe("no-store");
+    expect(await accepted.json()).toMatchObject({ total: 1, items: [{ id }], counts: { draft: 1 } });
+    const noMatch = await proxyPost(search(origin, "Nobody"), path);
+    expect(noMatch.status).toBe(200);
+    expect(await noMatch.json()).toMatchObject({ total: 0, items: [], counts: { draft: 0 } });
+
+    const foreign = search("https://example.com");
+    expect((await proxyPost(foreign, path)).status).toBe(403);
+    expect(foreign.bodyUsed).toBe(false);
   });
 
   const signedPath = (id: string) => ({

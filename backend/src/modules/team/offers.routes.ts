@@ -4,7 +4,7 @@ import { authenticate, requireRole } from "../../middleware/auth.js";
 import { MAX_SIGNED_PDF_BYTES } from "./offers.pdf.js";
 import {
   createOfferInput, editOfferInput, offerActionInput, offerChecklistInput, offerId,
-  offerListInput, offerPdfInput, offerUploadInput,
+  offerListInput, offerPdfInput, offerSearchInput, offerUploadInput,
 } from "./offers.schema.js";
 import {
   actOnOffer, createTeamOffer, downloadOffer, editOffer, editOfferChecklist, getOffer,
@@ -26,6 +26,12 @@ offersRoutes.use(requireRole("owner", "admin"));
 const actor = (req: Request) => req.admin!.email;
 offersRoutes.get("/", async (req, res) => {
   res.json(await listOffers(offerListInput.parse(req.query)));
+});
+offersRoutes.post("/search", async (req, res) => {
+  if (Object.keys(req.query).length) throw AppError.badRequest("Send search filters in the JSON body.");
+  if (!req.is("application/json"))
+    throw new AppError(415, "UNSUPPORTED_MEDIA_TYPE", "Use the application/json content type.");
+  res.json(await listOffers(offerSearchInput.parse(req.body)));
 });
 offersRoutes.post("/", async (req, res) => {
   const item = await createTeamOffer(createOfferInput.parse(req.body), actor(req));

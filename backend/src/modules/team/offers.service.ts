@@ -6,7 +6,7 @@ import { TeamOffer, TeamOfferCounter, type ChecklistItem, type OfferFile, type T
 import { defaultOfferParagraphs, MAX_OFFER_PDF_BYTES, MAX_SIGNED_PDF_BYTES, OFFER_TEMPLATE_VERSION, renderOfferPdf } from "./offers.pdf.js";
 import {
   checklistKeys, offerTerms, createOfferInput, offerStatuses, todayInIndia,
-  type editOfferInput, type offerActionInput, type offerChecklistInput, type offerListInput,
+  type editOfferInput, type offerActionInput, type offerChecklistInput, type offerSearchInput,
 } from "./offers.schema.js";
 
 const maxHistory = 256;
@@ -84,7 +84,7 @@ export function offerDto(offer: TeamOfferDocument) {
   };
 }
 
-export async function listOffers({ page, limit, employeeId, status, search }: z.output<typeof offerListInput>) {
+export async function listOffers({ page, limit, employeeId, status, search }: z.output<typeof offerSearchInput>) {
   const filters: Record<string, unknown> = {};
   if (employeeId) filters.employeeId = employeeId;
   if (search) {
