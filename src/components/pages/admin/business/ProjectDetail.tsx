@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
 import {
   PageHead,
@@ -29,10 +30,11 @@ import { Roles } from "./WorkspaceControls";
 import TaskBoard from "./TaskBoard";
 import Inventory from "./Inventory";
 import { onboardingEnabled } from "./api";
+import RecordLifecycle from "./RecordLifecycle";
 import Drafts from "./Drafts";
 export default function ProjectDetail({ id }: { id: string }) {
   const { account } = useAdmin(),
-    manager = account?.role !== "member";
+    manager = canAccess(account,"projects","update");
   const [p, setP] = useState<Project>(),
     [people, setPeople] = useState<Person[]>([]),
     [eligible, setEligible] = useState<Person[]>([]),
@@ -65,8 +67,8 @@ export default function ProjectDetail({ id }: { id: string }) {
     setError("");
     Promise.all([
       api<{ item: Project; people: Person[] }>(`/projects/${id}`),
-      api<{ items: Deliverable[] }>(`/projects/${id}/deliverables`),
-      manager
+      canAccess(account,"deliverables","read") ? api<{ items: Deliverable[] }>(`/projects/${id}/deliverables`) : Promise.resolve({items:[]}),
+      canAccess(account,"directory","read")
         ? api<{ items: Person[] }>("/people")
         : Promise.resolve({ items: [] as Person[] }),
     ])
@@ -84,7 +86,7 @@ export default function ProjectDetail({ id }: { id: string }) {
     return () => {
       alive = false;
     };
-  }, [id, tick, manager]);
+  }, [id, tick, manager, account]);
   async function saveProject(e: React.FormEvent) {
     e.preventDefault();
     if (!p) return;
@@ -102,13 +104,13 @@ export default function ProjectDetail({ id }: { id: string }) {
       } = p;
       await api(`/projects/${id}`, "PATCH", {
         title,
-        scope,
+        ...(p.capabilities.scope ? {scope} : {}),
         startDate,
         dueDate,
         status,
-        ...(onboardingEnabled
+        ...(p.capabilities.manageMembers ? (onboardingEnabled
           ? { memberships: p.memberships }
-          : { assigneeIds }),
+          : { assigneeIds }) : {}),
         revision,
       });
       setTick((t) => t + 1);
@@ -166,12 +168,12 @@ export default function ProjectDetail({ id }: { id: string }) {
         };
         await api(`/deliverables/${edit.id}`, "PATCH", {
           revision: edit.revision,
-          ...(manager
+          ...(edit.capabilities?.update
             ? {
                 title: df.title,
                 description: df.description,
                 dueDate: df.dueDate,
-                ...(df.assigneeId !== edit.assigneeId
+                ...(edit.capabilities?.assign && df.assigneeId !== edit.assigneeId
                   ? { assigneeId: df.assigneeId }
                   : {}),
               }
@@ -229,9 +231,10 @@ export default function ProjectDetail({ id }: { id: string }) {
         <TabsList className="max-w-full flex-wrap justify-start gap-y-1 group-data-[orientation=horizontal]/tabs:h-auto">
           {[
             "overview",
-            ...(onboardingEnabled ? ["work-board", "inventory"] : []),
-            "deliverables",
-            ...(manager && p.kind !== "internal" ? ["client-drafts"] : []),
+            ...(onboardingEnabled && (p.capabilities.tasksRead||p.capabilities.milestonesRead) ? ["work-board"] : []),
+            ...(onboardingEnabled && p.capabilities.viewInfrastructure ? ["inventory"] : []),
+            ...(p.capabilities.deliverablesRead ? ["deliverables"] : []),
+            ...(p.capabilities.documentsRead && p.kind !== "internal" ? ["client-drafts"] : []),
           ].map((t) => (
             <TabsTrigger key={t} value={t} className="min-h-9 capitalize">
               {t.replaceAll("-", " ")}
@@ -253,6 +256,7 @@ export default function ProjectDetail({ id }: { id: string }) {
           <ErrorBox error={error} />
           {tab === "overview" && (
             <Card>
+              <RecordLifecycle path={`/projects/${id}`} revision={p.revision} archived={p.status==="archived"} capabilities={p.capabilities} reload={()=>{window.location.href="/admin/projects";}}/>
               <form onSubmit={saveProject} className="space-y-4">
                 <Field label="Title">
                   <Input
@@ -265,7 +269,7 @@ export default function ProjectDetail({ id }: { id: string }) {
                 </Field>
                 <Field label="Scope">
                   <Textarea
-                    disabled={!manager}
+                    disabled={!manager || !p.capabilities.scope}
                     rows={5}
                     value={p.scope}
                     maxLength={5000}
@@ -294,12 +298,12 @@ export default function ProjectDetail({ id }: { id: string }) {
                     <Select
                       disabled={!manager}
                       value={p.status}
-                      options={labels(states)}
+                      options={labels(states.filter(s=>s!=="archived"||canAccess(account,"projects","archive")))}
                       onChange={(e) => setP({ ...p, status: e.target.value })}
                     />
                   </Field>
                 </div>
-                {manager && onboardingEnabled ? (
+                {manager && p.capabilities.manageMembers && onboardingEnabled ? (
                   <Roles
                     people={[
                       ...eligible,
@@ -319,7 +323,7 @@ export default function ProjectDetail({ id }: { id: string }) {
                       })
                     }
                   />
-                ) : manager ? (
+                ) : manager && p.capabilities.manageMembers ? (
                   <TeamPicker
                     people={[
                       ...eligible,
@@ -346,7 +350,7 @@ export default function ProjectDetail({ id }: { id: string }) {
           )}
           {tab === "deliverables" && (
             <div className="space-y-4">
-              {manager && (
+              {p.capabilities.deliverablesCreate && (
                 <Btn variant="primary" onClick={() => open(null)}>
                   Add deliverable
                 </Btn>
@@ -384,12 +388,10 @@ export default function ProjectDetail({ id }: { id: string }) {
                     </p>
                   )}
                   <div className="flex flex-wrap gap-2">
-                    {(manager ||
-                      (p.capabilities.contribute &&
-                        d.assigneeId === account?.id)) && (
+                    {d.capabilities?.update && (
                       <Btn onClick={() => open(d)}>Update work</Btn>
                     )}
-                    {manager && d.status === "in-review" && (
+                    {d.capabilities?.review && d.status === "in-review" && (
                       <Btn
                         onClick={() => {
                           setDecision(d);
@@ -406,12 +408,13 @@ export default function ProjectDetail({ id }: { id: string }) {
                       </Btn>
                     )}
                     <Btn onClick={() => setHistory(d)}>History</Btn>
+                    <RecordLifecycle path={`/deliverables/${d.id}`} revision={d.revision} archived={d.archived} capabilities={d.capabilities} reload={()=>setTick(t=>t+1)}/>
                   </div>
                 </Card>
               ))}
             </div>
           )}
-          {tab === "client-drafts" && manager && <Drafts projectId={id} />}
+          {tab === "client-drafts" && p.capabilities.documentsRead && <Drafts projectId={id} />}
         </TabsContent>
       </Tabs>
       {edit !== undefined && (
@@ -422,7 +425,7 @@ export default function ProjectDetail({ id }: { id: string }) {
           }}
         >
           <form onSubmit={saveDeliverable} className="space-y-4">
-            {manager && (
+            {(!edit || edit.capabilities?.update) && (
               <>
                 <Field label="Title">
                   <Input
@@ -454,6 +457,7 @@ export default function ProjectDetail({ id }: { id: string }) {
                   </Field>
                   <Field label="Assignee">
                     <Select
+                      disabled={edit ? !edit.capabilities?.assign : !p.capabilities.deliverablesAssign}
                       value={df.assigneeId}
                       options={[
                         { value: "", label: "Unassigned" },

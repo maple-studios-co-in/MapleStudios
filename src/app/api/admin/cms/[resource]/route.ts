@@ -79,6 +79,7 @@ export async function POST(req: Request, { params }: Ctx) {
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   }
 
+  const revoked=await denyIfUnauthorized(req);if(revoked)return revoked;
   const row =
     resource === "video" && body.reelHero === true
       ? await createPinnedVideo(body)

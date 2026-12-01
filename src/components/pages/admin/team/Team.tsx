@@ -1,4 +1,6 @@
 "use client";
+import RecordLifecycle from "../business/RecordLifecycle";
+import { canAccess } from "@/lib/admin/permissions";
 import { employeeEditFields } from "@/lib/admin/employee-form";
 import { useCallback, useEffect, useState } from "react";
 import { useAdmin } from "../AdminShell";
@@ -17,7 +19,7 @@ const blank = {
 };
 export default function Team() {
   const { account } = useAdmin();
-  const manager = account?.role !== "member";
+
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [leave, setLeave] = useState<Leave[]>([]);
   const [attendance, setAttendance] = useState<Attendance[]>([]);
@@ -43,15 +45,11 @@ export default function Team() {
   });
   const load = useCallback(async () => {
     try {
-      const people = await teamRequest<{ items: Employee[] }>(
-        "/team/employees",
-      );
+      const people = canAccess(account,"directory","read")||canAccess(account,"employees","read") ? await teamRequest<{ items: Employee[] }>("/team/employees") : {items:[]};
       setEmployees(people.items);
       const [requests, days] = await Promise.all([
-        teamRequest<{ items: Leave[] }>("/team/leave"),
-        teamRequest<{ items: Attendance[] }>(
-          `/team/attendance?period=${period}`,
-        ),
+        canAccess(account,"leave","read")?teamRequest<{ items: Leave[] }>("/team/leave"):Promise.resolve({items:[]}),
+        canAccess(account,"attendance","read")?teamRequest<{ items: Attendance[] }>(`/team/attendance?period=${period}`):Promise.resolve({items:[]}),
       ]);
       setLeave(requests.items);
       setAttendance(days.items);
@@ -63,7 +61,7 @@ export default function Team() {
     } finally {
       setLoading(false);
     }
-  }, [period]);
+  }, [period, account]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -84,13 +82,15 @@ export default function Team() {
   const name = (id: string) =>
     employees.find((e) => e.id === id)?.name || "Employee";
   const own = employees.find((e) => e.email === account?.email);
+  const attendancePeople=employees.filter(e=>e.attendanceAccess?.create||e.attendanceAccess?.update);
+  const manager=attendancePeople.some(e=>e.id!==own?.id);
   return (
     <>
       <PageHead
         title="Team & attendance"
         sub="People, contracts, working days and leave in one place."
         action={
-          manager ? (
+          canAccess(account,"employees","create") ? (
             <Btn
               onClick={() => {
                 setDraft(blank);
@@ -117,7 +117,7 @@ export default function Team() {
         </p>
       ) : null}
       {loading ? <p>Loading team…</p> : null}
-      {showForm && manager ? (
+      {showForm && canAccess(account,"employees",editing?"update":"create") ? (
         <Card className="mb-5">
           <h2 className="mb-4 text-xl">
             {editing ? "Edit employee" : "New employee"}
@@ -131,9 +131,9 @@ export default function Team() {
                   await teamRequest(
                     `/team/employees/${editing}`,
                     "PATCH",
-                    employeeEditFields(draft),
+                    Object.fromEntries(Object.entries(employeeEditFields(draft)).filter(([key])=>canAccess(account,"contracts","update")||!key.startsWith("contract"))),
                   );
-                } else await teamRequest("/team/employees", "POST", draft);
+                } else await teamRequest("/team/employees", "POST",Object.fromEntries(Object.entries(draft).filter(([key])=>canAccess(account,"contracts","update")||!key.startsWith("contract"))));
                 setShowForm(false);
               }, "Employee saved. Account access is managed separately in Settings.");
             }}
@@ -146,7 +146,7 @@ export default function Team() {
                 "contractStart",
                 "contractReference",
               ] as const
-            ).map((key) => (
+            ).filter(key=>canAccess(account,"contracts","update")||!key.startsWith("contract")).map((key) => (
               <Field
                 key={key}
                 label={
@@ -177,7 +177,7 @@ export default function Team() {
                 />
               </Field>
             ))}
-            <Field label="Contract">
+            {canAccess(account,"contracts","update") && <Field label="Contract">
               <Select
                 value={draft.contractStatus}
                 onChange={(e) =>
@@ -187,13 +187,13 @@ export default function Team() {
                 <option value="draft">Draft</option>
                 <option value="signed">Signed — document on file</option>
               </Select>
-            </Field>
+            </Field>}
             <Field label="Employment status">
               <Select
                 value={draft.status}
                 onChange={(e) => setDraft({ ...draft, status: e.target.value })}
               >
-                {["onboarding", "active", "inactive"].map((s) => (
+                {["onboarding", "active", "inactive"].filter(s=>s===draft.status||(!editing?s!=="inactive":s==="inactive"?canAccess(account,"employees","archive"):draft.status!=="inactive"||canAccess(account,"employees","restore"))).map((s) => (
                   <option key={s}>{s}</option>
                 ))}
               </Select>
@@ -212,13 +212,14 @@ export default function Team() {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {employees.map((e) => (
           <Card key={e.id}>
+            <RecordLifecycle path={`/team/employees/${e.id}`} revision={e.revision} archived={e.status==="inactive"} capabilities={e.capabilities} reload={()=>void load()}/>
             <div className="flex justify-between gap-2">
               <h2 className="text-lg font-semibold">{e.name}</h2>
               {e.status ? <Badge>{e.status}</Badge> : null}
             </div>
             <p className="mt-1 text-sm">{e.title || "Job title not set"}</p>
             <p className="mt-2 break-all text-sm text-[#6b6259]">{e.email}</p>
-            {manager ? (
+            {e.capabilities?.update ? (
               <>
                 <p className="mt-3 text-sm">
                   Contract: {e.contractStart || "Start not confirmed"} · {e.contractStatus}
@@ -281,7 +282,7 @@ export default function Team() {
                   }
                 >
                   <option value="">Choose employee</option>
-                  {employees.map((e) => (
+                  {attendancePeople.map((e) => (
                     <option key={e.id} value={e.id}>
                       {e.name}
                     </option>
@@ -332,7 +333,7 @@ export default function Team() {
             <Btn
               type="submit"
               variant="primary"
-              disabled={busy || (!manager && !own)}
+              disabled={busy || !(canAccess(account,"attendance","create")||canAccess(account,"attendance","update")) || (!manager && !own)}
             >
               Save attendance
             </Btn>
@@ -389,7 +390,7 @@ export default function Team() {
                 }
               />
             </Field>
-            <Btn type="submit" disabled={busy || !own} variant="primary">
+            <Btn type="submit" disabled={busy || !own || !canAccess(account,"leave","create")} variant="primary">
               Request leave
             </Btn>
             {!own ? (
@@ -418,7 +419,9 @@ export default function Team() {
               </div>
               <div className="flex gap-2">
                 <Badge>{l.status}</Badge>
-                {manager &&
+                <RecordLifecycle path={`/team/leave/${l.id}`} revision={l.revision} capabilities={{delete:l.status==="pending"&&l.capabilities?.delete}} reload={()=>void load()}/>
+                {l.capabilities?.update && l.status==="pending" ? <form onSubmit={event=>{event.preventDefault();const reason=String(new FormData(event.currentTarget).get("reason")||"");void run(()=>teamRequest(`/team/leave/${l.id}`,"PATCH",{revision:l.revision,reason}),"Leave updated.");}}><Input name="reason" required defaultValue={l.reason} aria-label="Updated leave reason"/><Btn type="submit" disabled={busy}>Save reason</Btn></form>:null}
+                {l.capabilities?.approve &&
                 l.status === "pending" &&
                 l.requestedBy !== account?.email
                   ? (["approved", "rejected"] as const).map((status) => (
@@ -472,6 +475,8 @@ export default function Team() {
                 {a.status}
                 {a.note ? ` — ${a.note}` : ""}
               </span>
+              {a.capabilities?.update?<Btn onClick={()=>{setCheckin({employeeId:a.employeeId,date:a.date,status:a.status,note:a.note});window.scrollTo({top:0,behavior:"smooth"});}}>Edit attendance</Btn>:null}
+              <RecordLifecycle path={`/team/attendance/${a.id}`} revision={a.revision} capabilities={a.capabilities} reload={()=>void load()}/>
             </div>
           ))
         )}

@@ -95,7 +95,7 @@ export default function OfferActions({
     <Card>
       <h2 className="mb-3 font-serif-luxury text-xl">Offer actions</h2>
       <div className="flex flex-wrap gap-2">
-        {actions.map((action) => (
+        {actions.filter(action=>offer.capabilities?.[action==="approve"||action==="accept"?"approve":action==="send"?"issue":action==="upload"?"upload":"revoke"]).map((action) => (
           <Btn key={action} type="button" aria-expanded={panel === action}
             aria-controls={panel === action ? "offer-action-panel" : undefined}
             variant={panel === action ? "primary" : "ghost"}

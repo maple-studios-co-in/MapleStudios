@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { listContacts } from "@/lib/admin/cms/contacts";
-import { denyIfUnauthorized } from "@/lib/admin/cms/guard";
+import { denyIfUnauthorized, denyForPermissions } from "@/lib/admin/cms/guard";
 import { readAll } from "@/lib/admin/cms/store";
 import type { BlogPost, Portfolio, Subscriber } from "@/lib/admin/cms/types";
 
@@ -32,13 +32,14 @@ export async function GET(req: Request) {
   const denied = await denyIfUnauthorized(req);
   if (denied) return denied;
 
+  const allowed=await Promise.all(["audience.contacts","website.portfolio","website.blog","audience.newsletter"].map(async resource=>!await denyForPermissions(req,[{resource,action:"read"}])));
   const [contacts, portfolio, blog, subscribers] = await Promise.all([
     // The real contact-form inbox — "contacts" is a view over it, not a
     // collection with a file of its own (see lib/admin/cms/contacts.ts).
-    listContacts(),
-    readAll<Portfolio>("portfolio"),
-    readAll<BlogPost>("blog"),
-    readAll<Subscriber>("newsletter"),
+    allowed[0]?listContacts():[],
+    allowed[1]?readAll<Portfolio>("portfolio"):[],
+    allowed[2]?readAll<BlogPost>("blog"):[],
+    allowed[3]?readAll<Subscriber>("newsletter"):[],
   ]);
 
   const thirtyDaysAgo = Date.now() - 30 * 86_400_000;
@@ -62,11 +63,10 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     totals: {
-      contacts: contacts.length,
-      contactsLast30: recentCount,
-      portfolio: portfolio.length,
-      blog: blog.length,
-      subscribers: subscribers.filter((s) => s.status === "active").length,
+      ...(allowed[0]?{contacts:contacts.length,contactsLast30:recentCount}:{}),
+      ...(allowed[1]?{portfolio:portfolio.length}:{}),
+      ...(allowed[2]?{blog:blog.length}:{}),
+      ...(allowed[3]?{subscribers:subscribers.filter(s=>s.status==="active").length}:{}),
     },
     mostSelected: top ? { label: top[0], count: top[1] } : null,
     recent: contacts

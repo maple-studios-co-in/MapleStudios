@@ -1,4 +1,5 @@
 "use client";
+import RecordLifecycle from "./RecordLifecycle";
 import { useEffect, useState } from "react";
 import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
@@ -66,6 +67,7 @@ export default function Company() {
     canCreateTemplate = canAccess(account, "documentTemplates", "create"),
     canUpdateTemplate = canAccess(account, "documentTemplates", "update"),
     canPublish = canAccess(account, "documentTemplates", "publish");
+  const [tick,setTick]=useState(0);
   const [profile, setProfile] = useState<Profile>(),
     [templates, setTemplates] = useState<Template[]>([]),
     [edit, setEdit] = useState<Partial<Template>>(),
@@ -100,7 +102,7 @@ export default function Company() {
     return () => {
       alive = false;
     };
-  }, [canReadCompany, canReadTemplates]);
+  }, [canReadCompany, canReadTemplates,tick]);
   async function uploadQr(file: File) {
     if (!canEditCompany) return;
     setError("");
@@ -377,6 +379,7 @@ export default function Company() {
           <div className="space-y-3">
             {templates.map((t) => (
               <Card key={t.id}>
+                <RecordLifecycle path={`/templates/${t.id}`} revision={t.revision} archived={(t as typeof t & {archived?:boolean}).archived} capabilities={Object.fromEntries(["delete","archive","restore"].map(a=>[a,canAccess(account,"documentTemplates",a)]))} reload={()=>setTick(t=>t+1)}/>
                 <div className="flex flex-wrap justify-between gap-3">
                   <h3 className="font-serif-luxury text-xl">{t.name}</h3>
                   <Badge>

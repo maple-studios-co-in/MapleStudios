@@ -70,6 +70,9 @@ export type Project = {
   environments: Environment[];
   capabilities: {
     managePlan: boolean;
+    createContent?: boolean;
+    archive?:boolean; restore?:boolean; delete?:boolean;
+    updateProject?:boolean; scope?:boolean; assignContent?:boolean; tasksRead?:boolean; tasksCreate?:boolean; milestonesRead?:boolean; milestonesCreate?:boolean; deliverablesRead?:boolean; deliverablesCreate?:boolean; deliverablesAssign?:boolean; documentsRead?:boolean; updateInfrastructure?:boolean;
     contribute: boolean;
     manageMembers: boolean;
     viewInfrastructure: boolean;
@@ -104,6 +107,8 @@ export type Event = {
   evidenceReference?: string;
 };
 export type Deliverable = {
+  archived?:boolean;
+  capabilities?:Record<string,boolean>;
   id: string;
   revision: number;
   title: string;

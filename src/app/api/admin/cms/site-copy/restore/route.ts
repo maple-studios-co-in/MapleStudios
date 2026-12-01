@@ -21,6 +21,7 @@ export async function POST(req: Request) {
   if (denied) return denied;
 
   const { v } = await readJson<{ v?: number }>(req);
+  const revoked=await denyIfUnauthorized(req);if(revoked)return revoked;
   const next = await appendSiteCopyVersion((doc) => {
     const source = doc.versions.find((x) => x.v === v);
     return source ? { json: source.json, summary: `Restored from v${source.v}`, restoredFrom: source.v } : null;

@@ -28,7 +28,7 @@ export default function Inventory({
     [envs, setEnvs] = useState(project.environments),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const admin = project.capabilities.viewInfrastructure;
+  const admin = project.capabilities.updateInfrastructure && project.capabilities.updateProject;
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);

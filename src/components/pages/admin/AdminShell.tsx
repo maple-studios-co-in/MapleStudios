@@ -1,4 +1,5 @@
 "use client";
+import { canVisitAdmin } from "@/lib/admin/permissions";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import Link from "next/link";
@@ -36,14 +37,14 @@ import {
 } from "lucide-react";
 
 import { sessionFetch } from "@/lib/admin/session-client";
-import { canManageTeamOffers, type StudioRole } from "@/lib/admin/access-policy";
+import { type StudioRole } from "@/lib/admin/access-policy";
 import LogoMark from "@/components/common/LogoMark";
 
 /** Individual sessions are held in HttpOnly cookies; each API checks current access. */
 type AdminCtx = {
   /** the validated key, "" until sign-in */
   key: string;
-  account: {id:string;email:string;name:string;role:StudioRole} | null;
+  account: {id:string;email:string;name:string;role:StudioRole;permissions?:Record<string,string[]>} | null;
   /** fetch against an /api/admin/* route with the key attached */
   adminFetch: (input: string, init?: RequestInit) => Promise<Response>;
   signOut: () => void;
@@ -62,7 +63,7 @@ type NavItem = { href: string; label: string; icon: typeof Gauge; exact?: boolea
 /** Grouped rail. "Studio" is the original operations console — those four
     screens and their routes are unchanged; the CMS groups are additive. */
 const NAV: { group: string; items: NavItem[] }[] = [
-  {group:"Business",items:[{href:"/admin/clients",label:"Clients",icon:Handshake},{href:"/admin/projects",label:"Projects",icon:Briefcase},{href:"/admin/content",label:"Content planner",icon:CalendarClock},{href:"/admin/drafts",label:"Client drafts",icon:FileText},{href:"/admin/company",label:"Company & templates",icon:SettingsIcon}]},
+  {group:"Business",items:[{href:"/admin/clients",label:"Clients",icon:Handshake},{href:"/admin/projects",label:"Projects",icon:Briefcase},{href:"/admin/content",label:"Content",icon:CalendarClock},{href:"/admin/drafts",label:"Client drafts",icon:FileText},{href:"/admin/company",label:"Company & templates",icon:SettingsIcon}]},
   {group:"Team",items:[{href:"/admin/my-workspace",label:"My workspace",icon:LayoutDashboard},{href:"/admin/team",label:"Team & attendance",icon:Users},{href:"/admin/offers",label:"Offers & onboarding",icon:FileText},{href:"/admin/payroll",label:"Payroll",icon:FileText}]},
   {
     group: "Studio",
@@ -74,7 +75,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     ],
   },
   {
-    group: "Content",
+    group: "Website",
     items: [
       { href: "/admin/dashboard", label: "Dashboard", icon: Gauge },
       { href: "/admin/portfolio", label: "Portfolio", icon: Briefcase },
@@ -101,7 +102,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: "/admin/leads", label: "Leads", icon: UserSearch },
       { href: "/admin/campaigns", label: "Campaigns", icon: Send },
       { href: "/admin/templates", label: "Templates", icon: LayoutTemplate },
-      { href: "/admin/social", label: "Social", icon: Share2 },
+      { href: "/admin/social", label: "Publishing", icon: Share2 },
       { href: "/admin/outreach", label: "Outreach", icon: Handshake },
     ],
   },
@@ -133,8 +134,6 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [navOpen, setNavOpen] = useState(false);
-  const canManageOffers = canManageTeamOffers(account);
-  const offersPage = pathname === "/admin/offers" || pathname.startsWith("/admin/offers/");
 
   useEffect(() => {
     let alive=true;
@@ -144,9 +143,9 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       if(response.ok) { const data=await response.json(); setAccount(data.admin); setAuthed(true); }
     }).catch(()=>{if(alive)setError("Unable to check your session. Please retry.");}).finally(()=>{if(alive)setChecking(false);});
     return ()=>{alive=false;};
-  }, []);
+  }, [pathname]);
   useEffect(()=>setNavOpen(false),[pathname]);
-  useEffect(()=>{if(account?.role === "member" && pathname === "/admin")router.replace("/admin/my-workspace");},[account?.role,pathname,router]);
+  useEffect(()=>{if(account && !canVisitAdmin(account,"/admin") && pathname === "/admin")router.replace("/admin/my-workspace");},[account,pathname,router]);
   const signIn=async(e:React.FormEvent)=>{
     e.preventDefault(); if(signingIn) return;
     setSigningIn(true);setError(null);
@@ -248,15 +247,14 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           </Link>
 
           <nav className="flex-1 px-2.5 pb-4">
-            {NAV.filter(section=>account?.role !== "member" || ["Business","Team","Site"].includes(section.group)).map((section) => (
+            {NAV.filter(section=>section.items.some(item=>canVisitAdmin(account,item.href))).map((section) => (
               <div key={section.group} className="mb-4">
                 <p className="px-3 pb-1.5 font-sans text-[11px] font-medium text-muted-foreground">
                   {section.group}
                 </p>
                 <ul>
                   {section.items.filter(item =>
-                    item.href === "/admin/offers" ? canManageOffers :
-                    account?.role === "owner" || !["/admin/payroll","/admin/audit"].includes(item.href) && (account?.role !== "member" || ["/admin/my-workspace","/admin/team","/admin/settings","/admin/projects"].includes(item.href))
+                    canVisitAdmin(account,item.href)
                   ).map((item) => {
                     const active = item.exact
                       ? pathname === item.href
@@ -337,9 +335,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
           <main className="mx-auto max-w-[1240px] px-5 pb-24 pt-7 sm:px-8">
             {error ? <p role="alert" className="mb-4 text-red-800">{error}</p> : null}
-            {offersPage && !canManageOffers ? (
-              <p role="alert">Sign in with a personal owner or admin account to open Offers &amp; onboarding. <Link href="/admin/team" className="underline">Open team &amp; attendance</Link></p>
-            ) : account?.role === "member" && !(["/admin/my-workspace","/admin/team","/admin/settings","/admin/projects"].includes(pathname)||pathname.startsWith("/admin/projects/")) ? <p>Your team workspace is ready. <Link href="/admin/my-workspace" className="underline">Open my workspace</Link></p> : children}
+            {canVisitAdmin(account,pathname) ? children : <p role="alert">Your account does not have read permission for this area. Ask an Owner to update your assigned roles.</p>}
           </main>
         </div>
       </div>

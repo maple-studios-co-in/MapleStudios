@@ -7,14 +7,14 @@ import { EmptyState, PageHeading, StatCard, relTime, useAdmin } from "./AdminShe
 
 /** Shape returned by /api/admin/summary. */
 type Summary = {
-  inquiries: { total: number; new: number; read: number; archived: number; lastSevenDays: number };
-  calls: {
+  inquiries?: { total: number; new: number; read: number; archived: number; lastSevenDays: number };
+  calls?: {
     upcomingSlots: number;
     open: number;
     booked: number;
     next: { id: string; date: string; time: string; name: string; email: string } | null;
   };
-  content: { projects: number; servicePanels: number; routes: string[] };
+  content?: { projects: number; servicePanels: number; routes: string[] };
   activity: {
     kind: "inquiry" | "booking";
     at: string;
@@ -78,23 +78,23 @@ export default function AdminOverview() {
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard
+        {inquiries && <StatCard
           label="New inquiries"
           value={inquiries.new}
           hint={`${inquiries.total} total · ${inquiries.lastSevenDays} in the last 7 days`}
           tone={inquiries.new > 0 ? "maroon" : "cream"}
-        />
-        <StatCard label="Booked calls" value={calls.booked} hint="Upcoming, from the contact page" />
-        <StatCard label="Open slots" value={calls.open} hint={`${calls.upcomingSlots} slots on the calendar`} />
-        <StatCard
+        />}
+        {calls && <StatCard label="Booked calls" value={calls.booked} hint="Upcoming, from the contact page" />}
+        {calls && <StatCard label="Open slots" value={calls.open} hint={`${calls.upcomingSlots ?? calls.open} slots on the calendar`} />}
+        {content && <StatCard
           label="Published"
           value={content.projects}
           hint={`case studies · ${content.servicePanels} service panels`}
-        />
+        />}
       </div>
 
       {/* Next call — the one thing worth surfacing above the fold */}
-      <section className="mt-8">
+      {calls && <section className="mt-8">
         <h2 className="font-sans-luxury text-[11px] font-bold uppercase tracking-[0.16em] text-black/45">
           Next call
         </h2>
@@ -129,7 +129,7 @@ export default function AdminOverview() {
             </EmptyState>
           </div>
         )}
-      </section>
+      </section>}
 
       {/* Activity — inquiries and bookings merged, newest first */}
       <section className="mt-8">
@@ -188,13 +188,13 @@ export default function AdminOverview() {
 
       {/* Content is compiled, not editable at runtime — say so plainly rather
           than shipping an editor that cannot actually publish. */}
-      <section className="mt-8">
+      {content && <section className="mt-8">
         <h2 className="font-sans-luxury text-[11px] font-bold uppercase tracking-[0.16em] text-black/45">
           Published content
         </h2>
         <div className="mt-3 rounded-[10px] border border-[#741a14]/18 bg-white p-5">
           <div className="flex flex-wrap gap-2">
-            {content.routes.map((r) => (
+            {content?.routes.map((r) => (
               <a
                 key={r}
                 href={r}
@@ -215,7 +215,7 @@ export default function AdminOverview() {
             changing them is a code edit plus a redeploy, not a runtime write.
           </p>
         </div>
-      </section>
+      </section>}
     </>
   );
 }

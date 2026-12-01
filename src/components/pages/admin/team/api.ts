@@ -35,6 +35,9 @@ export async function teamRequest<T>(
   return response.json();
 }
 export type Employee = {
+  attendanceAccess?:{create:boolean;update:boolean};
+  revision:number;
+  capabilities?:Record<string,boolean>;
   id: string;
   name: string;
   email: string;
@@ -45,6 +48,8 @@ export type Employee = {
   status?: string;
 };
 export type Leave = {
+  revision:number;
+  capabilities?:Record<string,boolean>;
   id: string;
   employeeId: string;
   start: string;
@@ -55,6 +60,8 @@ export type Leave = {
   requestedBy: string;
 };
 export type Attendance = {
+  revision:number;
+  capabilities?:Record<string,boolean>;
   id: string;
   employeeId: string;
   date: string;

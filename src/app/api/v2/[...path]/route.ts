@@ -1,12 +1,13 @@
+import { canAccess } from "@/lib/admin/permissions";
 import { NextResponse } from "next/server";
-import { canManageTeamOffers, sessionToken, sameOriginMutation } from "@/lib/admin/access-policy";
+import { sessionToken, sameOriginMutation } from "@/lib/admin/access-policy";
 import { MAX_SIGNED_OFFER_BYTES } from "@/lib/admin/offer-limits";
 
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ path: string[] }> };
 const noStore = { "cache-control": "no-store" };
 
-async function checkSignedUploadAccess(apiBase: string, uploadHeaders: Headers, personal = false) {
+async function checkSignedUploadAccess(apiBase: string, uploadHeaders: Headers, personal:boolean) {
   const unauthorized = () => NextResponse.json(
     { error: "Authentication required.", code: "UNAUTHORIZED" },
     { status: 401, headers: noStore },
@@ -30,12 +31,13 @@ async function checkSignedUploadAccess(apiBase: string, uploadHeaders: Headers, 
   }
   const { admin } = await identity.json();
   if (!admin) return unauthorized();
-  if (!canManageTeamOffers(admin) && !(personal && admin.role === "member" && /^[a-f0-9]{24}$/i.test(admin.id))) {
+  if (!/^[a-f0-9]{24}$/i.test(admin.id) || !canAccess(admin,"offers","upload")) {
     return NextResponse.json(
-      { error: "Use a personal owner or admin account to upload a signed offer.", code: "FORBIDDEN" },
+      { error: "Signed offer upload permission is required.", code: "FORBIDDEN" },
       { status: 403, headers: noStore },
     );
   }
+  if(!personal){const checked=await fetch(`${apiBase}/access/authorize`,{method:"POST",headers:new Headers({...Object.fromEntries(headers),"content-type":"application/json"}),body:JSON.stringify({resource:"offers",action:"upload"}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)});if(!checked.ok)return new Response(checked.body,{status:checked.status,headers:{...noStore,"content-type":"application/json"}});}
   return null;
 }
 
@@ -106,7 +108,7 @@ async function proxy(req: Request, { params }: Context) {
   try {
     const apiBase = `${process.env.GROWTH_API_ORIGIN || "http://127.0.0.1:4006"}/api/v1`;
     if (signedUpload) {
-      const denied = await checkSignedUploadAccess(apiBase, headers, personalUpload);
+      const denied = await checkSignedUploadAccess(apiBase, headers, personal);
       if (denied) return denied;
     }
     const maxContentBytes = 25 * 1024 * 1024;

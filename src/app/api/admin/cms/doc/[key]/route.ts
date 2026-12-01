@@ -41,6 +41,7 @@ export async function PUT(req: Request, { params }: Ctx) {
   if (!body.doc || typeof body.doc !== "object")
     return NextResponse.json({ error: "Expected { doc: object }." }, { status: 400 });
 
+  const revoked=await denyIfUnauthorized(req);if(revoked)return revoked;
   await writeDoc(key, body.doc);
   await audit("update", key, `Saved ${key}`);
 

@@ -1,7 +1,8 @@
 "use client";
 
+import ReviewFeedback from "./ReviewFeedback";
 import Image from "next/image";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Archive, ChevronDown, ChevronUp, Eye, Link2, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ type EditorProps = {
   restoreFocus: () => void;
 };
 
+const ItemPermissions = createContext<Record<string,boolean>>({});
 const channelKeys = Object.keys(channels) as Channel[];
 const actionLabels = { submit: "Submit for review", approve: "Approve", changes: "Request changes", publish: "Record publication" };
 const historyLabels: Record<string, string> = {
@@ -133,6 +135,7 @@ function AssetList({ assets, projectId, onRemove, onMove, names }: {
   onMove?: (index: number, offset: -1 | 1) => void;
   names?: Record<string, string>;
 }) {
+  const permissions=useContext(ItemPermissions);
   if (!assets.length) return <p className="text-sm text-muted-foreground">No assets attached.</p>;
   return (
     <ul className="divide-y rounded-md border">
@@ -145,7 +148,7 @@ function AssetList({ assets, projectId, onRemove, onMove, names }: {
               <p className="text-xs tabular-nums text-muted-foreground">{asset.mime} · {Math.ceil(asset.size / 1024).toLocaleString()} KB</p>
             </div>
             <div className="flex flex-wrap items-center gap-1">
-              {asset.mime !== "application/pdf" && (
+              {permissions.download && asset.mime !== "application/pdf" && (
                 <Dialog>
                   <DialogTrigger asChild>
                     <Button type="button" size="icon-sm" variant="ghost" aria-label={`Preview ${label}`}><Eye aria-hidden="true" /></Button>
@@ -159,7 +162,7 @@ function AssetList({ assets, projectId, onRemove, onMove, names }: {
                   </DialogContent>
                 </Dialog>
               )}
-              <AssetDownload asset={asset} projectId={projectId} />
+              {permissions.download && <AssetDownload asset={asset} projectId={projectId} />}
               {onMove && assets.length > 1 && (
                 <>
                   <Button type="button" size="icon-sm" variant="ghost" aria-label={`Move ${label} earlier`} disabled={index === 0} onClick={() => onMove(index, -1)}><ChevronUp aria-hidden="true" /></Button>
@@ -359,6 +362,7 @@ function VariantPanel({
   onAction: (channel: Channel, action: ReviewAction, fields: object) => void;
   onUpload: (file: File, onProgress: (percent: number) => void) => Promise<Asset | null>;
 }) {
+  const permissions=useContext(ItemPermissions);
   const field = useId();
   const [assets, setAssets] = useState(variant?.assets ?? []);
   const [assetNames, setAssetNames] = useState<Record<string, string>>({});
@@ -369,12 +373,12 @@ function VariantPanel({
   const isEditableStatus = editableStatuses.some(({ value }) => value === state);
   const ownSubmission = variant?.snapshot?.submittedBy === currentUser.id;
   const actions: ReviewAction[] = [];
-  if (variant && !dirty && canEdit && !["in_review", "approved", "published"].includes(variant.status)) actions.push("submit");
+  if (variant && !dirty && permissions.submit && !item.archived && !["in_review", "approved", "published"].includes(variant.status)) actions.push("submit");
   if (variant && !dirty && canReview && variant.status === "in_review") {
     if (!ownSubmission || currentUser.role === "owner") actions.push("approve");
     actions.push("changes");
   }
-  if (variant && !dirty && canReview && variant.status === "approved") actions.push("publish");
+  if (variant && !dirty && permissions.publish && variant.status === "approved") actions.push("publish");
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -442,7 +446,7 @@ function VariantPanel({
             });
             setDirty(true);
           } : undefined} />
-          {canEdit && uploadsEnabled && assets.length < 10 && (
+          {canEdit && permissions.upload && uploadsEnabled && assets.length < 10 && (
             <>
               <Label htmlFor={`${field}-channel-upload`}><Upload className="size-4" aria-hidden="true" />Upload an asset</Label>
               <Input
@@ -498,6 +502,7 @@ function VariantPanel({
         <p className="text-sm text-muted-foreground">Ask another reviewer to approve your submission.</p>
       )}
       <ReviewActionForm key={variant?.revision} actions={actions} onAction={(action, fields) => onAction(channel, action, fields)} version={variant?.snapshot?.version} requiresReason={ownSubmission} />
+      {canReview && variant && projectId==="6b0edcdd63642319d8242c9b" && <ReviewFeedback item={item} variant={variant}/>}
       {!!variant?.publications.length && (
         <section className="space-y-2" aria-label="Publication history">
           <h4 className="text-sm font-medium">Publication history</h4>
@@ -525,15 +530,14 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [deleteOpen,setDeleteOpen]=useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [savedChannels, setSavedChannels] = useState<Partial<Record<Channel, number>>>({});
 
-  const lead = project.capabilities.managePlan;
-  const canEdit = !item?.archived && (lead || (
-    project.capabilities.contribute && item &&
-    (item.ownerId === currentUser.id || item.contributorIds.includes(currentUser.id))
-  ));
-  const canReview = project.capabilities.reviewContent && !item?.archived;
+  const permissions=item?.capabilities||{};
+  const lead = project.capabilities.createContent===true;
+  const canEdit = !!item && !item.archived && permissions.update===true;
+  const canReview = !!item && !item.archived && permissions.review===true;
   const assignable = people.filter((person) => project.memberships.some((membership) => membership.userId === person.id && membership.role !== "viewer"));
   const personName = (id: string | null) => id === currentUser.id ? "You" : people.find((person) => person.id === id)?.name ?? (id ? "Studio teammate" : "Unassigned");
   const collection = itemCollection(project.id);
@@ -609,7 +613,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
 
   const briefKey = item ? JSON.stringify([item.briefRevision, item.deadline, item.ownerId, item.contributorIds]) : "new";
   return (
-    <Sheet open onOpenChange={(open) => { if (!open && !working) onClose(); }}>
+    <ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && !working) onClose(); }}>
       <SheetContent
         className="w-full gap-0 overflow-hidden sm:max-w-2xl"
         onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
@@ -624,7 +628,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
           {failure && <ErrorMessage>{failure}</ErrorMessage>}
           {stale && <Button variant="outline" disabled={working} onClick={() => void mutate(() => contentApi(path), "Latest item loaded.", { reload: true })}>Reload item and discard local changes</Button>}
           <p role="status" className="text-sm text-muted-foreground" hidden={!notice}>{notice}</p>
-          {item?.archived && <Badge variant="outline">Archived</Badge>}
+          {item?.archived && <><Badge variant="outline">Archived</Badge>{permissions.restore && <Button disabled={working} onClick={()=>void mutate(()=>contentApi(`${path}/restore`,"POST",{revision:item.revision}),"Item restored.")}>Restore item</Button>}</>}
           <fieldset className="min-w-0" disabled={working || stale}>
             {initialLoading ? (
               <div className="space-y-3" role="status">
@@ -634,7 +638,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
             ) : initialId && !item ? (
               <Button variant="outline" onClick={() => { setInitialLoading(true); setFailure(""); setInitialAttempt((current) => current + 1); }}>Retry loading item</Button>
             ) : !item ? (
-              <BriefForm key={reloadKey} item={null} people={assignable} canEdit={lead} canAssign={lead}
+              <BriefForm key={reloadKey} item={null} people={assignable} canEdit={lead} canAssign={project.capabilities.assignContent===true}
                 onSubmit={(fields) => void mutate(() => contentApi(path, "POST", fields), "Content item created.")} />
             ) : (
               <Tabs value={tab} onValueChange={setTab} className="gap-5">
@@ -653,10 +657,11 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                     item={item}
                     people={assignable}
                     canEdit={!!canEdit}
-                    canAssign={lead && !item.archived}
+                    canAssign={!!permissions.assign && !item.archived}
                     onSubmit={(fields) => void mutate(() => contentApi(path, "PATCH", { revision: item.revision, ...fields }), "Brief saved.")}
                   />
-                  {lead && !item.archived && (
+                  {permissions.delete && !item.variants.some(v=>v.publications.length||["approved","published","in_review"].includes(v.status)) && <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}><DialogTrigger asChild><Button variant="destructive">Delete draft</Button></DialogTrigger><DialogContent><DialogHeader><DialogTitle>Delete this draft?</DialogTitle><DialogDescription>The draft will leave the planner. Its history remains retained.</DialogDescription></DialogHeader><Button variant="destructive" disabled={working} onClick={()=>{setDeleteOpen(false);void mutate(async()=>{const result=await contentApi<{item:Item}>(path,"DELETE",{revision:item.revision});onClose();return result;},"Draft deleted.");}}>Delete draft</Button></DialogContent></Dialog>}
+                  {permissions.archive && !item.archived && (
                     <>
                       <Separator />
                       <Dialog open={archiveOpen} onOpenChange={setArchiveOpen}>
@@ -753,6 +758,6 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
           </fieldset>
         </div>
       </SheetContent>
-    </Sheet>
+    </Sheet></ItemPermissions.Provider>
   );
 }

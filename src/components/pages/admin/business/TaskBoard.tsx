@@ -24,6 +24,7 @@ import {
   type Project,
   type Person,
 } from "./api";
+import RecordLifecycle from "./RecordLifecycle";
 import { ErrorBox } from "./shared";
 const lanes = [
   "backlog",
@@ -36,7 +37,9 @@ const lanes = [
 const priorities = ["low", "normal", "high", "urgent"];
 type Kind = "tasks" | "milestones";
 type Work = {
+  archived?:boolean;
   contentItemId?: string;
+  capabilities?:Record<string,boolean>;
   id: string;
   revision: number;
   kind: Kind;
@@ -68,7 +71,6 @@ const blank = (kind: Kind): Work => ({
 export default function TaskBoard({
   project,
   people,
-  userId,
 }: {
   project: Project;
   people: Person[];
@@ -97,9 +99,9 @@ export default function TaskBoard({
     setLoading(true);
     Promise.all(
       (["tasks", "milestones"] as const).map((k) =>
-        api<List<Work> & { done: number }>(
+        project.capabilities[k==="tasks"?"tasksRead":"milestonesRead"] ? api<List<Work> & { done: number }>(
           path + "/" + k + "?page=" + pages[k] + "&limit=30",
-        ),
+        ) : Promise.resolve({items:[],done:0,meta:{total:0}}),
       ),
     )
       .then((results) => {
@@ -123,19 +125,12 @@ export default function TaskBoard({
     return () => {
       live = false;
     };
-  }, [path, tick, pages]);
+  }, [path, tick, pages, project.capabilities]);
   const tasks = rows.filter((r) => r.kind === "tasks"),
     milestones = rows.filter((r) => r.kind === "milestones");
   const closed = ["archived", "completed"].includes(project.status);
-  const lead = project.capabilities.managePlan && !closed;
-  const writable =
-    !closed &&
-    (lead ||
-      (project.capabilities.contribute &&
-        !!userId &&
-        !!draft &&
-        draft.assigneeId === userId &&
-        draft.kind === "tasks"));
+  const lead = !closed && (draft ? (draft.id ? !!draft.capabilities?.assign : !!project.capabilities[draft.kind==="tasks"?"tasksCreate":"milestonesCreate"]) : !!(project.capabilities.tasksCreate||project.capabilities.milestonesCreate));
+  const writable = !closed && !!draft && !draft.archived && (draft.id ? !!draft.capabilities?.update : lead);
   const acceptedTask = original?.kind === "tasks" && original.status === "done";
   const editable =
     writable && (!acceptedTask || (lead && draft?.status !== "done"));
@@ -150,7 +145,7 @@ export default function TaskBoard({
         r.id
           ? api<{ item: Work }>(path + "/" + r.kind + "/" + r.id)
           : Promise.resolve({ item: r }),
-        r.kind === "tasks" && lead
+        r.kind === "tasks" && project.capabilities.milestonesRead
           ? all<Work>(path + "/milestones")
           : Promise.resolve(milestones),
       ]);
@@ -268,10 +263,10 @@ export default function TaskBoard({
         </div>
         {lead && (
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => open(blank("milestones"))}>
+            <Button disabled={!project.capabilities.milestonesCreate} variant="outline" onClick={() => open(blank("milestones"))}>
               Add milestone
             </Button>
-            <Button onClick={() => open(blank("tasks"))}>Add task</Button>
+            <Button disabled={!project.capabilities.tasksCreate} onClick={() => open(blank("tasks"))}>Add task</Button>
           </div>
         )}
       </div>
@@ -367,9 +362,9 @@ export default function TaskBoard({
             </DialogHeader>
             {draft.contentItemId && <p className="text-sm"><a className="font-medium underline" href={`/admin/content?project=${project.id}&item=${draft.contentItemId}`}>Open production item</a> to edit the script, upload final assets, change assignment or submit for review.</p>}
             <form className="space-y-4" onSubmit={save}>
-              {field("title", "Title", !(lead && editable))}
-              {field("description", "Description", !(lead && editable))}
-              {field("dueDate", "Due date", !(lead && editable))}
+              {field("title", "Title", !editable)}
+              {field("description", "Description", !editable)}
+              {field("dueDate", "Due date", !editable)}
               {draft.kind === "tasks" && (
                 <>
                   <Choice
@@ -434,7 +429,7 @@ export default function TaskBoard({
                           (s) =>
                             s !== "done" ||
                             original?.status === "done" ||
-                            (lead && original?.status === "in-review"),
+                            (draft.capabilities?.review && original?.status === "in-review"),
                         )
                       : ["planned", "active", "done"],
                   )}
@@ -450,7 +445,8 @@ export default function TaskBoard({
               )}
               {draft.id && (
                 <>
-                  {writable && (
+                  {draft.id && <RecordLifecycle path={path+"/"+draft.kind+"/"+draft.id} revision={draft.revision} archived={draft.archived} capabilities={draft.capabilities} reload={()=>{setDraft(undefined);setTick(t=>t+1);}}/>}
+              {writable && (
                     <FormField label="Comment">
                       <Textarea
                         value={comment}

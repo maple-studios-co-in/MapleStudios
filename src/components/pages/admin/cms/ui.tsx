@@ -126,6 +126,7 @@ export function Btn({ variant = "ghost", className = "", ...rest }: BtnProps) {
 
   return (
     <button
+        type="button"
       {...rest}
       className={`inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 font-sans-luxury text-[11px] font-bold uppercase tracking-[0.12em] transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${styles} ${className}`}
     />
@@ -404,6 +405,7 @@ export function Modal({
         <div className="flex items-center justify-between border-b border-[#d8c3a5]/45 px-5 py-3.5">
           <h2 className="font-serif-luxury text-[19px] leading-none text-[#11100e]">{title}</h2>
           <button
+        type="button"
             onClick={onClose}
             aria-label="Close"
             className="cursor-pointer rounded-full p-1 text-[#8b8178] transition-colors hover:bg-[#741a14]/10 hover:text-[#741a14]"
@@ -436,8 +438,8 @@ export function Confirm({
     <Modal title={title} onClose={onCancel}>
       <p className="font-sans-luxury text-[13px] leading-[1.6] text-[#4a443d]">{body}</p>
       <div className="mt-6 flex justify-end gap-2">
-        <Btn onClick={onCancel}>Cancel</Btn>
-        <Btn variant="danger" onClick={onConfirm}>
+        <Btn type="button" onClick={onCancel}>Cancel</Btn>
+        <Btn type="button" variant="danger" onClick={onConfirm}>
           {confirmLabel}
         </Btn>
       </div>

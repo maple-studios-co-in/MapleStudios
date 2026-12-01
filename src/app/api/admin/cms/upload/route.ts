@@ -51,10 +51,12 @@ export async function POST(req: Request) {
       { status: 415 }
     );
 
+  const bytes=Buffer.from(await file.arrayBuffer());
+  const revoked=await denyIfUnauthorized(req);if(revoked)return revoked;
   await fs.mkdir(MEDIA_DIR, { recursive: true });
 
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-  await fs.writeFile(path.join(MEDIA_DIR, `${id}.${ext}`), Buffer.from(await file.arrayBuffer()));
+  await fs.writeFile(path.join(MEDIA_DIR, `${id}.${ext}`), bytes);
 
   const row = await createRow("media", {
     url: `/api/admin/cms/file/${id}.${ext}`,

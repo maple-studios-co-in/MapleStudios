@@ -1,4 +1,5 @@
 "use client";
+import RecordLifecycle from "../business/RecordLifecycle";
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -127,7 +128,7 @@ function OfferDocuments({ offer, busy, onDownload }: {
       <ul className="space-y-3">
         {files.filter(({ source, info }) => info || source === "generated" && draft).map(({ source, label, info }) => (
           <li key={source}>
-            <Btn type="button" disabled={busy} onClick={() => onDownload(source)}>{label}</Btn>
+            <Btn type="button" disabled={busy || !offer.capabilities?.download} onClick={() => onDownload(source)}>{label}</Btn>
             {info ? (
               <p className="mt-1 break-words text-xs text-[#6b6259]">
                 {source === "original" ? "Imported " : source === "signed" ? "Stored " : "Approved "}
@@ -272,7 +273,7 @@ export default function OfferDetail({ id }: { id: string }) {
     <>
       <Link href="/admin/offers" className="mb-3 inline-block text-sm text-[#741a14] underline">Back to offers</Link>
       <PageHead title={offer?.employeeName || "Offer"} sub={offer ? `${offer.reference} · ${offer.title}` : undefined}
-        action={offer?.status === "draft" && !editing ? (
+        action={offer?.status === "draft" && offer.capabilities?.update && !editing ? (
           <Btn type="button" disabled={disabled} onClick={() => { setEditing(true); setError(""); setMessage(""); }}>Edit draft</Btn>
         ) : undefined}
       />
@@ -315,10 +316,11 @@ export default function OfferDetail({ id }: { id: string }) {
             </Card>
             <OfferDocuments offer={offer} busy={disabled} onDownload={(source) => void run(() => downloadOffer(id, source))} />
           </div>
+          <RecordLifecycle path={path} revision={offer.revision} capabilities={{delete:offer.status==="draft"&&offer.capabilities?.delete}} reload={()=>setReload(v=>v+1)}/>
           <OfferActions key={actionsVersion} offer={offer} busy={disabled} onAction={action} onUpload={upload} />
           <div className="grid items-start gap-4 xl:grid-cols-2">
             <OfferTermsCard offer={offer} />
-            <OfferChecklist key={checklistVersion} offer={offer} busy={disabled} onUpdate={updateChecklist} />
+            <OfferChecklist key={checklistVersion} offer={offer} busy={disabled || !offer.capabilities?.update} onUpdate={updateChecklist} />
           </div>
           <OfferHistory offer={offer} />
         </div>

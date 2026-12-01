@@ -11,6 +11,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Choice, Roles } from "./WorkspaceControls";
 import Link from "next/link";
+import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
 import {
   PageHead,
@@ -38,7 +39,7 @@ import {
 import { ErrorBox, Filters, Pager, TeamPicker, useList } from "./shared";
 export default function Projects() {
   const { account } = useAdmin();
-  const manager = account?.role !== "member";
+  const manager = canAccess(account,"projects","create");
   const [q, setQ] = useState(""),
     [status, setStatus] = useState(""),
     [page, setPage] = useState(1),
@@ -65,8 +66,8 @@ export default function Projects() {
     setError("");
     try {
       const [c, p] = await Promise.all([
-        all<Client>("/clients?status=active"),
-        api<{ items: Person[] }>("/people"),
+        canAccess(account,"clients","read")?all<Client>("/clients?status=active"):Promise.resolve([]),
+        canAccess(account,"directory","read")?api<{ items: Person[] }>("/people"):Promise.resolve({items:[]}),
       ]);
       setClients(c);
       setPeople(p.items);

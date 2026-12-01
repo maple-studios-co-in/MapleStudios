@@ -1,4 +1,6 @@
 "use client";
+import {useAdmin} from "../AdminShell";
+import {canAccess} from "@/lib/admin/permissions";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -7,6 +9,7 @@ import { teamRequest, type Employee } from "./api";
 import { displayOfferDate, offersPath, offerStatuses, type OfferList, type OfferStatus } from "./offers-api";
 
 export default function Offers() {
+  const {account}=useAdmin();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [employeeError, setEmployeeError] = useState(false);
   const [employeeId, setEmployeeId] = useState("");
@@ -21,12 +24,13 @@ export default function Offers() {
 
   useEffect(() => {
     let active = true;
+    if(!canAccess(account,"employees","read")&&!canAccess(account,"directory","read"))return;
     void teamRequest<{ items: Employee[] }>("/team/employees").then(
       ({ items }) => { if (active) { setEmployees(items); setEmployeeError(false); } },
       () => { if (active) setEmployeeError(true); },
     );
     return () => { active = false; };
-  }, [reload]);
+  }, [reload,account]);
 
   useEffect(() => {
     let active = true;
@@ -59,7 +63,7 @@ export default function Offers() {
   return (
     <>
       <PageHead title="Offers & onboarding" sub="Prepare offer letters, record delivery and acceptance, and track joining."
-        action={<Link href="/admin/offers/new" className="rounded-full bg-[#741a14] px-4 py-2 text-sm font-semibold text-[#fff8ed] hover:bg-[#5c140f]">New offer</Link>}
+        action={canAccess(account,"offers","create")?<Link href="/admin/offers/new" className="rounded-full bg-[#741a14] px-4 py-2 text-sm font-semibold text-[#fff8ed] hover:bg-[#5c140f]">New offer</Link>:undefined}
       />
       <Card className="mb-5">
         <form aria-label="Filter offers" className="grid gap-4 md:grid-cols-[2fr_1fr]" onSubmit={(event) => {

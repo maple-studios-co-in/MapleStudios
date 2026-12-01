@@ -9,11 +9,11 @@ import { StatCard } from "../AdminShell";
 
 type Dash = {
   totals: {
-    contacts: number;
-    contactsLast30: number;
-    portfolio: number;
-    blog: number;
-    subscribers: number;
+    contacts?: number;
+    contactsLast30?: number;
+    portfolio?: number;
+    blog?: number;
+    subscribers?: number;
   };
   mostSelected: { label: string; count: number } | null;
   recent: { id: string; name: string; email: string; project: string; createdAt: string }[];
@@ -37,14 +37,14 @@ export default function CmsDashboard() {
       <PageHead title="Dashboard" sub="A snapshot of the studio." />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
+        {totals.contacts!==undefined && <StatCard
           label="Total enquiries"
           value={totals.contacts}
           hint={`${totals.contactsLast30} in the last 30 days`}
-        />
-        <StatCard label="Portfolio projects" value={totals.portfolio} />
-        <StatCard label="Blog posts" value={totals.blog} />
-        <StatCard
+        />}
+        {totals.portfolio!==undefined && <StatCard label="Portfolio projects" value={totals.portfolio} />}
+        {totals.blog!==undefined && <StatCard label="Blog posts" value={totals.blog} />}
+        {totals.contacts!==undefined && <StatCard
           label="Most selected"
           value={
             mostSelected ? (
@@ -54,10 +54,10 @@ export default function CmsDashboard() {
             )
           }
           hint={mostSelected ? `${mostSelected.count} request${mostSelected.count === 1 ? "" : "s"}` : "No enquiries yet"}
-        />
+        />}
       </div>
 
-      <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-[1.15fr_1fr]">
+      {totals.contacts!==undefined && <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-[1.15fr_1fr]">
         <Card>
           <div className="mb-4 flex items-center justify-between">
             <h2 className="font-serif-luxury text-[19px] leading-none text-[#11100e]">
@@ -120,7 +120,7 @@ export default function CmsDashboard() {
             ))}
           </div>
         </Card>
-      </div>
+      </div>}
     </>
   );
 }

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 
 import { audit, labelOf } from "@/lib/admin/cms/audit";
 import { renameCategoryUses } from "@/lib/admin/cms/categories";
-import { denyIfUnauthorized, readJson } from "@/lib/admin/cms/guard";
+import { denyIfUnauthorized, denyForPermissions, readJson } from "@/lib/admin/cms/guard";
 import { getContact, removeContact, updateContactStatus } from "@/lib/admin/cms/contacts";
 import { updatePinnedVideo } from "@/lib/admin/cms/reel";
 import { deleteRow, getRow, listRows, removeMediaFile, updateRow } from "@/lib/admin/cms/store";
@@ -43,6 +43,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
     const status = String(patch.status ?? "");
     if (!["new", "read", "replied", "archived"].includes(status))
       return NextResponse.json({ error: "Only status can be changed." }, { status: 400 });
+    const previous=await getContact(id);
+    if(previous?.status==="archived"&&status!=="archived"){const denied=await denyForPermissions(req,[{resource:"audience.contacts",action:"restore"}]);if(denied)return denied;}
+    const revoked=await denyIfUnauthorized(req);if(revoked)return revoked;
     const updated = await updateContactStatus(id, status as never);
     if (!updated) return NextResponse.json({ error: "Not found." }, { status: 404 });
     await audit("update", "contacts", `Marked ${updated.name || updated.email} as ${status}`);
@@ -63,6 +66,13 @@ export async function PATCH(req: Request, { params }: Ctx) {
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   }
 
+  if(resource === "categories" && typeof patch.name === "string" && patch.name !== existing.name){
+    const related:Record<string,string>={portfolio:"website.portfolio",blog:"website.blog",media:"site.media"};
+    const target=related[String(existing.group)];
+    if(target){const denied=await denyForPermissions(req,[{resource:target,action:"update"}]);if(denied)return denied;}
+  }
+  if(existing.status==="archived" && patch.status && patch.status!=="archived"){const denied=await denyForPermissions(req,[{resource:"website."+resource,action:"restore"}]);if(denied)return denied;}
+  const revoked=await denyIfUnauthorized(req);if(revoked)return revoked;
   const row =
     resource === "video" && patch.reelHero === true
       ? await updatePinnedVideo(id, patch)
@@ -108,6 +118,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
 
   if (resource === "contacts") {
     const existing = await getContact(id);
+    const revoked=await denyIfUnauthorized(req);if(revoked)return revoked;
     const ok = await removeContact(id);
     if (!ok) return NextResponse.json({ error: "Not found." }, { status: 404 });
     await audit("delete", "contacts", `Deleted enquiry from ${existing?.name || existing?.email || id}`);
@@ -126,6 +137,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
   // to anyone, so dropping the row alone would leave the asset downloadable
   // forever. The file goes first — if that fails the row stays, and the
   // delete can simply be retried.
+  const revoked=await denyIfUnauthorized(req);if(revoked)return revoked;
   if (resource === "media") await removeMediaFile(existing.url);
 
   const ok = await deleteRow(resource, id);

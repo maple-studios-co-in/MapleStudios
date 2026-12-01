@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { canAccess } from "@/lib/admin/permissions";
+import { cmsResource } from "@/lib/admin/access-policy";
 import { useAdmin } from "../AdminShell";
 
 /**
@@ -36,12 +38,13 @@ export function useCollection<T>(resource: string): Result<T[]> & {
   remove: (id: string) => Promise<void>;
   reorder: (ids: string[]) => Promise<void>;
 } {
-  const { adminFetch } = useAdmin();
+  const { adminFetch, account } = useAdmin();
   const [data, setData] = useState<T[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
+    if(!canAccess(account,cmsResource(resource),"read")){setData([]);setLoading(false);return;}
     try {
       const body = (await unwrap(await adminFetch(`${BASE}/${resource}`))) as { rows: T[] };
       setData(body.rows);
@@ -51,7 +54,7 @@ export function useCollection<T>(resource: string): Result<T[]> & {
     } finally {
       setLoading(false);
     }
-  }, [adminFetch, resource]);
+  }, [adminFetch, resource, account]);
 
   useEffect(() => {
     void reload();
@@ -98,12 +101,13 @@ export function useCollection<T>(resource: string): Result<T[]> & {
 
 /** GET/PUT a singleton document (homepage, settings). */
 export function useDoc<T>(key: string): Result<T> & { save: (doc: T) => Promise<void> } {
-  const { adminFetch } = useAdmin();
+  const { adminFetch, account } = useAdmin();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
+    if(!canAccess(account,cmsResource(key),"read")){setLoading(false);return;}
     try {
       const body = (await unwrap(await adminFetch(`${BASE}/doc/${key}`))) as { doc: T };
       setData(body.doc);
@@ -113,7 +117,7 @@ export function useDoc<T>(key: string): Result<T> & { save: (doc: T) => Promise<
     } finally {
       setLoading(false);
     }
-  }, [adminFetch, key]);
+  }, [adminFetch, key, account]);
 
   useEffect(() => {
     void reload();

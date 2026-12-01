@@ -12,6 +12,7 @@ import { useAdmin } from "../AdminShell";
 import { all, api, message, type Person, type Project } from "../business/api";
 import { contentApi, dayKey, getItems, isAccessDenied, summarizeItem, type ItemSummary } from "./api";
 import ItemEditor from "./ItemEditor";
+import {canAccess} from "@/lib/admin/permissions";
 import IdeaInbox from "./IdeaInbox";
 import { Choice, option, statusOptions, channelOptions, WorkBoard, WorkCalendar, WorkList, type Row } from "./views";
 
@@ -160,7 +161,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost }: {
 
   return (
     <div className="min-w-0 space-y-5" ref={fallback} tabIndex={-1}>
-      {projectId === "6b0edcdd63642319d8242c9b" && <IdeaInbox project={project} people={people} currentUserId={account.id} canConfigure={["owner","admin"].includes(account.role)} onOpen={async id=>{try{const latest=await getItems(projectId);setData(current=>current&&({...current,items:latest}));const found=latest.find(i=>i.id===id);if(found)setActive({item:found,variant:found.variants[0]});}catch(e){setError(message(e));}}}/>}
+      {projectId === "6b0edcdd63642319d8242c9b" && canAccess(account,"ideas","read") && <IdeaInbox project={project} people={people} onOpen={async id=>{try{const latest=await getItems(projectId);setData(current=>current&&({...current,items:latest}));const found=latest.find(i=>i.id===id);if(found)setActive({item:found,variant:found.variants[0]});}catch(e){setError(message(e));}}}/>}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="grid w-full min-w-0 gap-3 sm:flex-1 sm:grid-cols-3">
           <Choice label="Channel" value={channel} onChange={setChannel} options={[option("all", "All channels"), ...channelOptions]} />
@@ -173,7 +174,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost }: {
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="icon" aria-label="Refresh planner" disabled={loading} onClick={refresh}><RefreshCw aria-hidden="true" /></Button>
-          {project.capabilities.managePlan && <Button disabled={loading || !!error} onClick={() => open(null)}><Plus aria-hidden="true" /> New item</Button>}
+          {project.capabilities.createContent && <Button disabled={loading || !!error} onClick={() => open(null)}><Plus aria-hidden="true" /> New item</Button>}
         </div>
       </div>
       <div className="flex flex-wrap items-end gap-3">
@@ -210,6 +211,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost }: {
       {active !== undefined && (
         <ItemEditor project={project} people={people} currentUser={account} uploadsEnabled={uploadsEnabled} initial={active}
           onSave={(item) => {
+            if(item.deleted){setData(current=>current&&({...current,items:current.items.filter(entry=>entry.id!==item.id)}));return;}
             const summary = summarizeItem(item);
             setData((current) => current && ({
               ...current,

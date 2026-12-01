@@ -22,6 +22,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const { ids } = await readJson<{ ids?: string[] }>(req);
   if (!Array.isArray(ids)) return NextResponse.json({ error: "Expected { ids: string[] }." }, { status: 400 });
 
+  const revoked=await denyIfUnauthorized(req);if(revoked)return revoked;
   await reorderRows(resource, ids);
   await audit("reorder", resource, `Reordered ${ids.length} item${ids.length === 1 ? "" : "s"}`);
 

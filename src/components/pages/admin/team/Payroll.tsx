@@ -1,9 +1,12 @@
 "use client";
+import RecordLifecycle from "../business/RecordLifecycle";
 import { useCallback, useEffect, useState } from "react";
+import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
 import { Btn, Card, Field, Input, Select, PageHead, Badge } from "../cms/ui";
 import { teamRequest, type Employee, type Attendance, type Leave } from "./api";
 type Pay = {
+  capabilities?:Record<string,boolean>;
   revision: number;
   id: string;
   employeeId: string;
@@ -64,15 +67,13 @@ export default function Payroll() {
   const [references, setReferences] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const load = useCallback(async () => {
-    if (account?.role !== "owner") return;
+    if (!canAccess(account,"payroll","read")) return;
     try {
       const [p, e, a, l] = await Promise.all([
         teamRequest<{ items: Pay[] }>(`/team/payroll?period=${period}`),
-        teamRequest<{ items: Employee[] }>("/team/employees"),
-        teamRequest<{ items: Attendance[] }>(
-          `/team/attendance?period=${period}`,
-        ),
-        teamRequest<{ items: Leave[] }>("/team/leave"),
+        canAccess(account,"directory","read")||canAccess(account,"employees","read")?teamRequest<{ items: Employee[] }>("/team/employees"):Promise.resolve({items:[]}),
+        canAccess(account,"attendance","read")?teamRequest<{ items: Attendance[] }>(`/team/attendance?period=${period}`):Promise.resolve({items:[]}),
+        canAccess(account,"leave","read")?teamRequest<{ items: Leave[] }>("/team/leave"):Promise.resolve({items:[]}),
       ]);
       setRows(p.items);
       setEmployees(e.items);
@@ -84,7 +85,7 @@ export default function Payroll() {
     } finally {
       setLoading(false);
     }
-  }, [period, account?.role]);
+  }, [period, account]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -102,7 +103,7 @@ export default function Payroll() {
       setBusy(false);
     }
   }
-  if (account?.role !== "owner") return <p>Payroll is restricted to Owners.</p>;
+  if (!canAccess(account,"payroll","read")) return <p>Payroll read permission is required.</p>;
   const selected = draft.employeeId;
   const selectedDays = days.filter((d) => d.employeeId === selected);
   const selectedLeave = leave.filter(
@@ -265,6 +266,7 @@ export default function Payroll() {
       <div className="space-y-4">
         {rows.map((p) => (
           <Card key={p.id}>
+            <RecordLifecycle path={`/team/payroll/${p.id}`} revision={p.revision} capabilities={{...p.capabilities,delete:p.status==="draft"&&p.capabilities?.delete}} voidable={p.status==="approved"} reload={()=>void load()}/>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl">{p.employeeName}</h2>
@@ -288,7 +290,7 @@ export default function Payroll() {
             {p.status === "draft" ? (
               <div className="flex flex-wrap gap-2">
                 <Btn
-                  disabled={busy}
+                  disabled={busy || !p.capabilities?.update}
                   onClick={() => {
                     setDraft({
                       employeeId: p.employeeId,
@@ -308,7 +310,7 @@ export default function Payroll() {
                 </Btn>
                 <Btn
                   variant="primary"
-                  disabled={busy}
+                  disabled={busy || !p.capabilities?.approve}
                   onClick={() =>
                     void run(
                       () =>
@@ -323,7 +325,7 @@ export default function Payroll() {
                 </Btn>
               </div>
             ) : null}
-            {p.status === "approved" ? (
+            {p.status === "approved" && p.capabilities?.finalize ? (
               <form
                 className="flex flex-wrap items-end gap-3"
                 onSubmit={(e) => {

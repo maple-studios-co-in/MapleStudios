@@ -1,4 +1,5 @@
 "use client";
+import RecordLifecycle from "./RecordLifecycle";
 import { useAdmin } from "../AdminShell";
 import { canAccess } from "@/lib/admin/permissions";
 import { useRef, useState } from "react";
@@ -29,7 +30,7 @@ import {
 } from "./api";
 import { ErrorBox, Pager, Filters, useList } from "./shared";
 import InvoiceEditor, { newInvoice } from "./InvoiceEditor";
-type Draft = ApiDraft & { capabilities?: Record<string, boolean> };
+type Draft = ApiDraft & { archived?:boolean; capabilities?: Record<string, boolean> };
 const recordCan = (draft: Draft, action: string) =>
   draft.capabilities?.[action] === true;
 export default function Drafts({ projectId }: { projectId?: string }) {
@@ -241,6 +242,7 @@ function DraftsContent({ projectId }: { projectId?: string }) {
       <div className="space-y-3">
         {list.data?.items.map((d) => (
           <Card key={d.id}>
+            <RecordLifecycle path={`/drafts/${d.id}`} revision={d.revision} archived={d.archived} capabilities={d.capabilities} reload={list.reload}/>
             <div className="flex flex-wrap justify-between gap-2">
               <h2 className="font-serif-luxury text-xl">{d.title}</h2>
               <Badge>Draft · v{d.revision}</Badge>

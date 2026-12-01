@@ -3,6 +3,7 @@ import { useAdmin } from "../AdminShell";
 import { canAccess } from "@/lib/admin/permissions";
 import Link from "next/link";
 import { onboardingEnabled } from "./api";
+import RecordLifecycle from "./RecordLifecycle";
 import { useState } from "react";
 import {
   PageHead,
@@ -134,6 +135,7 @@ function ClientsContent() {
       <div className="grid gap-4 md:grid-cols-2">
         {list.data?.items.map((c) => (
           <Card key={c.id}>
+            <RecordLifecycle path={`/clients/${c.id}`} revision={c.revision} archived={c.status==="archived"} capabilities={Object.fromEntries(["delete","archive","restore"].map(a=>[a,canAccess(account,"clients",a)]))} reload={list.reload}/>
             <div className="flex justify-between gap-3">
               <h2 className="font-semibold tracking-tight text-xl break-words">
                 {c.name}

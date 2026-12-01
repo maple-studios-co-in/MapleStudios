@@ -3,6 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useAdmin } from "../AdminShell";
 import { teamRequest } from "../team/api";
 import { Btn, Card, Field, Input, Select, PageHead, Badge } from "./ui";
+import { canAccess } from "@/lib/admin/permissions";
+import Integrations from "../settings/Integrations";
+import AccessAudit from "../settings/AccessAudit";
+import AccessSettings from "../settings/AccessSettings";
+import ContentGenerationSettings from "../settings/ContentGenerationSettings";
 import EmployeeInvitations from "../team/EmployeeInvitations";
 type Account = {
   id: string;
@@ -58,8 +63,8 @@ export default function Settings() {
   return (
     <>
       <PageHead
-        title="Account settings"
-        sub="Individual sign-ins, access roles and password changes."
+        title="Settings"
+        sub="Your account, people, permissions and content generation."
       />
       {error ? (
         <p role="alert" className="mb-4 text-red-800">
@@ -121,11 +126,9 @@ export default function Settings() {
         <>
           <EmployeeInvitations onIssued={load} />
           <Card className="mt-5">
-            <h2 className="mb-3 text-xl">Team access</h2>
+            <h2 className="mb-3 text-xl">Sign-in accounts</h2>
             <p className="mb-4 text-sm text-[#6b6259]">
-              Owners manage accounts and payroll. Admins manage studio work and
-              employee records. Members use the team workspace. Creating an
-              employee record does not grant sign-in access.
+              Owners manage access. Reusable roles below control module permissions. Creating an employee record does not grant sign-in access.
             </p>
             {accounts.map((a) => (
               <div
@@ -155,7 +158,7 @@ export default function Settings() {
                       }
                     >
                       <option value="member">Member</option>
-                      <option value="admin">Admin</option>
+
                       <option value="owner">Owner</option>
                     </Select>
                     <Btn
@@ -246,6 +249,10 @@ export default function Settings() {
           </Card>
         </>
       ) : null}
+      {account?.role === "owner" ? <AccessSettings /> : null}
+      {canAccess(account,"audit","read") && <AccessAudit />}
+      {canAccess(account,"integrations","read") && <Integrations />}
+      {canAccess(account,"generation","read") ? <ContentGenerationSettings /> : null}
     </>
   );
 }

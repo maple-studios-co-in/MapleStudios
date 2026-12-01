@@ -67,6 +67,7 @@ export type OfferSummary = {
 type FileInfo = { sha256: string; bytes: number; at: string; by: string };
 type ChecklistItem = { done: boolean; note: string; actor?: string; at?: string };
 export type Offer = OfferSummary & {
+  capabilities?:Record<string,boolean>;
   workEmail: string;
   terms: OfferTerms;
   defaultParagraphs: OfferParagraph[];

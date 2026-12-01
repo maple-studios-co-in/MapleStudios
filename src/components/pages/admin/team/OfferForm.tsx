@@ -1,4 +1,6 @@
 "use client";
+import {useAdmin} from "../AdminShell";
+import {canAccess} from "@/lib/admin/permissions";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -304,6 +306,8 @@ export default function OfferForm({
 }
 
 export function NewOffer() {
+  const {account}=useAdmin();
+  const allowed=canAccess(account,"offers","create");
   const router = useRouter();
   const [employees, setEmployees] = useState<Employee[] | null>(null);
   const [directoryError, setDirectoryError] = useState(false);
@@ -315,12 +319,13 @@ export function NewOffer() {
 
   useEffect(() => {
     let active = true;
+    if(!allowed||!canAccess(account,"directory","read")&&!canAccess(account,"employees","read"))return;
     void teamRequest<{ items: Employee[] }>("/team/employees").then(
       ({ items }) => { if (active) setEmployees(items); },
       () => { if (active) setDirectoryError(true); },
     );
     return () => { active = false; };
-  }, [reload]);
+  }, [reload,allowed,account]);
   useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
 
   async function save(values: DraftInput) {
@@ -338,6 +343,7 @@ export function NewOffer() {
     }
   }
 
+  if(!allowed)return <p role="alert">Offer creation permission is required.</p>;
   return (
     <>
       <Link href="/admin/offers" className="mb-3 inline-block text-sm text-[#741a14] underline">Back to offers</Link>

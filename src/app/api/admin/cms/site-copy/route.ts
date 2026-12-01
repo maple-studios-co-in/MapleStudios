@@ -40,6 +40,7 @@ export async function POST(req: Request) {
   const problems = siteCopyProblems(json);
   if (problems.length) return NextResponse.json({ error: problems.slice(0, 5).join("; ") }, { status: 400 });
 
+  const revoked=await denyIfUnauthorized(req);if(revoked)return revoked;
   const next = (await appendSiteCopyVersion(() => ({
     json,
     summary: (summary ?? "").trim(),

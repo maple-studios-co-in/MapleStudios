@@ -1,5 +1,8 @@
 "use client";
 
+import { useAdmin } from "../AdminShell";
+import { canAccess } from "@/lib/admin/permissions";
+import { cmsResource } from "@/lib/admin/access-policy";
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 
@@ -41,6 +44,8 @@ type Row = Record<string, unknown> & { id: string; createdAt: string; updatedAt:
  * Everything specific to a module lives in its ScreenDef — see defs.ts.
  */
 export default function ResourceScreen({ def }: { def: ScreenDef }) {
+  const {account}=useAdmin();
+  const permitted=(action:string)=>canAccess(account,cmsResource(def.resource),action);
   const { data, loading, error, create, update, remove, reorder } = useCollection<Row>(def.resource);
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   const [confirming, setConfirming] = useState<Row | null>(null);
@@ -129,7 +134,7 @@ export default function ResourceScreen({ def }: { def: ScreenDef }) {
         title={def.title}
         sub={def.sub}
         action={
-          <Btn variant="primary" onClick={() => setEditing("new")}>
+          <Btn hidden={!permitted("create")} variant="primary" onClick={() => setEditing("new")}>
             <Plus size={13} />
             {def.newLabel}
           </Btn>
@@ -166,7 +171,7 @@ export default function ResourceScreen({ def }: { def: ScreenDef }) {
                   <div className="flex flex-col gap-0.5">
                     <button
                       aria-label="Move up"
-                      disabled={i === 0}
+                      disabled={i === 0 || !permitted("reorder")}
                       onClick={() => move(i, -1)}
                       className="cursor-pointer text-[#a2988b] transition-colors hover:text-[#741a14] disabled:cursor-not-allowed disabled:opacity-30"
                     >
@@ -174,7 +179,7 @@ export default function ResourceScreen({ def }: { def: ScreenDef }) {
                     </button>
                     <button
                       aria-label="Move down"
-                      disabled={i === rows.length - 1}
+                      disabled={i === rows.length - 1 || !permitted("reorder")}
                       onClick={() => move(i, 1)}
                       className="cursor-pointer text-[#a2988b] transition-colors hover:text-[#741a14] disabled:cursor-not-allowed disabled:opacity-30"
                     >
@@ -190,7 +195,7 @@ export default function ResourceScreen({ def }: { def: ScreenDef }) {
 
               <Td className="whitespace-nowrap text-right">
                 <div className="flex items-center justify-end gap-1.5">
-                  {def.publishField ? (
+                  {def.publishField && permitted("publish") && permitted("update") ? (
                     <Btn onClick={() => togglePublish(row)}>
                       {def.publishField === "status"
                         ? row.status === "published"
@@ -214,6 +219,7 @@ export default function ResourceScreen({ def }: { def: ScreenDef }) {
                     </a>
                   ) : null}
                   <button
+                    hidden={!permitted("update")}
                     aria-label="Edit"
                     onClick={() => setEditing(row)}
                     className="cursor-pointer rounded-full p-1.5 text-[#8b8178] transition-colors hover:bg-[#741a14]/10 hover:text-[#741a14]"
@@ -221,6 +227,7 @@ export default function ResourceScreen({ def }: { def: ScreenDef }) {
                     <Pencil size={14} />
                   </button>
                   <button
+                    hidden={!permitted("delete")}
                     aria-label="Delete"
                     onClick={() => setConfirming(row)}
                     className="cursor-pointer rounded-full p-1.5 text-[#8b8178] transition-colors hover:bg-[#a3231b]/10 hover:text-[#a3231b]"
@@ -240,6 +247,7 @@ export default function ResourceScreen({ def }: { def: ScreenDef }) {
           row={editing === "new" ? null : editing}
           onCancel={() => setEditing(null)}
           onSave={save}
+          permitted={permitted}
         />
       ) : null}
 
@@ -304,11 +312,13 @@ function RecordForm({
   row,
   onCancel,
   onSave,
+  permitted,
 }: {
   def: ScreenDef;
   row: Row | null;
   onCancel: () => void;
   onSave: (values: Record<string, unknown>) => void | Promise<void>;
+  permitted:(action:string)=>boolean;
 }) {
   const [values, setValues] = useState<Record<string, unknown>>(() => ({
     ...def.defaults,
@@ -338,7 +348,9 @@ function RecordForm({
     }
     setProblem(null);
     setSaving(true);
-    await onSave(values);
+    const payload={...values};
+    if(row)for(const key of Object.keys(payload))if(JSON.stringify(payload[key])===JSON.stringify(row[key]))delete payload[key];
+    await onSave(payload);
     setSaving(false);
   };
 
@@ -360,10 +372,10 @@ function RecordForm({
           <section key={gi} className={gi > 0 ? "mt-6 border-t border-[#d8c3a5]/45 pt-5" : ""}>
             {g.section ? <SectionLabel>{g.section}</SectionLabel> : null}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {g.fields.map((f) => (
+              {g.fields.filter(f=>!(f.name==="status"||f.name==="published")||permitted("publish")).filter(f=>!["featured","reelHero","pinned"].includes(f.name)||permitted("feature")).map((f) => (
                 <div key={f.name} className={f.half ? "sm:col-span-1" : "sm:col-span-2"}>
                   <FieldControl
-                    field={f}
+                    field={f.name==="status"?{...f,options:f.options?.filter(option=>option===row?.status||(option==="archived"?permitted("archive"):row?.status!=="archived"||permitted("restore")))}:f}
                     value={values[f.name]}
                     onChange={(v) => (f.name === "title" || f.name === "role" ? setTitle(f.name, v as string) : set(f.name, v))}
                     onSlugTouched={() => setTouchedSlug(true)}
