@@ -1049,10 +1049,11 @@ export async function learningMetrics(projectId: string) {
 export async function invalidateItemExamples(
   projectId: string,
   itemId: string,
+  editorialLocked = false,
 ) {
   if (projectId !== "6b0edcdd63642319d8242c9b") return;
   id.parse(itemId);
-  return withEditorialMutation(projectId, async () => {
+  const invalidate = async () => {
     const candidates = await rules()
       .find({
         projectId,
@@ -1072,7 +1073,10 @@ export async function invalidateItemExamples(
             $inc: { revision: 1 },
           },
         );
-  });
+  };
+  return editorialLocked
+    ? invalidate()
+    : withEditorialMutation(projectId, invalidate);
 }
 
 export function changedWordRatio(before: string, after: string) {
