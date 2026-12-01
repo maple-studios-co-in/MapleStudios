@@ -24,8 +24,10 @@ New creative assets use immutable keys under
 `maple-studios/assets/<project>/<item>/<asset>`. Uploads retain the validated
 GridFS copy while also writing the private R2 object. Metadata records both
 locations. Downloads still pass through the authenticated project asset endpoint;
-R2 is never exposed as a public URL. The proxy verifies returned length and
-SHA-256. Existing uploads continue to use GridFS. Setting storage back to GridFS
+R2 is never exposed as a public URL. The proxy stages each R2 read in a private temporary file and verifies the
+complete length and SHA-256 before sending any response bytes. On the Linux server, the verified file is unlinked after its private read
+descriptor opens; the OS releases its bytes on close or process exit. Failure
+paths remove temporary files before returning an error. Existing uploads continue to use GridFS. Setting storage back to GridFS
 is a reversible rollback because the local recovery copy is retained.
 
 An R2 failure does not silently acknowledge an upload. Incomplete local records

@@ -155,6 +155,8 @@ export async function download(
     projectId,
   });
   if (!stored) throw AppError.notFound();
+  if (!Number.isSafeInteger(stored.size) || stored.size <= 0 || stored.size > maxBytes)
+    throw AppError.unavailable("Private asset size is invalid.");
   res.set({
     "Content-Type": stored.mime,
     "Content-Length": String(stored.size),

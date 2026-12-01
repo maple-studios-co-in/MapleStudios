@@ -1,5 +1,11 @@
 import {createHash} from 'node:crypto';
 import {Readable,Transform} from 'node:stream';
+import {createReadStream,createWriteStream} from 'node:fs';
+import {mkdtemp,rm,unlink} from 'node:fs/promises';
+import {once} from 'node:events';
+import {pipeline} from 'node:stream/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {S3Client,PutObjectCommand,GetObjectCommand,HeadObjectCommand,DeleteObjectCommand} from '@aws-sdk/client-s3';
 
 type Environment=Record<string,string|undefined>;
@@ -57,7 +63,19 @@ export class R2Store {
   const source=result.Body;
   if(!(source instanceof Readable))throw Error('Remote object body unavailable');
   if(result.ContentLength!==size||result.Metadata?.sha256!==sha256){source.destroy();throw Error('Remote object metadata mismatch');}
-  return verifiedStream(source,size,sha256);
+  // A streaming checksum alone is insufficient for HTTP Content-Length responses:
+  // the browser can finish before the stream's final checksum is evaluated.
+  let directory:string|undefined,file:ReturnType<typeof createReadStream>|undefined;
+  try {
+   directory=await mkdtemp(join(tmpdir(),'maple-r2-read-'));
+   const path=join(directory,'verified-object');
+   await pipeline(verifiedStream(source,size,sha256),createWriteStream(path,{flags:'wx',mode:0o600}));
+   file=createReadStream(path);await once(file,'open');
+   // The production host is Linux: unlink the verified file after opening it.
+   // Its private descriptor remains readable and the OS frees it on close/crash.
+   await unlink(path);await rm(directory,{recursive:true,force:true});
+   return file;
+  }catch(error){source.destroy();file?.destroy();if(directory)await rm(directory,{recursive:true,force:true});throw error;}
  }
  async remove(key:string){await this.client.send(new DeleteObjectCommand({Bucket:this.config.bucket,Key:this.key(key)}),{abortSignal:AbortSignal.timeout(30000)});}
  close(){this.client.destroy();}

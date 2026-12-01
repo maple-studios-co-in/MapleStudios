@@ -1,4 +1,5 @@
 import {it,expect} from 'vitest';
+import type {ReadStream} from 'node:fs';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {createHash} from 'node:crypto';
@@ -19,8 +20,12 @@ it('uses private S3 requests with immutable writes and verified streamed reads',
  const client=new S3Client({endpoint:`http://127.0.0.1:${address.port}`,region:'auto',forcePathStyle:true,maxAttempts:1,credentials:{accessKeyId:'test-key',secretAccessKey:'test-secret'},requestChecksumCalculation:'WHEN_REQUIRED',responseChecksumValidation:'WHEN_REQUIRED'});
  const store=new R2Store({endpoint:'https://account.r2.cloudflarestorage.com',bucket:'test-bucket',prefix:'maple-studios',accessKeyId:'unused',secretAccessKey:'unused'},client);
  try{
-  await store.put('assets/a/b/c',bytes,bytes.length,sha);expect(put).toBe(true);
-  const chunks=[];for await(const part of await store.get('assets/a/b/c',bytes.length,sha))chunks.push(part);expect(Buffer.concat(chunks)).toEqual(bytes);
+  const {Readable}=await import('node:stream');
+  await store.put('assets/a/b/c',Readable.from([bytes]),bytes.length,sha);expect(put).toBe(true);
+  const source=await store.get('assets/a/b/c',bytes.length,sha);
+  const {access}=await import('node:fs/promises');
+  await expect(access((source as ReadStream).path)).rejects.toThrow();
+  const chunks=[];for await(const part of source)chunks.push(part);expect(Buffer.concat(chunks)).toEqual(bytes);
  }finally{store.close();server.close();await once(server,'close');}
 });
 it('closes the local source when remote storage rejects an upload',async()=>{

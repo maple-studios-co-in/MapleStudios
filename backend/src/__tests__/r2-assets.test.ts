@@ -8,6 +8,7 @@ import {Project} from '../modules/business/business.model.js';
 import {signAccessToken} from '../middleware/auth.js';
 import {db,assets,bucket} from '../modules/content/storage.js';
 import * as r2 from '../lib/r2.js';
+import {S3Client} from '@aws-sdk/client-s3';
 const app=createApp(),owner=new mongoose.mongo.ObjectId().toHexString();
 const auth='Bearer '+signAccessToken({sub:owner,email:'owner@example.test',role:'owner',ver:0});
 const png=Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),Buffer.alloc(64)]);
@@ -36,6 +37,16 @@ describe('private R2 creative uploads',()=>{
   const response=await request(app).post(item+'/assets').set('Authorization',auth).set('Content-Type','image/png').send(png);expect(response.status).toBe(503);
   expect(await assets().countDocuments()).toBe(0);expect(await db().collection('content_media.files').countDocuments()).toBe(0);
   expect((await db().collection('content_control').findOne({_id:'quota'}))?.bytes).toBe(0);
+ });
+ it('does not complete an HTTP 200 download before a delayed remote checksum failure',async()=>{
+  const upload=await request(app).post(item+'/assets').set('Authorization',auth).set('Content-Type','image/png').send(png);expect(upload.status).toBe(201);
+  const stored=await assets().findOne({_id:new mongoose.mongo.ObjectId(upload.body.asset.id)});expect(stored).not.toBeNull();
+  let started=false;const damaged=Buffer.from(png);damaged[damaged.length-1]=1;
+  const remote=new Readable({read(){if(started)return;started=true;this.push(damaged);setTimeout(()=>this.push(null),100);}});
+  const client=new S3Client({region:'auto'});vi.spyOn(client,'send').mockResolvedValueOnce({ContentLength:png.length,Metadata:{sha256:stored!.sha256},Body:remote} as never);
+  const store=new r2.R2Store({...fake.config,prefix:'maple-studios',accessKeyId:'unused',secretAccessKey:'unused'},client);
+  fake.get.mockImplementationOnce((key:string)=>store.get(key,png.length,stored!.sha256));
+  try{const response=await request(app).get(root+'/assets/'+upload.body.asset.id).set('Authorization',auth);await new Promise(resolve=>setTimeout(resolve,120));expect(response.status).toBe(503);expect(response.body).not.toEqual(damaged);}finally{store.close();}
  });
  it('never uploads media with an invalid file signature',async()=>{
   expect((await request(app).post(item+'/assets').set('Authorization',auth).set('Content-Type','image/png').send(Buffer.alloc(72))).status).toBe(400);
