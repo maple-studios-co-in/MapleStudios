@@ -1,6 +1,6 @@
 # Maple Studios: configurable access and clear navigation
 
-Status: proposed design, awaiting user review. No production permissions changed by this document.
+Status: approved by the user on 1 December 2026; implementation authorized with builder judgment. No production permissions changed by this document.
 
 ## Intent and confirmed decisions
 
@@ -22,7 +22,7 @@ Implementation details below are builder proposals; the chosen role/scoping appr
 - Custom roles have name, description, explicit grants, revision, status, creation/update actor and timestamps. No wildcard grants saved from the browser. Unknown permissions/actions fail closed.
 - An account can have multiple reusable roles. Effective grants are their union, with each grant's own scope; combining a broad read grant and a narrow edit grant must never broaden edit access. No per-user overrides or implicit privileges based on job title.
 - Each grant names a resource/action and one of the scopes supported by that resource: `all`, `project`, or `own`. `project` means current membership in the record's parent project; `own` means the actual stored owner/assignee or the authenticated employee's own personal record. Creation permission uses the proposed parent project, never a client-supplied owner claim alone.
-- Role assignments carry explicit project bindings: organization-wide or a named set of project ids. Project-scoped grants are intersected with that assignment and current membership. A Marketing-only Content Manager assignment gives no manager actions in another project, even if the same person is a viewer there. Existing project-lead/contributor/viewer mappings become separate project-bound assignments.
+- Role assignments carry explicit project bindings: organization-wide or a named set of project ids. Every grant, including `all` and `own`, is capped by that assignment binding. Named-project assignments are rejected if the role contains any resource without a project relationship; those roles require an organization-wide assignment. The evaluator and UI apply the same rule. Project-scoped grants are additionally intersected with current membership. A Marketing-only Content Manager assignment gives no manager actions in another project, even if the same person is a viewer there. Existing project-lead/contributor/viewer mappings become separate project-bound assignments.
 - Roles do not add project membership. Membership must be managed independently. A member cannot add themselves to a project or reassign ownership to widen access.
 - Existing project role names remain descriptive/default-migration inputs; after migration they cannot bypass the explicit action grant. Existing workflow invariants still apply: immutable review snapshots, active assignment eligibility, self-review restrictions, signed/finalized record rules.
 - Missing read permission blocks lists, detail, search, counters, exports, downloads and dashboard summaries. Responses omit inaccessible field groups and records before pagination/counts, not after returning them to the browser.

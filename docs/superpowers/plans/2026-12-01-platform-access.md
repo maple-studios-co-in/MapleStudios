@@ -1,0 +1,54 @@
+# Platform Access Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax for tracking.
+
+**Goal:** Owner-configurable custom roles with complete action and record enforcement throughout Maple Studios.
+**Architecture:** Mongo role definitions and explicit scope-bound account assignments, one permission resolver, Express and Next enforcement, server-derived UI capabilities. Preserve protected Owner and existing data/workflow invariants.
+**Tech Stack:** Existing TypeScript/Express/Mongoose/Next/React/Vitest; no external identity vendor.
+**Spec:** ../specs/2026-12-01-platform-access-design.md (approved).
+
+## Global Constraints
+- Owner alone manages access-control operations. No per-person overrides.
+- Multiple role grants union per action; named-project bindings cap every grant, including all/own.
+- Reject named-project assignments for resources with no project relationship.
+- Protect current owner, final active owner, pending invitations and immediate revocation.
+- All protected API routes, files, exports, mixed-action bodies and aggregates need authorization.
+- No production deployment/migration without parent coordination and verified rollback.
+- Generation worker/UI is handled by parent; R2 assets/storage by r2_setup. Do not overwrite those files.
+
+## Review Focus
+- A broad read grant must not broaden narrow write scope (Task 1).
+- Role replacement or account disable during a request/job must block later effects (Tasks 1,2).
+- Nested child ids, exports and dashboard counts must not leak outside scope (Task 2).
+- Publishing or assignment encoded in PATCH must require its action (Task 2).
+- Member content navigation must become usable without granting HR/payroll access (Task 3).
+
+## Task 1: Central policy, persistence and owner management
+**Files:** create backend/src/modules/access/{catalog,model,policy,routes,migrate}.ts; modify auth/admin.model.ts, auth.routes.ts, middleware/auth.ts, routes.ts; tests backend/src/__tests__/access-policy.test.ts and access-routes.test.ts.
+**Interfaces:** export async `can(req,resource,action,context?)`, `assertPermission(req,resource,action,context?)`, `canAny(req,resource,action)` from modules/access/policy.ts. Context `{projectId?:string,ownerId?:string,employeeId?:string}`. Resolve current project membership server-side, never from caller claims. Catalog action keys include generation.read/update/run/costs, references.read/create/update/delete, learning.read/propose/activate/rollback, content.read/create/update/delete/review/assign/upload/download/submit, ideas.read/create/update/delete/select, plus all spec module actions. `req` has authenticated admin. API /auth/me/adminWire includes `permissions:Record<string,string[]>` coarse available action summaries for navigation only; server still scopes each request.
+- [ ] Write and observe failing tests for role CRUD, own/project/all, binding intersection, multi-role action isolation, invalid grants, last-owner race, assigned-role deletion, immediate revocation and audits.
+- [ ] Implement role/policy schemas, CAS mutations with durable audit, read/action helpers, versioned idempotent baseline migration and owner-only role/assignment API.
+- [ ] Run focused tests, backend lint/build, commit only task files.
+
+## Task 2: Enforce resources and complete CRUD lifecycles
+**Files:** business/team/growth/studio/social route/services, new lifecycle helpers; Next CMS guard and handlers; tests access-coverage.test.ts and domain regression tests. Inventory docs/platform/rbac-route-inventory.md.
+**Interfaces:** consume Task1 policy; expose exact route/action manifest and explicit public exceptions. Generation routes/assets files coordinated with parent/R2 rather than edited concurrently.
+- [ ] Add negative integration tests for each module plus mixed publish/schedule fields, child-id substitution, bulk side effects, file downloads and aggregate leakage; observe failures.
+- [ ] Replace legacy broad role gates with resource/action checks and scoped list filters/field redaction; check every existing protected endpoint.
+- [ ] Add missing mutable CRUD/archive/restore operations with dependencies, immutable/final-record restrictions and revisions. Explicitly represent unsupported immutable operations.
+- [ ] Recheck actors in workers/OAuth completion; block unlinked unapproved social publishing and audit queued migration pauses without deleting drafts/history.
+- [ ] Run full backend suite and CMS access tests, lint/build, commit task files.
+
+## Task 3: Settings, permission editor and permission-aware navigation/actions
+**Files:** AdminShell.tsx, cms/Settings.tsx, src/lib/admin/{permissions,access-policy}.ts, new settings/{AccessSettings,RoleEditor}.tsx and affected admin components.
+**Interfaces:** `canAccess(account,resource,action):boolean` in src/lib/admin/permissions.ts uses account.permissions; Owner returns true. Settings mounts default `ContentGenerationSettings` from ../settings/ContentGenerationSettings (parent owns this file), conditionally via generation.read capability. Use headings Settings; Your account; People & access; Roles & permissions; Content generation; References & learning; Integrations. Parent generation component may render its own tabs for latter reference/learning sections.
+- [ ] Add tests for permission-derived navigation/direct page gates and denied write controls; observe failure.
+- [ ] Build role CRUD/duplicate/assignment/editor/preview with reusable components and record scope controls; settings sections authorized individually.
+- [ ] Rename nav Content and Publishing, fix member Content visibility with capabilities; replace module hardcoded role checks and hide denied actions before fetching forbidden data.
+- [ ] Frontend lint/typecheck/build and live-like owner/content manager/editor/finance UI checks; commit.
+
+## Task 4: Migration and integration release
+- [ ] Inventory production accounts/project roles and preserve intended access in a dry-run report; no unrelated privilege expansion. Backup DB/CMS and pause relevant mutations for cutover.
+- [ ] Integrate parent generation and R2 changes, run full suite/build, independent whole-branch review and fix material findings.
+- [ ] Coordinate source/artifact/policy migration with parent, verify rollback and live owner/member/denial paths, then enable.
+- [ ] Document exact coverage and remaining external account/auth blockers. Never claim full RBAC for a partial route inventory.

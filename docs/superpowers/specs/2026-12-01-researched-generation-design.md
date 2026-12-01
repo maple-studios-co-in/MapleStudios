@@ -1,6 +1,6 @@
 # Maple Studios: researched generation and editorial learning
 
-Status: proposed design, awaiting user review. Companion to platform-access-design.
+Status: approved by the user on 1 December 2026; implementation authorized with builder judgment. Companion to platform-access-design.
 
 ## Confirmed intent
 
