@@ -19,6 +19,7 @@
     "bootstrap:team": "tsx src/scripts/bootstrap-team.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1182.0",
     "@fontsource/noto-sans": "5.3.0",
     "bcryptjs": "^3.0.2",
     "compression": "^1.8.0",

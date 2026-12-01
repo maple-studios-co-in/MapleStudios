@@ -6,6 +6,7 @@ import mongoose from "mongoose";
 import { AppError } from "../../lib/AppError.js";
 import { assets, bucket, db, reserve, settle } from "./storage.js";
 import { id, type Asset } from "./workflow.js";
+import { contentR2Store, mediaObjectKey, type StoredObject, type R2Store } from "../../lib/r2.js";
 
 export const maxBytes = 25 * 1024 * 1024;
 export const uploadsEnabled = () =>
@@ -65,9 +66,12 @@ export async function upload(
       "SIZE",
       "Asset must be between one byte and 25 MiB.",
     );
+  let remoteStore: R2Store | null;
+  try { remoteStore = contentR2Store(); } catch { throw AppError.unavailable("Private asset storage configuration is unavailable."); }
+  let remote: StoredObject | undefined;
   const fileId = new mongoose.mongo.ObjectId();
   const ticket = fileId.toHexString();
-  await reserve(ticket, limit);
+  try { await reserve(ticket, limit); } catch (error) { remoteStore?.close(); throw error; }
   const out = bucket().openUploadStreamWithId(fileId, fileId.toHexString());
   const completion = finished(out);
   void completion.catch(() => {});
@@ -100,6 +104,11 @@ export async function upload(
     await completion;
     await recheck();
     const sha256 = hash.digest("hex");
+    if (remoteStore) {
+      try { remote = await remoteStore.put(mediaObjectKey(projectId, itemId, ticket), bucket().openDownloadStream(fileId), size, sha256, mime); }
+      catch { throw AppError.unavailable("Private asset storage is temporarily unavailable."); }
+      await recheck();
+    }
     await assets().insertOne({
       _id: fileId,
       projectId,
@@ -108,12 +117,14 @@ export async function upload(
       size,
       sha256,
       createdAt: new Date(),
+      ...(remote ? { r2: remote } : {}),
     });
     recorded = true;
     await settle(ticket, limit, size);
     return { id: fileId.toHexString(), mime, size, sha256 };
   } catch (error) {
     if (recorded) throw error; // Preserve durable asset metadata if quota settlement needs offline recovery.
+    if (remote && remoteStore) await remoteStore.remove(remote.key).catch(() => {});
     if (!out.writableFinished) {
       try {
         await out.abort();
@@ -131,6 +142,7 @@ export async function upload(
     throw error;
   } finally {
     clearTimeout(timeout);
+    remoteStore?.close();
   }
 }
 export async function download(
@@ -157,5 +169,21 @@ export async function download(
       extensions[stored.mime] +
       '"',
   });
-  await pipeline(bucket().openDownloadStream(stored._id), res);
+  let remoteStore: R2Store | null = null;
+  try {
+    if (stored.r2) {
+      try { remoteStore = contentR2Store(); } catch { throw AppError.unavailable("Private asset storage configuration is unavailable."); }
+      if (remoteStore) {
+        if (stored.r2.bucket !== remoteStore.config.bucket || stored.r2.endpoint !== remoteStore.config.endpoint || stored.r2.key !== mediaObjectKey(projectId, stored.itemId, stored._id.toHexString()))
+          throw AppError.unavailable("Private asset storage location has changed.");
+        let source;
+        try { source = await remoteStore.get(stored.r2.key, stored.size, stored.sha256); }
+        catch { throw AppError.unavailable("Private asset storage is temporarily unavailable."); }
+        await pipeline(source, res);
+        return;
+      }
+    }
+    // GridFS remains a recovery copy and serves pre-R2 uploads or an explicit storage rollback.
+    await pipeline(bucket().openDownloadStream(stored._id), res);
+  } finally { remoteStore?.close(); }
 }

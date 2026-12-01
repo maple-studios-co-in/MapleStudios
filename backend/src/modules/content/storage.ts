@@ -13,6 +13,7 @@ export type StoredAsset = Omit<Asset, "id"> & {
   projectId: string;
   itemId: string;
   createdAt: Date;
+  r2?: { key: string; bucket: string; endpoint: string };
 };
 export const assets = () => db().collection<StoredAsset>("content_assets");
 export const bucket = () =>
