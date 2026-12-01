@@ -90,6 +90,7 @@ async function proxy(req: Request, { params }: Context) {
   const maxContentBytes = contentChunk ? 8 * 1024 * 1024 : 25 * 1024 * 1024;
   const sizeError = contentChunk ? "The chunk exceeds 8 MiB." : "The asset exceeds 25 MiB.";
   const contentAsset = content && path.length === 5 && resource === "projects" && normalizedPath[3] === "assets";
+  const timeoutMs = contentAsset && ["GET", "HEAD"].includes(req.method) ? 600000 : streamedUpload || contentComplete ? 120000 : 30000;
   const errorHeaders = offers || personal || content ? noStore : undefined;
   const token = sessionToken(req.headers.get("cookie"));
   if (token && !sameOriginMutation(req))
@@ -153,7 +154,7 @@ async function proxy(req: Request, { params }: Context) {
         headers,
         body,
         cache: "no-store",
-        signal: AbortSignal.any([req.signal, AbortSignal.timeout(streamedUpload || contentComplete ? 120000 : 30000)]),
+        signal: AbortSignal.any([req.signal, AbortSignal.timeout(timeoutMs)]),
         ...(streamedUpload ? { duplex: "half" } : {}),
         redirect: "error",
       } as RequestInit,
