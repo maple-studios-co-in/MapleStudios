@@ -70,3 +70,24 @@ Preparation and focused checks are recorded in the implementation plans and
 private release receipts. This document is a runbook, not a declaration that
 production cutover has happened. Record the exact deployed revision and final
 results below after they have been observed.
+
+## Observed production result
+
+Deployed on 1 December 2026:
+- Main release `49e6985523cafcac393003ca9fdae4c1bcd41af8`.
+- Backend research correction `9dca07d9d9b8b0b5d69a3bfce2c9ffa3d9196a1c`; frontend build remains `c8-h_IfG33V9P2awW7l0d`.
+- Full backend suite: 469 passed across 49 files, including real Mongo dump/restore. Final large-download proxy regression: seven passed. Research correction: 60 focused tests passed. Backend/frontend lint and builds passed.
+- Isolated browser checks: Owner role edit persisted; manager Content navigation and editor selection enabled topic approval, costs and role administration hidden; editor could access assigned script/upload/review controls; Finance could access payroll and was denied Content.
+- Real 200 MiB private R2 upload/download matched its checksum; paused and completed encrypted backups restored with correct quota and no leftover staging. Exact synthetic test artifacts were removed.
+- Live migration retained seven accounts and protected Owner. Production API checks passed for owner roles, manager review, editor own-record edits, denied cross-project/payroll/cost/admin access, and configured available Claude models.
+- Public Settings and Content returned 200; all 20 Content page script URLs returned 200; deployed frontend build identity matched the verified artifact.
+- R2 storage is active, the original nightly schedule now runs `backup-r2.sh`, and a manual production encrypted backup uploaded and passed remote read-back verification.
+- First live preview rejected an incomplete research response and settled its actual charge. The correction raised bounded research output to 4096 tokens with a matching reservation and retained stop diagnostics. A new capped preview completed with ten sources and one sample topic, without inserting any production ideas. No automatic paid continuation was introduced.
+
+Private receipts: `platform-release-49e69855/release.json`,
+`research-release-9dca07d9/release.json`,
+`maple-upload-drill-20261201-v4/evidence.json`, and
+`content-automation-20261201/live-preview-receipt-v2.json` under
+`/home/deploy/private/`. Source rollback ref: `backup/pre-access-20261201`.
+The initial 1 GiB workspace quota and the automatic-publishing connection limit
+above still apply; successful upload/review does not imply automatic publishing.

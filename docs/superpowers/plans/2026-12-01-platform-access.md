@@ -62,3 +62,12 @@ Commits: `d161696` central roles/policy/migration, `e752cdf` Settings/navigation
 A frozen isolated snapshot passed backend typecheck/lint and 93 focused domain/access tests. The final catalog cleanup passed policy/migration/manifest tests (10 tests). Frontend full lint/typecheck passed. New bounded upload proxy regression tests passed 4/4 after observed failures; proxy backend/frontend typechecks and focused lint passed (`00d8069`). The first synthetic negative-stream test was corrected to be finite; an orphan test worker caused memory pressure and was terminated by the release coordinator, who verified public HTTP 200 recovery. It is not part of the production implementation.
 
 The coordinator's combined suite before the final upload additions reported 437 passed, one failed and one skipped; that failed editorial-lock fixture is being addressed. This is not a final suite pass. The five new resumable upload endpoints passed the exact-manifest check (2/2 tests): 243 registered endpoints, 233 protected and 10 explicit public. Final combined suite/build, whole-branch release review, live-like role UI smoke, backup/rollback verification and production migration remain unchecked above. The production access dry run was read-only; no migration or deployment was performed by this workstream.
+
+## Production completion
+
+The parent completed the combined release and live permission checks. See
+`docs/platform/2026-12-01-access-content-release.md` for exact revisions, 469-test
+full-suite evidence, final targeted regressions, role UI checks, backups,
+migration and production denials. The pre-access source ref and matching
+artifacts/database/CMS backups are retained. Publishing connection limitations
+remain explicit in the release record.

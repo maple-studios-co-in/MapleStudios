@@ -64,3 +64,14 @@
 - Full combined pre-upload suite exposed one response-before-editorial-lock-release race (437 passed, one failed, one skipped); corrected in the idea route and awaiting final combined rerun.
 - Isolated browser owner Settings check rendered role management and generation/reference/learning controls; a reduced Content Manager grant was saved and persisted. This is not evidence of production rollout or manager/editor browser verification.
 - Model availability was verified against the configured Claude API; OpenAI remains unavailable until its separate key is configured. One capped live preview and final production cutover remain pending.
+
+## Production completion
+
+The combined release is live. Full backend suite passed 469 tests; the final
+research correction passed 60 focused regressions plus lint/build. A capped live
+preview completed using ten sources and generated a sample without adding
+production ideas. Settings, references and learning controls follow current
+roles; monthly budget remains US$10 and the daily schedule ten topics at 09:00
+IST. Exact receipts, initial incomplete-response correction and remaining
+publishing/Drive limitations are recorded in
+`docs/platform/2026-12-01-access-content-release.md`.
