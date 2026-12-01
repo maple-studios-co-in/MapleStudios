@@ -31,7 +31,7 @@ export function createApp(): Express {
       serializers: {
         req: (req) => {
           // Keep query strings out of offer logs, including rejected URL searches.
-          if (/^\/api\/v1\/(?:team\/offers|content)(?:[/?]|$)/i.test(req.url)) {
+          if (/^\/api\/v1\/(?:team\/(?:offers|self)|auth\/employee-setup|content)(?:[/?]|$)/i.test(req.url)) {
             req.url = req.url.split("?")[0];
             req.query = undefined;
           }
@@ -72,7 +72,7 @@ export function createApp(): Express {
   // The signed-file handler authenticates before reading any body, even if
   // an unauthenticated request claims to carry JSON or CSV.
   app.use((req, res, next) => {
-    if (req.method === "PUT" && /^\/api\/v1\/team\/offers\/[^/]+\/signed\/?$/i.test(req.path))
+    if (req.method === "PUT" && /^\/api\/v1\/team\/(?:offers|self\/offers)\/[^/]+\/signed\/?$/i.test(req.path))
       return next();
     // Creative assets are authenticated and streamed by the private content
     // handler. Never buffer them through JSON/CSV or public CMS middleware.

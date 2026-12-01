@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import {
   Briefcase,
@@ -63,7 +63,7 @@ type NavItem = { href: string; label: string; icon: typeof Gauge; exact?: boolea
     screens and their routes are unchanged; the CMS groups are additive. */
 const NAV: { group: string; items: NavItem[] }[] = [
   {group:"Business",items:[{href:"/admin/clients",label:"Clients",icon:Handshake},{href:"/admin/projects",label:"Projects",icon:Briefcase},{href:"/admin/content",label:"Content planner",icon:CalendarClock},{href:"/admin/drafts",label:"Client drafts",icon:FileText},{href:"/admin/company",label:"Company & templates",icon:SettingsIcon}]},
-  {group:"Team",items:[{href:"/admin/team",label:"Team & attendance",icon:Users},{href:"/admin/offers",label:"Offers & onboarding",icon:FileText},{href:"/admin/payroll",label:"Payroll",icon:FileText}]},
+  {group:"Team",items:[{href:"/admin/my-workspace",label:"My workspace",icon:LayoutDashboard},{href:"/admin/team",label:"Team & attendance",icon:Users},{href:"/admin/offers",label:"Offers & onboarding",icon:FileText},{href:"/admin/payroll",label:"Payroll",icon:FileText}]},
   {
     group: "Studio",
     items: [
@@ -123,6 +123,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
 
 export default function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const key = "";
   const [account,setAccount]=useState<AdminCtx["account"]>(null);
   const [email,setEmail]=useState("");
@@ -145,6 +146,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     return ()=>{alive=false;};
   }, []);
   useEffect(()=>setNavOpen(false),[pathname]);
+  useEffect(()=>{if(account?.role === "member" && pathname === "/admin")router.replace("/admin/my-workspace");},[account?.role,pathname,router]);
   const signIn=async(e:React.FormEvent)=>{
     e.preventDefault(); if(signingIn) return;
     setSigningIn(true);setError(null);
@@ -254,7 +256,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                 <ul>
                   {section.items.filter(item =>
                     item.href === "/admin/offers" ? canManageOffers :
-                    account?.role === "owner" || !["/admin/payroll","/admin/audit"].includes(item.href) && (account?.role !== "member" || ["/admin/team","/admin/settings","/admin/projects","/admin/content"].includes(item.href))
+                    account?.role === "owner" || !["/admin/payroll","/admin/audit"].includes(item.href) && (account?.role !== "member" || ["/admin/my-workspace","/admin/team","/admin/settings","/admin/projects"].includes(item.href))
                   ).map((item) => {
                     const active = item.exact
                       ? pathname === item.href
@@ -337,7 +339,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             {error ? <p role="alert" className="mb-4 text-red-800">{error}</p> : null}
             {offersPage && !canManageOffers ? (
               <p role="alert">Sign in with a personal owner or admin account to open Offers &amp; onboarding. <Link href="/admin/team" className="underline">Open team &amp; attendance</Link></p>
-            ) : account?.role === "member" && !(["/admin/team","/admin/settings","/admin/projects","/admin/content"].includes(pathname)||pathname.startsWith("/admin/projects/")||pathname.startsWith("/admin/content/")) ? <p>Your team workspace is ready. <Link href="/admin/team" className="underline">Open team & attendance</Link></p> : children}
+            ) : account?.role === "member" && !(["/admin/my-workspace","/admin/team","/admin/settings","/admin/projects"].includes(pathname)||pathname.startsWith("/admin/projects/")) ? <p>Your team workspace is ready. <Link href="/admin/my-workspace" className="underline">Open my workspace</Link></p> : children}
           </main>
         </div>
       </div>

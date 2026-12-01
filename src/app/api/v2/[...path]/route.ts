@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ path: string[] }> };
 const noStore = { "cache-control": "no-store" };
 
-async function checkSignedUploadAccess(apiBase: string, uploadHeaders: Headers) {
+async function checkSignedUploadAccess(apiBase: string, uploadHeaders: Headers, personal = false) {
   const unauthorized = () => NextResponse.json(
     { error: "Authentication required.", code: "UNAUTHORIZED" },
     { status: 401, headers: noStore },
@@ -30,7 +30,7 @@ async function checkSignedUploadAccess(apiBase: string, uploadHeaders: Headers) 
   }
   const { admin } = await identity.json();
   if (!admin) return unauthorized();
-  if (!canManageTeamOffers(admin)) {
+  if (!canManageTeamOffers(admin) && !(personal && admin.role === "member" && /^[a-f0-9]{24}$/i.test(admin.id))) {
     return NextResponse.json(
       { error: "Use a personal owner or admin account to upload a signed offer.", code: "FORBIDDEN" },
       { status: 403, headers: noStore },
@@ -73,14 +73,16 @@ async function proxy(req: Request, { params }: Context) {
   const { path } = await params;
   const normalizedPath = path.map((part) => part.toLowerCase());
   const [group, resource, , file] = normalizedPath;
+  const personal = group === "team" && resource === "self";
+  const personalUpload = personal && path.length === 5 && normalizedPath[2] === "offers" && normalizedPath[4] === "signed" && req.method === "PUT";
   const offers = group === "team" && resource === "offers";
-  const offerDocument = offers && path.length === 4 && (file === "pdf" || file === "signed");
-  const signedUpload = offerDocument && file === "signed" && req.method === "PUT";
+  const offerDocument = (offers && path.length === 4 && (file === "pdf" || file === "signed")) || (personal && path.length === 5 && normalizedPath[2] === "offers" && ["pdf", "signed"].includes(normalizedPath[4]));
+  const signedUpload = personalUpload || (offerDocument && file === "signed" && req.method === "PUT");
   const content = group === "content";
   const contentUpload = content && path.length === 6 && resource === "projects"
     && normalizedPath[3] === "items" && normalizedPath[5] === "assets" && req.method === "POST";
   const contentAsset = content && path.length === 5 && resource === "projects" && normalizedPath[3] === "assets";
-  const errorHeaders = offers || content ? noStore : undefined;
+  const errorHeaders = offers || personal || content ? noStore : undefined;
   const token = sessionToken(req.headers.get("cookie"));
   if (token && !sameOriginMutation(req))
     return NextResponse.json(
@@ -104,7 +106,7 @@ async function proxy(req: Request, { params }: Context) {
   try {
     const apiBase = `${process.env.GROWTH_API_ORIGIN || "http://127.0.0.1:4006"}/api/v1`;
     if (signedUpload) {
-      const denied = await checkSignedUploadAccess(apiBase, headers);
+      const denied = await checkSignedUploadAccess(apiBase, headers, personalUpload);
       if (denied) return denied;
     }
     const maxContentBytes = 25 * 1024 * 1024;

@@ -1,3 +1,4 @@
+import {selfRoutes} from "./modules/team/self.routes.js";
 import { documentRoutes } from "./modules/business/documents.routes.js";
 import { contentRoutes } from "./modules/content/content.routes.js";
 import { projectRoutes } from "./modules/business/projects.routes.js";
@@ -24,6 +25,7 @@ api.use("/", publicSlotRoutes);
 api.use("/", publicInquiryRoutes);
 api.use("/auth", authRoutes);
 api.use("/team/offers", offersRoutes);
+api.use("/team/self", selfRoutes);
 api.use("/team", teamRoutes);
 api.use("/business", projectRoutes);
 api.use("/business", documentRoutes);

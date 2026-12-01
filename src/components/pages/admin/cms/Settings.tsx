@@ -3,12 +3,14 @@ import { useCallback, useEffect, useState } from "react";
 import { useAdmin } from "../AdminShell";
 import { teamRequest } from "../team/api";
 import { Btn, Card, Field, Input, Select, PageHead, Badge } from "./ui";
+import EmployeeInvitations from "../team/EmployeeInvitations";
 type Account = {
   id: string;
   name: string;
   email: string;
   role: "owner" | "admin" | "member";
   active: boolean;
+  setupPending?: boolean;
 };
 export default function Settings() {
   const { account, signOut } = useAdmin();
@@ -117,6 +119,7 @@ export default function Settings() {
       </Card>
       {account?.role === "owner" ? (
         <>
+          <EmployeeInvitations onIssued={load} />
           <Card className="mt-5">
             <h2 className="mb-3 text-xl">Team access</h2>
             <p className="mb-4 text-sm text-[#6b6259]">
@@ -133,13 +136,13 @@ export default function Settings() {
                   <p>
                     {a.name} · {a.email}
                   </p>
-                  <Badge>{a.active ? a.role : "disabled"}</Badge>
+                  <Badge>{a.setupPending ? "setup pending" : a.active ? a.role : "disabled"}</Badge>
                 </div>
                 {a.id !== account.id ? (
                   <div className="flex gap-2">
                     <Select
                       aria-label={`Role for ${a.email}`}
-                      disabled={busy}
+                      disabled={busy || a.setupPending}
                       value={a.role}
                       onChange={(e) =>
                         void run(
@@ -161,15 +164,15 @@ export default function Settings() {
                         void run(
                           () =>
                             teamRequest(`/auth/admins/${a.id}`, "PATCH", {
-                              active: !a.active,
+                              active: a.setupPending ? false : !a.active,
                             }),
-                          a.active
+                          a.setupPending ? "Invitation cancelled. Create a new setup link to invite again." : a.active
                             ? "Access revoked immediately."
                             : "Account enabled.",
                         )
                       }
                     >
-                      {a.active ? "Disable" : "Enable"}
+                      {a.setupPending ? "Cancel invitation" : a.active ? "Disable" : "Enable"}
                     </Btn>
                   </div>
                 ) : null}

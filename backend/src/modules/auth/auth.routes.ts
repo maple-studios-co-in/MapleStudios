@@ -1,3 +1,4 @@
+import {employeeSetupRoutes} from "./employee-setup.js";
 import { z } from "zod";
 import { AppError } from "../../lib/AppError.js";
 import { Router } from "express";
@@ -22,6 +23,7 @@ import {
 import * as auth from "./auth.service.js";
 
 export const authRoutes = Router();
+authRoutes.use(employeeSetupRoutes);
 
 authRoutes.post(
   "/login",
@@ -92,12 +94,18 @@ authRoutes.patch(
       throw AppError.badRequest("Invalid account id.");
     if (id === req.admin?.id)
       throw AppError.conflict("Ask another owner to change your access.");
-    const admin = await AdminUser.findByIdAndUpdate(
-      id,
-      { $set: body(req, updateAccount), $inc: { tokenVersion: 1 } },
+    const previous = await AdminUser.findById(id);
+    if (!previous) throw AppError.notFound();
+    const input = body(req, updateAccount);
+    if (previous.setupPending && (input.active === true || input.role))
+      throw AppError.conflict("This employee must complete password setup before access can be changed.");
+    const admin = await AdminUser.findOneAndUpdate(
+      { _id: id, tokenVersion: previous.tokenVersion },
+      { $set: input, $inc: { tokenVersion: 1 },
+        ...(previous.setupPending ? { $unset: { setupTokenHash: 1, setupExpiresAt: 1 } } : {}) },
       { new: true, runValidators: true },
     );
-    if (!admin) throw AppError.notFound();
+    if (!admin) throw AppError.conflict("Account changed. Reload and try again.");
     res.json({ admin: adminWire(admin) });
   },
 );

@@ -1,0 +1,57 @@
+{
+  "project": {
+    "title": "Keeri Platform — Phase 1",
+    "kind": "internal",
+    "status": "draft",
+    "startDate": "",
+    "dueDate": "",
+    "memberships": [],
+    "assigneeIds": [],
+    "scope": "Goal: companies can onboard, manage products and stock, build and publish their website, receive orders and manage fulfilment. Maple Studios controls company access and optional features.\n\nCurrent delivery status: repository scaffold and scaffold CI ready; application development and AWS deployment pending. Draft planning state is intentional until project responsibilities and dates are confirmed.\n\nArchitecture: modular monolith with storefront, merchant/builder, platform-admin, backend and worker applications; PostgreSQL per environment; shared tables initially with company/store isolation. One store per company initially. Enforce tenant isolation, module boundaries, audited operator access, transactional outbox and idempotent jobs. Feature access combines rollout availability, company entitlement, employee permission, connection readiness and allowance. No destructive feature deactivation.\n\nPhase 1 includes basic payment records and commercial documents needed for the first sale, stock reservations and cancellation release, website publishing, platform controls and optional reviewed AI photoshoot. Provider choices, commercial packaging, stock locations, returns/refunds and domain strategy remain decisions to confirm.\n\nSource of scope: README.md, docs/architecture.md and docs/rollout.md on main, reviewed at 6aac8e5b2032ec35b71f08af6bbcc7cf17d66ee7 on 1 December 2026.\n\nTrack work only in Maple Studios. Add relevant GitHub PR URLs to each task's reference field, with additional PR links in comments. Repository activity is a manual reference, not a live GitHub integration. Do not create duplicate GitHub issue tasks.\n\nRepository access supplied by founder: Aditya is organisation Owner; Shakthi Maintain; Deepak and Anushree Write. These are repository permissions only and do not assign project responsibilities. No assignees, project lead or dates are confirmed.\n\nFuture phases only: CRM, WhatsApp, campaigns, Meta ads and advanced ERP. These are kept in a separate future milestone and excluded from the Phase 1 pilot/launch criteria.",
+    "repositories": [{"id":"keeri-platform","name":"Keeri Platform","url":"https://github.com/maplestudios-ai/keeri-platform","provider":"GitHub","owner":"maplestudios-ai","defaultBranch":"main","notes":"Private repository. Scaffold and scaffold CI ready at 6aac8e5; application development and AWS deployment pending. Scope references: docs/architecture.md and docs/rollout.md. Permissions do not establish project assignments."}],
+    "environments": []
+  },
+  "groups": [
+    {"title":"01 · Company onboarding and access","description":"Company/store setup, membership and tenant-safe access.","tasks":[
+      ["Design company onboarding and access journeys","Map company creation, first store, invitations, roles and recovery/error states. Expected result: reviewed flows and access matrix for two unrelated demo companies."],
+      ["Build company onboarding and tenant isolation","Implement company/store identity, memberships and server-side authorization, including tenant-scoped queries, cache keys and storage. Establish non-owner database roles and RLS before external onboarding. Expected result: two companies can onboard without seeing or changing each other's data; operator access is explicit and audited."]
+    ]},
+    {"title":"02 · Merchant dashboard and shared UI","description":"A consistent merchant workspace and reusable accessible UI.","tasks":[
+      ["Design merchant navigation and shared components","Define dashboard structure, responsive layouts, forms, tables and loading/empty/error states using the agreed visual direction. Expected result: a reviewed merchant prototype and reusable component specification."],
+      ["Build merchant shell and shared UI","Implement role-aware navigation, shared components and dashboard states across merchant and platform applications while preserving module boundaries. Expected result: an accessible responsive workspace connected to tenant-scoped application data."]
+    ]},
+    {"title":"03 · Products and media","description":"Catalog, SKU/variant identity and reviewed media.","tasks":[
+      ["Design product, variant and media workflows","Specify catalog editing, categories, design-versus-SKU/variant identity and media selection/approval. Expected result: reviewed catalog and media flows, with open category/stock-location decisions recorded."],
+      ["Build catalog and tenant-scoped media","Implement products, SKU/variant data and secure media handling with approved storefront imagery. Preserve required legacy IDs and references during any import. Expected result: a merchant can manage a consistent catalog that is ready to publish, with validated media and no cross-tenant access."]
+    ]},
+    {"title":"04 · Website builder and storefront","description":"Brand-specific editing, previews and reliable publishing.","tasks":[
+      ["Design builder, storefront and publishing experience","Define page/section controls, brand settings, mobile storefront and draft/preview/publish states; confirm initial domain strategy. Expected result: two visually distinct demo brands and a reviewed publishing flow."],
+      ["Build website editing and published storefront","Implement revision-aware builder persistence, previews and publishing with tenant domains and published catalog reads. Expected result: a merchant can publish a usable responsive website; stale edits are detected and draft changes do not silently alter the live site."]
+    ]},
+    {"title":"05 · Orders, inventory, payments and delivery","description":"The first complete sale, stock reservation and fulfilment flow.","tasks":[
+      ["Design checkout, order and fulfilment journeys","Map checkout, immutable order lines, payment/delivery states, cancellations and required commercial documents. Confirm initial payment/courier providers and returns/refund boundaries. Expected result: a reviewed first-sale workflow and explicit provider/scope decisions."],
+      ["Build orders, stock reservations and payment records","Implement atomic reservation and cancellation release, immutable order details and agreed payment flow with basic payment records/documents. Use module contracts, transactional outbox and idempotent processing. Expected result: concurrent orders cannot oversell and retries cannot duplicate stock or payment effects."],
+      ["Build fulfilment and delivery workflow","Implement the agreed dispatch/delivery integration or operational flow, order status updates and failure/retry handling. Expected result: the pilot order can move from payment through fulfilment with traceable delivery status and reconciled stock."]
+    ]},
+    {"title":"06 · Platform administration and feature activation","description":"Maple-managed access, company entitlements and operational control.","tasks":[
+      ["Design company controls and feature activation","Define company views, access controls, entitlement states, allowances and activation/deactivation confirmations. Expected result: a reviewed operator workflow that clearly explains unavailable features and preserves existing customer data."],
+      ["Build platform controls and entitlement enforcement","Combine rollout availability, company grants, employee permissions, connection readiness and allowances on the server. Record grant changes, dates, commercial references and operator audits. Expected result: disabled features reject new use while existing orders retain a supported completion path."]
+    ]},
+    {"title":"07 · Optional AI photoshoot","description":"Optional product imagery with review and spending controls.","tasks":[
+      ["Design AI photoshoot and approval experience","Define input selection, consent/usage expectations, generation states, cost visibility and approve/reject controls. Expected result: reviewed optional workflow with human approval before generated imagery reaches a storefront."],
+      ["Build entitlement-gated AI photoshoot","Implement tenant-safe jobs, allowance reservation/settlement, bounded retries and failure handling, with access rechecked before paid actions. Expected result: approved images can join the product catalog without duplicate charges or unbounded generation spend."]
+    ]},
+    {"title":"08 · AWS, CI/CD, testing and pilot launch","description":"Application delivery, recovery and evidence-based pilot gates.","tasks":[
+      ["Plan AWS environments and release operations","Choose initial services, environment separation, secrets, storage, domains, backups and deployment/rollback ownership. Inventory retained/replaced legacy features and data authority. Expected result: reviewed deployment plan and runbooks with costs and unresolved choices recorded; no AWS deployment assumed complete."],
+      ["Build application CI/CD and AWS deployment","Extend the existing scaffold CI to real application validation, migrations and controlled deployment. Configure health checks, monitoring, rollback and backup/restore. Expected result: a tested staging deployment and an evidenced recovery drill before production launch."],
+      ["Validate demo brands and staged pilot launch","Exercise two unrelated brands, tenant denial, disabled features, concurrency/recovery and the full onboarding-to-publish-to-order-to-fulfilment journey, including reviewed AI output where enabled. Rehearse imports with ID preservation, reconciliation and rollback; avoid dual stock writers. Expected result: documented internal then selected-company pilot results, support owner and spending controls before wider launch."]
+    ]},
+    {"title":"Future phases · Outside Phase 1","description":"Separate backlog only. None of this work is a Phase 1 launch dependency.","tasks":[
+      ["Future: CRM and customer follow-ups","Later phase: leads, customer context, follow-ups and quotes-to-orders after the commerce pilot. Expected result when prioritised: an agreed CRM scope and delivery plan; no Phase 1 implementation assumed."],
+      ["Future: WhatsApp workflows","Later phase: tenant-authorised WhatsApp connections, reply queues and reviewed message drafts. Expected result when prioritised: consent, provider and operational requirements defined before implementation."],
+      ["Future: Campaigns and channel operations","Later phase: customer segments, campaigns and verified external channel adapters. Expected result when prioritised: scoped campaigns/channel plan with permissions and delivery/measurement requirements."],
+      ["Future: Meta ads","Later phase: authorised advertising accounts, spend controls and reporting. Expected result when prioritised: reviewed integration and campaign controls; no advertising actions or spending included in Phase 1."],
+      ["Future: Advanced ERP","Later phase: purchasing/receiving, advanced finance and invoicing, receivables/expenses, attendance/payroll and deeper operational modules. Expected result when prioritised: a separately approved ERP roadmap; basic payment records/documents required for the first sale remain in Phase 1."]
+    ]}
+  ]
+}

@@ -16,6 +16,11 @@ export interface IAdmin {
   /** Bumped to invalidate every issued refresh token for this account. */
   tokenVersion: number;
   active: boolean;
+  setupPending?: boolean;
+  setupTokenHash?: string;
+  setupExpiresAt?: Date;
+  setupIssuedBy?: string;
+  setupCompletedAt?: Date;
   lastLoginAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
@@ -29,6 +34,7 @@ export function adminWire(a: IAdmin & { _id: unknown }) {
     name: a.name,
     role: a.role,
     active: a.active !== false,
+    setupPending: a.setupPending === true,
     lastLoginAt: a.lastLoginAt ? new Date(a.lastLoginAt).toISOString() : null,
   };
 }
@@ -51,6 +57,11 @@ const AdminSchema = new Schema<IAdmin>(
     },
     active: { type: Boolean, default: true },
     tokenVersion: { type: Number, default: 0 },
+    setupPending: { type: Boolean, default: false },
+    setupTokenHash: { type: String, select: false, index: true },
+    setupExpiresAt: Date,
+    setupIssuedBy: String,
+    setupCompletedAt: Date,
     lastLoginAt: { type: Date },
   },
   {
