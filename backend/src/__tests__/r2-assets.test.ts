@@ -48,6 +48,13 @@ describe('private R2 creative uploads',()=>{
   fake.get.mockImplementationOnce((key:string)=>store.get(key,png.length,stored!.sha256));
   try{const response=await request(app).get(root+'/assets/'+upload.body.asset.id).set('Authorization',auth);await new Promise(resolve=>setTimeout(resolve,120));expect(response.status).toBe(503);expect(response.body).not.toEqual(damaged);}finally{store.close();}
  });
+ it('rechecks revoked access after fetching private R2 bytes and closes the staged stream',async()=>{
+  const upload=await request(app).post(item+'/assets').set('Authorization',auth).set('Content-Type','image/png').send(png);expect(upload.status).toBe(201);
+  const staged=Readable.from([png]);
+  fake.get.mockImplementationOnce(async()=>{await AdminUser.updateOne({_id:owner},{$set:{active:false}});return staged;});
+  const response=await request(app).get(root+'/assets/'+upload.body.asset.id).set('Authorization',auth);
+  expect(response.status).toBe(403);expect(response.body).not.toEqual(png);expect(staged.destroyed).toBe(true);
+ });
  it('never uploads media with an invalid file signature',async()=>{
   expect((await request(app).post(item+'/assets').set('Authorization',auth).set('Content-Type','image/png').send(Buffer.alloc(72))).status).toBe(400);
   expect(fake.put).not.toHaveBeenCalled();

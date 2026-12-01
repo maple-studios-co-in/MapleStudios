@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { finished, pipeline } from "node:stream/promises";
+import type { Readable } from "node:stream";
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { AppError } from "../../lib/AppError.js";
@@ -149,6 +150,7 @@ export async function download(
   res: Response,
   projectId: string,
   assetId: string,
+  authorize?: () => Promise<void>,
 ) {
   const stored = await assets().findOne({
     _id: new mongoose.mongo.ObjectId(id.parse(assetId)),
@@ -157,7 +159,7 @@ export async function download(
   if (!stored) throw AppError.notFound();
   if (!Number.isSafeInteger(stored.size) || stored.size <= 0 || stored.size > maxBytes)
     throw AppError.unavailable("Private asset size is invalid.");
-  res.set({
+  const headers = {
     "Content-Type": stored.mime,
     "Content-Length": String(stored.size),
     "Cache-Control": "private, no-store",
@@ -170,22 +172,25 @@ export async function download(
       "." +
       extensions[stored.mime] +
       '"',
-  });
+  };
   let remoteStore: R2Store | null = null;
+  let source: Readable | undefined;
   try {
     if (stored.r2) {
       try { remoteStore = contentR2Store(); } catch { throw AppError.unavailable("Private asset storage configuration is unavailable."); }
       if (remoteStore) {
         if (stored.r2.bucket !== remoteStore.config.bucket || stored.r2.endpoint !== remoteStore.config.endpoint || stored.r2.key !== mediaObjectKey(projectId, stored.itemId, stored._id.toHexString()))
           throw AppError.unavailable("Private asset storage location has changed.");
-        let source;
         try { source = await remoteStore.get(stored.r2.key, stored.size, stored.sha256); }
         catch { throw AppError.unavailable("Private asset storage is temporarily unavailable."); }
-        await pipeline(source, res);
-        return;
       }
     }
     // GridFS remains a recovery copy and serves pre-R2 uploads or an explicit storage rollback.
-    await pipeline(bucket().openDownloadStream(stored._id), res);
-  } finally { remoteStore?.close(); }
+    source ??= bucket().openDownloadStream(stored._id);
+    // Storage reads may take time; recheck current account and record access
+    // after staging, before sending headers or any private response bytes.
+    await authorize?.();
+    res.set(headers);
+    await pipeline(source, res);
+  } finally { source?.destroy(); remoteStore?.close(); }
 }
