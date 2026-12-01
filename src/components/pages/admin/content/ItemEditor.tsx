@@ -20,8 +20,8 @@ import type { Person, Project } from "../business/api";
 import { message } from "../business/api";
 import {
   assetFilename, assetTypes, channels, contentApi, formatInstant, isAccessDenied, isConflict, itemCollection,
-  localInput, readAsset, statuses, toInstant, uploadAsset,
-  type Asset, type Channel, type Item, type ReviewAction, type Snapshot, type Variant,
+  localInput, readAsset, statuses, toInstant, uploadAsset, cancelAssetUpload, validateUploadFile, UploadPendingError,
+  type Asset, type Channel, type Item, type ReviewAction, type Snapshot, type Variant, type UploadProgress, type UploadResume,
 } from "./api";
 import { Choice, option, StatusBadge, type Row } from "./views";
 
@@ -354,13 +354,13 @@ function ReviewActionForm({ actions, onAction, version, requiresReason }: {
 }
 
 function VariantPanel({
-  item, variant, channel, projectId, canEdit, canReview, currentUser, uploadsEnabled, person, onSave, onAction, onUpload,
+  item, variant, channel, projectId, canEdit, canReview, currentUser, uploadsEnabled, remainingBytes, person, onSave, onAction, onUpload,
 }: {
   item: Item; variant?: Variant; channel: Channel; projectId: string; canEdit: boolean; canReview: boolean;
-  currentUser: EditorProps["currentUser"]; uploadsEnabled: boolean; person: (id: string | null) => string;
+  currentUser: EditorProps["currentUser"]; uploadsEnabled: boolean; remainingBytes?:number; person: (id: string | null) => string;
   onSave: (channel: Channel, fields: object) => void;
   onAction: (channel: Channel, action: ReviewAction, fields: object) => void;
-  onUpload: (file: File, onProgress: (percent: number) => void) => Promise<Asset | null>;
+  onUpload: (file: File) => Promise<Asset | null>;
 }) {
   const permissions=useContext(ItemPermissions);
   const field = useId();
@@ -369,7 +369,6 @@ function VariantPanel({
   const [workingStatus, setWorkingStatus] = useState<Variant["status"]>();
   const state = workingStatus ?? variant?.status ?? "idea";
   const [dirty, setDirty] = useState(!variant);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const isEditableStatus = editableStatuses.some(({ value }) => value === state);
   const ownSubmission = variant?.snapshot?.submittedBy === currentUser.id;
   const actions: ReviewAction[] = [];
@@ -457,31 +456,19 @@ function VariantPanel({
                   const file = event.target.files?.[0];
                   event.target.value = "";
                   if (!file) return;
-                  setUploadProgress(0);
-                  try {
-                    const asset = await onUpload(file, setUploadProgress);
-                    if (asset) {
-                      setAssets((current) => [...current, asset]);
-                      setAssetNames((current) => ({ ...current, [asset.id]: file.name }));
-                      setDirty(true);
-                    }
-                  } finally {
-                    setUploadProgress(null);
+                  const asset = await onUpload(file);
+                  if (asset) {
+                    setAssets((current) => [...current, asset]);
+                    setAssetNames((current) => ({ ...current, [asset.id]: file.name }));
+                    setDirty(true);
                   }
                 }}
               />
-              <p className="text-xs text-muted-foreground">JPEG, PNG, WebP, MP4 or PDF, up to 25 MiB each. Save the channel to attach uploaded files.</p>
+              <p className="text-xs text-muted-foreground">MP4 videos up to 250 MiB; JPEG, PNG, WebP and PDF up to 25 MiB. Save the channel to attach completed uploads.</p>
+              {remainingBytes!==undefined&&<p className="text-xs text-muted-foreground">Storage allowance remaining at last check: {uploadSize(remainingBytes)}.</p>}
             </>
           )}
           {canEdit && !uploadsEnabled && <p className="text-sm text-muted-foreground">Private uploads are currently unavailable. You can save an HTTPS source reference.</p>}
-          {uploadProgress !== null && (
-            <div className="space-y-2">
-              <p role="status" className="text-xs text-muted-foreground">
-                {uploadProgress === 100 ? "Checking and storing file…" : `Uploading ${uploadProgress}%`}
-              </p>
-              <Progress aria-label="Asset upload progress" value={uploadProgress} />
-            </div>
-          )}
         </div>
         {canEdit && (
           <div className="space-y-2">
@@ -520,12 +507,19 @@ function VariantPanel({
   );
 }
 
+type ActiveUpload={path:string;file:File;resume:UploadResume;resolve:(asset:Asset|null)=>void;controller?:AbortController;running:boolean;cancelRequested:boolean;cancelling:boolean};
+type UploadView=UploadProgress & {name:string;state:'running'|'paused'|'failed'|'checking'|'cancelling'|'cancel_failed';error?:string};
+const uploadSize=(bytes:number)=>(bytes/1024/1024).toFixed(1)+' MiB';
+
 export default function ItemEditor({ project, people, uploadsEnabled, currentUser, initial, onSave, onClose, onAccessLost, restoreFocus }: EditorProps) {
   const [item, setItem] = useState<Item | null>(null);
   const [initialLoading, setInitialLoading] = useState(!!initial);
   const [initialAttempt, setInitialAttempt] = useState(0);
   const [tab, setTab] = useState(initial?.variant?.channel ?? "brief");
   const [working, setWorking] = useState(false);
+  const [uploadView,setUploadView]=useState<UploadView|null>(null);
+  const [remainingUploadBytes,setRemainingUploadBytes]=useState<number>();
+  const activeUpload=useRef<ActiveUpload|null>(null);
   const [stale, setStale] = useState(false);
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
@@ -533,6 +527,9 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   const [deleteOpen,setDeleteOpen]=useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [savedChannels, setSavedChannels] = useState<Partial<Record<Channel, number>>>({});
+
+  useEffect(()=>()=>{const task=activeUpload.current;activeUpload.current=null;task?.controller?.abort();task?.resolve(null);},[]);
+  useEffect(()=>{if(!uploadView)return;const warn=(event:BeforeUnloadEvent)=>event.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[uploadView]);
 
   const permissions=item?.capabilities||{};
   const lead = project.capabilities.createContent===true;
@@ -590,35 +587,45 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
     }
   }
 
-  async function upload(file: File, progress: (percent: number) => void) {
-    if (working || stale) return null;
-    setWorking(true);
-    setFailure("");
-    setNotice("");
-    try {
-      const asset = await uploadAsset(path, file, progress);
-      setNotice("File uploaded. Save the channel to attach it.");
-      return asset;
-    } catch (error) {
-      if (isAccessDenied(error)) onAccessLost(error);
-      else {
-        setFailure(message(error));
-        if (isConflict(error)) setStale(true);
-      }
-      return null;
-    } finally {
-      setWorking(false);
-    }
+  function finishUpload(task:ActiveUpload,asset:Asset|null,notice:string){
+    if(activeUpload.current!==task)return;
+    activeUpload.current=null;setUploadView(null);setWorking(false);setNotice(notice);task.resolve(asset);
+  }
+  async function runUpload(task:ActiveUpload){
+    if(activeUpload.current!==task||task.running||task.cancelRequested)return;
+    task.running=true;task.controller=new AbortController();setUploadView(current=>current?{...current,state:'running',error:undefined}:current);
+    try{
+      const asset=await uploadAsset(task.path,task.file,()=>{},{resume:task.resume,signal:task.controller.signal,scope:currentUser.id,onState:state=>{if(activeUpload.current===task&&!task.cancelRequested){if(state.remainingBytes!==undefined)setRemainingUploadBytes(state.remainingBytes);setUploadView({...state,name:task.file.name,state:'running'});}}});
+      if(!task.cancelRequested)finishUpload(task,asset,'File uploaded. Save the channel to attach it.');
+    }catch(error){
+      if(activeUpload.current!==task||task.cancelRequested)return;
+      if(isAccessDenied(error)){finishUpload(task,null,'');onAccessLost(error);}
+      else setUploadView(current=>current?{...current,state:error instanceof UploadPendingError?'checking':error instanceof DOMException&&error.name==='AbortError'?'paused':'failed',error:error instanceof UploadPendingError||error instanceof DOMException&&error.name==='AbortError'?undefined:message(error)}:current);
+    }finally{task.running=false;}
+  }
+  async function cancelUpload(){
+    const task=activeUpload.current;if(!task||task.cancelling)return;
+    task.cancelRequested=true;task.cancelling=true;task.controller?.abort();setUploadView(current=>current?{...current,state:'cancelling',error:undefined}:current);
+    try{const asset=await cancelAssetUpload(task.path,task.file,task.resume,setRemainingUploadBytes);finishUpload(task,asset,asset?'The file finished before cancellation. Save the channel to attach it.':'Upload cancelled.');}
+    catch(error){if(activeUpload.current!==task)return;if(isAccessDenied(error)){finishUpload(task,null,'');onAccessLost(error);}else setUploadView(current=>current?{...current,state:'cancel_failed',error:message(error)}:current);}
+    finally{task.cancelling=false;}
+  }
+  function upload(file:File):Promise<Asset|null>{
+    if(working||stale||!canEdit||!permissions.upload||activeUpload.current)return Promise.resolve(null);
+    try{validateUploadFile(file);}catch(error){setFailure(message(error));return Promise.resolve(null);}
+    setWorking(true);setFailure('');setNotice('');setUploadView({name:file.name,state:'running',phase:file.type==='video/mp4'?'hashing':'uploading',loaded:0,total:file.size});
+    return new Promise(resolve=>{const task:ActiveUpload={path,file,resume:{eventId:crypto.randomUUID()},resolve,running:false,cancelRequested:false,cancelling:false};activeUpload.current=task;void runUpload(task);});
   }
 
+  const canLeaveUpload=!!uploadView&&['paused','failed','checking','cancel_failed'].includes(uploadView.state);
   const briefKey = item ? JSON.stringify([item.briefRevision, item.deadline, item.ownerId, item.contributorIds]) : "new";
   return (
-    <ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && !working) onClose(); }}>
+    <ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && (!working || canLeaveUpload)) onClose(); }}>
       <SheetContent
         className="w-full gap-0 overflow-hidden sm:max-w-2xl"
         onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
-        onEscapeKeyDown={(event) => { if (working) event.preventDefault(); }}
-        onInteractOutside={(event) => { if (working) event.preventDefault(); }}
+        onEscapeKeyDown={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
+        onInteractOutside={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
       >
         <SheetHeader className="border-b px-5 pr-12 sm:px-6 sm:pr-12">
           <SheetTitle className="wrap-anywhere text-lg">{item?.title ?? initial?.item.title ?? "New content item"}</SheetTitle>
@@ -629,6 +636,19 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
           {stale && <Button variant="outline" disabled={working} onClick={() => void mutate(() => contentApi(path), "Latest item loaded.", { reload: true })}>Reload item and discard local changes</Button>}
           <p role="status" className="text-sm text-muted-foreground" hidden={!notice}>{notice}</p>
           {item?.archived && <><Badge variant="outline">Archived</Badge>{permissions.restore && <Button disabled={working} onClick={()=>void mutate(()=>contentApi(`${path}/restore`,"POST",{revision:item.revision}),"Item restored.")}>Restore item</Button>}</>}
+          {uploadView&&<section className="space-y-3 rounded-lg border p-4" aria-label="Current upload">
+            <p className="wrap-anywhere text-sm font-medium">{uploadView.name}</p>
+            <p role="status" className="text-sm text-muted-foreground">{uploadView.state==='cancelling'?'Cancelling upload…':uploadView.state==='cancel_failed'?'Cancellation needs another attempt.':uploadView.state==='paused'?(uploadView.phase==='completing'?'Status checks paused. The server may finish the file.':'Upload paused.'):uploadView.state==='checking'?'The server is still checking this video.':uploadView.state==='failed'?'Upload interrupted.':uploadView.phase==='hashing'?'Preparing video…':uploadView.phase==='completing'?'Checking and storing file…':'Uploading…'} {uploadSize(uploadView.loaded)} / {uploadSize(uploadView.total)}</p>
+            <Progress aria-label={uploadView.phase==='hashing'?'File preparation progress':'Asset upload progress'} value={Math.min(100,Math.floor(uploadView.loaded/uploadView.total*100))}/>
+            {remainingUploadBytes!==undefined&&<p className="text-xs text-muted-foreground">Storage allowance remaining at last check: {uploadSize(remainingUploadBytes)}.</p>}
+            {uploadView.error&&<ErrorMessage>{uploadView.error}</ErrorMessage>}
+            <div className="flex flex-wrap gap-2">
+              {uploadView.state==='running'&&<Button type="button" size="sm" variant="outline" onClick={()=>activeUpload.current?.controller?.abort()}>{uploadView.phase==='completing'?'Pause status checks':'Pause'}</Button>}
+              {['paused','failed','checking'].includes(uploadView.state)&&<Button type="button" size="sm" onClick={()=>{const task=activeUpload.current;if(task)void runUpload(task);}}>{uploadView.phase==='completing'?'Check upload status':'Resume upload'}</Button>}
+              <Button type="button" size="sm" variant="outline" disabled={uploadView.state==='cancelling'} onClick={()=>void cancelUpload()}>{uploadView.state==='cancel_failed'?'Retry cancellation':'Cancel upload'}</Button>
+            </div>
+            <p className="text-xs text-muted-foreground">Only a completed upload can be attached for review. Videos can resume here, or by selecting the same file again within 24 hours.</p>
+          </section>}
           <fieldset className="min-w-0" disabled={working || stale}>
             {initialLoading ? (
               <div className="space-y-3" role="status">
@@ -699,6 +719,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                         canReview={canReview}
                         currentUser={currentUser}
                         uploadsEnabled={uploadsEnabled}
+                        remainingBytes={remainingUploadBytes}
                         person={personName}
                         onSave={(_, fields) => void mutate(() => contentApi(variantPath, "PUT", { ...revisions, ...fields }), "Channel saved.", { savedChannel: channel })}
                         onAction={(_, action, fields) => void mutate(() => contentApi(`${variantPath}/${action}`, "POST", { ...revisions, ...fields }), {

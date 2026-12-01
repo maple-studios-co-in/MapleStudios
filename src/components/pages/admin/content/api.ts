@@ -1,3 +1,6 @@
+import {cancelTransfer,maxUploadBytes,transferUpload,uploadMimeTypes,validateUploadFile,type UploadProgress,type UploadResume,type UploadTransport} from "./upload-transfer";
+export {validateUploadFile,UploadPendingError} from "./upload-transfer";
+export type {UploadProgress,UploadResume} from "./upload-transfer";
 import { sessionFetch } from "@/lib/admin/session-client";
 import { requireTeamSuccess, teamRequest, TeamRequestError } from "../team/api";
 
@@ -75,8 +78,7 @@ export function summarizeItem(item: Item): ItemSummary {
 const assetExtensions: Record<string, string> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4", "application/pdf": "pdf",
 };
-const maxAssetBytes = 25 * 1024 * 1024;
-export const assetTypes = Object.keys(assetExtensions);
+export const assetTypes = uploadMimeTypes;
 export const assetFilename = (asset: Asset) => `${asset.id}.${assetExtensions[asset.mime] ?? "bin"}`;
 export const contentApi = <T,>(path: string, method = "GET", body?: unknown) =>
   teamRequest<T>(`/content${path}`, method, body);
@@ -98,32 +100,41 @@ export async function getItems(projectId: string) {
   return items;
 }
 
-function sendUpload(path: string, file: File, onProgress: (percent: number) => void) {
-  return new Promise<Response>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `/api/v2/content${path}/assets`);
-    xhr.setRequestHeader("Content-Type", file.type);
-    xhr.timeout = 125_000;
-    xhr.upload.onprogress = ({ loaded, lengthComputable, total }) => {
-      if (lengthComputable) onProgress(Math.round((loaded / total) * 100));
-    };
-    xhr.onload = () => resolve(new Response(xhr.responseText, { status: xhr.status }));
-    xhr.onerror = () => reject(new Error("The upload connection was interrupted."));
-    xhr.ontimeout = () => reject(new Error("The upload timed out."));
-    xhr.send(file);
-  });
+function sendUpload(url:string,method:string,file:Blob,headers:Record<string,string>,onBytes:(loaded:number)=>void,signal?:AbortSignal){
+ return new Promise<Response>((resolve,reject)=>{
+  if(signal?.aborted){reject(new DOMException('Upload paused.','AbortError'));return;}
+  const xhr=new XMLHttpRequest();xhr.open(method,url);for(const[name,value]of Object.entries(headers))xhr.setRequestHeader(name,value);xhr.timeout=125000;
+  const abort=()=>xhr.abort(),cleanup=()=>signal?.removeEventListener('abort',abort);
+  xhr.upload.onprogress=({loaded})=>onBytes(Math.min(file.size,loaded));
+  xhr.onload=()=>{cleanup();if(!xhr.status){reject(Error('The upload connection was interrupted.'));return;}resolve(new Response(xhr.responseText,{status:xhr.status}));};
+  xhr.onerror=()=>{cleanup();reject(Error('The upload connection was interrupted. Resume to retry.'));};
+  xhr.ontimeout=()=>{cleanup();reject(Error('The upload timed out. Resume to retry.'));};
+  xhr.onabort=()=>{cleanup();reject(new DOMException('Upload paused.','AbortError'));};
+  signal?.addEventListener('abort',abort,{once:true});xhr.send(file);
+ });
 }
-
-export async function uploadAsset(path: string, file: File, onProgress: (percent: number) => void) {
-  if (!assetTypes.includes(file.type)) throw new Error("Choose a JPEG, PNG, WebP, MP4, or PDF.");
-  if (file.size < 1 || file.size > maxAssetBytes) throw new Error("Choose a non-empty file up to 25 MiB.");
-  let response = await sendUpload(path, file, onProgress);
-  if (response.status === 401 && (await sessionFetch("/api/admin/session")).ok) {
-    onProgress(0);
-    response = await sendUpload(path, file, onProgress);
-  }
-  await requireTeamSuccess(response);
-  return (await response.json() as { asset: Asset }).asset;
+async function authenticatedUpload(url:string,method:string,file:Blob,headers:Record<string,string>,onBytes:(loaded:number)=>void,signal?:AbortSignal){
+ let response=await sendUpload(url,method,file,headers,onBytes,signal);
+ if(response.status===401&&!signal?.aborted&&(await fetch('/api/admin/session',{method:'PATCH',cache:'no-store',signal})).ok)response=await sendUpload(url,method,file,headers,onBytes,signal);
+ await requireTeamSuccess(response);return response;
+}
+const uploadTransport:UploadTransport={
+ async json(path,method,body,signal){const response=await sessionFetch('/api/v2/content'+path,{method,signal,headers:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});await requireTeamSuccess(response);return response.json();},
+ async chunk(path,blob,hash,signal,onBytes){return(await authenticatedUpload('/api/v2/content'+path,'PUT',blob,{'content-type':'application/octet-stream','X-Chunk-SHA256':hash},onBytes,signal)).json();},
+};
+const uploadStorage=()=>{try{return window.localStorage;}catch{return undefined;}};
+export type UploadOptions={resume:UploadResume;signal:AbortSignal;onState:(state:UploadProgress)=>void;scope:string};
+export async function uploadAsset(path:string,file:File,onProgress:(percent:number)=>void,options?:UploadOptions){
+ validateUploadFile(file);
+ if(file.type==='video/mp4')return transferUpload(path,file,options?.resume??{eventId:crypto.randomUUID()},state=>{options?.onState(state);onProgress(state.phase==='hashing'?0:Math.floor(state.loaded/state.total*100));},uploadTransport,options?.signal,uploadStorage(),options?.scope);
+ const response=await authenticatedUpload('/api/v2/content'+path+'/assets','POST',file,{'content-type':file.type},loaded=>{onProgress(Math.floor(loaded/file.size*100));options?.onState({phase:loaded===file.size?'completing':'uploading',loaded,total:file.size});},options?.signal);
+ const asset=(await response.json() as {asset:Asset}).asset;
+ if(!asset||!/^[a-f0-9]{24}$/i.test(asset.id)||asset.mime!==file.type||asset.size!==file.size)throw Error('The server has not confirmed a complete review asset.');
+ return asset;
+}
+export async function cancelAssetUpload(path:string,file:File,resume:UploadResume,onRemaining?:(bytes:number)=>void){
+ const transport:UploadTransport={...uploadTransport,json:async(...args)=>{const response=await uploadTransport.json(...args);if(Number.isSafeInteger(response.remainingBytes)&&(response.remainingBytes??-1)>=0)onRemaining?.(response.remainingBytes!);return response;}};
+ return file.type==='video/mp4'?cancelTransfer(path,file,resume,transport,uploadStorage()):null;
 }
 
 export async function readAsset(projectId: string, asset: Asset, signal: AbortSignal) {
@@ -132,7 +143,7 @@ export async function readAsset(projectId: string, asset: Asset, signal: AbortSi
   const type = response.headers.get("content-type")?.split(";")[0].trim();
   const length = response.headers.get("content-length");
   if (!type || !assetTypes.includes(type) || type !== asset.mime
-    || !Number.isSafeInteger(asset.size) || asset.size < 1 || asset.size > maxAssetBytes || (length !== null && Number(length) !== asset.size)) {
+    || !Number.isSafeInteger(asset.size) || asset.size < 1 || asset.size > maxUploadBytes(asset.mime) || (length !== null && Number(length) !== asset.size)) {
     await response.body?.cancel();
     throw new Error("The server returned an invalid review asset.");
   }
