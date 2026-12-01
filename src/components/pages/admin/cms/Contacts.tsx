@@ -181,7 +181,16 @@ function ContactsContent() {
                         });
                         show("Status updated");
                       }}
-                      options={STATUSES}
+                      options={STATUSES.filter(
+                        (option) =>
+                          option.value === active.status ||
+                          (permitted("update") &&
+                            (active.status !== "archived" ||
+                              permitted("restore")) &&
+                            (option.value !== "archived" ||
+                              permitted("archive")) &&
+                            (option.value !== "replied" || permitted("reply"))),
+                      )}
                     />
                   </div>
                   {permitted("delete") ? (
@@ -217,7 +226,7 @@ function ContactsContent() {
                 </p>
               </div>
 
-              {active.email ? (
+              {active.email && permitted("reply") ? (
                 <a
                   href={`mailto:${active.email}?subject=${encodeURIComponent(
                     `Re: your enquiry to Maple Studios`,

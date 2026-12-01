@@ -18,7 +18,7 @@ import {
 import {
   api,
   all,
-  Draft,
+  Draft as ApiDraft,
   Project,
   Template,
   Invoice,
@@ -29,6 +29,9 @@ import {
 } from "./api";
 import { ErrorBox, Pager, Filters, useList } from "./shared";
 import InvoiceEditor, { newInvoice } from "./InvoiceEditor";
+type Draft = ApiDraft & { capabilities?: Record<string, boolean> };
+const recordCan = (draft: Draft, action: string) =>
+  draft.capabilities?.[action] === true;
 export default function Drafts({ projectId }: { projectId?: string }) {
   const { account } = useAdmin();
   return canAccess(account, "documents", "read") &&
@@ -71,7 +74,8 @@ function DraftsContent({ projectId }: { projectId?: string }) {
     `/drafts?q=${encodeURIComponent(q)}&page=${page}${projectId ? `&projectId=${projectId}` : ""}`,
   );
   async function openGenerator(d?: Draft) {
-    if (!canGenerate || (!d && !permitted("create"))) return;
+    if (!canGenerate || (d ? !recordCan(d, "generate") : !permitted("create")))
+      return;
     setError("");
     setBusy(true);
     try {
@@ -106,7 +110,11 @@ function DraftsContent({ projectId }: { projectId?: string }) {
   }
   async function generate(e: React.FormEvent) {
     e.preventDefault();
-    if (!canGenerate || (!regenerate && !permitted("create"))) return;
+    if (
+      !canGenerate ||
+      (regenerate ? !recordCan(regenerate, "generate") : !permitted("create"))
+    )
+      return;
     setBusy(true);
     setError("");
     try {
@@ -146,7 +154,7 @@ function DraftsContent({ projectId }: { projectId?: string }) {
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!edit || !permitted("update")) return;
+    if (!edit || !recordCan(edit, "update")) return;
     setBusy(true);
     setError("");
     try {
@@ -168,7 +176,7 @@ function DraftsContent({ projectId }: { projectId?: string }) {
     }
   }
   async function exportDraft(d: Draft, format: string) {
-    if (!permitted("export")) return;
+    if (!recordCan(d, "export")) return;
     setBusy(true);
     setError("");
     try {
@@ -252,10 +260,10 @@ function DraftsContent({ projectId }: { projectId?: string }) {
                   setError("");
                 }}
               >
-                {permitted("update") ? "Edit draft" : "View draft"}
+                {recordCan(d, "update") ? "Edit draft" : "View draft"}
               </Btn>
               <Btn onClick={() => history(d)}>Versions</Btn>
-              {canGenerate ? (
+              {canGenerate && recordCan(d, "generate") ? (
                 <Btn disabled={busy} onClick={() => openGenerator(d)}>
                   Regenerate
                 </Btn>
@@ -271,162 +279,174 @@ function DraftsContent({ projectId }: { projectId?: string }) {
         </Card>
       )}
       <Pager meta={list.data?.meta} page={page} setPage={setPage} />
-      {open && canGenerate && (regenerate || permitted("create")) && (
-        <Modal
-          title={
-            regenerate ? "Regenerate as a new version" : "Generate client draft"
-          }
-          wide
-          onClose={() => {
-            if (!busy) setOpen(false);
-          }}
-        >
-          <form onSubmit={generate} className="space-y-4">
-            {regenerate && (
-              <p className="text-sm">
-                This generates fresh text using current company, client and
-                project details. Previous versions and edits remain in history.
-              </p>
-            )}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Project">
-                <Select
-                  required
-                  disabled={!!regenerate || !!projectId}
-                  value={form.projectId}
-                  options={[
-                    { value: "", label: "Choose project" },
-                    ...projects.map((p) => ({
-                      value: p.id,
-                      label: `${p.clientName} · ${p.title}`,
-                    })),
-                  ]}
-                  onChange={(e) =>
-                    setForm({ ...form, projectId: e.target.value })
-                  }
-                />
-              </Field>
-              <Field label="Document type">
-                <Select
-                  disabled={!!regenerate}
-                  value={form.kind}
-                  options={labels([
-                    "onboarding",
-                    "update",
-                    "invoice",
-                    "confidentiality",
-                  ])}
-                  onChange={(e) =>
-                    setForm({ ...form, kind: e.target.value, templateId: "" })
-                  }
-                />
-              </Field>
-            </div>
-            {form.kind !== "invoice" && canTemplates && (
-              <Field label="Template">
-                <Select
-                  required={form.kind === "confidentiality"}
-                  value={form.templateId}
-                  options={[
-                    {
-                      value: "",
-                      label:
-                        form.kind === "confidentiality"
-                          ? "Choose published agreement"
-                          : "Standard email draft",
-                    },
-                    ...templates
-                      .filter(
-                        (t) => t.status === "published" && t.kind === form.kind,
-                      )
-                      .map((t) => ({ value: t.id, label: t.name })),
-                  ]}
-                  onChange={(e) =>
-                    setForm({ ...form, templateId: e.target.value })
-                  }
-                />
-              </Field>
-            )}
-            {form.kind === "confidentiality" && (
-              <p className="text-sm">
-                Only published templates can be used. The Owner can review and
-                publish the reference draft in{" "}
-                <Link className="underline" href="/admin/company">
-                  Company & templates
-                </Link>
-                .
-              </p>
-            )}
-            {form.kind === "update" && (
-              <div className="grid grid-cols-2 gap-3">
-                {(["periodStart", "periodEnd"] as const).map((k) => (
-                  <Field
-                    key={k}
-                    label={k === "periodStart" ? "Period start" : "Period end"}
-                  >
+      {open &&
+        canGenerate &&
+        (regenerate
+          ? recordCan(regenerate, "generate")
+          : permitted("create")) && (
+          <Modal
+            title={
+              regenerate
+                ? "Regenerate as a new version"
+                : "Generate client draft"
+            }
+            wide
+            onClose={() => {
+              if (!busy) setOpen(false);
+            }}
+          >
+            <form onSubmit={generate} className="space-y-4">
+              {regenerate && (
+                <p className="text-sm">
+                  This generates fresh text using current company, client and
+                  project details. Previous versions and edits remain in
+                  history.
+                </p>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Project">
+                  <Select
+                    required
+                    disabled={!!regenerate || !!projectId}
+                    value={form.projectId}
+                    options={[
+                      { value: "", label: "Choose project" },
+                      ...projects.map((p) => ({
+                        value: p.id,
+                        label: `${p.clientName} · ${p.title}`,
+                      })),
+                    ]}
+                    onChange={(e) =>
+                      setForm({ ...form, projectId: e.target.value })
+                    }
+                  />
+                </Field>
+                <Field label="Document type">
+                  <Select
+                    disabled={!!regenerate}
+                    value={form.kind}
+                    options={labels([
+                      "onboarding",
+                      "update",
+                      "invoice",
+                      "confidentiality",
+                    ])}
+                    onChange={(e) =>
+                      setForm({ ...form, kind: e.target.value, templateId: "" })
+                    }
+                  />
+                </Field>
+              </div>
+              {form.kind !== "invoice" && canTemplates && (
+                <Field label="Template">
+                  <Select
+                    required={form.kind === "confidentiality"}
+                    value={form.templateId}
+                    options={[
+                      {
+                        value: "",
+                        label:
+                          form.kind === "confidentiality"
+                            ? "Choose published agreement"
+                            : "Standard email draft",
+                      },
+                      ...templates
+                        .filter(
+                          (t) =>
+                            t.status === "published" && t.kind === form.kind,
+                        )
+                        .map((t) => ({ value: t.id, label: t.name })),
+                    ]}
+                    onChange={(e) =>
+                      setForm({ ...form, templateId: e.target.value })
+                    }
+                  />
+                </Field>
+              )}
+              {form.kind === "confidentiality" && (
+                <p className="text-sm">
+                  Only published templates can be used. The Owner can review and
+                  publish the reference draft in{" "}
+                  <Link className="underline" href="/admin/company">
+                    Company & templates
+                  </Link>
+                  .
+                </p>
+              )}
+              {form.kind === "update" && (
+                <div className="grid grid-cols-2 gap-3">
+                  {(["periodStart", "periodEnd"] as const).map((k) => (
+                    <Field
+                      key={k}
+                      label={
+                        k === "periodStart" ? "Period start" : "Period end"
+                      }
+                    >
+                      <Input
+                        required
+                        type="date"
+                        value={form[k]}
+                        onChange={(e) =>
+                          setForm({ ...form, [k]: e.target.value })
+                        }
+                      />
+                    </Field>
+                  ))}
+                </div>
+              )}
+              {form.kind !== "invoice" && (
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Reference (optional)">
                     <Input
-                      required
-                      type="date"
-                      value={form[k]}
+                      maxLength={80}
+                      value={form.reference}
                       onChange={(e) =>
-                        setForm({ ...form, [k]: e.target.value })
+                        setForm({ ...form, reference: e.target.value })
                       }
                     />
                   </Field>
-                ))}
-              </div>
-            )}
-            {form.kind !== "invoice" && (
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Reference (optional)">
-                  <Input
-                    maxLength={80}
-                    value={form.reference}
-                    onChange={(e) =>
-                      setForm({ ...form, reference: e.target.value })
-                    }
-                  />
-                </Field>
-                <Field label="Document date">
-                  <Input
-                    required
-                    type="date"
-                    value={form.documentDate}
-                    onChange={(e) =>
-                      setForm({ ...form, documentDate: e.target.value })
-                    }
-                  />
-                </Field>
-              </div>
-            )}
-            {form.kind === "invoice" && (
-              <InvoiceEditor value={invoice} onChange={setInvoice} />
-            )}
-            <Field label="Notes / next steps">
-              <Textarea
-                maxLength={5000}
-                value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              />
-            </Field>
-            <ErrorBox error={error} />
-            <Btn
-              type="submit"
-              disabled={busy || !form.projectId}
-              variant="primary"
-            >
-              {busy
-                ? "Generating…"
-                : regenerate
-                  ? "Create new version"
-                  : "Generate draft"}
-            </Btn>
-          </form>
-        </Modal>
-      )}
+                  <Field label="Document date">
+                    <Input
+                      required
+                      type="date"
+                      value={form.documentDate}
+                      onChange={(e) =>
+                        setForm({ ...form, documentDate: e.target.value })
+                      }
+                    />
+                  </Field>
+                </div>
+              )}
+              {form.kind === "invoice" && (
+                <InvoiceEditor value={invoice} onChange={setInvoice} />
+              )}
+              <Field label="Notes / next steps">
+                <Textarea
+                  maxLength={5000}
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                />
+              </Field>
+              <ErrorBox error={error} />
+              <Btn
+                type="submit"
+                disabled={busy || !form.projectId}
+                variant="primary"
+              >
+                {busy
+                  ? "Generating…"
+                  : regenerate
+                    ? "Create new version"
+                    : "Generate draft"}
+              </Btn>
+            </form>
+          </Modal>
+        )}
       {edit && !open && (
         <Modal
-          title={permitted("update") ? "Edit client draft" : "Client draft"}
+          title={
+            recordCan(edit, "update") ? "Edit client draft" : "Client draft"
+          }
           wide
           onClose={() => {
             if (!busy) setEdit(undefined);
@@ -437,7 +457,10 @@ function DraftsContent({ projectId }: { projectId?: string }) {
               Saved v{edit.revision} · {edit.snapshot.client.name}. Exports use
               the last saved version.
             </p>
-            <fieldset disabled={!permitted("update")} className="space-y-4">
+            <fieldset
+              disabled={!recordCan(edit, "update")}
+              className="space-y-4"
+            >
               <Field label="Title">
                 <Input
                   required
@@ -485,12 +508,12 @@ function DraftsContent({ projectId }: { projectId?: string }) {
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              {permitted("update") ? (
+              {recordCan(edit, "update") ? (
                 <Btn type="submit" variant="primary" disabled={busy}>
                   Save new version
                 </Btn>
               ) : null}
-              {permitted("export") ? (
+              {recordCan(edit, "export") ? (
                 <Btn
                   type="button"
                   disabled={busy || !!edit.missing.length}
@@ -499,7 +522,7 @@ function DraftsContent({ projectId }: { projectId?: string }) {
                   Preview / Save PDF
                 </Btn>
               ) : null}
-              {permitted("export") ? (
+              {recordCan(edit, "export") ? (
                 <Btn
                   type="button"
                   disabled={busy || !!edit.missing.length}
@@ -508,7 +531,7 @@ function DraftsContent({ projectId }: { projectId?: string }) {
                   Download Word
                 </Btn>
               ) : null}
-              {permitted("export") &&
+              {recordCan(edit, "export") &&
                 ["onboarding", "update"].includes(edit.kind) && (
                   <Btn
                     type="button"
