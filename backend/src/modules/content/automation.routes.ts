@@ -1,3 +1,4 @@
+import {ideaCrudRoutes} from "./idea-crud.routes.js";
 import mongoose from "mongoose";
 import { Router, type Request } from "express";
 import { z } from "zod";
@@ -17,8 +18,11 @@ import {editorialRoutes} from './editorial.routes.js';
 import {captureEditorialContext} from './learning.js';
 import {withEditorialMutation} from './references.js';
 import {callTotals} from './generation-budget.js';
+import {previewRoutes} from './preview.routes.js';
 export const automationRoutes=Router();
 automationRoutes.use(editorialRoutes);
+automationRoutes.use(previewRoutes);
+automationRoutes.use(ideaCrudRoutes);
 const base="/projects/:projectId";
 async function context(req:Request,resource:string,action:string,write=false) {
  const projectId=id.parse(req.params.projectId);assertScope(projectId);
@@ -106,6 +110,7 @@ automationRoutes.post(base+"/automation/jobs/:jobId/retry",async(req,res)=>withW
   const input=z.object({assigneeId:id.optional()}).strict().parse(req.body);
   const job=await jobs().findOne({_id:z.string().max(250).parse(req.params.jobId),projectId});
   if(!job||!["failed","generated"].includes(job.state))throw AppError.conflict("This job is not available for retry.");
+  if(job.preview)throw AppError.conflict('Preview requests cannot be retried as production jobs. Start a new preview from saved settings.');
   if((job.attempts??0)>=10)throw AppError.conflict("This job needs operator attention after ten retries.");
   if(input.assigneeId) {
     if(job.kind!=="draft")throw AppError.badRequest("Only production drafts have a maker.");
