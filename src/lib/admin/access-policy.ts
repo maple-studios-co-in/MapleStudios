@@ -1,4 +1,10 @@
 export type StudioRole = "owner" | "admin" | "member";
+
+export function canManageTeamOffers(account: { id?: unknown; role?: unknown } | null | undefined): boolean {
+  return typeof account?.id === "string" && /^[a-f0-9]{24}$/i.test(account.id)
+    && (account.role === "owner" || account.role === "admin");
+}
+
 export function permitsStudio(role: StudioRole, path: string): boolean {
   if (role === "owner") return true;
   if (role === "member") return false;

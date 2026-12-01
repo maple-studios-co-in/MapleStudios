@@ -1,0 +1,1 @@
+export const MAX_SIGNED_OFFER_BYTES = 2 * 1024 * 1024;

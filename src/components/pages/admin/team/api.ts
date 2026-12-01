@@ -1,4 +1,26 @@
 import { sessionFetch } from "@/lib/admin/session-client";
+
+export class TeamRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "TeamRequestError";
+  }
+}
+
+export async function requireTeamSuccess(response: Response) {
+  if (response.ok) return;
+  const data = await response.json().catch(() => null);
+  const details = Array.isArray(data?.details)
+    ? data.details.map(
+        (d: { field: string; message: string }) => `${d.field}: ${d.message}`,
+      ).join(" · ")
+    : "";
+  throw new TeamRequestError(
+    details || data?.error || "Request failed. Please try again.",
+    response.status,
+  );
+}
+
 export async function teamRequest<T>(
   path: string,
   method = "GET",
@@ -9,18 +31,8 @@ export async function teamRequest<T>(
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data = await response.json();
-  if (!response.ok)
-    throw new Error(
-      data.details
-        ?.map(
-          (d: { field: string; message: string }) => `${d.field}: ${d.message}`,
-        )
-        .join(" · ") ||
-        data.error ||
-        "Request failed.",
-    );
-  return data;
+  await requireTeamSuccess(response);
+  return response.json();
 }
 export type Employee = {
   id: string;

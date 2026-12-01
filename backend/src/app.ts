@@ -28,6 +28,16 @@ export function createApp(): Express {
         res.setHeader("x-request-id", id);
         return id;
       },
+      serializers: {
+        req: (req) => {
+          // Searches can include employee names. Retain the route, without its query.
+          if (/^\/api\/v1\/team\/offers(?:[/?]|$)/i.test(req.url)) {
+            req.url = req.url.split("?")[0];
+            req.query = undefined;
+          }
+          return req;
+        },
+      },
       autoLogging: { ignore: (req) => req.url === "/healthz" || req.url === "/readyz" },
     })
   );
@@ -47,7 +57,8 @@ export function createApp(): Express {
   app.use(compression());
   // Keep the exact bytes: the Resend webhook verifies an HMAC over the raw
   // body, and a re-serialised (and sanitised) object would not match.
-  app.use(
+  const parseBody = express.Router();
+  parseBody.use(
     express.json({
       limit: "100kb",
       verify: (req, _res, buf) => {
@@ -55,9 +66,16 @@ export function createApp(): Express {
       },
     })
   );
-  app.use(express.urlencoded({ extended: false, limit: "100kb" }));
+  parseBody.use(express.urlencoded({ extended: false, limit: "100kb" }));
   // CSV imports arrive as the file's text — no multipart parser needed.
-  app.use(express.text({ type: "text/csv", limit: "10mb" }));
+  parseBody.use(express.text({ type: "text/csv", limit: "10mb" }));
+  // The signed-file handler authenticates before reading any body, even if
+  // an unauthenticated request claims to carry JSON or CSV.
+  app.use((req, res, next) => {
+    if (req.method === "PUT" && /^\/api\/v1\/team\/offers\/[^/]+\/signed\/?$/i.test(req.path))
+      return next();
+    parseBody(req, res, next);
+  });
   app.use(sanitize);
 
   app.get("/healthz", (_req, res) => {
