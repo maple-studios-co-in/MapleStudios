@@ -8,6 +8,7 @@ import { AppError } from "../../lib/AppError.js";
 import { assets, bucket, db, reserve, settle } from "./storage.js";
 import { id, type Asset } from "./workflow.js";
 import { contentR2Store, mediaObjectKey, type StoredObject, type R2Store } from "../../lib/r2.js";
+import {protectMedia,r2Primary,recoveryObjectKey,type RecoveryObject} from "../../lib/r2-recovery.js";
 
 export const maxBytes = 25 * 1024 * 1024;
 export const uploadsEnabled = () =>
@@ -70,6 +71,8 @@ export async function upload(
   let remoteStore: R2Store | null;
   try { remoteStore = contentR2Store(); } catch { throw AppError.unavailable("Private asset storage configuration is unavailable."); }
   let remote: StoredObject | undefined;
+  let recovery: RecoveryObject | undefined;
+  if(r2Primary()&&!remoteStore)throw AppError.unavailable("Private R2 primary storage is unavailable.");
   const fileId = new mongoose.mongo.ObjectId();
   const ticket = fileId.toHexString();
   try { await reserve(ticket, limit); } catch (error) { remoteStore?.close(); throw error; }
@@ -106,7 +109,10 @@ export async function upload(
     await recheck();
     const sha256 = hash.digest("hex");
     if (remoteStore) {
-      try { remote = await remoteStore.put(mediaObjectKey(projectId, itemId, ticket), bucket().openDownloadStream(fileId), size, sha256, mime); }
+      try {
+        remote = await remoteStore.put(mediaObjectKey(projectId, itemId, ticket), bucket().openDownloadStream(fileId), size, sha256, mime);
+        if(r2Primary())recovery=await protectMedia(remoteStore,recoveryObjectKey(projectId,itemId,ticket),bucket().openDownloadStream(fileId),size,sha256);
+      }
       catch { throw AppError.unavailable("Private asset storage is temporarily unavailable."); }
       await recheck();
     }
@@ -119,13 +125,19 @@ export async function upload(
       sha256,
       createdAt: new Date(),
       ...(remote ? { r2: remote } : {}),
+      ...(recovery ? {storage:"r2" as const,r2Recovery:recovery}:{}),
     });
     recorded = true;
+    if(recovery){
+      await db().collection("content_media.chunks").deleteMany({files_id:fileId});
+      await db().collection("content_media.files").deleteOne({_id:fileId});
+    }
     await settle(ticket, limit, size);
     return { id: fileId.toHexString(), mime, size, sha256 };
   } catch (error) {
     if (recorded) throw error; // Preserve durable asset metadata if quota settlement needs offline recovery.
     if (remote && remoteStore) await remoteStore.remove(remote.key).catch(() => {});
+    if (recovery && remoteStore) await remoteStore.remove(recovery.key).catch(() => {});
     if (!out.writableFinished) {
       try {
         await out.abort();
@@ -185,7 +197,8 @@ export async function download(
         catch { throw AppError.unavailable("Private asset storage is temporarily unavailable."); }
       }
     }
-    // GridFS remains a recovery copy and serves pre-R2 uploads or an explicit storage rollback.
+    if(stored.storage==='r2'&&!source)throw AppError.unavailable("Private R2 primary storage is unavailable.");
+    // Legacy local and mirrored assets retain their original recovery behavior.
     source ??= bucket().openDownloadStream(stored._id);
     // Storage reads may take time; recheck current account and record access
     // after staging, before sending headers or any private response bytes.

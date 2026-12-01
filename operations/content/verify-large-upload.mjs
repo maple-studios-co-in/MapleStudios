@@ -9,6 +9,7 @@ import {createRequire} from 'node:module';
 import {publishBackup,decryptFile} from './local-backup.mjs';
 import {backup,verify,inspect} from './media.mjs';
 import {transferBackup,retrieveBackup} from './r2-backup.mjs';
+import {restoreR2Original,verifyR2Asset} from './r2-media-recovery.mjs';
 const require=createRequire(new URL('../../backend/package.json',import.meta.url));
 const mongoose=require('mongoose'),{ListObjectsV2Command}=require('@aws-sdk/client-s3'),{MongoMemoryServer}=require('mongodb-memory-server');
 const run=promisify(execFile),hash=data=>createHash('sha256').update(data).digest('hex');
@@ -19,10 +20,12 @@ const identity=randomUUID().replaceAll('-',''),database='maple_up_drill_'+identi
 const oldPrefix=process.env.CONTENT_R2_PREFIX??'maple-studios';
 process.env.CONTENT_R2_PREFIX=oldPrefix+'/verify-large-'+identity;
 process.env.CONTENT_WORKSPACE_ENABLED='true';process.env.CONTENT_MEDIA_STORAGE='r2';process.env.CONTENT_R2_STORAGE_VERIFIED='true';process.env.NODE_ENV='test';process.env.LOG_LEVEL='error';
-process.env.CONTENT_QUOTA_BYTES=String(1024**3);
+const primary=process.env.CONTENT_R2_PRIMARY==='true';
+process.env.CONTENT_QUOTA_BYTES=String((primary?500:1)*1024**3);
 let phase='initialization',server,store,mongo,success=false,report;
 const key=randomBytes(32),size=200*1024*1024,partSize=8*1024*1024;
 try{
+ if(primary){process.env.CONTENT_BACKUP_KEY_FILE=join(output,'media-recovery.key');await writeFile(process.env.CONTENT_BACKUP_KEY_FILE,key,{mode:0o600});}
  mongo=await MongoMemoryServer.create({instance:{args:['--wiredTigerCacheSizeGB','0.25']}});process.env.MONGODB_URI=mongo.getUri();
  const {createApp}=await import('../../backend/dist/app.js');
  const {AdminUser}=await import('../../backend/dist/modules/auth/admin.model.js');
@@ -76,13 +79,24 @@ try{
  const asset=completed.upload.asset;
  phase='authenticated real R2 download';const download=await fetch(origin+'/api/v1/content/projects/'+project.id+'/assets/'+asset.id,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(180000)});if(download.status!==200)throw Error('Download rejected.');
  let downloaded=0;const readHash=createHash('sha256');for await(const bytes of download.body){downloaded+=bytes.length;readHash.update(bytes);}if(downloaded!==size||readHash.digest('hex')!==sha256)throw Error('Real R2 download mismatch.');
- if((await inspect(db())).bytes!==size)throw Error('GridFS verification failed.');
+ if((await inspect(db())).bytes!==size)throw Error('Media verification failed.');
+ if(primary&&(await db().collection('content_media.files').countDocuments()||await db().collection('content_media.chunks').countDocuments()))throw Error('R2 primary retained local media.');
  if(await db().collection('content_upload_chunks').countDocuments())throw Error('Completed upload staging was retained.');
- console.log('200MiB completed in private R2 and GridFS; authenticated download hash verified.');
+ console.log(primary?'200MiB completed in private R2 with encrypted recovery and no local media; download hash verified.':'200MiB completed in private R2 and GridFS; download hash verified.');
  phase='completed encrypted R2 backup restore';const completedRestore=await roundTrip('completed',true);
  if(completedRestore.checked.count!==1||completedRestore.checked.bytes!==size)throw Error('Completed backup mismatch.');
  const quota=await completedRestore.restored.collection('content_control').findOne({_id:'quota'});if(quota.bytes!==size||Object.keys(quota.reservations??{}).length)throw Error('Completed quota mismatch.');
- report={at:new Date().toISOString(),bytes:size,sha256,chunks:size/partSize,pausedChunks:2,pausedBackupRestored:true,completedR2BackupRestored:true,privateDownloadVerified:true,gridfsVerified:true,quotaBytes:size,stagingChunks:0,isolated:true};success=true;
+ if(primary){
+  phase='recovering a missing R2 original';
+  const stored=await completedRestore.restored.collection('content_assets').findOne({});
+  // This object is a synthetic fixture under this run's random prefix only.
+  await store.remove(stored.r2.key);
+  const recovered=await restoreR2Original(stored,{store,key});
+  if(!recovered.restored)throw Error('Missing original was not restored.');
+  await verifyR2Asset(stored,{store,key});
+  console.log('Deleted isolated R2 original restored from its encrypted media copy and verified.');
+ }
+ report={at:new Date().toISOString(),bytes:size,sha256,chunks:size/partSize,pausedChunks:2,pausedBackupRestored:true,completedR2BackupRestored:true,privateDownloadVerified:true,gridfsVerified:!primary,r2Primary:primary,encryptedMediaRecovery:primary,missingOriginalRecovered:primary,quotaBytes:size,stagingChunks:0,isolated:true};success=true;
  console.log('Encrypted completed backup retrieved from R2 and restored with matching media and quota.');
 }catch(error){console.error('Verification failed during '+phase+' ('+error.name+', '+String(error.code??'no code')+').');process.exitCode=1;}finally{
  phase='cleanup';let cleaned=true;
@@ -91,7 +105,7 @@ try{
  if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
  // The encrypted drill pair contains only isolated fixtures and uses an ephemeral
  // key. Keep a small evidence receipt, remove the exact drill artifacts.
- for(const name of ['paused.archive.gz.backup','completed.archive.gz.backup','completed-retrieved','latest.json','paused.restore.gz','completed.restore.gz','paused.manifest.json','completed.manifest.json'])await rm(join(output,name),{recursive:true,force:true}).catch(()=>{cleaned=false;});
+ for(const name of ['media-recovery.key','paused.archive.gz.backup','completed.archive.gz.backup','completed-retrieved','latest.json','paused.restore.gz','completed.restore.gz','paused.manifest.json','completed.manifest.json'])await rm(join(output,name),{recursive:true,force:true}).catch(()=>{cleaned=false;});
  if(success&&cleaned){await writeFile(join(output,'evidence.json'),JSON.stringify({...report,ownedArtifactsRemoved:true},null,2)+'\n',{mode:0o600});console.log('Isolated verification artifacts removed; evidence receipt retained.');}
  else {console.error('Isolated upload verification failed or needs scoped cleanup.');process.exitCode=1;}
 }

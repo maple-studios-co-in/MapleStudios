@@ -26,6 +26,7 @@ import {
   type R2Store,
 } from "../../lib/r2.js";
 import { id, type Asset } from "./workflow.js";
+import {protectMedia,r2Primary,recoveryObjectKey,type RecoveryObject} from "../../lib/r2-recovery.js";
 
 export const videoMaxBytes = 250 * 1024 * 1024,
   uploadChunkBytes = 8 * 1024 * 1024;
@@ -184,10 +185,12 @@ async function removeAttempt(row: Session, store?: R2Store | null) {
   let own: R2Store | null = null;
   try {
     const remote = store ?? (own = storage());
-    if (remote)
+    if (remote) {
       await remote.remove(
         mediaObjectKey(row.projectId, row.itemId, row.attemptId),
       );
+      if(r2Primary()||row.prepared?.r2Recovery)await remote.remove(recoveryObjectKey(row.projectId,row.itemId,row.attemptId));
+    }
   } finally {
     own?.close();
   }
@@ -209,6 +212,12 @@ async function cancel(row: Session) {
   );
   if (!current)
     throw AppError.conflict("The upload is being finalized. Check its status.");
+  // A cancelled worker can still be using local disk while a remote request
+  // finishes. Its reservation remains held until that worker has drained.
+  if(current.attemptId&&(activeWork.has(row._id)||(current.attemptAt&&+current.attemptAt+lease>=Date.now()))){
+    await sessions().updateOne({_id:row._id,state:"cancelled"},{$set:{cleaned:false}});
+    return {...current,state:"cancelled" as const};
+  }
   await chunks().deleteMany({ sessionId: row._id });
   await removeAttempt(current);
   await settle(row._id, row.size, 0);
@@ -245,12 +254,17 @@ async function publish(req: Request, row: Session) {
     size: row.size,
     sha256: row.sha256,
   };
+  // Keep the staging reservation until every local media byte is released.
+  if(row.prepared.storage==='r2'){
+    await db().collection("content_media.chunks").deleteMany({files_id:oid(row.attemptId)});
+    await db().collection("content_media.files").deleteOne({_id:oid(row.attemptId)});
+  }
+  await chunks().deleteMany({ sessionId: row._id });
   await settle(row._id, row.size, row.size);
   await sessions().updateOne(
     { _id: row._id, state: "publishing", token: row.token },
     { $set: { state: "complete", asset }, $unset: { prepared: "", token: "" } },
   );
-  await chunks().deleteMany({ sessionId: row._id });
   return (await sessions().findOne({ _id: row._id }))!;
 }
 uploadSessionRoutes.post(base, async (req, res) => {
@@ -450,6 +464,7 @@ uploadSessionRoutes.post(path + "/complete", async (req, res) => {
     if (row.state === "publishing") return response(await publish(req, row));
     if (row.state === "cancelled")
       throw AppError.conflict("Upload was cancelled.");
+    if(activeWork.has(row._id))return response(row);
     const receipts = await chunks()
       .find({ sessionId: row._id }, { projection: { data: 0 } })
       .sort({ index: 1 })
@@ -508,14 +523,22 @@ uploadSessionRoutes.post(path + "/complete", async (req, res) => {
           },
         );
       },
-    );
-    activeWork.set(claimed._id, pending);
-    void pending
-      .finally(() => {
+    ).finally(async()=>{
+      try{
+        const cancelled=await sessions().findOne({_id:claimed._id,state:"cancelled",token:claimed.token});
+        if(cancelled)await withWrite(async()=>{
+          await removeAttempt(cancelled);
+          await chunks().deleteMany({sessionId:cancelled._id});
+          await settle(cancelled._id,cancelled.size,0);
+          await sessions().updateOne({_id:cancelled._id,state:"cancelled",token:claimed.token},{$set:{cleaned:true}});
+        });
+      }finally{
         if (activeWork.get(claimed._id) === pending)
           activeWork.delete(claimed._id);
-      })
-      .catch(() => {});
+      }
+    });
+    activeWork.set(claimed._id, pending);
+    void pending.catch(() => {});
     return response(claimed);
   });
   res.status(result.upload.status === "completing" ? 202 : 200).json(result);
@@ -536,6 +559,7 @@ async function finishUpload(
       attemptId = row.attemptId!;
     let store: R2Store | null = null,
       remote: StoredObject | undefined;
+    let recovery: RecoveryObject | undefined;
     const out = bucket().openUploadStreamWithId(oid(attemptId), attemptId),
       completion = finished(out);
     void completion.catch(() => {});
@@ -580,6 +604,7 @@ async function finishUpload(
       )
         throw AppError.conflict("Upload was cancelled or replaced.");
       store = storage();
+      if(r2Primary()&&!store)throw AppError.unavailable("Private R2 primary storage is unavailable.");
       if (store)
         remote = await store.put(
           mediaObjectKey(row.projectId, row.itemId, attemptId),
@@ -588,6 +613,7 @@ async function finishUpload(
           row.sha256,
           row.mime,
         );
+      if(store&&r2Primary())recovery=await protectMedia(store,recoveryObjectKey(row.projectId,row.itemId,attemptId),bucket().openDownloadStream(oid(attemptId)),row.size,row.sha256);
       await authorize(req);
       const prepared: StoredAsset = {
         projectId: row.projectId,
@@ -597,6 +623,7 @@ async function finishUpload(
         sha256: row.sha256,
         createdAt: new Date(),
         ...(remote ? { r2: remote } : {}),
+        ...(recovery ? {storage:"r2" as const,r2Recovery:recovery}:{}),
       };
       const publishing = await sessions().findOneAndUpdate(
         { _id: row._id, state: "completing", token },

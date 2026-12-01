@@ -509,7 +509,7 @@ function VariantPanel({
 
 type ActiveUpload={path:string;file:File;resume:UploadResume;resolve:(asset:Asset|null)=>void;controller?:AbortController;running:boolean;cancelRequested:boolean;cancelling:boolean};
 type UploadView=UploadProgress & {name:string;state:'running'|'paused'|'failed'|'checking'|'cancelling'|'cancel_failed';error?:string};
-const uploadSize=(bytes:number)=>(bytes/1024/1024).toFixed(1)+' MiB';
+const uploadSize=(bytes:number)=>bytes>=1024**3?(bytes/1024**3).toFixed(1)+' GiB':(bytes/1024**2).toFixed(1)+' MiB';
 
 export default function ItemEditor({ project, people, uploadsEnabled, currentUser, initial, onSave, onClose, onAccessLost, restoreFocus }: EditorProps) {
   const [item, setItem] = useState<Item | null>(null);
