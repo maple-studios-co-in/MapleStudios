@@ -59,11 +59,9 @@ editorialRoutes.get(base + "/references", async (req, res) => {
 });
 editorialRoutes.post(base + "/references", async (req, res) => {
   const projectId = await context(req, "references", "create", true);
-  res
-    .status(201)
-    .json({
-      reference: await createReference(projectId, req.body, req.admin!.id),
-    });
+  res.status(201).json({
+    reference: await createReference(projectId, req.body, req.admin!.id),
+  });
 });
 editorialRoutes.patch(base + "/references/:referenceId", async (req, res) => {
   const projectId = await context(req, "references", "update", true);
@@ -153,17 +151,18 @@ editorialRoutes.get(base + "/context", async (req, res) => {
 });
 editorialRoutes.post(base + "/feedback", async (req, res) => {
   const projectId = await context(req, "content", "review", true);
-  res
-    .status(201)
-    .json({
-      feedback: await recordFeedback(projectId, req.body, req.admin!.id),
-    });
+  const { targetSnapshot: _targetSnapshot, ...summary } = await recordFeedback(
+    projectId,
+    req.body,
+    req.admin!.id,
+  );
+  res.status(201).json({ feedback: summary });
 });
 editorialRoutes.get(base + "/feedback", async (req, res) => {
   const projectId = await context(req, "learning", "read");
   res.json({
     feedback: await feedback()
-      .find({ projectId })
+      .find({ projectId }, { projection: { targetSnapshot: 0 } })
       .sort({ createdAt: -1, _id: 1 })
       .limit(100)
       .toArray(),

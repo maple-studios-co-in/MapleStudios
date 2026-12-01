@@ -503,3 +503,41 @@ it("serializes short materialization with reference disabling without invalidati
     }),
   ).rejects.toThrow(/changed/);
 });
+
+it("lists feedback summaries without revealing underlying creative snapshots to a learning-only role", async () => {
+  await Project.create({
+    _id: projectId,
+    title: "Marketing",
+    kind: "internal",
+    status: "active",
+  });
+  const role = await AccessRole.create({
+    name: "Learning reviewer",
+    grants: [{ resource: "learning", action: "read", scope: "all" }],
+  });
+  const member = await AdminUser.create({
+    name: "Reviewer",
+    email: "learning@example.test",
+    role: "member",
+    passwordHash: "unused",
+    accessRoles: [{ roleId: role.id, projectIds: [projectId] }],
+  });
+  const token = signAccessToken({
+    sub: member.id,
+    email: member.email,
+    role: "member",
+    ver: 0,
+  });
+  await signal("learning-signal");
+  const response = await request(app)
+    .get(base + "/feedback")
+    .auth(token, { type: "bearer" });
+  expect(response.status).toBe(200);
+  expect(response.body.feedback).toHaveLength(1);
+  expect(response.body.feedback[0].targetSnapshot).toBeUndefined();
+  expect(response.body.feedback[0].reason).toBe("Avoid exaggerated promises");
+  expect(
+    (await db().collection("content_learning_feedback").findOne({ projectId }))
+      ?.targetSnapshot,
+  ).toBeDefined();
+});
