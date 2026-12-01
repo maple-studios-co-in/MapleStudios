@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {Agent} from 'node:https';
 import {Readable,Transform} from 'node:stream';
 import {createReadStream,createWriteStream} from 'node:fs';
 import {mkdtemp,rm,unlink} from 'node:fs/promises';
@@ -39,7 +40,7 @@ export type StoredObject={key:string;bucket:string;endpoint:string};
 export class R2Store {
  readonly client:S3Client;
  constructor(readonly config:R2Config,client?:S3Client){
-  this.client=client??new S3Client({region:'auto',endpoint:config.endpoint,forcePathStyle:true,maxAttempts:1,requestChecksumCalculation:'WHEN_REQUIRED',responseChecksumValidation:'WHEN_REQUIRED',credentials:{accessKeyId:config.accessKeyId,secretAccessKey:config.secretAccessKey}});
+  this.client=client??new S3Client({region:'auto',endpoint:config.endpoint,forcePathStyle:true,maxAttempts:1,requestHandler:{httpsAgent:new Agent({family:4})},requestChecksumCalculation:'WHEN_REQUIRED',responseChecksumValidation:'WHEN_REQUIRED',credentials:{accessKeyId:config.accessKeyId,secretAccessKey:config.secretAccessKey}});
  }
  private key(key:string){
   if(!/^(?:assets|backups)\/[A-Za-z0-9/_\-.]+$/.test(key)||key.length>500||key.split('/').some(v=>!v||v==='.'||v==='..'))throw Error('Invalid private R2 object key');

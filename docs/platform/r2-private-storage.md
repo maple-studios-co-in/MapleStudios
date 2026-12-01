@@ -1,8 +1,18 @@
 # Private content storage and backup on Cloudflare R2
 
-Prepared 1 December 2026. Activation is pending Cloudflare authentication, the
-existing bucket's verified configuration, scoped server credentials, and a live
-recovery drill. This document does not claim R2 is already connected.
+Verified 1 December 2026. The private `maple-studios-marketing` bucket and its
+Object Read & Write credential are configured. The credential is limited to
+that bucket and server IPv4 `147.79.68.35`; its private environment file is
+`/home/deploy/private/maple-r2.env` (mode 600). The client pins IPv4 because the
+server's IPv6 egress does not match the approved credential restriction.
+
+A real asset PUT/GET passed. Encrypted backup retrieval, decryption and isolated
+Mongo restoration passed with an approved media object and matching inventory,
+review links and SHA-256. Evidence is stored privately in
+`/home/deploy/private/r2-recovery-drill-20261201-aMKpO9/recovery-verification.json`.
+The backup decryption key also has a private off-server copy on the owner's
+computer, outside the R2 bucket. Production activation remains part of the
+coordinated access/generation release; preparation alone does not change uploads.
 
 ## Access and object layout
 
