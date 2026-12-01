@@ -10,6 +10,7 @@ import {
   references,
   setProfileVersion,
   withEditorialMutation,
+  withEditorialContextLock,
 } from "./references.js";
 
 type Link = { id: string; revision: number };
@@ -370,9 +371,10 @@ export async function captureEditorialContext(
 }
 export async function assertEditorialContextCurrent(
   snapshot: EditorialContextSnapshot,
+  ownToken?: string,
 ) {
   assertEditorialProject(snapshot.projectId);
-  const state = await editorialState(snapshot.projectId);
+  const state = await editorialState(snapshot.projectId, ownToken);
   if (
     state.revision !== snapshot.revision ||
     state.profileVersion !== snapshot.profileVersion
@@ -397,7 +399,7 @@ export async function assertEditorialContextCurrent(
   for (const link of snapshot.exampleRevisions)
     if (!(await validExample(snapshot.projectId, link)))
       throw AppError.conflict("Approved example changed. Refresh this job.");
-  const after = await editorialState(snapshot.projectId);
+  const after = await editorialState(snapshot.projectId, ownToken);
   if (after.revision !== state.revision)
     throw AppError.conflict("Editorial context changed. Refresh this job.");
 }
@@ -1090,4 +1092,19 @@ export function changedWordRatio(before: string, after: string) {
     }
   }
   return 1 - common / Math.max(a.length, b.length);
+}
+
+/** Serialize materialization with reference/rule mutations; retain the frozen snapshot revision. */
+export async function withEditorialContext<T>(
+  snapshot: EditorialContextSnapshot,
+  work: () => Promise<T>,
+): Promise<T> {
+  return withEditorialContextLock(
+    snapshot.projectId,
+    snapshot.revision,
+    async (token) => {
+      await assertEditorialContextCurrent(snapshot, token);
+      return work();
+    },
+  );
 }

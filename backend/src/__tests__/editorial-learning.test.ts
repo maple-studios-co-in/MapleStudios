@@ -463,3 +463,43 @@ it("fails closed while a mutation is interrupted and requires exact offline reco
   );
   expect((await captureEditorialContext(projectId)).revision).toBe(4);
 });
+
+import { withEditorialContext } from "../modules/content/learning.js";
+it("serializes short materialization with reference disabling without invalidating the held snapshot", async () => {
+  const ref = await reference();
+  const snapshot = await captureEditorialContext(projectId);
+  let release!: () => void, entered!: () => void;
+  const ready = new Promise<void>((r) => (entered = r)),
+    wait = new Promise<void>((r) => (release = r));
+  const apply = withEditorialContext(snapshot, async () => {
+    entered();
+    await wait;
+    return "applied";
+  });
+  await ready;
+  try {
+    await expect(
+      updateReference(
+        projectId,
+        ref._id,
+        { revision: 1, enabled: false },
+        actor,
+      ),
+    ).rejects.toThrow(/changing/);
+  } finally {
+    release();
+  }
+  expect(await apply).toBe("applied");
+  await assertEditorialContextCurrent(snapshot);
+  await updateReference(
+    projectId,
+    ref._id,
+    { revision: 1, enabled: false },
+    actor,
+  );
+  await expect(
+    withEditorialContext(snapshot, async () => {
+      throw Error("must not apply");
+    }),
+  ).rejects.toThrow(/changed/);
+});

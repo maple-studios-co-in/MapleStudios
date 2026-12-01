@@ -54,10 +54,10 @@ type State = {
 export const references = () =>
   db().collection<Reference>("content_references");
 const states = () => db().collection<State>("content_editorial_state");
-export async function editorialState(projectId: string) {
+export async function editorialState(projectId: string, ownToken?: string) {
   assertEditorialProject(projectId);
   const state = await states().findOne({ _id: projectId });
-  if (state?.busy)
+  if (state?.busy && state.busy !== ownToken)
     throw AppError.conflict(
       "Editorial references are changing. Refresh and retry.",
     );
@@ -259,16 +259,14 @@ export async function recoverEditorialLock(
   });
   if (!stale)
     throw AppError.conflict("Editorial lock changed; inspect it again.");
-  await db()
-    .collection("content_editorial_recovery")
-    .insertOne({
-      projectId,
-      actor,
-      expectedRevision: input.expectedRevision,
-      lockedAt: stale.lockedAt,
-      at: new Date().toISOString(),
-      status: "requested",
-    });
+  await db().collection("content_editorial_recovery").insertOne({
+    projectId,
+    actor,
+    expectedRevision: input.expectedRevision,
+    lockedAt: stale.lockedAt,
+    at: new Date().toISOString(),
+    status: "requested",
+  });
   const result = await states().updateOne(
     {
       _id: projectId,
@@ -282,4 +280,42 @@ export async function recoverEditorialLock(
       "Editorial lock changed; recovery was not applied.",
     );
   return { recovered: true, revision: input.expectedRevision + 1 };
+}
+
+/** Short apply lease; caller must not perform paid/network generation inside this critical section. */
+export async function withEditorialContextLock<T>(
+  projectId: string,
+  expectedRevision: number,
+  work: (token: string) => Promise<T>,
+): Promise<T> {
+  assertEditorialProject(projectId);
+  return withWrite(async () => {
+    try {
+      await states().updateOne(
+        { _id: projectId },
+        { $setOnInsert: { revision: 0, busy: null, profileVersion: 0 } },
+        { upsert: true },
+      );
+    } catch (e) {
+      if (!(e instanceof mongoose.mongo.MongoServerError) || e.code !== 11000)
+        throw e;
+    }
+    const token = randomUUID();
+    const entered = await states().updateOne(
+      { _id: projectId, busy: null, revision: expectedRevision },
+      { $set: { busy: token, lockedAt: new Date().toISOString() } },
+    );
+    if (!entered.modifiedCount)
+      throw AppError.conflict(
+        "Editorial context changed or is busy. Refresh before applying this job.",
+      );
+    try {
+      return await work(token);
+    } finally {
+      await states().updateOne(
+        { _id: projectId, busy: token },
+        { $set: { busy: null } },
+      );
+    }
+  });
 }
