@@ -177,6 +177,7 @@ async function validExample(projectId: string, e: ExampleLink) {
     _id: new mongoose.mongo.ObjectId(e.itemId),
     projectId,
     archived: { $ne: true },
+    deleted: { $ne: true },
     revision: e.itemRevision,
   });
   const v = item?.variants.find((x) => x.channel === e.channel);
@@ -323,6 +324,7 @@ export async function captureEditorialContext(
       .find({
         projectId,
         archived: { $ne: true },
+        deleted: { $ne: true },
         ...(format ? { format } : {}),
         "variants.status": { $in: ["approved", "published"] },
       })
@@ -1111,4 +1113,27 @@ export async function withEditorialContext<T>(
       return work();
     },
   );
+}
+
+export async function listLearningExamples(projectId: string) {
+  assertEditorialProject(projectId);
+  const rows = await items().find({projectId, archived: {$ne:true}, deleted: {$ne:true}, "variants.status": {$in:["approved","published"]}}).sort({updatedAt:-1,_id:-1}).limit(100).toArray();
+  const excluded = new Set((await exclusions().find({projectId,excluded:true}).toArray()).map(row=>row._id));
+  return rows.flatMap(item=>item.variants.filter(v=>["approved","published"].includes(v.status)&&v.approvedBy&&v.snapshot).map(v=>({
+    itemId: String(item._id), itemRevision:item.revision, channel:v.channel, version:v.snapshot!.version,
+    title:v.snapshot!.title, format:v.snapshot!.format, script:v.snapshot!.script.slice(0,3000), caption:v.snapshot!.caption.slice(0,1000),
+    excluded:excluded.has(exampleKey(String(item._id),v.channel,v.snapshot!.version)),
+  })));
+}
+export async function updateCandidateRule(projectId:string,ruleId:string,value:unknown,actor:string){
+  const input=z.object({revision,text:z.string().trim().min(1).max(1000)}).strict().parse(value);
+  id.parse(ruleId);
+  return withEditorialMutation(projectId,async()=>{
+    const current=await rules().findOne({_id:ruleId,projectId,revision:input.revision,status:"candidate"});
+    if(!current)throw AppError.conflict("Only a current proposed preference can be edited. Refresh first.");
+    await db().collection("content_learning_rule_revisions").insertOne({ruleId,projectId,revision:current.revision,snapshot:current,actor,at:new Date()});
+    const next=await rules().findOneAndUpdate({_id:ruleId,projectId,revision:input.revision,status:"candidate"},{$set:{text:input.text,actor,updatedAt:new Date().toISOString()},$inc:{revision:1}},{returnDocument:"after"});
+    if(!next)throw AppError.conflict("Preference changed. Refresh first.");
+    return next;
+  });
 }

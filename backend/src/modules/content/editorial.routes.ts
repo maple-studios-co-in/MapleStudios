@@ -16,6 +16,8 @@ import {
 } from "./references.js";
 import {
   activateRule,
+  listLearningExamples,
+  updateCandidateRule,
   captureEditorialContext,
   createManualRule,
   excludeExample,
@@ -249,4 +251,14 @@ editorialRoutes.post(
 editorialRoutes.get(base + "/metrics", async (req, res) => {
   const projectId = await context(req, "learning", "read");
   res.json({ metrics: await learningMetrics(projectId) });
+});
+
+editorialRoutes.get(base+"/examples", async(req,res)=>{
+  const projectId=await context(req,"learning","read");
+  await assertPermission(req,"content","read",{projectId});
+  res.json({examples:await listLearningExamples(projectId)});
+});
+editorialRoutes.patch(base+"/rules/:ruleId",async(req,res)=>{
+  const projectId=await context(req,"learning","propose",true);
+  res.json({rule:await updateCandidateRule(projectId,String(req.params.ruleId),req.body,req.admin!.id)});
 });

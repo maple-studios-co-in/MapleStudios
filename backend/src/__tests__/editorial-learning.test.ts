@@ -17,6 +17,9 @@ import {
   rollbackProfile,
   profile,
   excludeExample,
+  listLearningExamples,
+  updateCandidateRule,
+  createManualRule,
 } from "../modules/content/learning.js";
 const projectId = MARKETING_PROJECT_ID,
   actor = new mongoose.mongo.ObjectId().toHexString();
@@ -540,4 +543,25 @@ it("lists feedback summaries without revealing underlying creative snapshots to 
     (await db().collection("content_learning_feedback").findOne({ projectId }))
       ?.targetSnapshot,
   ).toBeDefined();
+});
+
+describe("editorial library management", () => {
+  it("lists excluded approved examples for restoration without exposing unapproved drafts", async () => {
+    const itemId = await approved();
+    await items().insertOne(createItem(projectId, {title: "Private unapproved draft", channels: ["instagram"]}, actor));
+    expect(await listLearningExamples(projectId)).toEqual([expect.objectContaining({itemId, excluded: false, script: "Approved useful example"})]);
+    await excludeExample(projectId, itemId, "instagram", 1, true, actor);
+    expect(await listLearningExamples(projectId)).toEqual([expect.objectContaining({itemId, excluded: true})]);
+    await items().updateOne({_id: new mongoose.mongo.ObjectId(itemId)}, {$set: {deleted: true}});
+    expect(await listLearningExamples(projectId)).toEqual([]);
+  });
+  it("edits candidate preferences with revisions and preserves prior text in history", async () => {
+    const rule = await createManualRule(projectId, {text: "Use short sentences"}, actor);
+    const updated = await updateCandidateRule(projectId, rule._id, {revision: rule.revision, text: "Use concise everyday language"}, actor);
+    expect(updated).toMatchObject({revision: 2, status: "candidate", text: "Use concise everyday language"});
+    expect(await db().collection("content_learning_rule_revisions").findOne({ruleId:rule._id, revision:1})).toMatchObject({snapshot:expect.objectContaining({text:"Use short sentences"})});
+    await expect(updateCandidateRule(projectId, rule._id, {revision: 1, text: "Stale edit"}, actor)).rejects.toThrow();
+    await activateRule(projectId, rule._id, 2, actor);
+    await expect(updateCandidateRule(projectId, rule._id, {revision: 2, text: "Silent change to active rule"}, actor)).rejects.toThrow();
+  });
 });
