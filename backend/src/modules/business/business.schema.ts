@@ -15,9 +15,92 @@ export const reference = text(1000).refine(
   (v) => !/^\s*(javascript|vbscript|data|file):/i.test(v),
   "Use a document reference or an HTTP(S) link.",
 );
+const email = z.union([z.string().trim().email(), z.literal("")]);
+export const checklistKeys = [
+  "contact",
+  "scope",
+  "agreement",
+  "team",
+  "milestones",
+  "inventory",
+] as const;
+export const inventoryUrl = text(1000).refine((v) => {
+  try {
+    const url = new URL(v);
+    return (
+      url.protocol === "https:" &&
+      !!url.hostname &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}, "Use a clean HTTPS URL without credentials, query or fragment.");
+const inventoryText = (max: number) =>
+  text(max).refine(
+    (v) =>
+      !/(-----BEGIN [^\n]*PRIVATE KEY|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S+|[a-z][a-z0-9+.-]*:\/\/[^\s/]+@|(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|redis):\/\/|github_pat_|gh[pousr]_[a-zA-Z0-9]{20,})/i.test(
+        v,
+      ),
+    "Remove credentials and connection strings.",
+  );
+const inventoryId = text(80)
+  .min(1)
+  .regex(/^[a-zA-Z0-9_-]+$/);
+const repository = z
+  .object({
+    id: inventoryId,
+    name: inventoryText(160).refine((v) => v.length > 0),
+    url: inventoryUrl,
+    provider: inventoryText(100).default(""),
+    owner: inventoryText(120).default(""),
+    defaultBranch: inventoryText(120).default(""),
+    notes: inventoryText(2000).default(""),
+  })
+  .strict();
+const environment = z
+  .object({
+    id: inventoryId,
+    name: inventoryText(160).refine((v) => v.length > 0),
+    type: z.enum(["development", "staging", "production"]),
+    url: z.union([inventoryUrl, z.literal("")]).default(""),
+    provider: inventoryText(120).default(""),
+    service: inventoryText(160).default(""),
+    notes: inventoryText(2000).default(""),
+    accountableId: z.union([id, z.literal("")]).default(""),
+  })
+  .strict();
 export const clientInput = z
   .object({
     name: text(160).min(1),
+    contacts: z
+      .array(
+        z
+          .object({
+            name: text(160).min(1),
+            role: text(120).default(""),
+            email: email.default(""),
+            phone: text(60).default(""),
+            primary: z.boolean().default(false),
+          })
+          .strict(),
+      )
+      .max(50)
+      .refine(
+        (v) => !v.length || v.filter((x) => x.primary).length === 1,
+        "Choose one primary contact.",
+      )
+      .default([]),
+    checklist: z
+      .array(
+        z.object({ key: z.enum(checklistKeys), done: z.boolean() }).strict(),
+      )
+      .max(6)
+      .refine((v) => new Set(v.map((x) => x.key)).size === v.length)
+      .default([]),
     contactName: text(160).default(""),
     email: z
       .union([z.string().trim().toLowerCase().email(), z.literal("")])
@@ -33,13 +116,39 @@ export const clientInput = z
   .strict();
 export const projectInput = z
   .object({
-    clientId: id,
+    kind: z.enum(["client", "internal"]).default("client"),
+    clientId: z.union([id, z.literal("")]).optional(),
+    memberships: z
+      .array(
+        z
+          .object({
+            userId: id,
+            role: z.enum(["lead", "contributor", "viewer"]),
+          })
+          .strict(),
+      )
+      .max(100)
+      .refine(
+        (v) => new Set(v.map((x) => x.userId)).size === v.length,
+        "Choose each teammate once.",
+      )
+      .optional(),
+    repositories: z
+      .array(repository)
+      .max(50)
+      .refine((v) => new Set(v.map((x) => x.id)).size === v.length)
+      .default([]),
+    environments: z
+      .array(environment)
+      .max(50)
+      .refine((v) => new Set(v.map((x) => x.id)).size === v.length)
+      .default([]),
     title: text(200).min(1),
     scope: text(5000).default(""),
-    startDate: date,
-    dueDate: date,
+    startDate: z.union([date, z.literal("")]).default(""),
+    dueDate: z.union([date, z.literal("")]).default(""),
     status: z
-      .enum(["planned", "active", "on-hold", "completed", "archived"])
+      .enum(["draft", "planned", "active", "on-hold", "completed", "archived"])
       .default("planned"),
     assigneeIds: z
       .array(id)

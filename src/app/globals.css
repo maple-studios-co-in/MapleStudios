@@ -1,5 +1,6 @@
 @import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=Red+Hat+Display:ital,wght@0,300..900;1,300..900&display=swap');
 @import "tailwindcss";
+@import "tw-animate-css";
 
 /* ——— Catilde (licensed display face used throughout the Figma design) ——— */
 @font-face {
@@ -224,4 +225,106 @@
 ::-webkit-scrollbar-thumb {
   background: #761c17;
   border-radius: 3px;
+}
+
+/* shadcn New York neutral tokens for workspace roots and Radix portals. */
+@font-face {
+  font-family: "Geist Sans";
+  src: url("/fonts/geist-sans.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+@layer base {
+  .maple-workspace {
+    color-scheme: light;
+    font-family: "Geist Sans", ui-sans-serif, system-ui, sans-serif;
+    color: var(--foreground);
+    caret-color: var(--foreground);
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    --primary: oklch(0.205 0 0);
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: oklch(0.97 0 0);
+    --secondary-foreground: oklch(0.205 0 0);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.556 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    --destructive: oklch(0.577 0.245 27.325);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: oklch(0.708 0 0);
+    --radius: 0.625rem;
+    --radius-sm: calc(var(--radius) - 4px);
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) + 4px);
+    --radius-2xl: calc(var(--radius) + 8px);
+    --radius-3xl: calc(var(--radius) + 12px);
+    --radius-4xl: calc(var(--radius) + 16px);
+  }
+
+  :where(.maple-workspace, .maple-workspace *, .maple-workspace *::before, .maple-workspace *::after) {
+    border-color: var(--border);
+    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+
+  .maple-workspace::selection,
+  .maple-workspace *::selection {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+}
+
+.maple-workspace::-webkit-scrollbar-track,
+.maple-workspace ::-webkit-scrollbar-track {
+  background: var(--muted);
+}
+
+.maple-workspace::-webkit-scrollbar-thumb,
+.maple-workspace ::-webkit-scrollbar-thumb {
+  background: var(--ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(.maple-workspace, .maple-workspace *)[data-slot] {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Keep Tailwind's media-based dark variant outside the light workspace. */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:not(:where(.maple-workspace, .maple-workspace *)) {
+      @slot;
+    }
+  }
 }

@@ -1,4 +1,5 @@
 import { documentRoutes } from "./modules/business/documents.routes.js";
+import { contentRoutes } from "./modules/content/content.routes.js";
 import { projectRoutes } from "./modules/business/projects.routes.js";
 import { offersRoutes } from "./modules/team/offers.routes.js";
 import { teamRoutes } from "./modules/team/team.routes.js";
@@ -26,6 +27,7 @@ api.use("/team/offers", offersRoutes);
 api.use("/team", teamRoutes);
 api.use("/business", projectRoutes);
 api.use("/business", documentRoutes);
+api.use("/content", contentRoutes);
 
 // admin - each router applies requireAdmin itself, so mounting order can
 // never accidentally expose one of them.

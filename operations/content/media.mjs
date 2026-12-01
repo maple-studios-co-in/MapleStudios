@@ -1,0 +1,470 @@
+// Run with the repository's installed backend dependencies.
+import { isDeepStrictEqual } from "node:util";
+import { createRequire } from "node:module";
+import { createHash, randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import {
+  mkdtemp,
+  writeFile,
+  readFile,
+  rm,
+  link,
+  chmod,
+} from "node:fs/promises";
+import { dirname, resolve, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
+const require = createRequire(
+  new URL("../../backend/package.json", import.meta.url),
+);
+const { MongoClient, GridFSBucket, ObjectId, BSON } = require("mongoose").mongo;
+const refs = (item) => [
+  ...item.variants.flatMap((v) => [
+    ...v.assets,
+    ...(v.snapshot?.assets ?? []),
+    ...v.publications.flatMap((p) => p.snapshot.assets),
+  ]),
+  ...item.history.flatMap((event) => event.snapshot?.assets ?? []),
+];
+async function verifyReferences(db) {
+  for await (const item of db.collection("content_items").find()) {
+    if (
+      !(await db
+        .collection("businessprojects")
+        .findOne(
+          { _id: new ObjectId(item.projectId) },
+          { projection: { _id: 1 } },
+        ))
+    )
+      throw Error("Missing parent project for item " + item._id);
+    for (const variant of item.variants) {
+      const verifySnapshot = (snapshot) => {
+        const saved = item.history.find(
+          (e) =>
+            e.action === "submit" &&
+            e.channel === variant.channel &&
+            e.snapshot?.version === snapshot.version,
+        );
+        if (
+          !saved ||
+          saved.actor !== snapshot.submittedBy ||
+          saved.version !== snapshot.version ||
+          !isDeepStrictEqual(saved.snapshot, snapshot)
+        )
+          throw Error("Submission snapshot mismatch on item " + item._id);
+      };
+      const validateApproval = (snapshot, approvedBy) => {
+        const approval = item.history.find(
+          (e) =>
+            e.action === "approve" &&
+            e.channel === variant.channel &&
+            e.version === snapshot.version &&
+            e.actor === approvedBy,
+        );
+        if (
+          !approvedBy ||
+          !approval ||
+          (approvedBy === snapshot.submittedBy && !approval.reason?.trim())
+        )
+          throw Error("Missing valid approval on item " + item._id);
+      };
+      const approved = ["approved", "published"].includes(variant.status);
+      const submitted =
+        approved || ["in_review", "changes_requested"].includes(variant.status);
+      if (
+        submitted !== Boolean(variant.snapshot) ||
+        approved !== Boolean(variant.approvedBy)
+      )
+        throw Error("Inconsistent review state on item " + item._id);
+      if (variant.snapshot) {
+        verifySnapshot(variant.snapshot);
+        if (variant.snapshot.channel !== variant.channel)
+          throw Error("Wrong review channel on item " + item._id);
+        if (
+          ["caption", "intendedAt", "assets", "sourceUrl"].some(
+            (key) => !isDeepStrictEqual(variant[key], variant.snapshot[key]),
+          )
+        )
+          throw Error(
+            "Working variant differs from its submission on item " + item._id,
+          );
+        if (
+          variant.status !== "published" &&
+          [
+            "briefRevision",
+            "title",
+            "brief",
+            "campaign",
+            "audience",
+            "format",
+          ].some((key) => item[key] !== variant.snapshot[key])
+        )
+          throw Error(
+            "Working brief differs from its submission on item " + item._id,
+          );
+        if (approved) validateApproval(variant.snapshot, variant.approvedBy);
+      }
+      for (const publication of variant.publications) {
+        verifySnapshot(publication.snapshot);
+        if (
+          publication.channel !== variant.channel ||
+          publication.snapshot.channel !== variant.channel
+        )
+          throw Error("Wrong publication channel on item " + item._id);
+        validateApproval(publication.snapshot, publication.approvedBy);
+      }
+      if (
+        variant.status === "published" &&
+        !variant.publications.some(
+          (p) =>
+            isDeepStrictEqual(p.snapshot, variant.snapshot) &&
+            p.approvedBy === variant.approvedBy,
+        )
+      )
+        throw Error("Missing live publication record on item " + item._id);
+    }
+    for (const ref of refs(item)) {
+      const match = await db.collection("content_assets").findOne({
+        _id: new ObjectId(ref.id),
+        itemId: String(item._id),
+        projectId: item.projectId,
+        mime: ref.mime,
+        size: ref.size,
+        sha256: ref.sha256,
+      });
+      if (!match)
+        throw Error("Invalid review asset reference on item " + item._id);
+    }
+  }
+}
+export async function inspect(db) {
+  await verifyReferences(db);
+  const bucket = new GridFSBucket(db, { bucketName: "content_media" });
+  let bytes = 0,
+    count = 0;
+  for await (const asset of db.collection("content_assets").find()) {
+    if (
+      !(await db
+        .collection("content_items")
+        .findOne(
+          { _id: new ObjectId(asset.itemId), projectId: asset.projectId },
+          { projection: { _id: 1 } },
+        ))
+    )
+      throw Error(
+        "Missing parent item or conflicting project for asset " + asset._id,
+      );
+    const file = await db
+      .collection("content_media.files")
+      .findOne({ _id: asset._id });
+    if (!file || file.length !== asset.size)
+      throw Error("Missing or truncated GridFS file " + asset._id);
+    const hash = createHash("sha256");
+    let size = 0;
+    for await (const chunk of bucket.openDownloadStream(asset._id)) {
+      hash.update(chunk);
+      size += chunk.length;
+    }
+    if (size !== asset.size || hash.digest("hex") !== asset.sha256)
+      throw Error("Media digest mismatch " + asset._id);
+    bytes += size;
+    count++;
+  }
+  for await (const file of db
+    .collection("content_media.files")
+    .find({}, { projection: { _id: 1 } })) {
+    if (!(await db.collection("content_assets").findOne({ _id: file._id })))
+      throw Error("Untracked GridFS file " + file._id);
+  }
+  const orphan = await db
+    .collection("content_media.chunks")
+    .aggregate([
+      {
+        $lookup: {
+          from: "content_media.files",
+          localField: "files_id",
+          foreignField: "_id",
+          as: "file",
+        },
+      },
+      { $match: { "file.0": { $exists: false } } },
+      { $limit: 1 },
+      { $project: { _id: 1 } },
+    ])
+    .next();
+  if (orphan) throw Error("Interrupted upload left orphan chunks");
+  const quota = await db
+    .collection("content_control")
+    .findOne({ _id: "quota" });
+  if (
+    Object.keys(quota?.reservations ?? {}).length ||
+    (quota?.bytes ?? 0) !== bytes
+  )
+    throw Error("Quota does not match stored media");
+  const gate = await db.collection("content_control").findOne({ _id: "gate" });
+  if (gate?.active?.length)
+    throw Error("Unfinished content writes require offline reconciliation");
+  return { count, bytes };
+}
+// BSON documents include their own length. Stable _id ordering makes deletions,
+// substitutions and complete namespace loss detectable across a logical restore.
+async function inventory(db, signal) {
+  const evidence = {};
+  for (const name of [
+    "content_items",
+    "content_assets",
+    "content_media.files",
+  ]) {
+    const hash = createHash("sha256");
+    let count = 0;
+    for await (const document of db
+      .collection(name)
+      .find({})
+      .sort({ _id: 1 })) {
+      signal?.throwIfAborted();
+      hash.update(BSON.serialize(document));
+      count++;
+    }
+    evidence[name] = { count, sha256: hash.digest("hex") };
+  }
+  return evidence;
+}
+export async function verify(db, manifest, expectedSource, mediaItemId) {
+  if (
+    !manifest ||
+    manifest.schema !== 1 ||
+    !manifest.backupId ||
+    !expectedSource ||
+    manifest.sourceDatabase !== expectedSource
+  )
+    throw Error("Expected source database and backup manifest are required");
+  const snapshot = await db
+    .collection("content_control")
+    .findOne({ _id: "gate" });
+  if (
+    snapshot?.backupId !== manifest.backupId ||
+    snapshot?.sourceDatabase !== expectedSource
+  )
+    throw Error("Restored backup identity differs from the source manifest");
+  const result = await inspect(db);
+  if (!isDeepStrictEqual(await inventory(db), manifest.evidence))
+    throw Error("Restored inventory differs from the drained source manifest");
+  if (mediaItemId !== undefined) {
+    if (!ObjectId.isValid(mediaItemId))
+      throw Error("Supply the known media-bearing item ID");
+    const item = await db
+      .collection("content_items")
+      .findOne({ _id: new ObjectId(mediaItemId) });
+    if (
+      !item ||
+      !item.variants.some(
+        (v) =>
+          (["approved", "published"].includes(v.status) &&
+            v.snapshot?.assets.length) ||
+          v.publications.some((p) => p.snapshot.assets.length),
+      )
+    )
+      throw Error("The known item lacks approved or published uploaded media");
+  }
+  return result;
+}
+async function runDump(args, signal) {
+  await new Promise((resolve, reject) => {
+    const proc = spawn("mongodump", args, { signal, stdio: "ignore" });
+    proc.on("error", reject);
+    proc.on("exit", (code) =>
+      code === 0 ? resolve() : reject(Error("mongodump failed (" + code + ")")),
+    );
+  });
+}
+export async function backup(
+  db,
+  uri,
+  target,
+  { pauseMs = 120000, dump = runDump } = {},
+) {
+  const control = db.collection("content_control"),
+    token = randomUUID(),
+    epoch = new Date(0);
+  await control.updateOne(
+    { _id: "gate" },
+    { $setOnInsert: { active: [], pauseUntil: epoch } },
+    { upsert: true },
+  );
+  const lock = await control.updateOne(
+    { _id: "gate", $expr: { $lte: ["$pauseUntil", "$$NOW"] } },
+    [
+      {
+        $set: {
+          holder: token,
+          backupId: token,
+          sourceDatabase: db.databaseName,
+          pauseUntil: { $add: ["$$NOW", pauseMs] },
+          lastBackup: "in_progress",
+        },
+      },
+    ],
+  );
+  if (!lock.modifiedCount) throw Error("Another maintenance window is active");
+  const lease = {
+    _id: "gate",
+    holder: token,
+    $expr: { $gt: ["$pauseUntil", "$$NOW"] },
+  };
+  const controller = new AbortController(),
+    timer = setTimeout(() => controller.abort(), pauseMs);
+  let temp,
+    ok = false;
+  try {
+    while (!(await control.findOne({ ...lease, active: { $size: 0 } }))) {
+      if (controller.signal.aborted || !(await control.findOne(lease)))
+        throw Error("Content write drain timed out");
+      await delay(50);
+    }
+    temp = await mkdtemp(join(dirname(resolve(target)), ".content-backup-"));
+    const config = join(temp, "dump.yml"),
+      archive = join(temp, "backup.gz");
+    await writeFile(config, JSON.stringify({ uri }), { mode: 0o600 });
+    const manifest = {
+      schema: 1,
+      backupId: token,
+      sourceDatabase: db.databaseName,
+      createdAt: new Date().toISOString(),
+      evidence: await inventory(db, controller.signal),
+    };
+    await dump(
+      [
+        "--config",
+        config,
+        "--db",
+        db.databaseName,
+        "--archive=" + archive,
+        "--gzip",
+      ],
+      controller.signal,
+    );
+    if (
+      controller.signal.aborted ||
+      !(await control.findOne({ ...lease, active: { $size: 0 } }))
+    )
+      throw Error("Content backup window expired");
+    await chmod(archive, 0o600);
+    const sidecar = target + ".manifest.json";
+    const manifestFile = join(temp, "manifest.json");
+    await writeFile(manifestFile, JSON.stringify(manifest, null, 2) + "\n", {
+      mode: 0o600,
+    });
+    await link(manifestFile, sidecar);
+    try {
+      await link(archive, target);
+    } catch (error) {
+      await rm(sidecar);
+      throw error;
+    } // Archive appears only after its manifest is durable in the output directory.
+    ok = true;
+  } finally {
+    clearTimeout(timer);
+    try {
+      await control.updateOne(
+        { _id: "gate", holder: token },
+        {
+          $set: {
+            pauseUntil: epoch,
+            lastBackup: ok ? "completed" : "failed",
+            lastBackupAt: new Date(),
+          },
+          $unset: { holder: "" },
+        },
+      );
+    } finally {
+      if (temp) await rm(temp, { recursive: true, force: true });
+    }
+  }
+}
+// Requires every writer process stopped. No online caller can safely discard abandoned write markers.
+export async function reconcileOffline(db, limit = 100) {
+  await verifyReferences(db);
+  const assets = db.collection("content_assets"),
+    files = db.collection("content_media.files"),
+    chunks = db.collection("content_media.chunks");
+  let removed = 0;
+  const cutoff = new Date(Date.now() - 7 * 86400000);
+  for await (const a of assets.find({ createdAt: { $lt: cutoff } })) {
+    if (removed >= limit) break;
+    const item = await db
+      .collection("content_items")
+      .findOne({ _id: new ObjectId(a.itemId) });
+    if (item && refs(item).some((r) => r.id === String(a._id))) continue;
+    await assets.deleteOne({ _id: a._id });
+    removed++;
+  }
+  // Bound actual removals. Re-running finishes a larger interruption in batches.
+  for await (const f of files.find({}, { projection: { _id: 1 } })) {
+    if (removed >= limit) break;
+    if (!(await assets.findOne({ _id: f._id }))) {
+      await chunks.deleteMany({ files_id: f._id });
+      await files.deleteOne({ _id: f._id });
+      removed++;
+    }
+  }
+  for await (const chunk of chunks.find({}, { projection: { files_id: 1 } })) {
+    if (removed >= limit) break;
+    if (!(await files.findOne({ _id: chunk.files_id }))) {
+      await chunks.deleteOne({ _id: chunk._id });
+      removed++;
+    }
+  }
+  const total = await assets
+    .aggregate([{ $group: { _id: null, bytes: { $sum: "$size" } } }])
+    .next();
+  await db
+    .collection("content_control")
+    .updateOne(
+      { _id: "quota" },
+      { $set: { bytes: total?.bytes ?? 0, reservations: {} } },
+      { upsert: true },
+    );
+  await db
+    .collection("content_control")
+    .updateOne(
+      { _id: "gate" },
+      { $set: { active: [], pauseUntil: new Date(0) }, $unset: { holder: "" } },
+      { upsert: true },
+    );
+  return { removed };
+}
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const [command, arg, sourceDatabase, mediaItemId] = process.argv.slice(2);
+  const uri = process.env.MONGODB_URI,
+    name = process.env.MONGODB_DB;
+  if (!uri || !name) throw Error("Set MONGODB_URI and MONGODB_DB");
+  const client = new MongoClient(uri);
+  try {
+    await client.connect();
+    const db = client.db(name);
+    if (command === "backup" && arg) await backup(db, uri, arg);
+    else if (command === "inspect") console.log(await inspect(db));
+    else if (
+      (command === "verify" && mediaItemId) ||
+      (command === "verify-planning" && !mediaItemId)
+    ) {
+      const manifest = JSON.parse(await readFile(arg, "utf8"));
+      console.log(await verify(db, manifest, sourceDatabase, mediaItemId));
+    } else if (command === "reconcile-offline" && arg === name)
+      console.log(await reconcileOffline(db));
+    else
+      throw Error(
+        "Use backup ARCHIVE, verify MANIFEST SOURCE_DATABASE MEDIA_ITEM_ID, verify-planning MANIFEST SOURCE_DATABASE, inspect, or reconcile-offline DATABASE",
+      );
+  } catch (error) {
+    console.error(
+      "Content media operation failed:",
+      error.name === "MongoParseError"
+        ? "Invalid connection configuration"
+        : error.message,
+    );
+    process.exitCode = 1;
+  } finally {
+    await client.close();
+  }
+}

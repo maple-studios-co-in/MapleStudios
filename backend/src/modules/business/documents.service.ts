@@ -58,6 +58,8 @@ export function fillTemplate(value: string, fields: Record<string, string>) {
 }
 export async function generateDraft(req: Request, input: DraftInput) {
   const p = await projectFor(req, input.projectId);
+  if (p.kind === "internal" || !p.clientId)
+    throw AppError.badRequest("Client documents require a client project.");
   const client = await Client.findById(p.clientId);
   if (!client) throw AppError.notFound("Client no longer exists.");
   const { profile, revision } = await companyProfile();

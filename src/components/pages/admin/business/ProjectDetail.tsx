@@ -12,7 +12,7 @@ import {
   Select,
   Modal,
   Badge,
-} from "../cms/ui";
+} from "./WorkspaceForm";
 import {
   api,
   Deliverable,
@@ -24,6 +24,11 @@ import {
   message,
 } from "./api";
 import { ErrorBox, TeamPicker } from "./shared";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Roles } from "./WorkspaceControls";
+import TaskBoard from "./TaskBoard";
+import Inventory from "./Inventory";
+import { onboardingEnabled } from "./api";
 import Drafts from "./Drafts";
 export default function ProjectDetail({ id }: { id: string }) {
   const { account } = useAdmin(),
@@ -101,7 +106,9 @@ export default function ProjectDetail({ id }: { id: string }) {
         startDate,
         dueDate,
         status,
-        assigneeIds,
+        ...(onboardingEnabled
+          ? { memberships: p.memberships }
+          : { assigneeIds }),
         revision,
       });
       setTick((t) => t + 1);
@@ -164,7 +171,9 @@ export default function ProjectDetail({ id }: { id: string }) {
                 title: df.title,
                 description: df.description,
                 dueDate: df.dueDate,
-                assigneeId: df.assigneeId,
+                ...(df.assigneeId !== edit.assigneeId
+                  ? { assigneeId: df.assigneeId }
+                  : {}),
               }
             : {}),
           ...progress,
@@ -205,164 +214,206 @@ export default function ProjectDetail({ id }: { id: string }) {
       </>
     );
   return (
-    <>
+    <div className="maple-workspace text-foreground">
       <Link
         href="/admin/projects"
         className="mb-4 inline-block text-sm underline"
       >
         ← All projects
       </Link>
-      <PageHead title={p.title} sub={`${p.clientName} · Due ${p.dueDate}`} />
-      <div className="mb-5 flex flex-wrap gap-2">
-        {[
-          "overview",
-          "deliverables",
-          ...(manager ? ["client drafts"] : []),
-        ].map((t) => (
-          <Btn
-            key={t}
-            variant={tab === t ? "primary" : "ghost"}
-            onClick={() => setTab(t)}
-          >
-            {t}
-          </Btn>
-        ))}
-      </div>
-      <ErrorBox error={error} />
-      {tab === "overview" && (
-        <Card>
-          <form onSubmit={saveProject} className="space-y-4">
-            <Field label="Title">
-              <Input
-                disabled={!manager}
-                value={p.title}
-                required
-                maxLength={200}
-                onChange={(e) => setP({ ...p, title: e.target.value })}
-              />
-            </Field>
-            <Field label="Scope">
-              <Textarea
-                disabled={!manager}
-                rows={5}
-                value={p.scope}
-                maxLength={5000}
-                onChange={(e) => setP({ ...p, scope: e.target.value })}
-              />
-            </Field>
-            <div className="grid gap-4 sm:grid-cols-3">
-              {(["startDate", "dueDate"] as const).map((k) => (
-                <Field
-                  key={k}
-                  label={k === "startDate" ? "Start date" : "Due date"}
-                >
+      <PageHead
+        title={p.title}
+        sub={`${p.clientName} · ${p.dueDate ? "Due " + p.dueDate : "No target date"}`}
+      />
+      <Tabs value={tab} onValueChange={setTab} className="mb-5">
+        <TabsList className="max-w-full flex-wrap justify-start gap-y-1 group-data-[orientation=horizontal]/tabs:h-auto">
+          {[
+            "overview",
+            ...(onboardingEnabled ? ["work-board", "inventory"] : []),
+            "deliverables",
+            ...(manager && p.kind !== "internal" ? ["client-drafts"] : []),
+          ].map((t) => (
+            <TabsTrigger key={t} value={t} className="min-h-9 capitalize">
+              {t.replaceAll("-", " ")}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent value={tab}>
+          {tab === "work-board" && (
+            <TaskBoard project={p} people={people} userId={account?.id} />
+          )}
+          {tab === "inventory" && (
+            <Inventory
+              key={p.revision}
+              project={p}
+              people={people}
+              reload={() => setTick((t) => t + 1)}
+            />
+          )}
+          <ErrorBox error={error} />
+          {tab === "overview" && (
+            <Card>
+              <form onSubmit={saveProject} className="space-y-4">
+                <Field label="Title">
                   <Input
                     disabled={!manager}
+                    value={p.title}
                     required
-                    type="date"
-                    value={p[k]}
-                    onChange={(e) => setP({ ...p, [k]: e.target.value })}
+                    maxLength={200}
+                    onChange={(e) => setP({ ...p, title: e.target.value })}
                   />
                 </Field>
-              ))}
-              <Field label="Status">
-                <Select
-                  disabled={!manager}
-                  value={p.status}
-                  options={labels(states)}
-                  onChange={(e) => setP({ ...p, status: e.target.value })}
-                />
-              </Field>
-            </div>
-            {manager ? (
-              <TeamPicker
-                people={[
-                  ...eligible,
-                  ...people
-                    .filter((x) => !eligible.some((a) => a.id === x.id))
-                    .map((x) => ({ ...x, name: x.name + " (inactive)" })),
-                ]}
-                selected={p.assigneeIds}
-                onChange={(assigneeIds) => setP({ ...p, assigneeIds })}
-              />
-            ) : (
-              <p className="text-sm">
-                Team:{" "}
-                {people.map((x) => x.name).join(", ") || "No team assigned"}
-              </p>
-            )}
-            {manager && (
-              <Btn type="submit" variant="primary" disabled={busy}>
-                {busy ? "Saving…" : "Save project"}
-              </Btn>
-            )}
-          </form>
-        </Card>
-      )}
-      {tab === "deliverables" && (
-        <div className="space-y-4">
-          {manager && (
-            <Btn variant="primary" onClick={() => open(null)}>
-              Add deliverable
-            </Btn>
-          )}
-          {!ds.length && <Card>No deliverables recorded yet.</Card>}
-          {ds.map((d) => (
-            <Card key={d.id}>
-              <div className="flex flex-wrap justify-between gap-2">
-                <h2 className="font-serif-luxury text-xl">{d.title}</h2>
-                <Badge tone={d.status === "approved" ? "live" : "neutral"}>
-                  {d.status}
-                </Badge>
-              </div>
-              <p className="mt-2 whitespace-pre-wrap text-sm">
-                {d.description}
-              </p>
-              <p className="my-3 text-sm text-[#6b6259]">
-                Due {d.dueDate} ·{" "}
-                {people.find((x) => x.id === d.assigneeId)?.name ||
-                  "Unassigned"}{" "}
-                · Submission {d.submissionVersion}
-              </p>
-              {d.submissionReference && (
-                <p className="mb-3 break-all text-sm">
-                  Reference: {d.submissionReference}
-                </p>
-              )}
-              {d.currentApproval && (
-                <p className="my-3 text-sm">
-                  Approved by {d.currentApproval.approverName} on{" "}
-                  {d.currentApproval.decisionDate} ·{" "}
-                  {d.currentApproval.evidenceReference}
-                </p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {(manager || d.assigneeId === account?.id) && (
-                  <Btn onClick={() => open(d)}>Update work</Btn>
+                <Field label="Scope">
+                  <Textarea
+                    disabled={!manager}
+                    rows={5}
+                    value={p.scope}
+                    maxLength={5000}
+                    onChange={(e) => setP({ ...p, scope: e.target.value })}
+                  />
+                </Field>
+                {!!p.scopeHistory?.length && (
+                  <ScopeHistory key={p.id + "/" + p.revision} project={p} />
                 )}
-                {manager && d.status === "in-review" && (
-                  <Btn
-                    onClick={() => {
-                      setDecision(d);
-                      setFormError("");
-                      setApproval({
-                        decision: "approved",
-                        approverName: "",
-                        decisionDate: today(),
-                        evidenceReference: "",
-                      });
-                    }}
-                  >
-                    Record client decision
+                <div className="grid gap-4 sm:grid-cols-3">
+                  {(["startDate", "dueDate"] as const).map((k) => (
+                    <Field
+                      key={k}
+                      label={k === "startDate" ? "Start date" : "Due date"}
+                    >
+                      <Input
+                        disabled={!manager}
+                        required={p.status === "active"}
+                        type="date"
+                        value={p[k]}
+                        onChange={(e) => setP({ ...p, [k]: e.target.value })}
+                      />
+                    </Field>
+                  ))}
+                  <Field label="Status">
+                    <Select
+                      disabled={!manager}
+                      value={p.status}
+                      options={labels(states)}
+                      onChange={(e) => setP({ ...p, status: e.target.value })}
+                    />
+                  </Field>
+                </div>
+                {manager && onboardingEnabled ? (
+                  <Roles
+                    people={[
+                      ...eligible,
+                      ...p.memberships
+                        .filter((m) => !eligible.some((a) => a.id === m.userId))
+                        .map((m) => ({
+                          id: m.userId,
+                          name: "Inactive teammate " + m.userId.slice(-6),
+                        })),
+                    ]}
+                    value={p.memberships}
+                    onChange={(memberships) =>
+                      setP({
+                        ...p,
+                        memberships,
+                        assigneeIds: memberships.map((m) => m.userId),
+                      })
+                    }
+                  />
+                ) : manager ? (
+                  <TeamPicker
+                    people={[
+                      ...eligible,
+                      ...people
+                        .filter((x) => !eligible.some((a) => a.id === x.id))
+                        .map((x) => ({ ...x, name: x.name + " (inactive)" })),
+                    ]}
+                    selected={p.assigneeIds}
+                    onChange={(assigneeIds) => setP({ ...p, assigneeIds })}
+                  />
+                ) : (
+                  <p className="text-sm">
+                    Team:{" "}
+                    {people.map((x) => x.name).join(", ") || "No team assigned"}
+                  </p>
+                )}
+                {manager && (
+                  <Btn type="submit" variant="primary" disabled={busy}>
+                    {busy ? "Saving…" : "Save project"}
                   </Btn>
                 )}
-                <Btn onClick={() => setHistory(d)}>History</Btn>
-              </div>
+              </form>
             </Card>
-          ))}
-        </div>
-      )}
-      {tab === "client drafts" && manager && <Drafts projectId={id} />}
+          )}
+          {tab === "deliverables" && (
+            <div className="space-y-4">
+              {manager && (
+                <Btn variant="primary" onClick={() => open(null)}>
+                  Add deliverable
+                </Btn>
+              )}
+              {!ds.length && <Card>No deliverables recorded yet.</Card>}
+              {ds.map((d) => (
+                <Card key={d.id}>
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <h2 className="font-semibold tracking-tight text-xl">
+                      {d.title}
+                    </h2>
+                    <Badge tone={d.status === "approved" ? "live" : "neutral"}>
+                      {d.status}
+                    </Badge>
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap text-sm">
+                    {d.description}
+                  </p>
+                  <p className="my-3 text-sm text-muted-foreground">
+                    Due {d.dueDate} ·{" "}
+                    {people.find((x) => x.id === d.assigneeId)?.name ||
+                      "Unassigned"}{" "}
+                    · Submission {d.submissionVersion}
+                  </p>
+                  {d.submissionReference && (
+                    <p className="mb-3 break-all text-sm">
+                      Reference: {d.submissionReference}
+                    </p>
+                  )}
+                  {d.currentApproval && (
+                    <p className="my-3 text-sm">
+                      Approved by {d.currentApproval.approverName} on{" "}
+                      {d.currentApproval.decisionDate} ·{" "}
+                      {d.currentApproval.evidenceReference}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {(manager ||
+                      (p.capabilities.contribute &&
+                        d.assigneeId === account?.id)) && (
+                      <Btn onClick={() => open(d)}>Update work</Btn>
+                    )}
+                    {manager && d.status === "in-review" && (
+                      <Btn
+                        onClick={() => {
+                          setDecision(d);
+                          setFormError("");
+                          setApproval({
+                            decision: "approved",
+                            approverName: "",
+                            decisionDate: today(),
+                            evidenceReference: "",
+                          });
+                        }}
+                      >
+                        Record client decision
+                      </Btn>
+                    )}
+                    <Btn onClick={() => setHistory(d)}>History</Btn>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
+          {tab === "client-drafts" && manager && <Drafts projectId={id} />}
+        </TabsContent>
+      </Tabs>
       {edit !== undefined && (
         <Modal
           title={edit ? "Update deliverable" : "New deliverable"}
@@ -406,7 +457,34 @@ export default function ProjectDetail({ id }: { id: string }) {
                       value={df.assigneeId}
                       options={[
                         { value: "", label: "Unassigned" },
-                        ...people.map((x) => ({ value: x.id, label: x.name })),
+                        ...(edit?.assigneeId &&
+                        !people.some(
+                          (x) =>
+                            x.id === edit.assigneeId &&
+                            p.memberships.some(
+                              (m) => m.userId === x.id && m.role !== "viewer",
+                            ),
+                        )
+                          ? [
+                              {
+                                value: edit.assigneeId,
+                                label:
+                                  (people.find((x) => x.id === edit.assigneeId)
+                                    ?.name ||
+                                    "Former teammate " +
+                                      edit.assigneeId.slice(-6)) +
+                                  " (previous assignment)",
+                                disabled: true,
+                              },
+                            ]
+                          : []),
+                        ...people
+                          .filter((x) =>
+                            p.memberships.some(
+                              (m) => m.userId === x.id && m.role !== "viewer",
+                            ),
+                          )
+                          .map((x) => ({ value: x.id, label: x.name })),
                       ]}
                       onChange={(e) =>
                         setDf({ ...df, assigneeId: e.target.value })
@@ -532,7 +610,7 @@ export default function ProjectDetail({ id }: { id: string }) {
               .slice()
               .reverse()
               .map((h, i) => (
-                <div key={i} className="border-b border-[#d8c3a5] pb-3 text-sm">
+                <div key={i} className="border-b border-border pb-3 text-sm">
                   <strong>
                     {h.action} · Submission {h.submissionVersion ?? 0}
                   </strong>
@@ -557,6 +635,74 @@ export default function ProjectDetail({ id }: { id: string }) {
           </div>
         </Modal>
       )}
-    </>
+    </div>
+  );
+}
+
+function ScopeHistory({ project }: { project: Project }) {
+  const latest = (project.scopeHistory ?? []).slice().reverse();
+  const [older, setOlder] = useState<typeof latest>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const events = older ?? latest;
+  async function loadOlder() {
+    const before = events.at(-1)?.revision;
+    if (!before) return;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await api<{ items: typeof latest }>(
+        "/projects/" + project.id + "/scope-history?before=" + before,
+      );
+      setOlder(result.items);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <details>
+      <summary className="text-sm font-medium">Scope changes</summary>
+      <ol className="mt-2 space-y-3">
+        {events.map((h) => (
+          <li key={h.revision} className="rounded-md border p-3 text-sm">
+            <b>Revision {h.revision}</b> · {h.actor} ·{" "}
+            {new Date(h.at).toLocaleString("en-IN", {
+              timeZone: "Asia/Kolkata",
+            })}
+            <dl className="mt-2 grid gap-1">
+              <dt className="font-medium">Previous scope</dt>
+              <dd className="whitespace-pre-wrap">
+                {h.previous || "No scope recorded"}
+              </dd>
+              <dt className="font-medium">Updated scope</dt>
+              <dd className="whitespace-pre-wrap">
+                {h.current || "No scope recorded"}
+              </dd>
+            </dl>
+          </li>
+        ))}
+      </ol>
+      {!events.length && <p>No earlier scope changes.</p>}
+      <ErrorBox error={error} />
+      {events.length === 10 && (
+        <Btn type="button" disabled={loading} onClick={loadOlder}>
+          Older scope changes
+        </Btn>
+      )}
+      {older && (
+        <Btn
+          type="button"
+          disabled={loading}
+          onClick={() => {
+            setOlder(undefined);
+            setError("");
+          }}
+        >
+          Latest scope changes
+        </Btn>
+      )}
+    </details>
   );
 }

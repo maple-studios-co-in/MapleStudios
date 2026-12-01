@@ -2,10 +2,55 @@ import { teamRequest } from "../team/api";
 export const api = <T>(path: string, method = "GET", body?: unknown) =>
   teamRequest<T>(`/business${path}`, method, body);
 export type Person = { id: string; name: string; email?: string };
+export const onboardingEnabled =
+  process.env.NEXT_PUBLIC_PROJECT_ONBOARDING_ENABLED === "true" ||
+  (process.env.NODE_ENV !== "production" &&
+    process.env.NEXT_PUBLIC_PROJECT_ONBOARDING_ENABLED !== "false");
+export type Contact = {
+  name: string;
+  role: string;
+  email: string;
+  phone: string;
+  primary: boolean;
+};
+export const checklistLabels = {
+  contact: "Contact confirmed",
+  scope: "Scope recorded",
+  agreement: "Agreement status reviewed",
+  team: "Team assigned",
+  milestones: "Milestones recorded",
+  inventory: "Repository and environment inventory reviewed",
+};
+export type ChecklistKey = keyof typeof checklistLabels;
+export type Membership = {
+  userId: string;
+  role: "lead" | "contributor" | "viewer";
+};
+export type Repository = {
+  id: string;
+  name: string;
+  url: string;
+  provider: string;
+  owner: string;
+  defaultBranch: string;
+  notes: string;
+};
+export type Environment = {
+  id: string;
+  name: string;
+  url: string;
+  type: "development" | "staging" | "production";
+  provider: string;
+  service: string;
+  notes: string;
+  accountableId: string;
+};
 export type Client = {
   id: string;
   revision: number;
   name: string;
+  contacts: Contact[];
+  checklist: { key: ChecklistKey; done: boolean }[];
   contactName: string;
   email: string;
   phone: string;
@@ -18,9 +63,28 @@ export type Project = {
   id: string;
   revision: number;
   clientId: string;
+  summary?: { tasks: number; accepted: number; milestones: number };
+  kind: "internal" | "client";
+  memberships: Membership[];
+  repositories: Repository[];
+  environments: Environment[];
+  capabilities: {
+    managePlan: boolean;
+    contribute: boolean;
+    manageMembers: boolean;
+    viewInfrastructure: boolean;
+    reviewContent: boolean;
+  };
   clientName: string;
   title: string;
   scope: string;
+  scopeHistory?: {
+    revision: number;
+    actor: string;
+    at: string;
+    previous: string;
+    current: string;
+  }[];
   startDate: string;
   dueDate: string;
   status: string;
@@ -59,7 +123,14 @@ export const today = () =>
   new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 export const message = (e: unknown) =>
   e instanceof Error ? e.message : "Something went wrong. Please retry.";
-export const states = ["planned", "active", "on-hold", "completed", "archived"];
+export const states = [
+  ...(onboardingEnabled ? ["draft"] : []),
+  "planned",
+  "active",
+  "on-hold",
+  "completed",
+  "archived",
+];
 export const labels = (values: string[]) =>
   values.map((value) => ({ value, label: value.replaceAll("-", " ") }));
 // Pickers fetch every page, so records beyond the first page remain selectable.

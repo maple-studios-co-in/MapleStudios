@@ -62,7 +62,7 @@ type NavItem = { href: string; label: string; icon: typeof Gauge; exact?: boolea
 /** Grouped rail. "Studio" is the original operations console — those four
     screens and their routes are unchanged; the CMS groups are additive. */
 const NAV: { group: string; items: NavItem[] }[] = [
-  {group:"Business",items:[{href:"/admin/clients",label:"Clients",icon:Handshake},{href:"/admin/projects",label:"Projects",icon:Briefcase},{href:"/admin/drafts",label:"Client drafts",icon:FileText},{href:"/admin/company",label:"Company & templates",icon:SettingsIcon}]},
+  {group:"Business",items:[{href:"/admin/clients",label:"Clients",icon:Handshake},{href:"/admin/projects",label:"Projects",icon:Briefcase},{href:"/admin/content",label:"Content planner",icon:CalendarClock},{href:"/admin/drafts",label:"Client drafts",icon:FileText},{href:"/admin/company",label:"Company & templates",icon:SettingsIcon}]},
   {group:"Team",items:[{href:"/admin/team",label:"Team & attendance",icon:Users},{href:"/admin/offers",label:"Offers & onboarding",icon:FileText},{href:"/admin/payroll",label:"Payroll",icon:FileText}]},
   {
     group: "Studio",
@@ -114,6 +114,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: "/admin/media", label: "Media", icon: ImageIcon },
       { href: "/admin/audit", label: "Audit", icon: History },
       { href: "/admin/settings", label: "Settings", icon: SettingsIcon },
+      { href: "/admin/components", label: "UI library", icon: LayoutTemplate },
     ],
   },
 ];
@@ -229,31 +230,31 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   return (
     <Ctx.Provider value={{ key, account, adminFetch, signOut }}>
-      <div className="min-h-screen bg-[#f3e8d5] text-[#11100e]">
+      <div className="maple-workspace min-h-screen bg-background text-foreground">
         {/* ——— fixed rail ——— */}
         <aside
-          className={`fixed inset-y-0 left-0 z-40 flex w-[228px] flex-col overflow-y-auto bg-[#11100e] transition-transform duration-300 lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-40 flex w-[228px] flex-col overflow-y-auto border-r border-border bg-muted/30 transition-transform duration-300 lg:translate-x-0 ${
             navOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
           <Link href="/admin" className="flex items-center gap-2 px-5 py-5">
-            <LogoMark className="h-[20px] w-auto text-[#fff8ed]" />
-            <span className="font-serif-luxury text-[16px] italic leading-none text-[#fff8ed]">
-              maple<span className="text-[#d87265]">.</span>studios
-              <span className="text-[#d87265]">.</span>
+            <LogoMark className="h-[20px] w-auto text-foreground" />
+            <span className="font-sans text-[16px] font-semibold leading-none text-foreground">
+              maple<span className="text-foreground">.</span>studios
+              <span className="text-foreground">.</span>
             </span>
           </Link>
 
           <nav className="flex-1 px-2.5 pb-4">
             {NAV.filter(section=>account?.role !== "member" || ["Business","Team","Site"].includes(section.group)).map((section) => (
               <div key={section.group} className="mb-4">
-                <p className="px-3 pb-1.5 font-sans-luxury text-[9px] font-bold uppercase tracking-[0.2em] text-[#fff8ed]/28">
+                <p className="px-3 pb-1.5 font-sans text-[11px] font-medium text-muted-foreground">
                   {section.group}
                 </p>
                 <ul>
                   {section.items.filter(item =>
                     item.href === "/admin/offers" ? canManageOffers :
-                    account?.role === "owner" || !["/admin/payroll","/admin/audit"].includes(item.href) && (account?.role !== "member" || ["/admin/team","/admin/settings","/admin/projects"].includes(item.href))
+                    account?.role === "owner" || !["/admin/payroll","/admin/audit"].includes(item.href) && (account?.role !== "member" || ["/admin/team","/admin/settings","/admin/projects","/admin/content"].includes(item.href))
                   ).map((item) => {
                     const active = item.exact
                       ? pathname === item.href
@@ -263,16 +264,16 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                       <li key={item.href}>
                         <Link
                           href={item.href}
-                          className={`relative flex items-center gap-2.5 rounded-[7px] px-3 py-[7px] font-sans-luxury text-[12.5px] transition-colors ${
+                          className={`relative flex items-center gap-2.5 rounded-[7px] px-3 py-[7px] font-sans text-[12.5px] transition-colors ${
                             active
-                              ? "bg-[#741a14]/28 text-[#e88a7d]"
-                              : "text-[#fff8ed]/62 hover:bg-white/5 hover:text-[#fff8ed]"
+                              ? "bg-accent text-accent-foreground font-medium"
+                              : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                           }`}
                         >
                           {active ? (
                             <motion.span
                               layoutId="admin-rail-active"
-                              className="absolute inset-y-1 left-0 w-[3px] rounded-full bg-[#d87265]"
+                              className="absolute inset-y-2 left-0 w-px bg-foreground"
                             />
                           ) : null}
                           <Icon size={15} className="shrink-0" />
@@ -286,7 +287,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             ))}
           </nav>
 
-          <p className="px-5 py-4 font-sans-luxury text-[9px] font-bold uppercase tracking-[0.2em] text-[#fff8ed]/25">
+          <p className="px-5 py-4 font-sans text-[11px] font-medium text-muted-foreground">
             Admin · v1.0
           </p>
         </aside>
@@ -302,29 +303,29 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
         {/* ——— canvas ——— */}
         <div className="lg:pl-[228px]">
-          <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-[#d8c3a5]/50 bg-[#f3e8d5]/92 px-5 py-3 backdrop-blur-sm sm:px-8">
+          <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-border bg-background/95 px-5 py-3 backdrop-blur-sm sm:px-8">
             <div className="flex items-center gap-3">
               <button
                 onClick={() => setNavOpen((v) => !v)}
                 aria-label="Toggle navigation"
-                className="cursor-pointer rounded-[6px] border border-[#741a14]/25 px-2 py-1 font-sans-luxury text-[11px] font-bold uppercase tracking-[0.12em] text-[#741a14] lg:hidden"
+                className="cursor-pointer rounded-[6px] border border-border px-2 py-1 font-sans text-[11px] font-bold uppercase tracking-[0.12em] text-foreground lg:hidden"
               >
                 Menu
               </button>
-              <span className="font-sans-luxury text-[10px] font-bold uppercase tracking-[0.22em] text-[#8b8178]">
+              <span className="font-sans text-[12px] font-medium text-muted-foreground">
                 {account?.name} · {account?.role}
               </span>
             </div>
             <div className="flex items-center gap-2">
               <Link
                 href="/"
-                className="whitespace-nowrap rounded-full border border-[#741a14]/30 px-3 py-1.5 font-sans-luxury text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#741a14] transition-colors hover:bg-[#741a14]/10"
+                className="whitespace-nowrap rounded-md border border-border px-3 py-1.5 font-sans text-[12px] font-medium text-foreground transition-colors hover:bg-accent"
               >
                 View site
               </Link>
               <button
                 onClick={signOut}
-                className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full bg-[#741a14] px-3 py-1.5 font-sans-luxury text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#fff8ed] transition-opacity hover:opacity-90"
+                className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 font-sans text-[12px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
               >
                 <LogOut size={12} />
                 Sign out
@@ -336,7 +337,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             {error ? <p role="alert" className="mb-4 text-red-800">{error}</p> : null}
             {offersPage && !canManageOffers ? (
               <p role="alert">Sign in with a personal owner or admin account to open Offers &amp; onboarding. <Link href="/admin/team" className="underline">Open team &amp; attendance</Link></p>
-            ) : account?.role === "member" && !(["/admin/team","/admin/settings","/admin/projects"].includes(pathname)||pathname.startsWith("/admin/projects/")) ? <p>Your team workspace is ready. <Link href="/admin/team" className="underline">Open team & attendance</Link></p> : children}
+            ) : account?.role === "member" && !(["/admin/team","/admin/settings","/admin/projects","/admin/content"].includes(pathname)||pathname.startsWith("/admin/projects/")||pathname.startsWith("/admin/content/")) ? <p>Your team workspace is ready. <Link href="/admin/team" className="underline">Open team & attendance</Link></p> : children}
           </main>
         </div>
       </div>

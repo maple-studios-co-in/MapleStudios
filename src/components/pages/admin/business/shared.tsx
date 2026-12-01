@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Btn, Input, Select } from "../cms/ui";
+import { Btn, Input, Select } from "./WorkspaceForm";
 import { api, List, Meta, message, Person } from "./api";
 export function ErrorBox({ error }: { error: string }) {
   return error ? (
@@ -22,7 +22,7 @@ export function Pager({
   setPage: (n: number) => void;
 }) {
   return (
-    <div className="my-4 flex items-center justify-between gap-3 text-sm">
+    <div className="maple-workspace my-4 flex items-center justify-between gap-3 text-sm">
       <span>
         {meta
           ? `${meta.total} records · Page ${page} of ${meta.pages}`
@@ -77,7 +77,7 @@ export function Filters({
   options?: { value: string; label: string }[];
 }) {
   return (
-    <div className="mb-4 flex flex-wrap gap-3">
+    <div className="maple-workspace mb-4 flex flex-wrap gap-3">
       <Input
         aria-label="Search records"
         placeholder="Search…"

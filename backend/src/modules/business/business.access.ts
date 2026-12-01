@@ -15,9 +15,7 @@ export const noLegacy: RequestHandler = (req, _res, next) =>
     ? next(AppError.forbidden("Use your individual account."))
     : next();
 export async function eligiblePeople() {
-  const employees = await Employee.find({ status: { $ne: "inactive" } }).select(
-    "email",
-  );
+  const employees = await Employee.find({ status: "active" }).select("email");
   return AdminUser.find({
     active: { $ne: false },
     email: { $in: employees.map((e) => e.email) },
@@ -33,17 +31,54 @@ export async function validateAssignments(ids: string[]) {
 export async function memberActive(req: Request) {
   return !!(await Employee.exists({
     email: req.admin?.email,
-    status: { $ne: "inactive" },
+    status: "active",
   }));
+}
+type ProjectRecord = {
+  memberships?: readonly { userId: string; role: string }[] | null;
+  assigneeIds: readonly string[];
+};
+export type ProjectRole = "lead" | "contributor" | "viewer";
+export function projectMemberships(project: ProjectRecord) {
+  return project.memberships === undefined
+    ? project.assigneeIds.map((userId) => ({ userId, role: "contributor" }))
+    : (project.memberships ?? []);
+}
+export function projectMembershipFilter(userId: string) {
+  return {
+    $or: [
+      { "memberships.userId": userId },
+      { memberships: { $exists: false }, assigneeIds: userId },
+    ],
+  };
+}
+export function projectRole(req: Request, project: ProjectRecord): ProjectRole {
+  if (isManager(req)) return "lead";
+  const role = projectMemberships(project).find(
+    (m) => m.userId === req.admin?.id,
+  )?.role;
+  if (role === "lead" || role === "contributor" || role === "viewer")
+    return role;
+  throw AppError.notFound("Project not found.");
+}
+export function projectCapabilities(req: Request, project: ProjectRecord) {
+  const role = projectRole(req, project);
+  return {
+    managePlan: role === "lead",
+    contribute: role !== "viewer",
+    reviewContent: role === "lead",
+    manageMembers: isManager(req),
+    viewInfrastructure: isManager(req),
+  };
 }
 export async function projectFor(req: Request, projectId: string) {
   const project = await Project.findById(id.parse(projectId));
   if (
     !project ||
-    (!isManager(req) &&
-      (!project.assigneeIds.includes(req.admin!.id) ||
-        !(await memberActive(req))))
+    req.admin?.legacy ||
+    (!isManager(req) && !(await memberActive(req)))
   )
     throw AppError.notFound("Project not found.");
+  projectRole(req, project);
   return project;
 }

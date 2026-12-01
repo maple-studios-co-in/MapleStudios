@@ -18,6 +18,25 @@ export const businessOptions = {
 const clientSchema = new Schema(
   {
     name: { type: String, required: true },
+    contacts: {
+      type: [
+        new Schema(
+          {
+            name: String,
+            role: String,
+            email: String,
+            phone: String,
+            primary: Boolean,
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    checklist: {
+      type: [new Schema({ key: String, done: Boolean }, { _id: false })],
+      default: [],
+    },
     contactName: { type: String, default: "" },
     email: { type: String, default: "" },
     phone: { type: String, default: "" },
@@ -33,14 +52,81 @@ const clientSchema = new Schema(
 clientSchema.index({ name: 1, _id: 1 });
 const projectSchema = new Schema(
   {
-    clientId: { type: String, required: true, index: true },
+    kind: { type: String, enum: ["client", "internal"], default: "client" },
+    clientId: { type: String, index: true },
+    memberships: {
+      type: [
+        new Schema(
+          {
+            userId: { type: String, required: true },
+            role: {
+              type: String,
+              enum: ["lead", "contributor", "viewer"],
+              required: true,
+            },
+          },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+    },
+    repositories: {
+      type: [
+        new Schema(
+          {
+            id: String,
+            name: String,
+            url: String,
+            provider: String,
+            owner: String,
+            defaultBranch: String,
+            notes: String,
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    environments: {
+      type: [
+        new Schema(
+          {
+            id: String,
+            name: String,
+            type: String,
+            url: String,
+            provider: String,
+            service: String,
+            notes: String,
+            accountableId: String,
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     title: { type: String, required: true },
     scope: { type: String, default: "" },
-    startDate: { type: String, required: true },
-    dueDate: { type: String, required: true },
+    scopeHistory: {
+      type: [
+        new Schema(
+          {
+            revision: { type: Number, required: true },
+            actor: String,
+            at: Date,
+            previous: String,
+            current: String,
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    startDate: { type: String, default: "" },
+    dueDate: { type: String, default: "" },
     status: {
       type: String,
-      enum: ["planned", "active", "on-hold", "completed", "archived"],
+      enum: ["draft", "planned", "active", "on-hold", "completed", "archived"],
       default: "planned",
     },
     assigneeIds: { type: [String], default: [] },
@@ -49,6 +135,7 @@ const projectSchema = new Schema(
   },
   businessOptions,
 );
+projectSchema.index({ "memberships.userId": 1, dueDate: 1 });
 projectSchema.index({ assigneeIds: 1, dueDate: 1 });
 const eventSchema = new Schema(
   {
@@ -94,7 +181,7 @@ const deliverableSchema = new Schema(
   },
   businessOptions,
 );
-function registered<T>(name: string, schema: Schema<T>): Model<T> {
+export function registered<T>(name: string, schema: Schema<T>): Model<T> {
   return (
     (mongoose.models[name] as Model<T> | undefined) || model<T>(name, schema)
   );
@@ -107,6 +194,19 @@ export const Project = registered<InferSchemaType<typeof projectSchema>>(
   "BusinessProject",
   projectSchema,
 );
+const scopeArchiveSchema = new Schema({
+  _id: { type: String, required: true },
+  projectId: { type: String, required: true },
+  revision: { type: Number, required: true },
+  actor: String,
+  at: Date,
+  previous: String,
+  current: String,
+});
+scopeArchiveSchema.index({ projectId: 1, revision: -1 });
+export const ScopeArchive = registered<
+  InferSchemaType<typeof scopeArchiveSchema>
+>("BusinessScopeArchive", scopeArchiveSchema);
 export const Deliverable = registered<
   InferSchemaType<typeof deliverableSchema>
 >("BusinessDeliverable", deliverableSchema);

@@ -71,11 +71,16 @@ async function signedPdfBody(req: Request) {
 
 async function proxy(req: Request, { params }: Context) {
   const { path } = await params;
-  const [group, resource, , file] = path.map((part) => part.toLowerCase());
+  const normalizedPath = path.map((part) => part.toLowerCase());
+  const [group, resource, , file] = normalizedPath;
   const offers = group === "team" && resource === "offers";
   const offerDocument = offers && path.length === 4 && (file === "pdf" || file === "signed");
   const signedUpload = offerDocument && file === "signed" && req.method === "PUT";
-  const errorHeaders = offers ? noStore : undefined;
+  const content = group === "content";
+  const contentUpload = content && path.length === 6 && resource === "projects"
+    && normalizedPath[3] === "items" && normalizedPath[5] === "assets" && req.method === "POST";
+  const contentAsset = content && path.length === 5 && resource === "projects" && normalizedPath[3] === "assets";
+  const errorHeaders = offers || content ? noStore : undefined;
   const token = sessionToken(req.headers.get("cookie"));
   if (token && !sameOriginMutation(req))
     return NextResponse.json(
@@ -84,7 +89,7 @@ async function proxy(req: Request, { params }: Context) {
     );
   const headers = new Headers();
   const requestHeaders = ["content-type", "x-forwarded-for", "user-agent"];
-  if (signedUpload) requestHeaders.push("content-encoding");
+  if (signedUpload || contentUpload) requestHeaders.push("content-encoding");
   for (const name of requestHeaders) {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
@@ -95,13 +100,33 @@ async function proxy(req: Request, { params }: Context) {
       const value = req.headers.get(name);
       if (value) headers.set(name, value);
     }
+  let uploadTooLarge = false;
   try {
     const apiBase = `${process.env.GROWTH_API_ORIGIN || "http://127.0.0.1:4006"}/api/v1`;
     if (signedUpload) {
       const denied = await checkSignedUploadAccess(apiBase, headers);
       if (denied) return denied;
     }
-    const body = signedUpload
+    const maxContentBytes = 25 * 1024 * 1024;
+    const uploadLength = req.headers.get("content-length");
+    if (contentUpload && uploadLength !== null && (!/^\d+$/.test(uploadLength) || !Number.isSafeInteger(Number(uploadLength)) || Number(uploadLength) < 1))
+      return NextResponse.json({ error: "Invalid asset length.", code: "BAD_REQUEST" }, { status: 400, headers: noStore });
+    if (contentUpload && Number(uploadLength) > maxContentBytes)
+      return NextResponse.json({ error: "The asset exceeds 25 MiB.", code: "PAYLOAD_TOO_LARGE" }, { status: 413, headers: noStore });
+    if (contentUpload && uploadLength !== null) headers.set("content-length", uploadLength);
+    let streamedBytes = 0;
+    const contentBody = contentUpload ? req.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        streamedBytes += chunk.byteLength;
+        if (streamedBytes > maxContentBytes) {
+          uploadTooLarge = true;
+          controller.error(new Error("Asset exceeds 25 MiB."));
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+    })) : undefined;
+    const body = contentUpload ? contentBody : signedUpload
       ? await signedPdfBody(req)
       : ["GET", "HEAD"].includes(req.method)
         ? undefined
@@ -118,15 +143,17 @@ async function proxy(req: Request, { params }: Context) {
         headers,
         body,
         cache: "no-store",
-        signal: AbortSignal.timeout(30000),
-      },
+        signal: AbortSignal.any([req.signal, AbortSignal.timeout(contentUpload ? 120000 : 30000)]),
+        ...(contentUpload ? { duplex: "half" } : {}),
+        redirect: "error",
+      } as RequestInit,
     );
     const responseHeaders = new Headers({
       "content-type": response.headers.get("content-type") || "application/json",
       ...noStore,
     });
     const forwardedHeaders = ["content-disposition"];
-    if (offerDocument) {
+    if (offerDocument || contentAsset) {
       forwardedHeaders.push("x-content-type-options", "content-security-policy");
       if (!response.headers.has("content-encoding")) forwardedHeaders.push("content-length");
     }
@@ -134,11 +161,14 @@ async function proxy(req: Request, { params }: Context) {
       const value = response.headers.get(name);
       if (value) responseHeaders.set(name, value);
     }
+    if (contentAsset) responseHeaders.set("cache-control", "private, no-store");
     return new Response(response.body, {
       status: response.status,
       headers: responseHeaders,
     });
   } catch {
+    if (uploadTooLarge)
+      return NextResponse.json({ error: "The asset exceeds 25 MiB.", code: "PAYLOAD_TOO_LARGE" }, { status: 413, headers: noStore });
     return NextResponse.json(
       { error: "The service is temporarily unavailable." },
       { status: 503, headers: errorHeaders },

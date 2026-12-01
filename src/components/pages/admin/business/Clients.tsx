@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import { onboardingEnabled } from "./api";
 import { useState } from "react";
 import {
   PageHead,
@@ -10,7 +12,7 @@ import {
   Select,
   Modal,
   Badge,
-} from "../cms/ui";
+} from "./WorkspaceForm";
 import { api, Client, labels, message } from "./api";
 import { ErrorBox, Filters, Pager, useList } from "./shared";
 const blank = {
@@ -71,7 +73,7 @@ export default function Clients() {
     }
   }
   return (
-    <>
+    <div className="maple-workspace text-foreground">
       <PageHead
         title="Clients"
         sub="Contacts, billing details and the context behind each relationship."
@@ -99,7 +101,7 @@ export default function Clients() {
         {list.data?.items.map((c) => (
           <Card key={c.id}>
             <div className="flex justify-between gap-3">
-              <h2 className="font-serif-luxury text-xl break-words">
+              <h2 className="font-semibold tracking-tight text-xl break-words">
                 {c.name}
               </h2>
               <Badge>{c.status}</Badge>
@@ -109,7 +111,17 @@ export default function Clients() {
               <br />
               {c.email || "Email not set"}
             </p>
-            <Btn onClick={() => open(c)}>Edit details</Btn>
+            <div className="flex items-center gap-4">
+              <Btn onClick={() => open(c)}>Edit details</Btn>
+              {onboardingEnabled && (
+                <Link
+                  href={"/admin/clients/" + c.id}
+                  className="text-sm underline"
+                >
+                  Open onboarding
+                </Link>
+              )}
+            </div>
           </Card>
         ))}
       </div>
@@ -180,6 +192,6 @@ export default function Clients() {
           </form>
         </Modal>
       )}
-    </>
+    </div>
   );
 }
