@@ -1,3 +1,4 @@
+import { can, assertPermission, requireAnyPermission, scopeFilter } from "../access/policy.js";
 import { Router } from "express";
 import { Schema, Types, type InferSchemaType } from "mongoose";
 import { z } from "zod";
@@ -59,6 +60,8 @@ const workSchema = new Schema(
     status: { type: String, required: true },
     blockedReason: { type: String, default: "" },
     reference: { type: String, default: "" },
+    deleted: { type: Boolean, default: false },
+    archived: { type: Boolean, default: false },
     revision: { type: Number, default: 0 },
     contentItemId: String,
     contentRevision: Number,
@@ -118,15 +121,15 @@ const pageQuery = z.object({
 });
 for (const kind of ["tasks", "milestones"] as const) {
   const path = "/projects/:id/" + kind;
-  workRoutes.get(path, async (req, res) => {
+  workRoutes.get(path, requireAnyPermission(kind,"read"), async (req, res) => {
     requireOnboarding();
     const p = await projectFor(req, String(req.params.id));
     const { page, limit } = pageQuery.parse(req.query);
-    const filter = { projectId: String(p._id), kind };
+    const filter = { deleted:{$ne:true}, projectId: String(p._id), kind, ...await scopeFilter(req,kind,"read",{project:"projectId",owner:"assigneeId"}) };
     const [items, total, done] = await Promise.all([
       Work.find(filter)
         .select(
-          "title status dueDate assigneeId milestoneId priority blockedReason revision kind contentItemId",
+          "title status dueDate assigneeId milestoneId priority blockedReason revision kind contentItemId archived",
         )
         .sort({ _id: 1 })
         .skip((page - 1) * limit)
@@ -149,11 +152,12 @@ for (const kind of ["tasks", "milestones"] as const) {
     requireOnboarding();
     const p = await projectFor(req, String(req.params.id));
     const item = await Work.findOne({
-      _id: id.parse(req.params.workId),
+      _id: id.parse(req.params.workId),deleted:{$ne:true},
       projectId: String(p._id),
       kind,
     }).select("-history");
     if (!item) throw AppError.notFound();
+    await assertPermission(req,kind,"read",{projectId:String(p._id),ownerId:item.assigneeId||undefined});
     const linked =
       kind === "tasks" && item.milestoneId
         ? await Work.findOne({
@@ -162,12 +166,15 @@ for (const kind of ["tasks", "milestones"] as const) {
             kind: "milestones",
           }).select("title")
         : null;
-    res.json({ item: { ...item.toJSON(), milestoneTitle: linked?.title } });
+    res.json({ item: { ...item.toJSON(), milestoneTitle: linked?.title,capabilities:Object.fromEntries(await Promise.all(["update","assign","review","delete","archive","restore"].map(async action=>[action,await can(req,kind,action,{projectId:String(p._id),ownerId:item.assigneeId||undefined})]))) } });
   });
   workRoutes.get(path + "/:workId/history", async (req, res) => {
     requireOnboarding();
     const p = await projectFor(req, String(req.params.id));
     const { page, limit } = pageQuery.parse(req.query);
+    const accessible=await Work.findOne({_id:id.parse(req.params.workId),projectId:String(p._id),kind});
+    if(!accessible)throw AppError.notFound();
+    await assertPermission(req,kind,"read",{projectId:String(p._id),ownerId:accessible.assigneeId||undefined});
     const [slice] = await Work.aggregate([
       {
         $match: {
@@ -199,7 +206,8 @@ for (const kind of ["tasks", "milestones"] as const) {
   workRoutes.post(path, async (req, res) => {
     requireOnboarding();
     const p = await projectFor(req, String(req.params.id));
-    if (!projectCapabilities(req, p).managePlan) throw AppError.forbidden();
+    await assertPermission(req,kind,"create",{projectId:String(p._id)});
+    if(req.body.assigneeId)await assertPermission(req,kind,"assign",{projectId:String(p._id)});
     if (["archived", "completed"].includes(p.status))
       throw AppError.conflict("Reopen the project before adding work.");
     const input =
@@ -228,20 +236,18 @@ for (const kind of ["tasks", "milestones"] as const) {
   workRoutes.patch(path + "/:workId", async (req, res) => {
     requireOnboarding();
     const p = await projectFor(req, String(req.params.id));
-    const capabilities = projectCapabilities(req, p);
+    const capabilities = await projectCapabilities(req, p);
     const row = await Work.findOne({
-      _id: id.parse(req.params.workId),
+      _id: id.parse(req.params.workId),deleted:{$ne:true},
       projectId: String(p._id),
       kind,
     });
     if (!row) throw AppError.notFound();
-    if (
-      !capabilities.managePlan &&
-      (kind !== "tasks" ||
-        !capabilities.contribute ||
-        row.assigneeId !== req.admin!.id)
-    )
-      throw AppError.forbidden();
+    if(row.archived)throw AppError.conflict("Restore this work before editing it.");
+    const context={projectId:String(p._id),ownerId:row.assigneeId||undefined};
+    await assertPermission(req,kind,"update",context);
+    if("assigneeId" in req.body)await assertPermission(req,kind,"assign",context);
+    capabilities.managePlan=await can(req,kind,kind==="tasks"?"review":"update",context);
     if (["archived", "completed"].includes(p.status))
       throw AppError.conflict("Reopen the project before changing work.");
     const schema =
@@ -249,9 +255,7 @@ for (const kind of ["tasks", "milestones"] as const) {
         ? milestoneDraft
             .partial()
             .extend({ revision, comment: text(2000).min(1).optional() })
-        : capabilities.managePlan
-          ? taskDraft.partial().merge(execution).extend({ revision })
-          : execution.extend({ revision });
+        : taskDraft.partial().merge(execution).extend({ revision });
     const {
       revision: rev,
       comment,
@@ -307,6 +311,8 @@ for (const kind of ["tasks", "milestones"] as const) {
     }
     if (row.history.length >= 1000)
       throw AppError.conflict("This work item has reached its history limit.");
+    await assertPermission(req,kind,"update",context);
+    if("assigneeId" in req.body)await assertPermission(req,kind,"assign",context);
     const item = await Work.findOneAndUpdate(
       { _id: row._id, revision: rev },
       {

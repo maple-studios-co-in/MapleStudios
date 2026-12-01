@@ -1,3 +1,4 @@
+import { migrateAccess } from "../modules/access/migrate.js";
 import request from "supertest";
 import { beforeEach, expect, it } from "vitest";
 import { createApp } from "../app.js";
@@ -23,6 +24,7 @@ beforeEach(async () => {
     else if (role === "admin") admin = token;
     else member = token;
   }
+  await migrateAccess({apply:true});
 });
 const call = (method: "get" | "post" | "patch", path: string, token: string) =>
   request(app)[method](`/api/v1/team${path}`).auth(token, { type: "bearer" });

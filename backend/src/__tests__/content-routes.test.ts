@@ -1,3 +1,4 @@
+import { migrateAccess } from "../modules/access/migrate.js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import request from "supertest";
 import mongoose from "mongoose";
@@ -65,6 +66,7 @@ beforeEach(async () => {
     status: "draft",
     memberships: [{ userId: foreign, role: "lead" }],
   });
+  await migrateAccess({apply:true});
   base = root + project.id;
   other = root + otherProject.id;
   const created = await request(app)
@@ -167,6 +169,9 @@ describe("project-scoped content", () => {
       { _id: base.split("/").at(-1) },
       { $set: { "memberships.0.role": "viewer" } },
     );
+    // Replace the explicit role assignment as well as the descriptive membership role.
+    await AdminUser.updateOne({_id:member},{$set:{accessVersion:0}});
+    await migrateAccess({apply:true});
     expect(
       (
         await request(app)
@@ -181,7 +186,7 @@ describe("project-scoped content", () => {
     );
     expect(
       (await request(app).get(item).set("Authorization", token(member))).status,
-    ).toBe(404);
+    ).toBe(403);
     await AdminUser.updateOne({ _id: owner }, { active: false });
     expect(
       (await request(app).get(item).set("Authorization", token(owner))).status,
@@ -362,7 +367,7 @@ describe('editorial selection',()=>{
   for(const c of [settings(),ideas(),jobs()])await c.deleteMany({});
   await Project.create({_id:marketingProject,title:'Maple Studios Marketing',kind:'internal',status:'planned',memberships:[{userId:member,role:'contributor'}]});
   const url=root+marketingProject;
-  await settings().insertOne({_id:marketingProject,enabled:false,provider:'anthropic',time:'09:00',count:10,monthlyUsd:10,managerId:owner,brief:'Calm explainers about AI and technology',revision:0});
+  await settings().insertOne({_id:marketingProject,enabled:true,authorizedBy:owner,provider:'anthropic',time:'09:00',count:10,monthlyUsd:10,managerId:owner,brief:'Calm explainers about AI and technology',revision:0});
   await ideas().insertOne({_id:'topic-1',projectId:marketingProject,title:'Evidence-led idea',angle:'Useful context',sources:[],createdAt:new Date().toISOString(),managerId:owner,state:'new',provenance:{provider:'test',model:'test',runId:'test'}});
   expect((await request(app).post(url+'/ideas/topic-1/select').set('Authorization',token(member)).send({channel:'instagram',format:'reel',assigneeId:member})).status).toBe(403);
   expect((await request(app).post(url+'/ideas/topic-1/select').set('Authorization',token(owner)).send({channel:'instagram',format:'reel',assigneeId:foreign})).status).toBe(400);

@@ -1,0 +1,2346 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/idea-library",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "ideas.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/ideas",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "ideas.create"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/content/projects/:projectId/ideas/:ideaId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "ideas.update"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/content/projects/:projectId/ideas/:ideaId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "ideas.delete"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/ideas/:ideaId/archive",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "ideas.archive"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/ideas/:ideaId/restore",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "ideas.restore"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/ideas/:ideaId/history",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "ideas.read"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/editorial/examples",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "learning.read"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/content/projects/:projectId/editorial/rules/:ruleId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "learning.propose"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/automation/preview",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "generation.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/automation/preview",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "generation.read",
+      "generation.run"
+    ],
+    "note": "Handler requires both read and run at the saved project/revision"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/access/audit/export",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "audit.read",
+      "audit.export"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/access/integrations",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "integrations.read"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/employee-invitations",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/employee-setup",
+    "public": true,
+    "authority": "public",
+    "permissions": [],
+    "note": "Explicit public boundary."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/login",
+    "public": true,
+    "authority": "public",
+    "permissions": [],
+    "note": "Explicit public boundary."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/refresh",
+    "public": true,
+    "authority": "public",
+    "permissions": [],
+    "note": "Explicit public boundary."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/auth/me",
+    "public": false,
+    "authority": "session",
+    "permissions": [],
+    "note": "Explicit session boundary."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/admins",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/auth/admins",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/auth/admins/:id",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/logout",
+    "public": false,
+    "authority": "session",
+    "permissions": [],
+    "note": "Explicit session boundary."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/password",
+    "public": false,
+    "authority": "session",
+    "permissions": [],
+    "note": "Explicit session boundary."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/access/authorize",
+    "public": false,
+    "authority": "session",
+    "permissions": [],
+    "note": "Explicit session boundary."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/access/catalog",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/access/roles",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/access/roles",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/access/roles/:id",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/access/roles/:id/duplicate",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/access/roles/:id",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/access/accounts/:id/roles",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/access/accounts/:id/effective",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/access/audit",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "audit.read"
+    ],
+    "note": "Explicit owner boundary."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/business/clients/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "clients.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/clients/:id/archive",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "clients.archive"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/clients/:id/restore",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "clients.restore"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/business/projects/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "projects.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/projects/:id/archive",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "projects.archive"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/projects/:id/restore",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "projects.restore"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/business/deliverables/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "deliverables.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/deliverables/:id/archive",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "deliverables.archive"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/deliverables/:id/restore",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "deliverables.restore"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/business/projects/:projectId/tasks/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "tasks.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/projects/:projectId/tasks/:id/archive",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "tasks.archive"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/projects/:projectId/tasks/:id/restore",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "tasks.restore"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/business/projects/:projectId/milestones/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "milestones.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/projects/:projectId/milestones/:id/archive",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "milestones.archive"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/projects/:projectId/milestones/:id/restore",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "milestones.restore"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/business/drafts/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documents.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/drafts/:id/archive",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documents.archive"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/drafts/:id/restore",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documents.restore"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/business/templates/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documentTemplates.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/templates/:id/archive",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documentTemplates.archive"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/templates/:id/restore",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documentTemplates.restore"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/people",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "directory.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/clients",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "clients.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/clients",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "clients.create"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/clients/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "clients.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/business/clients/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "clients.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/projects",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "projects.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/projects",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "projects.create"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/projects/:id/people",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "projects.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/projects/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "projects.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/projects/:id/scope-history",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "projects.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/business/projects/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "projects.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/projects/:id/deliverables",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "deliverables.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/projects/:id/deliverables",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "deliverables.create"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/business/deliverables/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "deliverables.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/deliverables/:id/decision",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "deliverables.review"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/projects/:id/tasks",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "tasks.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/projects/:id/tasks/:workId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "tasks.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/projects/:id/tasks/:workId/history",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "tasks.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/projects/:id/tasks",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "tasks.create"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/business/projects/:id/tasks/:workId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "tasks.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/projects/:id/milestones",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "milestones.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/projects/:id/milestones/:workId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "milestones.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/projects/:id/milestones/:workId/history",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "milestones.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/projects/:id/milestones",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "milestones.create"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/business/projects/:id/milestones/:workId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "milestones.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/company",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "company.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/business/company",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "company.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/templates",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documentTemplates.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/business/templates",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documentTemplates.create",
+      "documentTemplates.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/drafts",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documents.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/drafts",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documents.create"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/drafts/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documents.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/business/drafts/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documents.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/business/drafts/:id/regenerate",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documents.generate"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/drafts/:id/versions",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documents.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/business/drafts/:id/export",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "documents.export"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/editorial/references",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "references.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/editorial/references",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "references.create"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/content/projects/:projectId/editorial/references/:referenceId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "references.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/editorial/references/:referenceId/refresh",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "references.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/editorial/references/:referenceId/archive",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "references.archive"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/editorial/references/:referenceId/restore",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "references.restore"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/content/projects/:projectId/editorial/references/:referenceId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "references.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/editorial/references/:referenceId/revisions",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "references.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/editorial/context",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "references.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/editorial/feedback",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.review"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/editorial/feedback",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "learning.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/editorial/rules",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "learning.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/editorial/rules",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "learning.propose"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/editorial/propose",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "learning.propose"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/editorial/rules/:ruleId/activate",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "learning.activate"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/editorial/rules/:ruleId/suspend",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "learning.activate"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/editorial/profile",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "learning.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/editorial/rollback",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "learning.rollback"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/editorial/examples/:itemId/:channel/:version",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "learning.activate"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/editorial/metrics",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "learning.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/ideas",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "ideas.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/automation",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "generation.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/content/projects/:projectId/automation",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "generation.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/automation/run",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "generation.run"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/ideas/:ideaId/select",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "ideas.select"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/ideas/:ideaId/dismiss",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "ideas.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/automation/jobs/:jobId/retry",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "generation.run"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/config",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/items",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/items",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.create"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/items/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/content/projects/:projectId/items/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/content/projects/:projectId/items/:id/variants/:channel",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/items/:id/variants/:channel/:action",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.submit",
+      "content.review",
+      "content.publish"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/items/:id/comments",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/items/:id/archive",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.archive"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/items/:id/assets",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.upload"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/assets/:assetId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.download"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/items/:id/restore",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.restore"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/content/projects/:projectId/items/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/team/employees/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "employees.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/team/employees/:id/archive",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "employees.archive"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/team/employees/:id/restore",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "employees.restore"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/team/attendance/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "attendance.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/team/leave/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "leave.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/team/payroll/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "payroll.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/team/payroll/:id/void",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "payroll.void"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/team/leave/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "leave.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/team/employees",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "employees.read",
+      "directory.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/team/employees",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "employees.create"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/team/employees/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "employees.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/team/attendance",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "attendance.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/team/attendance",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "attendance.create",
+      "attendance.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/team/leave",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "leave.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/team/leave",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "leave.create"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/team/leave/:id/review",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "leave.approve"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/team/payroll",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "payroll.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/team/payroll",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "payroll.create"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/team/payroll/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "payroll.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/team/payroll/:id/:action",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "payroll.approve",
+      "payroll.finalize"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/team/offers",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/team/offers/search",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/team/offers",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.create"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/team/offers/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.read"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/team/offers/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/team/offers/:id/actions",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.update",
+      "offers.approve",
+      "offers.issue",
+      "offers.revoke"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/team/offers/:id/checklist",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.update"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/team/offers/:id/pdf",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.download"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/team/offers/:id/signed",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.download"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/team/offers/:id/signed",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.upload"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/team/offers/:id",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.delete"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/team/self",
+    "public": false,
+    "authority": "session",
+    "permissions": [],
+    "note": "Explicit session boundary."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/team/self/offers/:id/:file",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.download"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/team/self/offers/:id/signed",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "offers.upload"
+    ],
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/unsubscribe/:token",
+    "public": true,
+    "permissions": [],
+    "authority": "public",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/unsubscribe/:token",
+    "public": true,
+    "permissions": [],
+    "authority": "public",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/webhooks/resend",
+    "public": true,
+    "permissions": [],
+    "authority": "public",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/campaigns",
+    "public": false,
+    "permissions": [
+      "campaigns.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/campaigns",
+    "public": false,
+    "permissions": [
+      "campaigns.create"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/campaigns/audience/count",
+    "public": false,
+    "permissions": [
+      "campaigns.read",
+      "leads.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/campaigns/:id",
+    "public": false,
+    "permissions": [
+      "campaigns.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/campaigns/:id",
+    "public": false,
+    "permissions": [
+      "campaigns.update"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/campaigns/:id",
+    "public": false,
+    "permissions": [
+      "campaigns.delete"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/campaigns/:id/preview",
+    "public": false,
+    "permissions": [
+      "campaigns.read",
+      "leads.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/campaigns/:id/messages",
+    "public": false,
+    "permissions": [
+      "campaigns.read",
+      "leads.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/suppressions",
+    "public": false,
+    "permissions": [
+      "suppressions.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/suppressions",
+    "public": false,
+    "permissions": [
+      "suppressions.create",
+      "leads.consent"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/suppressions/:id",
+    "public": false,
+    "permissions": [
+      "suppressions.delete",
+      "leads.consent"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/suppressions/:id",
+    "public": false,
+    "permissions": [
+      "suppressions.update"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/leads",
+    "public": false,
+    "permissions": [
+      "leads.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/leads.csv",
+    "public": false,
+    "permissions": [
+      "leads.export",
+      "leads.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/leads",
+    "public": false,
+    "permissions": [
+      "leads.create"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/leads/bulk",
+    "public": false,
+    "permissions": [
+      "leads.update"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/leads/import/preview",
+    "public": false,
+    "permissions": [
+      "leads.read",
+      "leads.import"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/leads/import",
+    "public": false,
+    "permissions": [
+      "leads.import"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/leads/:id",
+    "public": false,
+    "permissions": [
+      "leads.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/leads/:id",
+    "public": false,
+    "permissions": [
+      "leads.update"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/leads/:id",
+    "public": false,
+    "permissions": [
+      "leads.delete"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/leads/:id/notes",
+    "public": false,
+    "permissions": [
+      "leads.update"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/segments",
+    "public": false,
+    "permissions": [
+      "segments.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/segments",
+    "public": false,
+    "permissions": [
+      "segments.create"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/segments/:id",
+    "public": false,
+    "permissions": [
+      "segments.update"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/segments/:id",
+    "public": false,
+    "permissions": [
+      "segments.delete"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/segments/:id/count",
+    "public": false,
+    "permissions": [
+      "segments.read",
+      "leads.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/templates",
+    "public": false,
+    "permissions": [
+      "templates.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/templates",
+    "public": false,
+    "permissions": [
+      "templates.create"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/templates/:id",
+    "public": false,
+    "permissions": [
+      "templates.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/templates/:id",
+    "public": false,
+    "permissions": [
+      "templates.update"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/templates/:id",
+    "public": false,
+    "permissions": [
+      "templates.delete"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/templates/:id/render",
+    "public": false,
+    "permissions": [
+      "templates.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/templates/:id/test-send",
+    "public": false,
+    "permissions": [
+      "templates.test"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/outreach",
+    "public": false,
+    "permissions": [
+      "outreach.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/outreach/due",
+    "public": false,
+    "permissions": [
+      "outreach.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/outreach",
+    "public": false,
+    "permissions": [
+      "outreach.create"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/outreach/:id",
+    "public": false,
+    "permissions": [
+      "outreach.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/outreach/:id",
+    "public": false,
+    "permissions": [
+      "outreach.update"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/outreach/:id",
+    "public": false,
+    "permissions": [
+      "outreach.delete"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/outreach/:id/advance",
+    "public": false,
+    "permissions": [
+      "outreach.advance"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/outreach/:id/render",
+    "public": false,
+    "permissions": [
+      "outreach.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/outreach/:id/notes",
+    "public": false,
+    "permissions": [
+      "outreach.update"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inquiries",
+    "public": true,
+    "permissions": [],
+    "authority": "public",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/inquiries",
+    "public": false,
+    "permissions": [
+      "inquiries.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/inquiries.csv",
+    "public": false,
+    "permissions": [
+      "inquiries.export",
+      "inquiries.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/inquiries/:id",
+    "public": false,
+    "permissions": [
+      "inquiries.update"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/inquiries/:id",
+    "public": false,
+    "permissions": [
+      "inquiries.delete"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/slots",
+    "public": true,
+    "permissions": [],
+    "authority": "public",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/bookings",
+    "public": true,
+    "permissions": [],
+    "authority": "public",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/slots",
+    "public": false,
+    "permissions": [
+      "availability.read",
+      "bookings.read"
+    ],
+    "conditional": "availability.read OR bookings.read, with field/record redaction",
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/slots",
+    "public": false,
+    "permissions": [
+      "availability.create"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/slots/:id",
+    "public": false,
+    "permissions": [
+      "availability.delete",
+      "bookings.cancel"
+    ],
+    "conditional": "free=true: bookings.cancel; otherwise availability.delete, plus bookings.cancel when force=true",
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/slots/:id",
+    "public": false,
+    "permissions": [
+      "availability.update"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/summary",
+    "public": false,
+    "permissions": [
+      "overview.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/connect/:platform/callback",
+    "public": true,
+    "permissions": [],
+    "authority": "public",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/social/accounts",
+    "public": false,
+    "permissions": [
+      "socialAccounts.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/social/accounts/:id",
+    "public": false,
+    "permissions": [
+      "socialAccounts.disconnect"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/social/connect/:platform",
+    "public": false,
+    "permissions": [
+      "socialAccounts.connect"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/social/posts",
+    "public": false,
+    "permissions": [
+      "socialPosts.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/social/posts",
+    "public": false,
+    "permissions": [
+      "socialPosts.create"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/social/posts/:id",
+    "public": false,
+    "permissions": [
+      "socialPosts.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/admin/social/posts/:id",
+    "public": false,
+    "permissions": [
+      "socialPosts.update"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/admin/social/posts/:id",
+    "public": false,
+    "permissions": [
+      "socialPosts.delete"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/social/posts/:id/schedule",
+    "public": false,
+    "permissions": [
+      "socialPosts.schedule"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/social/posts/:id/publish-now",
+    "public": false,
+    "permissions": [
+      "socialPosts.publish"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/social/posts/:id/cancel",
+    "public": false,
+    "permissions": [
+      "socialPosts.cancel"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/campaigns/:id/start",
+    "public": false,
+    "permissions": [
+      "campaigns.send",
+      "campaigns.schedule",
+      "leads.read",
+      "templates.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/campaigns/:id/resume",
+    "public": false,
+    "permissions": [
+      "campaigns.send",
+      "campaigns.schedule",
+      "leads.read",
+      "templates.read"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/campaigns/:id/pause",
+    "public": false,
+    "permissions": [
+      "campaigns.pause"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/campaigns/:id/cancel",
+    "public": false,
+    "permissions": [
+      "campaigns.cancel"
+    ],
+    "authority": "permission",
+    "note": "Coarse admission; exact and conditional grants checked in handler/worker."
+  }
+]

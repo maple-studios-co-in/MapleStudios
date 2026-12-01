@@ -1,3 +1,4 @@
+import { can } from "../access/policy.js";
 import type { Request, RequestHandler } from "express";
 import { AppError } from "../../lib/AppError.js";
 import { AdminUser } from "../auth/admin.model.js";
@@ -52,33 +53,40 @@ export function projectMembershipFilter(userId: string) {
     ],
   };
 }
-export function projectRole(req: Request, project: ProjectRecord): ProjectRole {
-  if (isManager(req)) return "lead";
-  const role = projectMemberships(project).find(
-    (m) => m.userId === req.admin?.id,
-  )?.role;
-  if (role === "lead" || role === "contributor" || role === "viewer")
-    return role;
-  throw AppError.notFound("Project not found.");
+export async function projectRole(req: Request, project: ProjectRecord & {_id?:unknown}): Promise<ProjectRole> {
+  const projectId=String(project._id);
+  if(await can(req,"content","review",{projectId}) || await can(req,"projects","update",{projectId})) return "lead";
+  if(await can(req,"content","update",{projectId,ownerId:req.admin?.id}))return "contributor";
+  if(await can(req,"projects","read",{projectId}) || await can(req,"content","read",{projectId}))return "viewer";
+  throw AppError.forbidden("Missing permission for this project.");
 }
-export function projectCapabilities(req: Request, project: ProjectRecord) {
-  const role = projectRole(req, project);
+export async function projectCapabilities(req: Request, project: ProjectRecord & {_id?:unknown}) {
+  const ctx={projectId:String(project._id)};
   return {
-    managePlan: role === "lead",
-    contribute: role !== "viewer",
-    reviewContent: role === "lead",
-    manageMembers: isManager(req),
-    viewInfrastructure: isManager(req),
+    archive:await can(req,"projects","archive",ctx),restore:await can(req,"projects","restore",ctx),delete:await can(req,"projects","delete",ctx),
+    updateProject: await can(req,"projects","update",ctx),
+    scope: await can(req,"projects","scope",ctx),
+    assignContent: await can(req,"content","assign",ctx),
+    tasksRead: await can(req,"tasks","read",{...ctx,ownerId:req.admin?.id}),
+    tasksCreate: await can(req,"tasks","create",ctx),
+    milestonesRead: await can(req,"milestones","read",ctx),
+    milestonesCreate: await can(req,"milestones","create",ctx),
+    deliverablesRead: await can(req,"deliverables","read",{...ctx,ownerId:req.admin?.id}),
+    deliverablesCreate: await can(req,"deliverables","create",ctx),
+    deliverablesAssign: await can(req,"deliverables","assign",ctx),
+    documentsRead: await can(req,"documents","read",ctx),
+    updateInfrastructure: await can(req,"infrastructure","update",ctx),
+    managePlan: await can(req,"tasks","create",ctx),
+    createContent: await can(req,"content","create",ctx),
+    contribute: await can(req,"content","update",{...ctx,ownerId:req.admin?.id}),
+    reviewContent: await can(req,"content","review",ctx),
+    manageMembers: await can(req,"projects","members",ctx),
+    viewInfrastructure: await can(req,"infrastructure","read",ctx),
   };
 }
-export async function projectFor(req: Request, projectId: string) {
-  const project = await Project.findById(id.parse(projectId));
-  if (
-    !project ||
-    req.admin?.legacy ||
-    (!isManager(req) && !(await memberActive(req)))
-  )
-    throw AppError.notFound("Project not found.");
-  projectRole(req, project);
+export async function projectFor(req: Request, projectId: string, resource="projects", action="read") {
+  const project = await Project.findOne({_id:id.parse(projectId),deleted:{$ne:true}});
+  if (!project || req.admin?.legacy) throw AppError.notFound("Project not found.");
+  if(!await can(req,resource,action,{projectId:String(project._id)}))throw AppError.notFound("Project not found.");
   return project;
 }

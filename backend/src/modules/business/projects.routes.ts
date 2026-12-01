@@ -1,3 +1,5 @@
+import { lifecycleRoutes } from "./lifecycle.routes.js";
+import { can, assertPermission, requirePermission, requireAnyPermission, scopeFilter } from "../access/policy.js";
 import { Router } from "express";
 import { z } from "zod";
 import type { Request } from "express";
@@ -14,7 +16,6 @@ import {
   projectInput,
   deliverableInput,
   managerDeliverablePatch,
-  memberDeliverablePatch,
   decisionInput,
   id,
   revision,
@@ -23,14 +24,10 @@ import {
 } from "./business.schema.js";
 import {
   eligiblePeople,
-  isManager,
-  memberActive,
   noLegacy,
   projectFor,
   projectCapabilities,
-  projectMembershipFilter,
   projectMemberships,
-  requireBusinessManager,
   validateAssignments,
 } from "./business.access.js";
 
@@ -38,6 +35,7 @@ import { Work, workRoutes } from "./work.routes.js";
 import { onboardingEnabled, requireOnboarding } from "./onboarding.js";
 export const projectRoutes = Router();
 projectRoutes.use(authenticate, noLegacy);
+projectRoutes.use(lifecycleRoutes);
 const scopePageSize = 10;
 function guardOnboardingFields(req: Request, creatingProject = false) {
   const body = req.body;
@@ -58,6 +56,7 @@ function guardOnboardingFields(req: Request, creatingProject = false) {
   )
     requireOnboarding();
 }
+async function clientWire(req:Request,item:InstanceType<typeof Client>){const value=item.toJSON();if(!await can(req,"clients","read"))return {id:String(item._id),revision:item.revision};if(await can(req,"commercial","read"))return value;const {billingAddress:_billing,gstin:_gst,notes:_notes,...rest}=value;return rest;}
 const actor = (req: Request) => req.admin!.email;
 async function clientAvailable(clientId: string) {
   if (!(await Client.exists({ _id: clientId, status: "active" })))
@@ -69,7 +68,7 @@ async function wireProject(req: Request, p: ProjectDoc) {
     ? await Client.findById(p.clientId).select("name")
     : null;
   const memberships = projectMemberships(p);
-  const capabilities = projectCapabilities(req, p);
+  const capabilities = await projectCapabilities(req, p);
   return {
     ...p.toJSON(),
     scopeHistory: p.scopeHistory?.slice(-scopePageSize),
@@ -83,12 +82,7 @@ async function wireProject(req: Request, p: ProjectDoc) {
     ...(!capabilities.viewInfrastructure
       ? {
           repositories: [],
-          environments: p.environments.map(({ id, name, type, url }) => ({
-            id,
-            name,
-            type,
-            url,
-          })),
+          environments: [], contacts: [],
         }
       : {}),
   };
@@ -136,7 +130,7 @@ function validatePlan(
   )
     throw AppError.badRequest("Choose a project teammate for the environment.");
 }
-projectRoutes.get("/people", requireBusinessManager, async (_req, res) =>
+projectRoutes.get("/people", requirePermission("directory","read"), async (_req, res) =>
   res.json({
     items: (await eligiblePeople()).map((p) => ({
       id: String(p._id),
@@ -146,9 +140,10 @@ projectRoutes.get("/people", requireBusinessManager, async (_req, res) =>
     })),
   }),
 );
-projectRoutes.get("/clients", requireBusinessManager, async (req, res) => {
+projectRoutes.get("/clients", requirePermission("clients","read"), async (req, res) => {
   const { q, page, limit, status } = listQuery.parse(req.query);
   const filter = {
+    deleted:{$ne:true},
     ...(q ? { name: literalSearch(q) } : {}),
     ...(status ? { status } : {}),
   };
@@ -160,34 +155,41 @@ projectRoutes.get("/clients", requireBusinessManager, async (req, res) => {
     Client.countDocuments(filter),
   ]);
   res.json({
-    items,
+    items: await Promise.all(items.map(async item=>await clientWire(req,item))),
     meta: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
   });
 });
-projectRoutes.post("/clients", requireBusinessManager, async (req, res) => {
+projectRoutes.post("/clients", requirePermission("clients","create"), async (req, res) => {
   guardOnboardingFields(req);
+  if(["billingAddress","gstin","notes"].some(k=>req.body[k]))await assertPermission(req,"commercial","update");
   res.status(201).json({
-    item: await Client.create({
+    item: await clientWire(req,await Client.create({
       ...clientInput.parse(req.body),
       updatedBy: actor(req),
-    }),
+    })),
   });
 });
-projectRoutes.get("/clients/:id", requireBusinessManager, async (req, res) => {
-  const item = await Client.findById(id.parse(req.params.id));
+projectRoutes.get("/clients/:id", requirePermission("clients","read"), async (req, res) => {
+  const item = await Client.findOne({_id:id.parse(req.params.id),deleted:{$ne:true}});
   if (!item) throw AppError.notFound();
-  res.json({ item });
+  res.json({ item:await clientWire(req,item) });
 });
 projectRoutes.patch(
-  "/clients/:id",
-  requireBusinessManager,
+  "/clients/:id", requirePermission("clients","update"),
   async (req, res) => {
     guardOnboardingFields(req);
+    const previous=await Client.findOne({_id:id.parse(req.params.id),deleted:{$ne:true}});
+    if(!previous)throw AppError.notFound();
+    if(previous.status==="archived"&&req.body.status&&req.body.status!=="archived")await assertPermission(req,"clients","restore");
+    if(["billingAddress","gstin","notes"].some(k=>k in req.body))await assertPermission(req,"commercial","update");
+    if(req.body.status==="archived")await assertPermission(req,"clients","archive");
     const { revision: rev, ...input } = clientInput
       .partial()
       .extend({ revision })
       .strict()
       .parse(req.body);
+    await assertPermission(req,"clients","update");
+    if(["billingAddress","gstin","notes"].some(k=>k in req.body))await assertPermission(req,"commercial","update");
     const item = await Client.findOneAndUpdate(
       { _id: id.parse(req.params.id), revision: rev },
       { $set: { ...input, updatedBy: actor(req) }, $inc: { revision: 1 } },
@@ -195,15 +197,14 @@ projectRoutes.patch(
     );
     if (!item)
       throw AppError.conflict("Client changed. Refresh before saving.");
-    res.json({ item });
+    res.json({ item:await clientWire(req,item) });
   },
 );
-projectRoutes.get("/projects", async (req, res) => {
+projectRoutes.get("/projects", requireAnyPermission("projects","read"), async (req, res) => {
   const { q, page, limit, status } = listQuery.parse(req.query);
-  if (!isManager(req) && !(await memberActive(req)))
-    return res.json({ items: [], meta: { page, limit, total: 0, pages: 1 } });
   const filter = {
-    ...(!isManager(req) ? projectMembershipFilter(req.admin!.id) : {}),
+    deleted:{$ne:true},
+    ...await scopeFilter(req,"projects","read",{project:"_id"}),
     ...(req.query.clientId ? { clientId: id.parse(req.query.clientId) } : {}),
     ...(q ? { title: literalSearch(q) } : {}),
     ...(status ? { status } : {}),
@@ -223,7 +224,7 @@ projectRoutes.get("/projects", async (req, res) => {
         accepted: number;
         milestones: number;
       }>([
-        { $match: { projectId: { $in: rows.map((p) => String(p._id)) } } },
+        { $match: { deleted:{$ne:true}, $and:[{ projectId: { $in: rows.map((p) => String(p._id)) } },{$or:[{kind:"tasks",...await scopeFilter(req,"tasks","read",{project:"projectId",owner:"assigneeId"})},{kind:"milestones",...await scopeFilter(req,"milestones","read",{project:"projectId"})}]}] } },
         {
           $group: {
             _id: "$projectId",
@@ -264,9 +265,12 @@ projectRoutes.get("/projects", async (req, res) => {
     meta: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
   });
 });
-projectRoutes.post("/projects", requireBusinessManager, async (req, res) => {
+projectRoutes.post("/projects", requirePermission("projects","create"), async (req, res) => {
   guardOnboardingFields(req, true);
   const input = projectInput.parse(req.body);
+  if(input.memberships?.length || input.assigneeIds.length)await assertPermission(req,"projects","members");
+  if(input.scope)await assertPermission(req,"projects","scope");
+  if(input.repositories.length||input.environments.length)await assertPermission(req,"infrastructure","update");
   if (input.kind === "client") {
     if (!input.clientId) throw AppError.badRequest("Choose a client.");
     await clientAvailable(input.clientId);
@@ -278,6 +282,8 @@ projectRoutes.post("/projects", requireBusinessManager, async (req, res) => {
   const assigneeIds = memberships.map((m) => m.userId);
   validatePlan({ ...input, memberships }, onboardingEnabled());
   await validateAssignments(assigneeIds);
+  await assertPermission(req,"projects","create");
+  if(assigneeIds.length)await assertPermission(req,"projects","members");
   const p = await Project.create({
     ...input,
     clientId: input.clientId || undefined,
@@ -322,9 +328,14 @@ projectRoutes.get("/projects/:id/scope-history", async (req, res) => {
 });
 projectRoutes.patch(
   "/projects/:id",
-  requireBusinessManager,
   async (req, res) => {
     const p = await projectFor(req, String(req.params.id));
+    await assertPermission(req,"projects","update",{projectId:String(p._id)});
+    if(req.body.status==="archived")await assertPermission(req,"projects","archive",{projectId:String(p._id)});
+    if(p.status==="archived"&&req.body.status&&req.body.status!=="archived")await assertPermission(req,"projects","restore",{projectId:String(p._id)});
+    if("memberships" in req.body || "assigneeIds" in req.body)await assertPermission(req,"projects","members",{projectId:String(p._id)});
+    if("scope" in req.body)await assertPermission(req,"projects","scope",{projectId:String(p._id)});
+    if(["repositories","environments","contacts"].some(k=>k in req.body))await assertPermission(req,"infrastructure","update",{projectId:String(p._id)});
     guardOnboardingFields(req);
     const { revision: rev, ...input } = projectInput
       .omit({ clientId: true, kind: true })
@@ -392,6 +403,10 @@ projectRoutes.patch(
         })),
       );
     }
+    await assertPermission(req,"projects","update",{projectId:String(p._id)});
+    if(input.memberships||input.assigneeIds)await assertPermission(req,"projects","members",{projectId:String(p._id)});
+    if(input.scope!==undefined)await assertPermission(req,"projects","scope",{projectId:String(p._id)});
+    if(input.repositories||input.environments)await assertPermission(req,"infrastructure","update",{projectId:String(p._id)});
     const changed = await Project.findOneAndUpdate(
       { _id: p._id, revision: rev },
       {
@@ -426,20 +441,21 @@ projectRoutes.patch(
 projectRoutes.get("/projects/:id/deliverables", async (req, res) => {
   const p = await projectFor(req, String(req.params.id));
   res.json({
-    items: await Deliverable.find({ projectId: String(p._id) }).sort({
+    items: await Promise.all((await Deliverable.find({ $and:[{ projectId: String(p._id),deleted:{$ne:true} },await scopeFilter(req,"deliverables","read",{project:"projectId",owner:"assigneeId"})] }).sort({
       dueDate: 1,
       _id: 1,
-    }),
+    })).map(async d=>({...d.toJSON(),capabilities:Object.fromEntries(await Promise.all(["update","assign","review","delete","archive","restore"].map(async action=>[action,await can(req,"deliverables",action,{projectId:d.projectId,ownerId:d.assigneeId||undefined})])))}))),
   });
 });
 projectRoutes.post(
   "/projects/:id/deliverables",
-  requireBusinessManager,
   async (req, res) => {
     const p = await projectFor(req, String(req.params.id));
     if (["completed", "archived"].includes(p.status))
       throw AppError.conflict("Reopen the project before adding work.");
+    await assertPermission(req,"deliverables","create",{projectId:String(p._id)});
     const input = deliverableInput.parse(req.body);
+    if(input.assigneeId)await assertPermission(req,"deliverables","assign",{projectId:String(p._id)});
     if (
       input.assigneeId &&
       !projectMemberships(p).some(
@@ -461,17 +477,14 @@ projectRoutes.post(
   },
 );
 projectRoutes.patch("/deliverables/:id", async (req, res) => {
-  const d = await Deliverable.findById(id.parse(req.params.id));
+  const d = await Deliverable.findOne({_id:id.parse(req.params.id),deleted:{$ne:true}});
   if (!d) throw AppError.notFound();
+  if(d.archived)throw AppError.conflict("Restore this deliverable before editing.");
   const p = await projectFor(req, d.projectId);
-  if (
-    !projectCapabilities(req, p).contribute ||
-    (!isManager(req) && d.assigneeId !== req.admin!.id)
-  )
-    throw AppError.forbidden();
-  const parsed: z.infer<typeof managerDeliverablePatch> = (
-    isManager(req) ? managerDeliverablePatch : memberDeliverablePatch
-  ).parse(req.body);
+  const context={projectId:d.projectId,ownerId:d.assigneeId||undefined};
+  await assertPermission(req,"deliverables","update",context);
+  if("assigneeId" in req.body)await assertPermission(req,"deliverables","assign",context);
+  const parsed: z.infer<typeof managerDeliverablePatch> = managerDeliverablePatch.parse(req.body);
   const { revision: rev, ...input } = parsed;
   if (Object.keys(input).length === 0)
     throw AppError.badRequest("Nothing to update.");
@@ -499,7 +512,7 @@ projectRoutes.patch("/deliverables/:id", async (req, res) => {
     throw AppError.badRequest(
       "Add the submission link or reference before requesting review.",
     );
-  if (!isManager(req) && ["completed", "archived"].includes(p.status))
+  if (["completed", "archived"].includes(p.status))
     throw AppError.conflict("Ask a manager to reopen this project.");
   if (submitting) status = "in-review";
   const version = d.submissionVersion + (submitting ? 1 : 0);
@@ -521,6 +534,8 @@ projectRoutes.patch("/deliverables/:id", async (req, res) => {
     throw AppError.conflict(
       "This deliverable has reached its history limit. Create a new deliverable for further work.",
     );
+  await assertPermission(req,"deliverables","update",context);
+  if("assigneeId" in req.body)await assertPermission(req,"deliverables","assign",context);
   const item = await Deliverable.findOneAndUpdate(
     { _id: d._id, revision: rev },
     {
@@ -544,12 +559,13 @@ projectRoutes.patch("/deliverables/:id", async (req, res) => {
 });
 projectRoutes.post(
   "/deliverables/:id/decision",
-  requireBusinessManager,
   async (req, res) => {
     const input = decisionInput.parse(req.body);
-    const d = await Deliverable.findById(id.parse(req.params.id));
+    const d = await Deliverable.findOne({_id:id.parse(req.params.id),deleted:{$ne:true}});
     if (!d) throw AppError.notFound();
+  if(d.archived)throw AppError.conflict("Restore this deliverable before editing.");
     await projectFor(req, d.projectId);
+    await assertPermission(req,"deliverables","review",{projectId:d.projectId,ownerId:d.assigneeId||undefined});
     if (
       input.decisionDate >
       new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
@@ -564,6 +580,7 @@ projectRoutes.post(
       decisionDate: input.decisionDate,
       evidenceReference: input.evidenceReference,
     };
+    await assertPermission(req,"deliverables","review",{projectId:d.projectId,ownerId:d.assigneeId||undefined});
     const item = await Deliverable.findOneAndUpdate(
       {
         _id: d._id,

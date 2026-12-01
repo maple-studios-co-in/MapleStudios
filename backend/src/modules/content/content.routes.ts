@@ -1,3 +1,7 @@
+import { invalidateItemExamples } from "./learning.js";
+import { MARKETING_PROJECT_ID, withEditorialMutation } from "./references.js";
+import { can, canAny, assertPermission, scopeFilter } from "../access/policy.js";
+import { Project } from "../business/business.model.js";
 import { Router, type Request } from "express";
 import mongoose from "mongoose";
 import { z } from "zod";
@@ -9,11 +13,7 @@ import {
 import { AppError } from "../../lib/AppError.js";
 import { AdminUser } from "../auth/admin.model.js";
 import {
-  memberActive,
-  isManager,
   noLegacy,
-  projectFor,
-  projectRole,
   projectMemberships,
   validateAssignments,
 } from "../business/business.access.js";
@@ -58,10 +58,18 @@ const wire = ({ _id, ...rest }: RecordItem) => ({
   id: _id.toHexString(),
 });
 const actor = (req: Request) => req.admin!.id;
+async function itemWire(req:Request,item:RecordItem){
+ const ctx={projectId:item.projectId,ownerId:item.contributorIds.includes(actor(req))?actor(req):item.ownerId||undefined};
+ const capabilities=Object.fromEntries(await Promise.all(["update","assign","upload","download","submit","review","publish","archive","restore","delete"].map(async action=>[action,await can(req,"content",action,ctx)])));
+ return {...wire(item),capabilities};
+}
+
 async function context(req: Request) {
   const projectId = id.parse(req.params.projectId);
-  const project = await projectFor(req, projectId);
-  return { projectId, project, role: projectRole(req, project) };
+  if (!await canAny(req,"content","read")) throw AppError.forbidden("Missing permission: content.read.");
+  const project = await Project.findById(projectId);
+  if (!project || !await can(req,"content","read",{projectId,ownerId:actor(req)})) throw AppError.notFound();
+  return { projectId, project };
 }
 async function read(req: Request) {
   const ctx = await context(req);
@@ -69,20 +77,14 @@ async function read(req: Request) {
     _id: oid(req.params.id),
     projectId: ctx.projectId,
   });
-  if (!item) throw AppError.notFound();
+  if (!item || ((item as Item & {deleted?:boolean}).deleted && !req.path.endsWith("/restore"))) throw AppError.notFound();
+  await assertPermission(req,"content","read",{projectId:ctx.projectId,ownerId:item.contributorIds.includes(actor(req))?actor(req):item.ownerId||undefined});
   return { ...ctx, item };
 }
 type Context = Awaited<ReturnType<typeof read>>;
-function writeAccess(ctx: Context, req: Request, leadOnly = false) {
-  if (
-    ctx.role !== "lead" &&
-    (leadOnly ||
-      ctx.role !== "contributor" ||
-      (ctx.item.ownerId !== actor(req) &&
-        !ctx.item.contributorIds.includes(actor(req))))
-  )
-    throw AppError.forbidden();
-  if (ctx.item.archived) throw AppError.conflict("This item is archived.");
+async function writeAccess(ctx: Context, req: Request, action = "update") {
+  await assertPermission(req,"content",action,{projectId:ctx.projectId,ownerId:ctx.item.contributorIds.includes(actor(req))?actor(req):ctx.item.ownerId||undefined});
+  if (ctx.item.archived && !["restore","delete"].includes(action)) throw AppError.conflict("This item is archived.");
 }
 async function assignments(
   project: Context["project"],
@@ -103,16 +105,24 @@ async function assignments(
 async function change(
   req: Request,
   expected: number,
-  leadOnly: boolean,
+  action: string,
   apply: (ctx: Context) => void | Promise<void>,
-) {
-  return withWrite(async () => {
+  editorialLocked = false,
+): Promise<{item: Awaited<ReturnType<typeof itemWire>>}> {
+  let invalidated=false;
+  const result=await withWrite(async () => {
     const ctx = await read(req);
-    writeAccess(ctx, req, leadOnly);
+    await writeAccess(ctx, req, action);
     const item = ctx.item;
     if (item.revision !== expected)
       throw AppError.conflict("Reload the latest item.");
+    const examples=item.variants.filter(v=>["approved","published"].includes(v.status)&&v.snapshot).map(v=>({channel:v.channel,version:v.snapshot!.version}));
+    // An apply lease must finish before its source example can be changed. Re-read
+    // and re-authorize under the same cross-process lock before committing.
+    if(!editorialLocked && ctx.projectId===MARKETING_PROJECT_ID && (examples.length || ["archive","restore","delete"].includes(action)))
+      return withEditorialMutation(ctx.projectId,()=>change(req,expected,action,apply,true));
     await apply(ctx);
+    invalidated=item.archived||examples.some(example=>{const current=item.variants.find(v=>v.channel===example.channel);return !current||!["approved","published"].includes(current.status)||current.snapshot?.version!==example.version;});
     item.revision++;
     if (mongoose.mongo.BSON.calculateObjectSize(item) > 15 * 1024 * 1024)
       throw new AppError(
@@ -120,6 +130,7 @@ async function change(
         "ITEM_SIZE",
         "This item has reached its history limit. Start a new item.",
       );
+    await assertPermission(req,"content",action,{projectId:ctx.projectId,ownerId:ctx.item.contributorIds.includes(actor(req))?actor(req):ctx.item.ownerId||undefined});
     const updated = await items().replaceOne(
       { _id: item._id, projectId: item.projectId, revision: expected },
       item,
@@ -127,8 +138,10 @@ async function change(
     if (!updated.modifiedCount)
       throw AppError.conflict("Reload the latest item.");
     await syncProductionTask(item);
-    return { item: wire(item) };
+    return { item: await itemWire(req,item) };
   });
+  if(invalidated)await invalidateItemExamples(result.item.projectId,result.item.id,editorialLocked);
+  return result;
 }
 function event(item: Item, req: Request, action: string, channel?: string) {
   item.history.push({
@@ -139,7 +152,7 @@ function event(item: Item, req: Request, action: string, channel?: string) {
   });
 }
 contentRoutes.get("/config", async (req, res) => {
-  if (!isManager(req) && !(await memberActive(req))) throw AppError.forbidden();
+  if (!await canAny(req,"content","read")) throw AppError.forbidden("Missing permission: content.read.");
   res.json({ uploadsEnabled: uploadsEnabled() });
 });
 contentRoutes.get(base, async (req, res) => {
@@ -150,7 +163,7 @@ contentRoutes.get(base, async (req, res) => {
     .parse(req.query);
   const rows = await items()
     .find(
-      { projectId, ...(cursor ? { _id: { $gt: oid(cursor) } } : {}) },
+      { $and:[await scopeFilter(req,"content","read",{project:"projectId",owner:["ownerId","contributorIds"]}),{ projectId, deleted:{$ne:true}, ...(cursor ? { _id: { $gt: oid(cursor) } } : {}) }] },
       {
         projection: {
           projectId: 1,
@@ -180,18 +193,19 @@ contentRoutes.get(base, async (req, res) => {
 });
 contentRoutes.post(base, async (req, res) => {
   const item = await withWrite(async () => {
-    const { role, projectId, project } = await context(req);
-    if (role !== "lead") throw AppError.forbidden();
+    const { projectId, project } = await context(req);
+    await assertPermission(req,"content","create",{projectId});
     const input = createInput.parse(req.body);
+    if(input.ownerId || input.contributorIds?.length) await assertPermission(req,"content","assign",{projectId});
     await assignments(project, input.ownerId, input.contributorIds);
     const item = createItem(projectId, input, actor(req));
     const { insertedId } = await items().insertOne(item);
-    return wire({ ...item, _id: insertedId });
+    return itemWire(req,{ ...item, _id: insertedId });
   });
   res.status(201).json({ item });
 });
 contentRoutes.get(path, async (req, res) =>
-  res.json({ item: wire((await read(req)).item) }),
+  res.json({ item: await itemWire(req,(await read(req)).item) }),
 );
 contentRoutes.patch(path, async (req, res) => {
   const { revision: expected, ...patch } = shared
@@ -200,9 +214,9 @@ contentRoutes.patch(path, async (req, res) => {
     .strict()
     .parse(req.body);
   res.json(
-    await change(req, expected, false, async (ctx) => {
+    await change(req, expected, "update", async (ctx) => {
       if (patch.ownerId !== undefined || patch.contributorIds !== undefined) {
-        if (ctx.role !== "lead") throw AppError.forbidden();
+        await writeAccess(ctx, req, "assign");
         await assignments(ctx.project, patch.ownerId, patch.contributorIds);
       }
       editShared(ctx.item, patch);
@@ -219,7 +233,7 @@ contentRoutes.put(variant, async (req, res) => {
     ...patch
   } = variantInput.parse(req.body);
   res.json(
-    await change(req, expected, false, async ({ item }) => {
+    await change(req, expected, "update", async ({ item }) => {
       let v = item.variants.find((v) => v.channel === key);
       if (!v) {
         v = newVariant(key);
@@ -252,7 +266,7 @@ contentRoutes.post(variant + "/:action", async (req, res) => {
     action = actions.parse(req.params.action);
   const input = actionInput.parse(req.body);
   res.json(
-    await change(req, input.revision, action !== "submit", ({ item }) => {
+    await change(req, input.revision, action === "submit" ? "submit" : action==="publish"?"publish":"review", ({ item }) => {
       const v = item.variants.find((v) => v.channel === key);
       if (!v) throw AppError.notFound();
       if (v.revision !== input.variantRevision)
@@ -267,7 +281,7 @@ contentRoutes.post(path + "/comments", async (req, res) => {
     .strict()
     .parse(req.body);
   res.json(
-    await change(req, input.revision, false, ({ item }) => {
+    await change(req, input.revision, "update", ({ item }) => {
       item.comments.push({
         text: input.text,
         actor: actor(req),
@@ -279,7 +293,7 @@ contentRoutes.post(path + "/comments", async (req, res) => {
 contentRoutes.post(path + "/archive", async (req, res) => {
   const input = z.object({ revision }).strict().parse(req.body);
   res.json(
-    await change(req, input.revision, true, ({ item }) => {
+    await change(req, input.revision, "archive", ({ item }) => {
       item.archived = true;
       event(item, req, "archive");
     }),
@@ -288,7 +302,7 @@ contentRoutes.post(path + "/archive", async (req, res) => {
 contentRoutes.post(path + "/assets", async (req, res) => {
   const asset = await withWrite(async () => {
     const ctx = await read(req);
-    writeAccess(ctx, req);
+    await writeAccess(ctx, req, "upload");
     return upload(req, ctx.projectId, ctx.item._id.toHexString(), async () => {
       const claims = verifyToken<AccessClaims>(
         req.get("authorization")!.slice(7).trim(),
@@ -301,12 +315,29 @@ contentRoutes.post(path + "/assets", async (req, res) => {
       if (!account) throw AppError.forbidden();
       req.admin!.role = account.role;
       req.admin!.email = account.email;
-      writeAccess(await read(req), req);
+      await writeAccess(await read(req), req, "upload");
     });
   });
   res.status(201).json({ asset });
 });
 contentRoutes.get("/projects/:projectId/assets/:assetId", async (req, res) => {
-  const { projectId } = await context(req);
-  await download(res, projectId, req.params.assetId!);
+  let projectId:string;
+  try{projectId=(await context(req)).projectId;}catch(e){if(e instanceof AppError && e.statusCode===403)throw AppError.notFound();throw e;}
+  const asset=await assets().findOne({_id:oid(req.params.assetId),projectId});
+  if(!asset)throw AppError.notFound();
+  const item=await items().findOne({_id:oid(asset.itemId),projectId});
+  if(!item || (item as Item & {deleted?:boolean}).deleted)throw AppError.notFound();
+  const permissionContext={projectId,ownerId:item.contributorIds.includes(actor(req))?actor(req):item.ownerId||undefined};
+  await assertPermission(req,"content","read",permissionContext);
+  await assertPermission(req,"content","download",permissionContext);
+  await download(res, projectId, req.params.assetId!,async()=>{
+    await context(req);
+    const current=await items().findOne({_id:oid(asset.itemId),projectId});
+    if(!current||(current as Item & {deleted?:boolean}).deleted)throw AppError.notFound();
+    const latest={projectId,ownerId:current.contributorIds.includes(actor(req))?actor(req):current.ownerId||undefined};
+    await assertPermission(req,"content","read",latest);await assertPermission(req,"content","download",latest);
+  });
 });
+
+contentRoutes.post(path+"/restore",async(req,res)=>{const input=z.object({revision}).strict().parse(req.body);res.json(await change(req,input.revision,"restore",({item})=>{item.archived=false;Object.assign(item,{deleted:false});event(item,req,"restore");}));});
+contentRoutes.delete(path,async(req,res)=>{const input=z.object({revision}).strict().parse(req.body);res.json(await change(req,input.revision,"delete",({item})=>{if(item.variants.some(v=>v.publications.length||["approved","published","in_review"].includes(v.status)))throw AppError.conflict("Reviewed or published evidence cannot be deleted. Archive it instead.");item.archived=true;Object.assign(item,{deleted:true});event(item,req,"delete");}));});

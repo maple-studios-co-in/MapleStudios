@@ -1,3 +1,4 @@
+import { migrateAccess } from "../modules/access/migrate.js";
 import fs from "node:fs";
 import { beforeEach, expect, it } from "vitest";
 import request from "supertest";
@@ -32,6 +33,7 @@ beforeEach(async () => {
       status: "active",
     });
   }
+  await migrateAccess({apply:true});
 });
 async function setup() {
   const c = await request(app)
@@ -298,7 +300,7 @@ it("escapes untrusted HTML and exports real Word documents with private caching"
         .get(`${base}/drafts/${item.id}/export?format=docx`)
         .set(auth("member"))
     ).status,
-  ).toBe(403);
+  ).toBe(404);
 });
 it("rejects unknown projects and prevents editing snapshot identity", async () => {
   expect(

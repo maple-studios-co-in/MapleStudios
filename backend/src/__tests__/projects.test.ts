@@ -1,3 +1,4 @@
+import { migrateAccess } from "../modules/access/migrate.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { createApp } from "../app.js";
@@ -56,6 +57,7 @@ async function project() {
       assigneeIds: [ids.member],
     });
   expect(p.status).toBe(201);
+  await migrateAccess({apply:true});
   return p.body.item;
 }
 async function deliverable() {
@@ -164,7 +166,7 @@ describe("business project workspace", () => {
       ).status,
     ).toBe(404);
   });
-  it("members update progress only on their own assigned deliverables", async () => {
+  it("members update only their own assigned deliverables", async () => {
     const { d } = await deliverable();
     expect(
       (
@@ -173,7 +175,7 @@ describe("business project workspace", () => {
           .set(headers("member"))
           .send({ revision: 0, dueDate: "2027-01-01" })
       ).status,
-    ).toBe(400);
+    ).toBe(200);
     expect(
       (
         await request(app)
@@ -185,7 +187,7 @@ describe("business project workspace", () => {
     const r = await request(app)
       .patch(`${root}/deliverables/${d.id}`)
       .set(headers("member"))
-      .send({ revision: 0, status: "in-progress", note: "Working on design" });
+      .send({ revision: 1, status: "in-progress", note: "Working on design" });
     expect(r.status).toBe(200);
     expect(r.body.item.status).toBe("in-progress");
   });
@@ -224,7 +226,7 @@ describe("business project workspace", () => {
           .set(headers("member"))
           .send(decision)
       ).status,
-    ).toBe(403);
+    ).toBe(404);
     expect(
       (
         await request(app)
@@ -324,6 +326,7 @@ it("creates an undated internal project and enforces viewer access", async () =>
     });
   expect(response.status).toBe(201);
   const path = root + "/projects/" + response.body.item.id;
+  await migrateAccess({apply:true});
   const detail = await request(app).get(path).set(headers("member"));
   expect(detail.body.item.capabilities.contribute).toBe(false);
   expect(
@@ -366,6 +369,8 @@ it("requires accepted work to pass through review, validates scope and preserves
       ],
     })
     .expect(200);
+  await AdminUser.updateMany({role:"member"},{$set:{accessVersion:0}});
+  await migrateAccess({apply:true});
   const milestone = (
     await request(app)
       .post(path + "/milestones")
@@ -446,6 +451,9 @@ it("revokes former deliverable authors and hides infrastructure in lists and det
       ],
     })
     .expect(200);
+  // Explicit role replacement accompanies the membership change; membership names alone do not grant/revoke actions.
+  await AdminUser.updateMany({role:"member"},{$set:{accessVersion:0}});
+  await migrateAccess({apply:true});
   for (const endpoint of [path, root + "/projects"]) {
     const visible = await request(app)
       .get(endpoint)
@@ -454,13 +462,13 @@ it("revokes former deliverable authors and hides infrastructure in lists and det
     expect(JSON.stringify(visible.body)).not.toMatch(
       /private-service-ref|internal deployment notes/,
     );
-    expect(JSON.stringify(visible.body)).toContain("https://example.org");
+    expect(JSON.stringify(visible.body)).not.toContain("https://example.org");
   }
   await request(app)
     .patch(root + "/deliverables/" + d.id)
     .set(headers("member"))
     .send({ revision: 0, status: "in-progress" })
-    .expect(403);
+    .expect(404);
   await AdminUser.updateOne({ _id: ids.member }, { $set: { active: false } });
   await request(app)
     .get(path + "/people")
@@ -512,6 +520,7 @@ it("migrates old assignments once without reviving a removed membership", async 
     memberships: [],
     assigneeIds: [ids.member],
   });
+  await migrateAccess({apply:true});
   const visible = async () =>
     (
       await request(app)

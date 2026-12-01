@@ -1,3 +1,4 @@
+import { can, assertPermission, scopeFilter } from "../access/policy.js";
 import express,{Router,type Request,type Response} from 'express';
 import {authenticate} from '../../middleware/auth.js';
 import {AppError} from '../../lib/AppError.js';
@@ -22,15 +23,18 @@ async function ownedOffer(req:Request){
  const employee=await employeeFor(req);
  const offer=await TeamOffer.findOne({_id:offerId.parse(req.params.id),employeeId:employee.id,status:{$in:visibleStatuses}});
  if(!offer)throw AppError.notFound('Document not found.');
+ await assertPermission(req,"offers","read",{employeeId:employee.id});
+ await assertPermission(req,"offers",req.method==="GET"?"download":"upload",{employeeId:employee.id});
  return offer;
 }
 selfRoutes.get('/',async(req,res)=>{
  const employee=await employeeFor(req);
- const offers=await TeamOffer.find({employeeId:employee.id,status:{$in:visibleStatuses}}).sort({createdAt:-1});
- const projects=employee.status==='active'?await Project.find({...projectMembershipFilter(req.admin!.id),status:{$ne:'archived'}}).select('title status'):[];
- const deliverables=await Deliverable.find({projectId:{$in:projects.map(p=>p.id)},assigneeId:req.admin!.id}).select('title status dueDate projectId').sort({dueDate:1}).limit(200);
- const tasks=await Work.find({projectId:{$in:projects.map(p=>p.id)},kind:'tasks',assigneeId:req.admin!.id}).sort({dueDate:1,createdAt:-1}).limit(200);
- res.json({employee:{id:employee.id,name:employee.name,email:employee.email,title:employee.title,contractStart:employee.contractStart,status:employee.status},projects:projects.map(p=>({id:p.id,title:p.title,status:p.status})),deliverables:deliverables.map(d=>({id:d.id,title:d.title,status:d.status,dueDate:d.dueDate,projectId:d.projectId})),tasks:tasks.map(t=>({id:t.id,title:t.title,status:t.status,dueDate:t.dueDate,projectId:t.projectId,priority:t.priority})),offers:offers.map(o=>({id:o.id,reference:o.reference,title:o.terms.title,status:o.status,revision:o.revision,hasIssued:!!o.issued,hasReturned:!!o.signed,acceptedAt:o.acceptedAt??null,startDate:o.terms.startDate,endDate:o.terms.endDate,monthlyPaise:o.terms.monthlyPaise,checklist:[{key:'offerAcceptance',done:o.status==='accepted'},...checklistKeys.map(key=>({key,done:o.checklist[key]?.done===true}))]}))});
+ const offers=await TeamOffer.find({$and:[{employeeId:employee.id,status:{$in:visibleStatuses}},await scopeFilter(req,"offers","read",{employee:"employeeId"})]}).sort({createdAt:-1});
+ const projects=employee.status==='active'?await Project.find({$and:[projectMembershipFilter(req.admin!.id),await scopeFilter(req,"projects","read",{project:"_id"})],deleted:{$ne:true},status:{$ne:'archived'}}).select('title status'):[];
+ const deliverables=await Deliverable.find({...await scopeFilter(req,"deliverables","read",{project:"projectId",owner:"assigneeId"}),projectId:{$in:projects.map(p=>p.id)},assigneeId:req.admin!.id}).select('title status dueDate projectId').sort({dueDate:1}).limit(200);
+ const tasks=await Work.find({...await scopeFilter(req,"tasks","read",{project:"projectId",owner:"assigneeId"}),projectId:{$in:projects.map(p=>p.id)},deleted:{$ne:true},kind:'tasks',assigneeId:req.admin!.id}).sort({dueDate:1,createdAt:-1}).limit(200);
+ const offerCapabilities={download:await can(req,"offers","download",{employeeId:employee.id}),upload:await can(req,"offers","upload",{employeeId:employee.id})};
+ res.json({employee:{id:employee.id,name:employee.name,email:employee.email,title:employee.title,...(await can(req,"contracts","read",{employeeId:employee.id})?{contractStart:employee.contractStart}:{}),status:employee.status},projects:projects.map(p=>({id:p.id,title:p.title,status:p.status})),deliverables:deliverables.map(d=>({id:d.id,title:d.title,status:d.status,dueDate:d.dueDate,projectId:d.projectId})),tasks:tasks.map(t=>({id:t.id,title:t.title,status:t.status,dueDate:t.dueDate,projectId:t.projectId,priority:t.priority})),offers:offers.map(o=>({capabilities:offerCapabilities,id:o.id,reference:o.reference,title:o.terms.title,status:o.status,revision:o.revision,hasIssued:!!o.issued,hasReturned:!!o.signed,acceptedAt:o.acceptedAt??null,startDate:o.terms.startDate,endDate:o.terms.endDate,monthlyPaise:o.terms.monthlyPaise,checklist:[{key:'offerAcceptance',done:o.status==='accepted'},...checklistKeys.map(key=>({key,done:o.checklist[key]?.done===true}))]}))});
 });
 function sendPdf(res:Response,file:{pdf:Buffer;filename:string}){
  res.set({'Cache-Control':'no-store','Content-Type':'application/pdf','Content-Disposition':`attachment; filename="${file.filename}"`,'Content-Length':String(file.pdf.length),'Content-Security-Policy':"default-src 'none'; sandbox; frame-ancestors 'none'",'X-Content-Type-Options':'nosniff'}).end(file.pdf);
@@ -38,7 +42,7 @@ function sendPdf(res:Response,file:{pdf:Buffer;filename:string}){
 selfRoutes.get('/offers/:id/:file',async(req,res)=>{
  if(!['pdf','signed'].includes(String(req.params.file)))throw AppError.notFound();
  const offer=await ownedOffer(req);
- sendPdf(res,await downloadOffer(offer.id,req.params.file==='signed'?'signed':'generated'));
+ const file=await downloadOffer(offer.id,req.params.file==='signed'?'signed':'generated');await ownedOffer(req);sendPdf(res,file);
 });
 selfRoutes.put('/offers/:id/signed',async(req,_res,next)=>{await ownedOffer(req);next();},(req,res,next)=>{
  if(req.get('content-type')?.split(';')[0]?.trim().toLowerCase()!=='application/pdf')return next(new AppError(415,'UNSUPPORTED_MEDIA_TYPE','Use a PDF file.'));

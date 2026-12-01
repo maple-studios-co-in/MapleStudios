@@ -1,3 +1,4 @@
+import { migrateAccess } from "../modules/access/migrate.js";
 import request from 'supertest';
 import {beforeAll,afterAll,beforeEach,expect,it} from 'vitest';
 import {createApp} from '../app.js';
@@ -41,6 +42,7 @@ it('scopes self documents and returned uploads without exposing manager notes or
  const pdf=Buffer.from('%PDF-1.4\nexample\n%%EOF\n');
  const offer=await TeamOffer.create({reference:'MS/SELF/1',employeeId:e.id,employeeName:e.name,workEmail:e.email,terms:{title:'Intern',monthlyPaise:1500000},status:'sent',notes:'PRIVATE MANAGER NOTE',history:[{action:'created',actor:'owner',at:new Date(),note:'PRIVATE HISTORY'}],issuedPdf:pdf,issued:{sha256:'sample',bytes:pdf.length,at:new Date(),by:'owner',templateVersion:0}});
  const other=await TeamOffer.create({reference:'MS/OTHER/1',employeeId:'000000000000000000000001',employeeName:'Other',workEmail:'other@example.com',terms:{title:'Other'},status:'approved',issuedPdf:pdf});
+ await migrateAccess({apply:true});
  const self=await request(app).get('/api/v1/team/self').auth(token,{type:'bearer'});expect(self.status).toBe(200);expect(self.body.offers).toHaveLength(1);expect(JSON.stringify(self.body)).not.toContain('PRIVATE');
  expect((await request(app).get(`/api/v1/team/self/offers/${offer.id}/pdf`).auth(token,{type:'bearer'})).status).toBe(200);
  expect((await request(app).get(`/api/v1/team/self/offers/${other.id}/pdf`).auth(token,{type:'bearer'})).status).toBe(404);
@@ -74,6 +76,7 @@ it('preserves sandbox and nosniff headers on personal PDF downloads',async()=>{
  const e=await Employee.create({name:'Member',email:'p@example.com',title:'Designer',contractStart:'2026-12-01',status:'active'});
  const a=await AdminUser.create({name:e.name,email:e.email,role:'member',passwordHash:'unused'});const token=signAccessToken({sub:a.id,email:a.email,role:'member',ver:0});
  const pdf=Buffer.from('%PDF-1.4\nexample\n%%EOF\n');const o=await TeamOffer.create({reference:'SELF/PDF',employeeId:e.id,employeeName:e.name,workEmail:e.email,terms:{title:'Designer'},status:'sent',issuedPdf:pdf,issued:{sha256:'sample',bytes:pdf.length,at:new Date(),by:'owner',templateVersion:0}});
+ await migrateAccess({apply:true});
  const response=await proxyGet(new Request(`http://localhost/api/v2/team/self/offers/${o.id}/pdf`,{headers:{authorization:`Bearer ${token}`}}),{params:Promise.resolve({path:['team','self','offers',o.id,'pdf']})});
  expect(response.status).toBe(200);expect(response.headers.get('x-content-type-options')).toBe('nosniff');expect(response.headers.get('content-security-policy')).toContain('sandbox');expect(Buffer.from(await response.arrayBuffer())).toEqual(pdf);
 });
@@ -93,6 +96,7 @@ it('includes only assigned tasks and deliverables in current project memberships
  const task=await Work.create({projectId:p.id,kind:'tasks',title:'Own task',assigneeId:a.id,status:'backlog'});
  const deliverable=await Deliverable.create({projectId:p.id,title:'Own deliverable',assigneeId:a.id,dueDate:'2026-12-31'});
  await Deliverable.create({projectId:p.id,title:'Someone else',assigneeId:'000000000000000000000001',dueDate:'2026-12-31'});
+ await migrateAccess({apply:true});
  const get=()=>request(app).get('/api/v1/team/self').auth(token,{type:'bearer'});
  const response=await get();expect(response.body.tasks.map((x:{id:string})=>x.id)).toEqual([task.id]);expect(response.body.deliverables.map((x:{id:string})=>x.id)).toEqual([deliverable.id]);
  await Project.updateOne({_id:p.id},{$set:{memberships:[]}});const revoked=await get();expect(revoked.body.tasks).toEqual([]);expect(revoked.body.deliverables).toEqual([]);

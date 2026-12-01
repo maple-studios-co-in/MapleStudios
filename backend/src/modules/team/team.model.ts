@@ -18,6 +18,7 @@ const options = {
 const EmployeeSchema = new Schema(
   {
     name: { type: String, required: true },
+    revision:{type:Number,default:0},deleted:{type:Boolean,default:false},
     email: { type: String, required: true, unique: true, lowercase: true },
     title: { type: String, default: "" },
     // Access onboarding may precede confirmed employment terms.
@@ -39,6 +40,7 @@ const EmployeeSchema = new Schema(
 );
 const AttendanceSchema = new Schema(
   {
+    revision:{type:Number,default:0},deleted:{type:Boolean,default:false},
     employeeId: { type: String, required: true },
     date: { type: String, required: true },
     status: {
@@ -54,6 +56,7 @@ const AttendanceSchema = new Schema(
 AttendanceSchema.index({ employeeId: 1, date: 1 }, { unique: true });
 const LeaveSchema = new Schema(
   {
+    revision:{type:Number,default:0},deleted:{type:Boolean,default:false},
     employeeId: { type: String, required: true },
     start: { type: String, required: true },
     end: { type: String, required: true },
@@ -72,6 +75,7 @@ const LeaveSchema = new Schema(
 );
 const PayrollSchema = new Schema(
   {
+    deleted:{type:Boolean,default:false},
     employeeId: { type: String, required: true },
     employeeName: { type: String, required: true },
     period: { type: String, required: true },
@@ -86,7 +90,7 @@ const PayrollSchema = new Schema(
     revision: { type: Number, default: 0 },
     status: {
       type: String,
-      enum: ["draft", "approved", "paid"],
+      enum: ["draft", "approved", "paid", "void"],
       default: "draft",
     },
     paymentReference: String,

@@ -1,11 +1,11 @@
+import type { Request } from "express";
+import { can, assertPermission, requirePermission, requireAnyPermission, scopeFilter } from "../access/policy.js";
 import { Router } from "express";
 import { z } from "zod";
 import { authenticate } from "../../middleware/auth.js";
 import { AppError } from "../../lib/AppError.js";
 import {
   noLegacy,
-  requireBusinessManager,
-  requireBusinessOwner,
 } from "./business.access.js";
 import { id, revision, listQuery, literalSearch } from "./business.schema.js";
 import {
@@ -27,13 +27,14 @@ import {
 } from "./documents.service.js";
 import { calculateInvoice } from "./invoice.js";
 import { renderDocx, renderHtml, type ExportDraft } from "./document-export.js";
+async function draftWire(req:Request,item:InstanceType<typeof BusinessDraft>){const value=item.toJSON();delete (value as Partial<typeof value>).versions;return {...value,capabilities:Object.fromEntries(await Promise.all(["update","generate","export","delete","archive","restore"].map(async action=>[action,await can(req,"documents",action,{projectId:item.projectId})])))};}
 export const documentRoutes = Router();
-documentRoutes.use(authenticate, noLegacy, requireBusinessManager);
-documentRoutes.get("/company", async (_req, res) => {
+documentRoutes.use(authenticate, noLegacy);
+documentRoutes.get("/company", requirePermission("company","read"), async (_req, res) => {
   const c = await companyProfile();
   res.json({ item: { ...c.profile, revision: c.revision } });
 });
-documentRoutes.patch("/company", requireBusinessOwner, async (req, res) => {
+documentRoutes.patch("/company", requirePermission("company","update"), async (req, res) => {
   const { revision: rev, ...patch } = companyInput
     .partial()
     .extend({ revision })
@@ -51,19 +52,21 @@ documentRoutes.patch("/company", requireBusinessOwner, async (req, res) => {
   if (!item) throw AppError.conflict("Company details changed.");
   res.json({ item: { ...profile, revision: item.revision } });
 });
-documentRoutes.get("/templates", async (_req, res) =>
+documentRoutes.get("/templates", requirePermission("documentTemplates","read"), async (_req, res) =>
   res.json({
-    items: await BusinessTemplate.find()
+    items: await BusinessTemplate.find({deleted:{$ne:true}})
       .select("-versions")
       .sort({ name: 1, _id: 1 }),
   }),
 );
-documentRoutes.put("/templates", requireBusinessOwner, async (req, res) => {
+documentRoutes.put("/templates", async (req, res) => {
   const {
     id: templateId,
     revision: rev,
     ...input
   } = templateInput.parse(req.body);
+  await assertPermission(req,"documentTemplates",templateId?"update":"create");
+  if(input.status === "published")await assertPermission(req,"documentTemplates","publish");
   if (!templateId) {
     if (rev !== 0)
       throw AppError.badRequest("A new template starts at revision zero.");
@@ -75,7 +78,9 @@ documentRoutes.put("/templates", requireBusinessOwner, async (req, res) => {
     });
   }
   const current = await BusinessTemplate.findById(templateId);
-  if (!current) throw AppError.notFound();
+  if (!current || current.deleted) throw AppError.notFound();
+  if(current.archived)throw AppError.conflict("Restore this template before editing.");
+  if(current.status==="published")await assertPermission(req,"documentTemplates","publish");
   if (current.versions.length >= 100)
     throw AppError.conflict(
       "Create a new template to continue; previous versions are retained.",
@@ -103,12 +108,14 @@ documentRoutes.put("/templates", requireBusinessOwner, async (req, res) => {
     throw AppError.conflict("Template changed. Refresh before saving.");
   res.json({ item });
 });
-documentRoutes.get("/drafts", async (req, res) => {
+documentRoutes.get("/drafts", requireAnyPermission("documents","read"), requirePermission("commercial","read"), async (req, res) => {
   const { q, page, limit } = listQuery.parse(req.query);
   const projectId = req.query.projectId
     ? id.parse(req.query.projectId)
     : undefined;
   const filter = {
+    deleted:{$ne:true},
+    ...await scopeFilter(req,"documents","read",{project:"projectId"}),
     ...(projectId ? { projectId } : {}),
     ...(q ? { title: literalSearch(q) } : {}),
   };
@@ -121,29 +128,37 @@ documentRoutes.get("/drafts", async (req, res) => {
     BusinessDraft.countDocuments(filter),
   ]);
   res.json({
-    items,
+    items:await Promise.all(items.map(item=>draftWire(req,item))),
     meta: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
   });
 });
 documentRoutes.post("/drafts", async (req, res) => {
-  const item = await BusinessDraft.create(
-    await generateDraft(req, draftInput.parse(req.body)),
-  );
-  res.status(201).json({ item });
+  const input=draftInput.parse(req.body);
+  await assertPermission(req,"documents","create",{projectId:input.projectId});
+  await assertPermission(req,"documents","generate",{projectId:input.projectId});
+  const generated=await generateDraft(req,input);
+  await assertPermission(req,"documents","create",{projectId:input.projectId});
+  await assertPermission(req,"documents","generate",{projectId:input.projectId});
+  const item = await BusinessDraft.create(generated);
+  res.status(201).json({ item:await draftWire(req,item) });
 });
-async function findDraft(value: unknown) {
-  const item = await BusinessDraft.findById(id.parse(value));
+async function findDraft(req:Request, value: unknown, action="read") {
+  const item = await BusinessDraft.findOne({_id:id.parse(value),deleted:{$ne:true}});
   if (!item) throw AppError.notFound("Draft not found.");
+  await assertPermission(req,"documents","read",{projectId:item.projectId});
+  await assertPermission(req,"commercial","read");
+  if(action!=="read" && item.archived)throw AppError.conflict("Restore this document before changing it.");
+  if(action!=="read")await assertPermission(req,"documents",action,{projectId:item.projectId});
   return item;
 }
 documentRoutes.get("/drafts/:id", async (req, res) => {
-  const item = await findDraft(req.params.id);
+  const item = await findDraft(req, req.params.id);
   const output = item.toJSON();
   delete (output as Partial<typeof output>).versions;
-  res.json({ item: output });
+  res.json({ item: await draftWire(req,item) });
 });
 documentRoutes.patch("/drafts/:id", async (req, res) => {
-  const current = await findDraft(req.params.id);
+  const current = await findDraft(req, req.params.id,"update");
   const { revision: rev, invoice, ...input } = draftEdit.parse(req.body);
   if (Object.keys(input).length === 0 && !invoice)
     throw AppError.badRequest("Nothing to update.");
@@ -170,6 +185,7 @@ documentRoutes.patch("/drafts/:id", async (req, res) => {
     updatedBy: current.updatedBy,
     updatedAt: current.updatedAt,
   };
+  await findDraft(req,current._id.toString(),"update");
   const item = await BusinessDraft.findOneAndUpdate(
     { _id: current._id, revision: rev },
     {
@@ -188,10 +204,10 @@ documentRoutes.patch("/drafts/:id", async (req, res) => {
     { new: true },
   ).select("-versions");
   if (!item) throw AppError.conflict("Draft changed. Refresh before saving.");
-  res.json({ item });
+  res.json({ item:await draftWire(req,item) });
 });
 documentRoutes.post("/drafts/:id/regenerate", async (req, res) => {
-  const current = await findDraft(req.params.id);
+  const current = await findDraft(req, req.params.id,"generate");
   const { revision: rev, ...options } = draftInput
     .omit({ projectId: true, kind: true })
     .extend({ revision, templateId: id.nullable().optional() })
@@ -233,6 +249,7 @@ documentRoutes.post("/drafts/:id/regenerate", async (req, res) => {
   );
   const { createdBy: _createdBy, ...changes } = generated;
   void _createdBy;
+  await findDraft(req,current._id.toString(),"generate");
   const item = await BusinessDraft.findOneAndUpdate(
     { _id: current._id, revision: rev },
     {
@@ -254,10 +271,10 @@ documentRoutes.post("/drafts/:id/regenerate", async (req, res) => {
   ).select("-versions");
   if (!item)
     throw AppError.conflict("Draft changed. Refresh before regenerating.");
-  res.json({ item });
+  res.json({ item:await draftWire(req,item) });
 });
 documentRoutes.get("/drafts/:id/versions", async (req, res) => {
-  const d = await findDraft(req.params.id);
+  const d = await findDraft(req, req.params.id);
   res.json({
     items: [
       {
@@ -275,7 +292,7 @@ documentRoutes.get("/drafts/:id/versions", async (req, res) => {
 });
 documentRoutes.get("/drafts/:id/export", async (req, res) => {
   const format = z.enum(["html", "docx", "txt"]).parse(req.query.format);
-  const item = await findDraft(req.params.id);
+  const item = await findDraft(req, req.params.id,"export");
   if (item.missing.length)
     throw AppError.badRequest(
       "Fill these placeholders before exporting: " + item.missing.join(", "),
@@ -287,13 +304,15 @@ documentRoutes.get("/drafts/:id/export", async (req, res) => {
   res.setHeader("x-content-type-options", "nosniff");
   const filename = `maple-${item.kind}-draft-${String(item._id).slice(-8)}-v${item.revision}.${format}`;
   res.setHeader("content-disposition", `attachment; filename="${filename}"`);
+  const renderedDocx=format==="docx"?await renderDocx(d):undefined;
+  await findDraft(req,item._id.toString(),"export");
   if (format === "html") res.type("html").send(renderHtml(d));
   else if (format === "docx")
     res
       .type(
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       )
-      .send(await renderDocx(d));
+      .send(renderedDocx);
   else
     res
       .type("text/plain")

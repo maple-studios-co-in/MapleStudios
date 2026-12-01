@@ -84,7 +84,7 @@ export function offerDto(offer: TeamOfferDocument) {
   };
 }
 
-export async function listOffers({ page, limit, employeeId, status, search }: z.output<typeof offerSearchInput>) {
+export async function listOffers({ page, limit, employeeId, status, search }: z.output<typeof offerSearchInput>, accessFilter:Record<string,unknown>={}) {
   const filters: Record<string, unknown> = {};
   if (employeeId) filters.employeeId = employeeId;
   if (search) {
@@ -92,14 +92,15 @@ export async function listOffers({ page, limit, employeeId, status, search }: z.
     const match = new RegExp(escaped, "i");
     filters.$or = [{ employeeName: match }, { reference: match }];
   }
-  const filtered = status ? { ...filters, status } : filters;
+  const scoped={$and:[filters,accessFilter]};
+  const filtered = status ? { ...scoped, status } : scoped;
   const [records, total, grouped] = await Promise.all([
     TeamOffer.find(filtered)
       .select("reference employeeId employeeName terms.title terms.engagementType terms.issueDate terms.startDate status revision original.bytes signed.bytes createdAt updatedAt")
       .sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
     TeamOffer.countDocuments(filtered),
     TeamOffer.aggregate<{ _id: (typeof offerStatuses)[number]; count: number }>([
-      { $match: filters }, { $group: { _id: "$status", count: { $sum: 1 } } },
+      { $match: scoped }, { $group: { _id: "$status", count: { $sum: 1 } } },
     ]),
   ]);
   const counts = Object.fromEntries(offerStatuses.map((key) => [key, 0]));

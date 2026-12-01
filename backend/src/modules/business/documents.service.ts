@@ -1,3 +1,4 @@
+import { assertPermission, scopeFilter } from "../access/policy.js";
 import type { Request } from "express";
 import { AppError } from "../../lib/AppError.js";
 import { Client, Deliverable } from "./business.model.js";
@@ -57,10 +58,14 @@ export function fillTemplate(value: string, fields: Record<string, string>) {
   );
 }
 export async function generateDraft(req: Request, input: DraftInput) {
+  await assertPermission(req,"documents","generate",{projectId:input.projectId});
+  await assertPermission(req,"commercial","read");
   const p = await projectFor(req, input.projectId);
   if (p.kind === "internal" || !p.clientId)
     throw AppError.badRequest("Client documents require a client project.");
-  const client = await Client.findById(p.clientId);
+  await assertPermission(req,"clients","read");
+  await assertPermission(req,"company","read");
+  const client = await Client.findOne({_id:p.clientId,deleted:{$ne:true}});
   if (!client) throw AppError.notFound("Client no longer exists.");
   const { profile, revision } = await companyProfile();
   const date =
@@ -89,7 +94,7 @@ export async function generateDraft(req: Request, input: DraftInput) {
     reference: input.reference,
   };
   const deliverables = await Deliverable.find({
-    projectId: String(p._id),
+    projectId: String(p._id),deleted:{$ne:true},...await scopeFilter(req,"deliverables","read",{project:"projectId",owner:"assigneeId"}),
   }).sort({ dueDate: 1, _id: 1 });
   const lines =
     deliverables
@@ -141,6 +146,7 @@ export async function generateDraft(req: Request, input: DraftInput) {
       throw AppError.badRequest("Choose a published confidentiality template.");
   }
   if (input.templateId) {
+    await assertPermission(req,"documentTemplates","read");
     const template = await BusinessTemplate.findOne({
       _id: input.templateId,
       status: "published",

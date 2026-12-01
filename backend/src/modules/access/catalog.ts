@@ -7,10 +7,10 @@ const crud = ['read','create','update','delete','archive','restore'];
 const projectScopes: Scope[] = ['all','project','own'];
 /** Explicit supported actions; access administration is protected Owner authority. */
 export const catalog: Record<string,ReturnType<typeof resource>> = {
-  projects: resource('Projects', [...crud,'assign','members','scope'],['all','project'],true),
+  projects: resource('Projects', [...crud,'members','scope'],['all','project'],true),
   infrastructure: resource('Project infrastructure',['read','update'],['all','project'],true),
   clients: resource('Clients',crud), commercial: resource('Client commercial details',['read','update']),
-  tasks: resource('Tasks',[...crud,'assign','review'],projectScopes,true), milestones: resource('Milestones',[...crud,'assign'],['all','project'],true),
+  tasks: resource('Tasks',[...crud,'assign','review'],projectScopes,true), milestones: resource('Milestones',crud,['all','project'],true),
   deliverables: resource('Deliverables',[...crud,'assign','review'],projectScopes,true),
   company: resource('Company profile',['read','update']), documentTemplates: resource('Business templates',[...crud,'publish']),
   documents: resource('Business documents',[...crud,'generate','export'],['all','project'],true),

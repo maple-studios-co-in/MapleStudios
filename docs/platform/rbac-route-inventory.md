@@ -1,6 +1,6 @@
 # RBAC route inventory — 1 December 2026
 
-Implementation checklist, not an assertion of complete enforcement. Resolve router mount prefixes in backend/src/routes.ts and dynamic paths before policy coverage tests. Every protected route must receive an exact action mapping; mark public exceptions explicitly.
+Original discovery checklist below is retained as baseline evidence. The current executable allowlist and review copy are `backend/src/modules/access/route-manifest.ts` and `docs/platform/platform-route-manifest.json`; runtime coverage is enforced by `access-manifest.test.ts`. See `access-coverage.md` for scoped checks, dynamic CMS routes, immutable workflow exceptions and release gates.
 
 ## Express route declarations
 

@@ -1,6 +1,9 @@
+import { teamLifecycleRoutes } from "./lifecycle.routes.js";
+import { can, canAny, assertPermission, requirePermission, requireAnyPermission, scopeFilter } from "../access/policy.js";
+import type { Request } from "express";
 import { Router } from "express";
 import { z } from "zod";
-import { authenticate, requireRole } from "../../middleware/auth.js";
+import { authenticate } from "../../middleware/auth.js";
 import { AppError } from "../../lib/AppError.js";
 import { Employee, Attendance, Leave, Payroll } from "./team.model.js";
 const date = z
@@ -46,10 +49,9 @@ const netPay = (p: z.infer<typeof payEdit>) => {
     throw AppError.badRequest("Net pay cannot be negative.");
   return n;
 };
-const manager = requireRole("owner", "admin");
-const owner = requireRole("owner");
 export const teamRoutes = Router();
 teamRoutes.use(authenticate);
+teamRoutes.use(teamLifecycleRoutes);
 teamRoutes.use((req, _res, next) => {
   if (req.admin?.legacy)
     return next(
@@ -57,42 +59,51 @@ teamRoutes.use((req, _res, next) => {
     );
   next();
 });
-teamRoutes.get("/employees", async (req, res) => {
-  const employees = await Employee.find().sort({ name: 1 });
-  // The directory is useful to everyone; contracts and status remain manager-only.
-  res.json({
-    items:
-      req.admin?.role === "member"
-        ? employees.map((e) => ({
-            id: String(e._id),
-            name: e.name,
-            email: e.email,
-            title: e.title,
-          }))
-        : employees,
-  });
+async function recordCapabilities(req:Request,resource:string,employeeId:string){return Object.fromEntries(await Promise.all(["update","delete","archive","restore","approve","finalize","void"].map(async action=>[action,await can(req,resource,action,{employeeId})])));}
+async function employeeWire(req:Request,e:InstanceType<typeof Employee>){
+ const value={...e.toJSON(),capabilities:await recordCapabilities(req,"employees",String(e._id))};if(!await can(req,"employees","read",{employeeId:String(e._id)}))return {id:String(e._id),revision:e.revision};if(await can(req,"contracts","read",{employeeId:String(e._id)}))return value;
+ const {contractStart:_start,contractStatus:_status,contractReference:_ref,...rest}=value;return rest;
+}
+teamRoutes.get("/employees", async (req,res)=>{
+  const directory=await can(req,"directory","read");
+  if(!directory && !await canAny(req,"employees","read"))throw AppError.forbidden("Missing permission: directory.read or employees.read.");
+  const employees=await Employee.find({$and:[{deleted:{$ne:true}},directory?{}:await scopeFilter(req,"employees","read",{employee:"_id"})]}).sort({name:1});
+  const items=await Promise.all(employees.map(async e=>{
+    const ctx={employeeId:String(e._id)};
+    const attendanceAccess={create:await can(req,"attendance","create",ctx),update:await can(req,"attendance","update",ctx)};
+    if(!await can(req,"employees","read",ctx))return {id:String(e._id),name:e.name,email:e.email,title:e.title,attendanceAccess};
+    return {...await employeeWire(req,e),attendanceAccess};
+  }));res.json({items});
 });
-teamRoutes.post("/employees", manager, async (req, res) => {
+teamRoutes.post("/employees", requirePermission("employees","create"), async (req, res) => {
   const input = employeeInput.parse(req.body);
+  if(["contractStart","contractStatus","contractReference"].some(k=>k in req.body))await assertPermission(req,"contracts","update");
   if (input.contractStatus === "signed" && !input.contractStart)
     throw AppError.badRequest("Confirm the signed contract start date.");
   res
     .status(201)
     .json({
-      item: await Employee.create({ ...input, updatedBy: req.admin?.email }),
+      item: await employeeWire(req,await Employee.create({ ...input, updatedBy: req.admin?.email })),
     });
 });
-teamRoutes.patch("/employees/:id", manager, async (req, res) => {
-  const input = employeeInput.omit({ email: true }).parse(req.body);
-  if (input.contractStatus === "signed" && !input.contractStart)
+teamRoutes.patch("/employees/:id", async (req, res) => {
+  await assertPermission(req,"employees","update",{employeeId:id.parse(req.params.id)});
+  if(["contractStart","contractStatus","contractReference"].some(k=>k in req.body))await assertPermission(req,"contracts","update",{employeeId:String(req.params.id)});
+  const input = employeeInput.omit({ email: true }).partial().parse(req.body);
+  const previous=await Employee.findOne({_id:id.parse(req.params.id),deleted:{$ne:true}});
+  if(!previous)throw AppError.notFound();
+  if(input.status==="inactive"&&previous.status!=="inactive")await assertPermission(req,"employees","archive",{employeeId:String(previous._id)});
+  if(previous.status==="inactive"&&input.status&&input.status!=="inactive")await assertPermission(req,"employees","restore",{employeeId:String(previous._id)});
+  const merged={...previous.toObject(),...input};
+  if (merged.contractStatus === "signed" && !merged.contractStart)
     throw AppError.badRequest("Confirm the signed contract start date.");
-  const item = await Employee.findByIdAndUpdate(
-    id.parse(req.params.id),
-    { $set: { ...input, updatedBy: req.admin?.email } },
+  const item = await Employee.findOneAndUpdate(
+    {_id:previous._id,revision:previous.revision},
+    { $set: { ...input, updatedBy: req.admin?.email },$inc:{revision:1} },
     { new: true },
   );
   if (!item) throw AppError.notFound();
-  res.json({ item });
+  res.json({ item:await employeeWire(req,item) });
 });
 async function myEmployee(email?: string) {
   const employee = await Employee.findOne({
@@ -105,15 +116,14 @@ async function myEmployee(email?: string) {
     );
   return employee;
 }
-teamRoutes.get("/attendance", async (req, res) => {
+teamRoutes.get("/attendance", requireAnyPermission("attendance","read"), async (req, res) => {
   const period = z
     .string()
     .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
     .parse(req.query.period);
-  const filter: Record<string, unknown> = { date: { $regex: `^${period}-` } };
-  if (req.admin?.role === "member")
-    filter.employeeId = String((await myEmployee(req.admin.email))._id);
-  res.json({ items: await Attendance.find(filter).sort({ date: -1 }) });
+  const filter: Record<string, unknown> = { deleted:{$ne:true}, date: { $regex: `^${period}-` } };
+  Object.assign(filter,await scopeFilter(req,"attendance","read",{employee:"employeeId"}));
+  res.json({ items: await Promise.all((await Attendance.find(filter).sort({ date: -1 })).map(async row=>({...row.toJSON(),capabilities:await recordCapabilities(req,"attendance",row.employeeId)}))) });
 });
 teamRoutes.post("/attendance", async (req, res) => {
   const input = z
@@ -130,8 +140,10 @@ teamRoutes.post("/attendance", async (req, res) => {
   });
   if (input.date > today)
     throw AppError.badRequest("Attendance cannot be recorded in advance.");
-  if (req.admin?.role === "member") {
-    if (String((await myEmployee(req.admin.email))._id) !== input.employeeId)
+  const existingAttendance=await Attendance.findOne({employeeId:input.employeeId,date:input.date});
+  await assertPermission(req,"attendance",existingAttendance?"update":"create",{employeeId:input.employeeId});
+  if (!await can(req,"attendance","update")) {
+    if (String((await myEmployee(req.admin!.email))._id) !== input.employeeId)
       throw AppError.forbidden();
     if (input.date !== today)
       throw AppError.forbidden(
@@ -147,17 +159,14 @@ teamRoutes.post("/attendance", async (req, res) => {
     throw AppError.notFound("Active employee not found.");
   const item = await Attendance.findOneAndUpdate(
     { employeeId: input.employeeId, date: input.date },
-    { $set: { ...input, updatedBy: req.admin?.email } },
+    { $set: { ...input, deleted:false, updatedBy: req.admin?.email },$inc:{revision:1} },
     { new: true, upsert: true, runValidators: true },
   );
   res.json({ item });
 });
-teamRoutes.get("/leave", async (req, res) => {
-  const filter =
-    req.admin?.role === "member"
-      ? { employeeId: String((await myEmployee(req.admin.email))._id) }
-      : {};
-  res.json({ items: await Leave.find(filter).sort({ createdAt: -1 }) });
+teamRoutes.get("/leave", requireAnyPermission("leave","read"), async (req, res) => {
+  const filter = {deleted:{$ne:true},...await scopeFilter(req,"leave","read",{employee:"employeeId"})};
+  res.json({ items: await Promise.all((await Leave.find(filter).sort({ createdAt: -1 })).map(async row=>({...row.toJSON(),capabilities:await recordCapabilities(req,"leave",row.employeeId)}))) });
 });
 teamRoutes.post("/leave", async (req, res) => {
   const input = z
@@ -176,6 +185,7 @@ teamRoutes.post("/leave", async (req, res) => {
   )
     throw AppError.badRequest("Check the dates and number of working days.");
   const employee = await myEmployee(req.admin?.email);
+  await assertPermission(req,"leave","create",{employeeId:String(employee._id)});
   res
     .status(201)
     .json({
@@ -186,13 +196,14 @@ teamRoutes.post("/leave", async (req, res) => {
       }),
     });
 });
-teamRoutes.post("/leave/:id/review", manager, async (req, res) => {
+teamRoutes.post("/leave/:id/review", async (req, res) => {
   const leaveId = id.parse(req.params.id);
   const { status } = z
     .object({ status: z.enum(["approved", "rejected"]) })
     .parse(req.body);
   const existing = await Leave.findById(leaveId);
   if (!existing) throw AppError.notFound();
+  await assertPermission(req,"leave","approve",{employeeId:existing.employeeId});
   if (existing.requestedBy === req.admin?.email)
     throw AppError.forbidden("Another administrator must review your leave.");
   const item = await Leave.findOneAndUpdate(
@@ -203,7 +214,7 @@ teamRoutes.post("/leave/:id/review", manager, async (req, res) => {
   if (!item) throw AppError.conflict("This request has already been reviewed.");
   res.json({ item });
 });
-teamRoutes.get("/payroll", owner, async (req, res) => {
+teamRoutes.get("/payroll", requireAnyPermission("payroll","read"), async (req, res) => {
   const filter = req.query.period
     ? {
         period: z
@@ -213,11 +224,12 @@ teamRoutes.get("/payroll", owner, async (req, res) => {
       }
     : {};
   res.json({
-    items: await Payroll.find(filter).sort({ period: -1, employeeName: 1 }),
+    items: await Promise.all((await Payroll.find({deleted:{$ne:true},$and:[filter,await scopeFilter(req,"payroll","read",{employee:"employeeId"})]}).sort({ period: -1, employeeName: 1 })).map(async row=>({...row.toJSON(),capabilities:await recordCapabilities(req,"payroll",row.employeeId)}))),
   });
 });
-teamRoutes.post("/payroll", owner, async (req, res) => {
+teamRoutes.post("/payroll", async (req, res) => {
   const input = payInput.parse(req.body);
+  await assertPermission(req,"payroll","create",{employeeId:input.employeeId});
   const employee = await Employee.findById(input.employeeId);
   if (!employee) throw AppError.notFound("Employee not found.");
   if (!employee.contractStart) throw AppError.badRequest("Confirm the contract start before preparing payroll.");
@@ -236,10 +248,12 @@ teamRoutes.post("/payroll", owner, async (req, res) => {
       }),
     });
 });
-teamRoutes.patch("/payroll/:id", owner, async (req, res) => {
+teamRoutes.patch("/payroll/:id", async (req, res) => {
   const payrollId = id.parse(req.params.id);
   const existing = await Payroll.findById(payrollId);
   if (!existing) throw AppError.notFound();
+  await assertPermission(req,"payroll","read",{employeeId:existing.employeeId});
+  await assertPermission(req,"payroll","update",{employeeId:existing.employeeId});
   if (existing.status !== "draft")
     throw AppError.conflict("Approved payroll is locked.");
   const { revision, ...input } = payEdit
@@ -262,9 +276,13 @@ teamRoutes.patch("/payroll/:id", owner, async (req, res) => {
     );
   res.json({ item });
 });
-teamRoutes.post("/payroll/:id/:action", owner, async (req, res) => {
+teamRoutes.post("/payroll/:id/:action", async (req, res) => {
   const payrollId = id.parse(req.params.id);
   const action = z.enum(["approve", "paid"]).parse(req.params.action);
+  const existing=await Payroll.findById(payrollId);
+  if(!existing)throw AppError.notFound();
+  await assertPermission(req,"payroll","read",{employeeId:existing.employeeId});
+  await assertPermission(req,"payroll",action==="paid"?"finalize":"approve",{employeeId:existing.employeeId});
   const revision =
     action === "approve"
       ? z.object({ revision: z.number().int().nonnegative() }).parse(req.body)

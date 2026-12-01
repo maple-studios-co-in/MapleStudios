@@ -1,3 +1,4 @@
+import { migrateAccess } from "../modules/access/migrate.js";
 import { createHash } from "node:crypto";
 import type { Server } from "node:http";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -47,6 +48,7 @@ beforeEach(async () => {
     name: "Mira Example", email: "mira.work@example.com",
     title: "Intern Developer", contractStart: terms.startDate,
   })).id;
+  await migrateAccess({apply:true});
 });
 const call = (method: "get" | "post" | "patch" | "put", path = "", role: keyof typeof tokens = "admin") =>
   request(app)[method](base + path).auth(tokens[role], headers);
@@ -74,7 +76,7 @@ function pdf(path: string) {
 
 it("denies anonymous, member and shared-key access before parsing signed PDFs", async () => {
   expect((await request(app).get(base)).status).toBe(401);
-  expect((await call("get", "", "member")).status).toBe(403);
+  const ownList=await call("get", "", "member");expect(ownList.status).toBe(200);expect(ownList.body.items).toEqual([]);
   const { id } = await draft();
   for (const path of [`/${id}`, `/${id}/pdf`, `/${id}/signed`]) {
     expect((await call("get", path, "member")).status).toBe(403);
@@ -139,10 +141,10 @@ it("keeps GET filters available and rejects URL search terms", async () => {
   expect((await call("post", "/search?search=mira").send({})).status).toBe(400);
 });
 
-it("requires a personal Owner or Admin for offer search", async () => {
+it("limits personal offer search to authorized records", async () => {
   const query = { search: "mira" };
   expect((await request(app).post(`${base}/search`).send(query)).status).toBe(401);
-  expect((await call("post", "/search", "member").send(query)).status).toBe(403);
+  const ownSearch=await call("post", "/search", "member").send(query);expect(ownSearch.status).toBe(200);expect(ownSearch.body.items).toEqual([]);
   const testEnv = env as { legacyAdminKey?: string };
   const prior = testEnv.legacyAdminKey;
   testEnv.legacyAdminKey = "test-legacy-offers";
@@ -426,7 +428,7 @@ describe("Offers BFF", () => {
       if (credential === "member") req.headers.set("cookie", `maple-session=${tokens.member}`);
       if (credential === "invalid session") req.headers.set("cookie", "maple-session=invalid");
       if (credential === "downgraded admin") {
-        await AdminUser.updateOne({ email: "admin@example.com" }, { $set: { role: "member" } });
+        await AdminUser.updateOne({ email: "admin@example.com" }, { $set: { role: "member", accessRoles:[] } });
       }
       if (credential === "legacy key") {
         testEnv.legacyAdminKey = "test-legacy-upload";
