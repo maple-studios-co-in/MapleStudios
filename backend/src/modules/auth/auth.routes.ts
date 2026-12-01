@@ -1,3 +1,5 @@
+import { permissionsSummary } from "../access/policy.js";
+import { withAccessMutation } from "../access/mutations.js";
 import {employeeSetupRoutes} from "./employee-setup.js";
 import { z } from "zod";
 import { AppError } from "../../lib/AppError.js";
@@ -52,7 +54,7 @@ authRoutes.get("/me", authenticate, async (req, res) => {
     return;
   }
   const admin = await AdminUser.findById(req.admin?.id).exec();
-  res.json({ admin: admin ? adminWire(admin) : null });
+  res.json({ admin: admin ? {...adminWire(admin), permissions:await permissionsSummary(req)} : null });
 });
 
 /** Owner-only: add another admin. */
@@ -62,7 +64,8 @@ authRoutes.post(
   requireRole("owner"),
   validate({ body: createAdminSchema }),
   async (req, res) => {
-    const created = await auth.createAdmin(body(req, createAdminSchema));
+    const input=body(req,createAdminSchema);
+    const created=await withAccessMutation(req,"account.create",input.email,async record=>{await record(null,{name:input.name,email:input.email,role:input.role});return auth.createAdmin(input);});
     res.status(201).json({ admin: adminWire(created) });
   },
 );
@@ -94,9 +97,13 @@ authRoutes.patch(
       throw AppError.badRequest("Invalid account id.");
     if (id === req.admin?.id)
       throw AppError.conflict("Ask another owner to change your access.");
+    const admin = await withAccessMutation(req, "account.update", id, async record => {
     const previous = await AdminUser.findById(id);
     if (!previous) throw AppError.notFound();
     const input = body(req, updateAccount);
+    if (previous.role === "owner" && previous.active !== false && (input.active === false || (input.role && input.role !== "owner")) && await AdminUser.countDocuments({role:"owner",active:{$ne:false},setupPending:{$ne:true}}) <= 1)
+      throw AppError.conflict("The final active Owner cannot be removed.");
+    await record({role:previous.role,active:previous.active},input);
     if (previous.setupPending && (input.active === true || input.role))
       throw AppError.conflict("This employee must complete password setup before access can be changed.");
     const admin = await AdminUser.findOneAndUpdate(
@@ -106,6 +113,8 @@ authRoutes.patch(
       { new: true, runValidators: true },
     );
     if (!admin) throw AppError.conflict("Account changed. Reload and try again.");
+    return admin;
+    });
     res.json({ admin: adminWire(admin) });
   },
 );

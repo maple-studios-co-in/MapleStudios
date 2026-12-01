@@ -1,3 +1,5 @@
+import { defaultAccountAccess } from "../access/policy.js";
+import { withAccessMutation } from "../access/mutations.js";
 import {createHash,randomBytes} from 'node:crypto';
 import {Router} from 'express';
 import {z} from 'zod';
@@ -16,7 +18,7 @@ export async function issueEmployeeInvitation(employeeId:string,actor:string){
  if(account&&(!account.setupPending||account.active||account.role!=='member'))throw AppError.conflict('An account already exists. Use account settings; its password has not been changed.');
  const token=randomBytes(32).toString('hex');const expiresAt=new Date(Date.now()+48*60*60*1000);
  if(!account){
-  try{account=await AdminUser.create({name:employee.name,email:employee.email,role:'member',active:false,setupPending:true,passwordHash:await hashPassword(randomBytes(48).toString('hex')),setupTokenHash:digest(token),setupExpiresAt:expiresAt,setupIssuedBy:actor});}
+  try{account=await AdminUser.create({...await defaultAccountAccess(),name:employee.name,email:employee.email,role:'member',active:false,setupPending:true,passwordHash:await hashPassword(randomBytes(48).toString('hex')),setupTokenHash:digest(token),setupExpiresAt:expiresAt,setupIssuedBy:actor});}
   catch(error){if((error as {code?:number}).code===11000)throw AppError.conflict('Account changed. Refresh before issuing another invitation.');throw error;}
  }else{
   account=await AdminUser.findOneAndUpdate({_id:account._id,active:false,setupPending:true,role:'member',tokenVersion:account.tokenVersion},{$set:{setupTokenHash:digest(token),setupExpiresAt:expiresAt,setupIssuedBy:actor},$inc:{tokenVersion:1}},{new:true});
@@ -43,7 +45,8 @@ employeeSetupRoutes.use((_req,res,next)=>{res.set('Cache-Control','no-store');ne
 employeeSetupRoutes.post('/employee-invitations',authenticate,requireRole('owner'),async(req,res)=>{
  if(req.admin?.legacy)throw AppError.forbidden('Use your individual owner account.');
  const {employeeId}=z.object({employeeId:z.string().regex(/^[a-f0-9]{24}$/i)}).strict().parse(req.body);
- res.status(201).json(await issueEmployeeInvitation(employeeId,req.admin!.email));
+ const result=await withAccessMutation(req,"account.invite",employeeId,async record=>{await record(null,{employeeId,setupPending:true});return issueEmployeeInvitation(employeeId,req.admin!.email);});
+ res.status(201).json(result);
 });
 employeeSetupRoutes.post('/employee-setup',loginLimiter,async(req,res)=>{
  const {token,password}=z.object({token:z.string().regex(/^[a-f0-9]{64}$/),password:z.string().min(12).max(200)}).strict().parse(req.body);

@@ -1,3 +1,4 @@
+import { permissionsSummary, defaultAccountAccess } from "../access/policy.js";
 import {
   AdminUser,
   adminWire,
@@ -36,7 +37,7 @@ export async function login(email: string, password: string) {
   return {
     token: signAccessToken(claims),
     refreshToken: signRefreshToken({ sub: claims.sub, ver: claims.ver }),
-    admin: adminWire(admin),
+    admin: {...adminWire(admin), permissions:await permissionsSummary({admin:{id:String(admin._id),email:admin.email,role:admin.role}})},
   };
 }
 
@@ -76,6 +77,7 @@ export async function createAdmin(input: {
     throw AppError.conflict("An admin with that email already exists.");
 
   return AdminUser.create({
+    ...await defaultAccountAccess(),
     email: input.email,
     name: input.name,
     role: input.role,

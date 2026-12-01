@@ -66,6 +66,7 @@ export const authenticate: RequestHandler = async (req, _res, next) => {
         id: String(admin._id),
         email: admin.email,
         role: admin.role,
+        tokenVersion: claims.ver,
       };
       next();
     } catch (err) {

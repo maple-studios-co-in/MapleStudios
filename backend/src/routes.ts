@@ -1,3 +1,5 @@
+import { routeGate } from "./modules/access/route-gate.js";
+import { accessRoutes } from "./modules/access/routes.js";
 import {selfRoutes} from "./modules/team/self.routes.js";
 import { documentRoutes } from "./modules/business/documents.routes.js";
 import { contentRoutes } from "./modules/content/content.routes.js";
@@ -19,11 +21,13 @@ import { publicLimiter } from "./middleware/rateLimit.js";
 export const api = Router();
 
 api.use(publicLimiter);
+api.use(routeGate);
 
 // public
 api.use("/", publicSlotRoutes);
 api.use("/", publicInquiryRoutes);
 api.use("/auth", authRoutes);
+api.use("/access", accessRoutes);
 api.use("/team/offers", offersRoutes);
 api.use("/team/self", selfRoutes);
 api.use("/team", teamRoutes);
@@ -31,8 +35,7 @@ api.use("/business", projectRoutes);
 api.use("/business", documentRoutes);
 api.use("/content", contentRoutes);
 
-// admin - each router applies requireAdmin itself, so mounting order can
-// never accidentally expose one of them.
+// Every route is inventoried; handlers enforce current grants and record scope.
 api.use("/admin", adminSlotRoutes);
 api.use("/admin", adminInquiryRoutes);
 api.use("/admin", summaryRoutes);

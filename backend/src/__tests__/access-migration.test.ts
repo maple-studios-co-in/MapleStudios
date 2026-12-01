@@ -1,0 +1,21 @@
+import { expect,it } from 'vitest';
+import {AdminUser} from '../modules/auth/admin.model.js';
+import {Employee} from '../modules/team/team.model.js';
+import {Project} from '../modules/business/business.model.js';
+import {migrateAccess} from '../modules/access/migrate.js';
+import {can} from '../modules/access/policy.js';
+it('dry-runs without writes, preserves per-project roles, and never overwrites edited assignments',async()=>{
+ await AdminUser.create({name:'Owner',email:'owner@example.test',role:'owner',passwordHash:'unused'});
+ const a=await AdminUser.create({name:'Manager',email:'manager@example.test',role:'member',passwordHash:'unused'});
+ const p=await Project.create({title:'Marketing',kind:'internal',memberships:[{userId:a.id,role:'lead'}]});
+ const q=await Project.create({title:'Other',kind:'internal',memberships:[{userId:a.id,role:'viewer'}]});
+ await Employee.create({name:a.name,email:a.email,status:'active'});
+ const req={admin:{id:a.id,email:a.email,role:a.role}};
+ await migrateAccess();expect((await AdminUser.findById(a.id))!.accessVersion).toBe(0);
+ await migrateAccess({apply:true});
+ expect(await can(req,'content','review',{projectId:p.id})).toBe(true);
+ expect(await can(req,'content','review',{projectId:q.id})).toBe(false);
+ expect(await can(req,'payroll','read')).toBe(false);
+ await AdminUser.updateOne({_id:a.id},{$set:{accessRoles:[]}});
+ await migrateAccess({apply:true});expect(await can(req,'content','read',{projectId:p.id})).toBe(false);
+});

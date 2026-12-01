@@ -15,6 +15,8 @@ export interface IAdmin {
   role: AdminRole;
   /** Bumped to invalidate every issued refresh token for this account. */
   tokenVersion: number;
+  accessVersion?: number;
+  accessRoles?: {roleId:string;projectIds:string[] | null}[];
   active: boolean;
   setupPending?: boolean;
   setupTokenHash?: string;
@@ -57,6 +59,8 @@ const AdminSchema = new Schema<IAdmin>(
     },
     active: { type: Boolean, default: true },
     tokenVersion: { type: Number, default: 0 },
+    accessVersion: { type: Number, default: 0 },
+    accessRoles: {type: [{roleId:String,projectIds:{type:[String],default:null}}],default:[]},
     setupPending: { type: Boolean, default: false },
     setupTokenHash: { type: String, select: false, index: true },
     setupExpiresAt: Date,
