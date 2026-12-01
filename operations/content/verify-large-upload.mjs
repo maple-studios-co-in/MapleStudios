@@ -10,19 +10,20 @@ import {publishBackup,decryptFile} from './local-backup.mjs';
 import {backup,verify,inspect} from './media.mjs';
 import {transferBackup,retrieveBackup} from './r2-backup.mjs';
 const require=createRequire(new URL('../../backend/package.json',import.meta.url));
-const mongoose=require('mongoose'),{ListObjectsV2Command}=require('@aws-sdk/client-s3');
+const mongoose=require('mongoose'),{ListObjectsV2Command}=require('@aws-sdk/client-s3'),{MongoMemoryServer}=require('mongodb-memory-server');
 const run=promisify(execFile),hash=data=>createHash('sha256').update(data).digest('hex');
 const output=resolve(process.argv[2]??'');
 if(!process.argv[2]||!output.startsWith('/home/deploy/private/'))throw Error('Use a new private verification directory.');
 await mkdir(output,{recursive:false,mode:0o700});
-const identity=randomUUID().replaceAll('-',''),database='maple_upload_verification_'+identity,restoredName=database+'_restore';
+const identity=randomUUID().replaceAll('-',''),database='maple_up_drill_'+identity,restoredName=database+'_restore';
 const oldPrefix=process.env.CONTENT_R2_PREFIX??'maple-studios';
 process.env.CONTENT_R2_PREFIX=oldPrefix+'/verify-large-'+identity;
 process.env.CONTENT_WORKSPACE_ENABLED='true';process.env.CONTENT_MEDIA_STORAGE='r2';process.env.CONTENT_R2_STORAGE_VERIFIED='true';process.env.NODE_ENV='test';process.env.LOG_LEVEL='error';
 process.env.CONTENT_QUOTA_BYTES=String(1024**3);
-let phase='initialization',server,store,success=false,report;
+let phase='initialization',server,store,mongo,success=false,report;
 const key=randomBytes(32),size=200*1024*1024,partSize=8*1024*1024;
 try{
+ mongo=await MongoMemoryServer.create({instance:{args:['--wiredTigerCacheSizeGB','0.25']}});process.env.MONGODB_URI=mongo.getUri();
  const {createApp}=await import('../../backend/dist/app.js');
  const {AdminUser}=await import('../../backend/dist/modules/auth/admin.model.js');
  const {Project}=await import('../../backend/dist/modules/business/business.model.js');
@@ -31,8 +32,8 @@ try{
  const {waitForUploadWork}=await import('../../backend/dist/modules/content/chunk-upload.routes.js');
  const {R2Store,r2Config}=await import('../../backend/dist/lib/r2.js');
  store=new R2Store(r2Config());
- await mongoose.connect(process.env.MONGODB_URI,{dbName:database});
- if((await db().listCollections().toArray()).length)throw Error('Verification database must be empty.');
+ phase='isolated database connection';await mongoose.connect(process.env.MONGODB_URI,{dbName:database});
+ phase='isolated fixtures';
  const owner=await AdminUser.create({name:'Isolated upload verification',email:`upload-${identity}@example.test`,role:'owner',passwordHash:'unused'});
  const project=await Project.create({kind:'internal',title:'Isolated 200MiB upload verification',status:'draft'});
  server=await new Promise(resolveServer=>{const listener=createApp().listen(0,'127.0.0.1',()=>resolveServer(listener));});
@@ -83,10 +84,10 @@ try{
  const quota=await completedRestore.restored.collection('content_control').findOne({_id:'quota'});if(quota.bytes!==size||Object.keys(quota.reservations??{}).length)throw Error('Completed quota mismatch.');
  report={at:new Date().toISOString(),bytes:size,sha256,chunks:size/partSize,pausedChunks:2,pausedBackupRestored:true,completedR2BackupRestored:true,privateDownloadVerified:true,gridfsVerified:true,quotaBytes:size,stagingChunks:0,isolated:true};success=true;
  console.log('Encrypted completed backup retrieved from R2 and restored with matching media and quota.');
-}catch{console.error('Verification failed during '+phase+'.');process.exitCode=1;}finally{
+}catch(error){console.error('Verification failed during '+phase+' ('+error.name+', '+String(error.code??'no code')+').');process.exitCode=1;}finally{
  phase='cleanup';let cleaned=true;
- try{if(store){const prefix=process.env.CONTENT_R2_PREFIX+'/';const listed=await store.client.send(new ListObjectsV2Command({Bucket:store.config.bucket,Prefix:prefix,MaxKeys:1000}));if(listed.IsTruncated)throw Error('Unexpected verification object count.');for(const object of listed.Contents??[]){if(!object.Key?.startsWith(prefix))throw Error('Unexpected verification prefix.');await store.remove(object.Key.slice(prefix.length));}store.close();}}catch{cleaned=false;}
- try{if(mongoose.connection.readyState){await mongoose.connection.getClient().db(restoredName).dropDatabase();await mongoose.connection.getClient().db(database).dropDatabase();}await mongoose.disconnect();}catch{cleaned=false;}
+ try{if(store){const prefix=process.env.CONTENT_R2_PREFIX+'/';const listed=await store.client.send(new ListObjectsV2Command({Bucket:store.config.bucket,Prefix:prefix,MaxKeys:1000}));if(listed.IsTruncated)throw Error('Unexpected verification object count.');for(const object of listed.Contents??[]){if(!object.Key?.startsWith(prefix))throw Error('Unexpected verification prefix.');await store.remove(object.Key.slice(prefix.length));}store.close();}}catch{cleaned=false;}finally{store?.close();}
+ try{if(mongoose.connection.readyState){await mongoose.connection.getClient().db(restoredName).dropDatabase();await mongoose.connection.getClient().db(database).dropDatabase();}}catch{cleaned=false;}finally{await mongoose.disconnect().catch(()=>{cleaned=false;});await mongo?.stop();}
  if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
  // The encrypted drill pair contains only isolated fixtures and uses an ephemeral
  // key. Keep a small evidence receipt, remove the exact drill artifacts.
