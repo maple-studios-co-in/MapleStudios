@@ -157,7 +157,7 @@ export async function download(
     projectId,
   });
   if (!stored) throw AppError.notFound();
-  if (!Number.isSafeInteger(stored.size) || stored.size <= 0 || stored.size > maxBytes)
+  if (!Number.isSafeInteger(stored.size) || stored.size <= 0 || stored.size > (stored.mime === "video/mp4" ? 250 * 1024 * 1024 : maxBytes))
     throw AppError.unavailable("Private asset size is invalid.");
   const headers = {
     "Content-Type": stored.mime,

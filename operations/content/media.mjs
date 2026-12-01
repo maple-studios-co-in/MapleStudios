@@ -196,11 +196,23 @@ export async function inspect(db) {
   const quota = await db
     .collection("content_control")
     .findOne({ _id: "quota" });
-  if (
-    Object.keys(quota?.reservations ?? {}).length ||
-    (quota?.bytes ?? 0) !== bytes
-  )
-    throw Error("Quota does not match stored media");
+  const reservations=quota?.reservations??{};
+  let reserved=0;
+  for(const [ticket,amount] of Object.entries(reservations)) {
+    const session=await db.collection("content_upload_sessions").findOne({_id:ticket,state:{$in:["initializing","open","completing"]}});
+    if(!session||!Number.isSafeInteger(amount)||amount<16||amount>250*1024*1024||amount!==session.size||session.mime!=="video/mp4"||!/^[a-f0-9]{64}$/.test(session.sha256)||!ObjectId.isValid(session.actor)||!await db.collection("content_items").findOne({_id:new ObjectId(session.itemId),projectId:session.projectId}))throw Error("Quota reservation lacks a valid resumable upload");
+    reserved+=amount;
+  }
+  for await(const session of db.collection("content_upload_sessions").find({state:{$in:["open","completing"]}})) {
+    if(reservations[session._id]!==session.size)throw Error("Resumable upload lost its quota reservation");
+  }
+  for await(const chunk of db.collection("content_upload_chunks").find()) {
+    const session=await db.collection("content_upload_sessions").findOne({_id:chunk.sessionId,state:{$in:["open","completing","complete"]}});
+    if(!session||!Number.isInteger(chunk.index)||chunk.index<0||chunk.index>=Math.ceil(session.size/(8*1024*1024))||chunk._id!==session._id+":"+chunk.index)throw Error("Untracked resumable upload chunk");
+    const data=Buffer.from(chunk.data.buffer),expected=Math.min(8*1024*1024,session.size-chunk.index*8*1024*1024);
+    if(data.length!==expected||chunk.size!==expected||createHash("sha256").update(data).digest("hex")!==chunk.sha256)throw Error("Resumable upload chunk integrity mismatch");
+  }
+  if((quota?.bytes??0)!==bytes+reserved)throw Error("Quota does not match stored media");
   const gate = await db.collection("content_control").findOne({ _id: "gate" });
   if (gate?.active?.length)
     throw Error("Unfinished content writes require offline reconciliation");
@@ -208,12 +220,13 @@ export async function inspect(db) {
 }
 // BSON documents include their own length. Stable _id ordering makes deletions,
 // substitutions and complete namespace loss detectable across a logical restore.
-async function inventory(db, signal) {
+async function inventory(db, signal, uploadEvidence=true) {
   const evidence = {};
   for (const name of [
     "content_items",
     "content_assets",
     "content_media.files",
+    ...(uploadEvidence?["content_upload_sessions","content_upload_chunks"]:[]),
   ]) {
     const hash = createHash("sha256");
     let count = 0;
@@ -232,7 +245,7 @@ async function inventory(db, signal) {
 export async function verify(db, manifest, expectedSource, mediaItemId) {
   if (
     !manifest ||
-    manifest.schema !== 1 ||
+    ![1,2].includes(manifest.schema) ||
     !manifest.backupId ||
     !expectedSource ||
     manifest.sourceDatabase !== expectedSource
@@ -247,7 +260,8 @@ export async function verify(db, manifest, expectedSource, mediaItemId) {
   )
     throw Error("Restored backup identity differs from the source manifest");
   const result = await inspect(db);
-  if (!isDeepStrictEqual(await inventory(db), manifest.evidence))
+  if(manifest.schema===1&&(await db.collection("content_upload_sessions").countDocuments()||await db.collection("content_upload_chunks").countDocuments()))throw Error("Legacy backup does not authenticate upload sessions");
+  if (!isDeepStrictEqual(await inventory(db,undefined,manifest.schema===2), manifest.evidence))
     throw Error("Restored inventory differs from the drained source manifest");
   if (mediaItemId !== undefined) {
     if (!ObjectId.isValid(mediaItemId))
@@ -326,7 +340,7 @@ export async function backup(
       archive = join(temp, "backup.gz");
     await writeFile(config, JSON.stringify({ uri }), { mode: 0o600 });
     const manifest = {
-      schema: 1,
+      schema: 2,
       backupId: token,
       sourceDatabase: db.databaseName,
       createdAt: new Date().toISOString(),
@@ -414,6 +428,14 @@ export async function reconcileOffline(db, limit = 100) {
       removed++;
     }
   }
+  // Offline recovery deliberately ends incomplete sessions before resetting
+  // reservations. Completed, fully validated assets remain unchanged.
+  for await(const session of db.collection("content_upload_sessions").find({state:{$ne:"complete"}})) {
+    const asset=session.attemptId?await assets.findOne({_id:new ObjectId(session.attemptId)}):null;
+    if(asset)await db.collection("content_upload_sessions").updateOne({_id:session._id},{$set:{state:"complete",asset:{id:String(asset._id),mime:asset.mime,size:asset.size,sha256:asset.sha256}},$unset:{prepared:"",token:"",error:""}});
+    else await db.collection("content_upload_sessions").updateOne({_id:session._id},{$set:{state:"cancelled",cleaned:false},$unset:{prepared:"",token:""}});
+  }
+  await db.collection("content_upload_chunks").deleteMany({});
   const total = await assets
     .aggregate([{ $group: { _id: null, bytes: { $sum: "$size" } } }])
     .next();

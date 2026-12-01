@@ -37,6 +37,7 @@ import {
 import { upload, download, uploadsEnabled } from "./assets.js";
 
 import { automationRoutes } from "./automation.routes.js";
+import {uploadSessionRoutes} from "./chunk-upload.routes.js";
 import { syncProductionTask } from "./production.js";
 
 export const contentRoutes = Router();
@@ -48,6 +49,7 @@ contentRoutes.use((_req, _res, next) => {
   next(enabled === "true" ? undefined : AppError.notFound());
 });
 contentRoutes.use(automationRoutes);
+contentRoutes.use(uploadSessionRoutes);
 const base = "/projects/:projectId/items",
   path = base + "/:id",
   variant = path + "/variants/:channel";

@@ -78,6 +78,7 @@ export function createApp(): Express {
     // handler. Never buffer them through JSON/CSV or public CMS middleware.
     if (req.method === "POST" && /^\/api\/v1\/content\/projects\/[^/]+\/items\/[^/]+\/assets\/?$/i.test(req.path))
       return next();
+    if (req.method === "PUT" && /^\/api\/v1\/content\/projects\/[^/]+\/items\/[^/]+\/uploads\/[^/]+\/chunks\/[^/]+\/?$/i.test(req.path)) return next();
     parseBody(req, res, next);
   });
   app.use(sanitize);
