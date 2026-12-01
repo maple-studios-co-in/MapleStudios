@@ -9,7 +9,7 @@ import { contentApi, formatInstant } from "../content/api";
 
 type Example = {itemId:string;channel:string;version:number;title:string;format:string;script:string;caption:string;excluded:boolean};
 type Feedback = {_id:string;createdAt:string;outcome:string;reason:string;tags:string[];ideaId?:string;itemId?:string};
-export default function LearningEvidence({root,refreshKey}:{root:string;refreshKey:string}) {
+export default function LearningEvidence({root,refreshKey,onChanged}:{root:string;refreshKey:string;onChanged:()=>Promise<void>}) {
   const {account}=useAdmin();
   const [examples,setExamples]=useState<Example[]>([]),[feedback,setFeedback]=useState<Feedback[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const read=canAccess(account,"learning","read"),contentRead=canAccess(account,"content","read"),edit=canAccess(account,"learning","activate");
@@ -21,7 +21,7 @@ export default function LearningEvidence({root,refreshKey}:{root:string;refreshK
     if(failed?.status==='rejected')throw failed.reason;
   },[root,read,contentRead]);
   useEffect(()=>{setError("");void load().catch(error=>setError(message(error)));},[load,refreshKey]);
-  async function toggle(example:Example){setBusy(true);setError("");try{await contentApi(`${root}/examples/${example.itemId}/${example.channel}/${example.version}`,"POST",{excluded:!example.excluded});await load();}catch(error){setError(message(error));}finally{setBusy(false);}}
+  async function toggle(example:Example){setBusy(true);setError("");try{await contentApi(`${root}/examples/${example.itemId}/${example.channel}/${example.version}`,"POST",{excluded:!example.excluded});await load();await onChanged();}catch(error){setError(message(error));}finally{setBusy(false);}}
   if(!read)return null;
   return <div className="space-y-5">
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}

@@ -43,7 +43,7 @@ async function context(
   const projectId = id.parse(req.params.projectId);
   assertEditorialProject(projectId);
   await assertPermission(req, resource, action, { projectId });
-  const project = await Project.findById(projectId).select("status");
+  const project = await Project.findOne({_id:projectId,deleted:{$ne:true}}).select("status");
   if (!project) throw AppError.notFound("Project not found.");
   if (write && ["archived", "completed"].includes(project.status))
     throw AppError.conflict(

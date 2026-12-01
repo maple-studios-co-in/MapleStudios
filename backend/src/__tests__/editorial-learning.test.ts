@@ -578,3 +578,10 @@ it("guards example text and candidate edits with separate scoped permissions", a
   const other=new mongoose.mongo.ObjectId().toHexString();await Project.create({_id:other,title:"Other",kind:"internal",status:"active"});
   expect((await request(app).get(base.replace(projectId,other)+"/examples").auth(token,{type:"bearer"})).status).toBe(403);
 });
+
+it("hides retained editorial data after project deletion",async()=>{
+  await Project.create({_id:projectId,title:"Marketing",kind:"internal",status:"archived",deleted:true});
+  const owner=await AdminUser.create({name:"Owner",email:"deleted-project-owner@example.test",role:"owner",passwordHash:"unused"});
+  const token=signAccessToken({sub:owner.id,email:owner.email,role:"owner",ver:0});
+  expect((await request(app).get(base+"/references").auth(token,{type:"bearer"})).status).toBe(404);
+});
