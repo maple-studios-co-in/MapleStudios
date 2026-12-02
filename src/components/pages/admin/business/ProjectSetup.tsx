@@ -176,12 +176,13 @@ export default function ProjectSetup({
         </ol>
         <form
           onSubmit={submit}
-          className="flex min-h-0 flex-col"
+          className="flex min-h-0 flex-col overflow-hidden"
           aria-busy={busy}
         >
+          <div className="min-h-0 overflow-y-auto px-1 pb-5">
           <fieldset
             disabled={busy}
-            className="min-h-0 min-w-0 space-y-4 overflow-y-auto px-1 pb-5"
+            className="min-w-0 space-y-4"
           >
             <h2
               ref={heading}
@@ -456,6 +457,7 @@ export default function ProjectSetup({
             )}
             <ErrorBox error={error} />
           </fieldset>
+          </div>
           <div className="flex shrink-0 flex-wrap justify-between gap-3 border-t pt-4">
             <Button
               type="button"
