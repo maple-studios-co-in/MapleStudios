@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHead, Field, Input, Select } from "../business/WorkspaceForm";
 import { ErrorBox } from "../business/shared";
 import { today } from "../business/api";
@@ -19,7 +20,8 @@ type AssignedTask = {
 };
 type MyWork = {
   tasks: AssignedTask[];
-  projects: { id: string; title: string; status: string }[];
+  reviews?: AssignedTask[];
+  projects: { id: string; title: string; status: string; tasksCreate?: boolean }[];
 };
 const taskStatuses = [
   "backlog",
@@ -47,6 +49,8 @@ export default function MyTasks() {
   const [query, setQuery] = useState("");
   const [projectId, setProjectId] = useState("");
   const [status, setStatus] = useState("open");
+  const [view, setView] = useState("assigned");
+  const [creationProject, setCreationProject] = useState("");
 
   useEffect(() => {
     let current = true;
@@ -79,9 +83,11 @@ export default function MyTasks() {
   const projects = new Map(
     data?.projects.map((project) => [project.id, project]),
   );
-  const tasks = (data?.tasks ?? []).filter((task) =>
+  const tasks = ((view === "reviews" ? data?.reviews : data?.tasks) ?? []).filter((task) =>
     projects.has(task.projectId),
   );
+  const creatable = data?.projects.filter(p=>p.tasksCreate) ?? [];
+  const targetProject = creationProject || (creatable.length === 1 ? creatable[0].id : "");
   const visible = tasks
     .filter(
       (task) =>
@@ -108,7 +114,7 @@ export default function MyTasks() {
     <div className="maple-workspace text-foreground">
       <PageHead
         title="My tasks"
-        sub="Your assigned tasks across projects. Open a task to see the brief and update your progress."
+        sub="Manage your assigned work and review tasks submitted by teammates."
         action={
           <Button
             variant="outline"
@@ -119,6 +125,22 @@ export default function MyTasks() {
           </Button>
         }
       />
+      {creatable.length > 0 && (
+        <div className="mb-6 flex flex-wrap items-end gap-3">
+          <div className="min-w-0 flex-1 sm:max-w-sm">
+            <Field label="Create a task in">
+              <Select value={targetProject} onChange={e=>setCreationProject(e.target.value)} options={[{value:"",label:"Choose a project"},...creatable.map(p=>({value:p.id,label:p.title}))]} />
+            </Field>
+          </div>
+          {targetProject ? <Button asChild><Link href={`/admin/projects/${targetProject}?tab=work-board&newTask=1`}>Create task</Link></Button> : <Button disabled>Create task</Button>}
+        </div>
+      )}
+      <Tabs value={view} onValueChange={setView} className="mb-5">
+        <TabsList aria-label="Task responsibility">
+          <TabsTrigger value="assigned">Assigned to me</TabsTrigger>
+          <TabsTrigger value="reviews">To review ({data?.reviews?.length ?? 0})</TabsTrigger>
+        </TabsList>
+      </Tabs>
       <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <Field label="Search tasks">
           <Input
@@ -221,12 +243,12 @@ export default function MyTasks() {
                 <h2 className="font-medium">
                   {tasks.length
                     ? "No tasks match this view"
-                    : "No tasks assigned yet"}
+                    : view === "reviews" ? "No tasks waiting for your review" : "No tasks assigned yet"}
                 </h2>
                 <p className="mt-2 max-w-xl text-sm text-muted-foreground">
                   {tasks.length
                     ? "Try another project or status, or clear your search."
-                    : "Tasks assigned to you will appear here. Your project lead can add the next piece of work."}
+                    : view === "reviews" ? "Tasks appear here when a teammate chooses you as reviewer and submits their work." : "Tasks assigned to you will appear here. Create a task above or ask your project lead to assign work."}
                 </p>
                 {tasks.length > 0 && (
                   <Button

@@ -541,6 +541,14 @@ export const routeManifest:RoutePermission[] = [
   },
   {
     "method": "GET",
+    "path": "/api/v1/business/projects/:id/task-reviewers",
+    "authority": "permission",
+    "public": false,
+    "permissions": ["tasks.read"],
+    "note": "Project-scoped eligible reviewer names; handler verifies project access."
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/business/projects/:id/tasks",
     "public": false,
     "authority": "permission",
@@ -585,7 +593,7 @@ export const routeManifest:RoutePermission[] = [
     "public": false,
     "authority": "permission",
     "permissions": [
-      "tasks.update"
+      "tasks.update", "tasks.review"
     ],
     "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
   },

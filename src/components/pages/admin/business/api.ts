@@ -70,6 +70,7 @@ export type Project = {
   environments: Environment[];
   capabilities: {
     managePlan: boolean;
+    tasksAssign?: boolean;
     createContent?: boolean;
     archive?:boolean; restore?:boolean; delete?:boolean;
     updateProject?:boolean; scope?:boolean; assignContent?:boolean; tasksRead?:boolean; tasksCreate?:boolean; milestonesRead?:boolean; milestonesCreate?:boolean; deliverablesRead?:boolean; deliverablesCreate?:boolean; deliverablesAssign?:boolean; documentsRead?:boolean; updateInfrastructure?:boolean;

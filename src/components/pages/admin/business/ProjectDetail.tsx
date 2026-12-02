@@ -67,6 +67,7 @@ export default function ProjectDetail({ id }: { id: string }) {
   const [saved, setSaved] = useState(false);
   const [savedStatus, setSavedStatus] = useState("");
   const [linkedTaskId, setLinkedTaskId] = useState<string>();
+  const [createLinkedTask, setCreateLinkedTask] = useState(false);
   const initialNavigation = useRef("");
   const manager = canUpdateProjects && !!p?.capabilities.updateProject;
   useEffect(() => {
@@ -110,6 +111,7 @@ export default function ProjectDetail({ id }: { id: string }) {
       const taskId = query.get("task");
       if (p.capabilities.tasksRead && taskId && /^[a-f0-9]{24}$/i.test(taskId))
         setLinkedTaskId(taskId);
+      else if (p.capabilities.tasksCreate && query.get("newTask") === "1") setCreateLinkedTask(true);
     }
   }, [p]);
   async function saveProject(e: React.FormEvent) {
@@ -313,7 +315,8 @@ export default function ProjectDetail({ id }: { id: string }) {
               people={people}
               userId={account?.id}
               initialTaskId={linkedTaskId}
-              onInitialTaskOpened={() => setLinkedTaskId(undefined)}
+              initialCreateTask={createLinkedTask}
+              onInitialTaskOpened={() => {setLinkedTaskId(undefined);setCreateLinkedTask(false);}}
             />
           )}
           {tab === "inventory" && (

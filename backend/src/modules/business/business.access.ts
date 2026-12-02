@@ -69,6 +69,7 @@ export async function projectCapabilities(req: Request, project: ProjectRecord &
     assignContent: await can(req,"content","assign",ctx),
     tasksRead: await can(req,"tasks","read",{...ctx,ownerId:req.admin?.id}),
     tasksCreate: await can(req,"tasks","create",ctx),
+    tasksAssign: await can(req,"tasks","assign",ctx),
     milestonesRead: await can(req,"milestones","read",ctx),
     milestonesCreate: await can(req,"milestones","create",ctx),
     deliverablesRead: await can(req,"deliverables","read",{...ctx,ownerId:req.admin?.id}),

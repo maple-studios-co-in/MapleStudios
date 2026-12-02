@@ -1,15 +1,16 @@
-import { can, assertPermission, requireAnyPermission, scopeFilter } from "../access/policy.js";
+import { can, assertPermission, requireAnyPermission, scopeFilter, type PolicyRequest } from "../access/policy.js";
 import { Router } from "express";
 import { Schema, Types, type InferSchemaType } from "mongoose";
 import { z } from "zod";
 import { AppError } from "../../lib/AppError.js";
 import {
-  projectCapabilities,
   projectFor,
   projectMemberships,
   validateAssignments,
 } from "./business.access.js";
-import { businessOptions, registered } from "./business.model.js";
+import { businessOptions, registered, Project } from "./business.model.js";
+import { AdminUser } from "../auth/admin.model.js";
+import { Employee } from "../team/team.model.js";
 import { date, id, text, revision, reference } from "./business.schema.js";
 
 import { requireOnboarding } from "./onboarding.js";
@@ -33,6 +34,7 @@ const plan = z
   .strict();
 const taskDraft = plan.extend({
   assigneeId: optionalId.default(""),
+  reviewerId: optionalId.default(""),
   milestoneId: optionalId.default(""),
   priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),
 });
@@ -55,6 +57,7 @@ const workSchema = new Schema(
     description: { type: String, default: "" },
     dueDate: { type: String, default: "" },
     assigneeId: { type: String, default: "" },
+    reviewerId: { type: String, default: "" },
     milestoneId: { type: String, default: "" },
     priority: { type: String, default: "normal" },
     status: { type: String, required: true },
@@ -92,6 +95,38 @@ export const Work = registered<InferSchemaType<typeof workSchema>>(
 );
 export const workRoutes = Router({ mergeParams: true });
 type ProjectDoc = Awaited<ReturnType<typeof projectFor>>;
+export async function canReviewTask(req: PolicyRequest, task: {projectId:string; assigneeId?:string|null; reviewerId?:string|null}) {
+  if (task.assigneeId === req.admin?.id) return false;
+  if (await can(req,"tasks","review",{projectId:task.projectId})) return true;
+  if (!task.reviewerId || task.reviewerId !== req.admin?.id || !await can(req,"tasks","review",{projectId:task.projectId,ownerId:task.reviewerId})) return false;
+  const project = await Project.findById(task.projectId);
+  return !!project && projectMemberships(project).some(m=>m.userId===req.admin!.id && m.role!=="viewer") && !!await Employee.exists({email:req.admin!.email,status:"active"});
+}
+async function canReadWork(req: PolicyRequest, kind: "tasks" | "milestones", row: {projectId:string; assigneeId?:string|null; reviewerId?:string|null}) {
+  return await can(req, kind, "read", {projectId:row.projectId, ownerId:row.assigneeId || undefined}) ||
+    (kind === "tasks" && !!row.reviewerId && await can(req, kind, "read", {projectId:row.projectId, ownerId:row.reviewerId}));
+}
+async function taskReviewers(p: ProjectDoc) {
+  const ids = projectMemberships(p).filter(m=>m.role!=="viewer").map(m=>m.userId);
+  const users = await AdminUser.find({_id:{$in:ids},active:{$ne:false},setupPending:{$ne:true}}).select("name email role");
+  const eligible = await Promise.all(users.map(async u=>{
+    if (u.role !== "owner" && !await Employee.exists({email:u.email,status:"active"})) return null;
+    const req = {admin:{id:u.id,email:u.email,role:u.role}};
+    const ctx = {projectId:String(p._id),ownerId:u.id};
+    return await can(req,"projects","read",ctx) && await can(req,"tasks","read",ctx) && await can(req,"tasks","review",ctx) ? {id:u.id,name:u.name} : null;
+  }));
+  return eligible.filter((u):u is {id:string;name:string}=>u!==null);
+}
+async function checkReviewer(p: ProjectDoc, task: {assigneeId?:string|null;reviewerId?:string|null}) {
+  if (!task.reviewerId) return;
+  if (task.reviewerId === task.assigneeId) throw AppError.badRequest("Choose a reviewer other than the assignee.");
+  if (!(await taskReviewers(p)).some(u=>u.id===task.reviewerId)) throw AppError.badRequest("Choose an active project teammate with task review access.");
+}
+workRoutes.get("/projects/:id/task-reviewers", requireAnyPermission("tasks","read"), async(req,res)=>{
+  requireOnboarding();
+  const p = await projectFor(req,String(req.params.id));
+  res.json({items:await taskReviewers(p)});
+});
 async function checkAssignment(
   p: ProjectDoc,
   input: { assigneeId?: string; milestoneId?: string },
@@ -125,11 +160,11 @@ for (const kind of ["tasks", "milestones"] as const) {
     requireOnboarding();
     const p = await projectFor(req, String(req.params.id));
     const { page, limit } = pageQuery.parse(req.query);
-    const filter = { deleted:{$ne:true}, projectId: String(p._id), kind, ...await scopeFilter(req,kind,"read",{project:"projectId",owner:"assigneeId"}) };
+    const filter = { deleted:{$ne:true}, projectId: String(p._id), kind, ...await scopeFilter(req,kind,"read",{project:"projectId",owner:kind === "tasks" ? ["assigneeId","reviewerId"] : "assigneeId"}) };
     const [items, total, done] = await Promise.all([
       Work.find(filter)
         .select(
-          "title status dueDate assigneeId milestoneId priority blockedReason revision kind contentItemId archived",
+          "title status dueDate assigneeId reviewerId milestoneId priority blockedReason revision kind contentItemId archived",
         )
         .sort({ _id: 1 })
         .skip((page - 1) * limit)
@@ -157,7 +192,7 @@ for (const kind of ["tasks", "milestones"] as const) {
       kind,
     }).select("-history");
     if (!item) throw AppError.notFound();
-    await assertPermission(req,kind,"read",{projectId:String(p._id),ownerId:item.assigneeId||undefined});
+    if (!await canReadWork(req,kind,item)) throw AppError.forbidden("Missing permission to read this task.");
     const linked =
       kind === "tasks" && item.milestoneId
         ? await Work.findOne({
@@ -166,7 +201,8 @@ for (const kind of ["tasks", "milestones"] as const) {
             kind: "milestones",
           }).select("title")
         : null;
-    res.json({ item: { ...item.toJSON(), milestoneTitle: linked?.title,capabilities:Object.fromEntries(await Promise.all(["update","assign","review","delete","archive","restore"].map(async action=>[action,await can(req,kind,action,{projectId:String(p._id),ownerId:item.assigneeId||undefined})]))) } });
+    const reviewer = item.reviewerId ? await AdminUser.findById(item.reviewerId).select("name") : null;
+    res.json({ item: { ...item.toJSON(), reviewerName:reviewer?.name, milestoneTitle: linked?.title,capabilities:Object.fromEntries(await Promise.all(["update","assign","review","delete","archive","restore"].map(async action=>[action,kind === "tasks" && action === "review" ? await canReviewTask(req,item) : await can(req,kind,action,{projectId:String(p._id),ownerId:item.assigneeId||undefined})]))) } });
   });
   workRoutes.get(path + "/:workId/history", async (req, res) => {
     requireOnboarding();
@@ -174,7 +210,7 @@ for (const kind of ["tasks", "milestones"] as const) {
     const { page, limit } = pageQuery.parse(req.query);
     const accessible=await Work.findOne({_id:id.parse(req.params.workId),projectId:String(p._id),kind});
     if(!accessible)throw AppError.notFound();
-    await assertPermission(req,kind,"read",{projectId:String(p._id),ownerId:accessible.assigneeId||undefined});
+    if (!await canReadWork(req,kind,accessible)) throw AppError.forbidden("Missing permission to read this task.");
     const [slice] = await Work.aggregate([
       {
         $match: {
@@ -207,14 +243,19 @@ for (const kind of ["tasks", "milestones"] as const) {
     requireOnboarding();
     const p = await projectFor(req, String(req.params.id));
     await assertPermission(req,kind,"create",{projectId:String(p._id)});
-    if(req.body.assigneeId)await assertPermission(req,kind,"assign",{projectId:String(p._id)});
+    const canAssign = await can(req,kind,"assign",{projectId:String(p._id)});
+    if(req.body.assigneeId && req.body.assigneeId !== req.admin!.id && !canAssign) throw AppError.forbidden("Missing permission: tasks.assign.");
     if (["archived", "completed"].includes(p.status))
       throw AppError.conflict("Reopen the project before adding work.");
     const input =
       kind === "tasks"
         ? taskDraft.parse(req.body)
         : milestoneDraft.parse(req.body);
-    if ("assigneeId" in input) await checkAssignment(p, input);
+    if ("assigneeId" in input) {
+      if (!canAssign) input.assigneeId = req.admin!.id;
+      await checkAssignment(p, input);
+      await checkReviewer(p, input);
+    }
     const status = "status" in input ? input.status : "backlog";
     res.status(201).json({
       item: await Work.create({
@@ -236,7 +277,6 @@ for (const kind of ["tasks", "milestones"] as const) {
   workRoutes.patch(path + "/:workId", async (req, res) => {
     requireOnboarding();
     const p = await projectFor(req, String(req.params.id));
-    const capabilities = await projectCapabilities(req, p);
     const row = await Work.findOne({
       _id: id.parse(req.params.workId),deleted:{$ne:true},
       projectId: String(p._id),
@@ -245,9 +285,8 @@ for (const kind of ["tasks", "milestones"] as const) {
     if (!row) throw AppError.notFound();
     if(row.archived)throw AppError.conflict("Restore this work before editing it.");
     const context={projectId:String(p._id),ownerId:row.assigneeId||undefined};
-    await assertPermission(req,kind,"update",context);
     if("assigneeId" in req.body)await assertPermission(req,kind,"assign",context);
-    capabilities.managePlan=await can(req,kind,kind==="tasks"?"review":"update",context);
+    const canReview = kind === "tasks" && await canReviewTask(req,row);
     if (["archived", "completed"].includes(p.status))
       throw AppError.conflict("Reopen the project before changing work.");
     const schema =
@@ -261,13 +300,19 @@ for (const kind of ["tasks", "milestones"] as const) {
       comment,
       ...fields
     } = schema.strict().parse(req.body);
+    const reviewDecision = kind === "tasks" && row.status === "in-review" && canReview &&
+      (fields.status === "done" || fields.status === "in-progress") && Object.keys(fields).every(key=>key==="status");
+    if (!reviewDecision) await assertPermission(req,kind,"update",context);
+    if (reviewDecision && fields.status === "in-progress" && !comment) throw AppError.badRequest("Explain the changes needed before returning this task.");
     if (!comment && !Object.keys(fields).length)
       throw AppError.badRequest("Add a change or comment.");
     if (row.revision !== rev)
       throw AppError.conflict("Work changed. Refresh before saving.");
     if (kind === "tasks") {
-      if (row.contentItemId && ("assigneeId" in fields || "status" in fields))
-        throw AppError.conflict("Change assignment and production status through the linked content item.");
+      if ("reviewerId" in fields || "assigneeId" in fields || fields.status === "in-review")
+        await checkReviewer(p,{assigneeId: "assigneeId" in fields ? fields.assigneeId : row.assigneeId, reviewerId: "reviewerId" in fields ? fields.reviewerId : row.reviewerId});
+      if (row.contentItemId && ("assigneeId" in fields || "reviewerId" in fields || "status" in fields))
+        throw AppError.conflict("Change assignment, reviewer and production status through the linked content item.");
       if ("assigneeId" in fields || "milestoneId" in fields)
         await checkAssignment(
           p,
@@ -279,10 +324,10 @@ for (const kind of ["tasks", "milestones"] as const) {
         );
       if (
         fields.status === "done" &&
-        (!capabilities.managePlan || row.status !== "in-review")
+        (!canReview || row.status !== "in-review")
       )
         throw AppError.forbidden(
-          "A project lead must accept a task submitted for review.",
+          "The assigned reviewer or a project approver must accept submitted work. You cannot approve your own task.",
         );
       if (
         fields.status === "done" &&
@@ -294,7 +339,7 @@ for (const kind of ["tasks", "milestones"] as const) {
       if (
         row.status === "done" &&
         Object.keys(fields).length &&
-        (!capabilities.managePlan || !fields.status || fields.status === "done")
+        (!canReview || !fields.status || fields.status === "done")
       )
         throw AppError.conflict(
           "Reopen this task before editing accepted work.",
@@ -311,7 +356,9 @@ for (const kind of ["tasks", "milestones"] as const) {
     }
     if (row.history.length >= 1000)
       throw AppError.conflict("This work item has reached its history limit.");
-    await assertPermission(req,kind,"update",context);
+    if (reviewDecision) {
+      if (!await canReviewTask(req,row)) throw AppError.forbidden("Task review access changed. Refresh this task.");
+    } else await assertPermission(req,kind,"update",context);
     if("assigneeId" in req.body)await assertPermission(req,kind,"assign",context);
     const item = await Work.findOneAndUpdate(
       { _id: row._id, revision: rev },
@@ -325,6 +372,7 @@ for (const kind of ["tasks", "milestones"] as const) {
             action:
               fields.status === "done"
                 ? "accepted"
+                : reviewDecision ? "changes-requested"
                 : comment && !Object.keys(fields).length
                   ? "commented"
                   : "updated",

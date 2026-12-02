@@ -49,6 +49,8 @@ type Work = {
   milestoneId: string;
   milestoneTitle?: string;
   assigneeId: string;
+  reviewerId: string;
+  reviewerName?: string;
   status: string;
   dueDate: string;
   blockedReason: string;
@@ -63,6 +65,7 @@ const blank = (kind: Kind): Work => ({
   priority: "normal",
   milestoneId: "",
   assigneeId: "",
+  reviewerId: "",
   status: kind === "tasks" ? "backlog" : "planned",
   dueDate: "",
   blockedReason: "",
@@ -71,13 +74,16 @@ const blank = (kind: Kind): Work => ({
 export default function TaskBoard({
   project,
   people,
+  userId,
   initialTaskId,
+  initialCreateTask,
   onInitialTaskOpened,
 }: {
   project: Project;
   people: Person[];
   userId?: string;
   initialTaskId?: string;
+  initialCreateTask?: boolean;
   onInitialTaskOpened?: () => void;
 }) {
   const [rows, setRows] = useState<Work[]>([]),
@@ -96,7 +102,8 @@ export default function TaskBoard({
       completed: 0,
     }),
     [original, setOriginal] = useState<Work>(),
-    [milestoneOptions, setMilestoneOptions] = useState<Work[]>([]);
+    [milestoneOptions, setMilestoneOptions] = useState<Work[]>([]),
+    [reviewers, setReviewers] = useState<Person[]>([]);
   const initialTaskOpened = useRef("");
   const path = "/projects/" + project.id;
   useEffect(() => {
@@ -139,26 +146,17 @@ export default function TaskBoard({
       [rows],
     );
   const closed = ["archived", "completed"].includes(project.status);
-  const lead =
-    !closed &&
-    (draft
-      ? draft.id
-        ? !!draft.capabilities?.assign
-        : !!project.capabilities[
-            draft.kind === "tasks" ? "tasksCreate" : "milestonesCreate"
-          ]
-      : !!(
-          project.capabilities.tasksCreate ||
-          project.capabilities.milestonesCreate
-        ));
+  const canCreate = !closed && !!(project.capabilities.tasksCreate || project.capabilities.milestonesCreate);
+  const canAssign = draft?.id ? !!draft.capabilities?.assign : !!project.capabilities.tasksAssign;
   const writable =
     !closed &&
     !!draft &&
     !draft.archived &&
-    (draft.id ? !!draft.capabilities?.update : lead);
+    (draft.id ? !!draft.capabilities?.update : !!project.capabilities[draft.kind === "tasks" ? "tasksCreate" : "milestonesCreate"]);
   const acceptedTask = original?.kind === "tasks" && original.status === "done";
   const editable =
-    writable && (!acceptedTask || (lead && draft?.status !== "done"));
+    writable && (!acceptedTask || (!!draft?.capabilities?.review && draft.status !== "done"));
+  const unsavedDetails = !!draft && !!original && (["title","description","dueDate","assigneeId","reviewerId","priority","milestoneId","status","reference","blockedReason"] as const).some(key=>(draft[key] || "") !== (original[key] || ""));
   const open = useCallback(
     async (r: Work) => {
       if (busy) return;
@@ -167,44 +165,49 @@ export default function TaskBoard({
       setFormError("");
       setComment("");
       try {
-        const [detail, choices] = await Promise.all([
+        const [detail, choices, reviewChoices] = await Promise.all([
           r.id
             ? api<{ item: Work }>(path + "/" + r.kind + "/" + r.id)
             : Promise.resolve({ item: r }),
           r.kind === "tasks" && project.capabilities.milestonesRead
             ? all<Work>(path + "/milestones")
             : Promise.resolve(milestones),
+          r.kind === "tasks" ? api<{items:Person[]}>(path + "/task-reviewers") : Promise.resolve({items:[]}),
         ]);
         setOriginal(r.id ? detail.item : undefined);
         setMilestoneOptions(choices);
-        setDraft({ ...detail.item });
+        setReviewers(reviewChoices.items);
+        setDraft({ ...detail.item, reviewerId:detail.item.reviewerId || "", ...(!r.id && r.kind === "tasks" && !project.capabilities.tasksAssign ? {assigneeId:userId || ""} : {}) });
       } catch (e) {
         setError(message(e));
       } finally {
         setBusy(false);
       }
     },
-    [busy, path, project.capabilities.milestonesRead, milestones],
+    [busy, path, project.capabilities.milestonesRead, project.capabilities.tasksAssign, milestones, userId],
   );
   useEffect(() => {
     if (
-      !initialTaskId ||
+      (!initialTaskId && !initialCreateTask) ||
       loading ||
       busy ||
-      initialTaskOpened.current === initialTaskId ||
+      initialTaskOpened.current === (initialTaskId || "new") ||
       !project.capabilities.tasksRead
     )
       return;
-    initialTaskOpened.current = initialTaskId;
-    void open({ ...blank("tasks"), id: initialTaskId });
+    if (initialCreateTask && !project.capabilities.tasksCreate) return;
+    initialTaskOpened.current = initialTaskId || "new";
+    void open({ ...blank("tasks"), id: initialTaskId || "" });
     onInitialTaskOpened?.();
   }, [
     initialTaskId,
+    initialCreateTask,
     loading,
     busy,
     open,
     onInitialTaskOpened,
     project.capabilities.tasksRead,
+    project.capabilities.tasksCreate,
   ]);
   function pager(kind: Kind) {
     const totalPages = Math.ceil(totals[kind] / 30);
@@ -237,14 +240,15 @@ export default function TaskBoard({
     e.preventDefault();
     if (!draft) return;
     const task = draft.kind === "tasks";
-    const keys: (keyof Work)[] = lead
+    const keys: (keyof Work)[] = editable
       ? [
           "title",
           "description",
           "dueDate",
-          ...(task ? (["priority", "milestoneId", "assigneeId"] as const) : []),
+          ...(task ? (["priority", "milestoneId", "reviewerId"] as const) : []),
         ]
       : [];
+    if (task && canAssign && editable) keys.push("assigneeId");
     if (draft.id || !task) keys.push("status");
     if (task && draft.id) keys.push("reference", "blockedReason");
     const body = Object.fromEntries(
@@ -271,6 +275,20 @@ export default function TaskBoard({
     } finally {
       setBusy(false);
     }
+  }
+  async function review(status: "done" | "in-progress") {
+    if (!draft?.id) return;
+    if (status === "in-progress" && !comment.trim()) {
+      setFormError("Add a comment explaining the changes needed.");
+      return;
+    }
+    setBusy(true);
+    setFormError("");
+    try {
+      await api(path + "/tasks/" + draft.id, "PATCH", {revision:draft.revision,status,...(comment.trim()?{comment:comment.trim()}:{})});
+      setDraft(undefined);
+      setTick(t=>t+1);
+    } catch(e) {setFormError(message(e));} finally {setBusy(false);}
   }
   const field = (
     k: "title" | "description" | "dueDate" | "blockedReason" | "reference",
@@ -309,8 +327,8 @@ export default function TaskBoard({
             {totals.completed} of {totals.milestones} milestones complete
           </p>
         </div>
-        {lead && (
-          <div className="flex gap-2">
+        {canCreate && (
+          <div className="flex flex-wrap gap-2">
             <Button
               disabled={!project.capabilities.milestonesCreate}
               variant="outline"
@@ -376,6 +394,7 @@ export default function TaskBoard({
                               "Unassigned"}
                             {t.dueDate && <time>{t.dueDate}</time>}
                           </div>
+                          {t.reviewerId && <p className="mt-1 text-xs text-muted-foreground">Reviewer: {people.find(p=>p.id===t.reviewerId)?.name || "Assigned teammate"}</p>}
                           {t.status === "blocked" && (
                             <p className="mt-2 text-xs">{t.blockedReason}</p>
                           )}
@@ -436,7 +455,7 @@ export default function TaskBoard({
               {draft.kind === "tasks" && (
                 <>
                   <Choice
-                    disabled={!!draft.contentItemId || !(lead && editable)}
+                    disabled={!!draft.contentItemId || !(canAssign && editable)}
                     label="Assignee"
                     value={draft.assigneeId}
                     options={[
@@ -450,11 +469,11 @@ export default function TaskBoard({
                         .map((p) => ({ value: p.id, label: p.name })),
                     ]}
                     onChange={(assigneeId) =>
-                      setDraft({ ...draft, assigneeId })
+                      setDraft({ ...draft, assigneeId, reviewerId: assigneeId === draft.reviewerId ? "" : draft.reviewerId })
                     }
                   />
                   <Choice
-                    disabled={!(lead && editable)}
+                    disabled={!editable}
                     label="Milestone"
                     value={draft.milestoneId}
                     options={[
@@ -478,12 +497,27 @@ export default function TaskBoard({
                     }
                   />
                   <Choice
-                    disabled={!(lead && editable)}
+                    disabled={!editable}
                     label="Priority"
                     value={draft.priority}
                     options={labels(priorities)}
                     onChange={(priority) => setDraft({ ...draft, priority })}
                   />
+                  <fieldset className="space-y-3 border-t pt-4">
+                    <legend className="px-1 text-sm font-semibold">Review</legend>
+                    <Choice
+                      label="Reviewer"
+                      disabled={!editable || !!draft.contentItemId}
+                      value={draft.reviewerId}
+                      options={[
+                        {value:"",label:"No reviewer selected"},
+                        ...(draft.reviewerId && !reviewers.some(p=>p.id===draft.reviewerId) ? [{value:draft.reviewerId,label:(draft.reviewerName || "Previous reviewer") + " (unavailable)"}] : []),
+                        ...reviewers.filter(p=>p.id!==draft.assigneeId).map(p=>({value:p.id,label:p.name})),
+                      ]}
+                      onChange={reviewerId=>setDraft({...draft,reviewerId})}
+                    />
+                    <p className="text-sm text-muted-foreground">Choose a teammate other than the assignee. Submitted work appears in their Tasks page under To review.</p>
+                  </fieldset>
                 </>
               )}
               {(draft.id || draft.kind === "milestones") && (
@@ -492,7 +526,7 @@ export default function TaskBoard({
                   disabled={
                     !!draft.contentItemId ||
                     !writable ||
-                    (acceptedTask && !lead)
+                    (acceptedTask && !draft.capabilities?.review)
                   }
                   value={draft.status}
                   options={labels(
@@ -530,7 +564,7 @@ export default function TaskBoard({
                       }}
                     />
                   )}
-                  {writable && (
+                  {(writable || draft.capabilities?.review) && (
                     <FormField label="Comment">
                       <Textarea
                         value={comment}
@@ -545,6 +579,15 @@ export default function TaskBoard({
                 </>
               )}
               <ErrorBox error={formError} />
+              {!closed && !draft.archived && !draft.contentItemId && original?.status === "in-review" && draft.capabilities?.review && (
+                <div className="space-y-2 border-t pt-4">
+                  {unsavedDetails && <p className="text-sm text-muted-foreground">Save your edits before reviewing this task.</p>}
+                  <div className="flex flex-wrap gap-2">
+                  <Button type="button" disabled={busy || unsavedDetails} onClick={()=>review("done")}>Approve task</Button>
+                  <Button type="button" variant="outline" disabled={busy || unsavedDetails} onClick={()=>review("in-progress")}>Request changes</Button>
+                  </div>
+                </div>
+              )}
               {writable && (
                 <Button disabled={busy} type="submit">
                   {busy
