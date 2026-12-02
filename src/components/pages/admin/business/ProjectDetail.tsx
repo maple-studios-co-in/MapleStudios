@@ -32,9 +32,11 @@ import Inventory from "./Inventory";
 import { onboardingEnabled } from "./api";
 import RecordLifecycle from "./RecordLifecycle";
 import Drafts from "./Drafts";
+import ProjectReadiness from "./ProjectReadiness";
+import { projectReadiness } from "./project-setup-readiness";
 export default function ProjectDetail({ id }: { id: string }) {
   const { account } = useAdmin(),
-    manager = canAccess(account,"projects","update");
+    canUpdateProjects = canAccess(account, "projects", "update");
   const [p, setP] = useState<Project>(),
     [people, setPeople] = useState<Person[]>([]),
     [eligible, setEligible] = useState<Person[]>([]),
@@ -62,19 +64,25 @@ export default function ProjectDetail({ id }: { id: string }) {
     evidenceReference: "",
   });
   const [formError, setFormError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [savedStatus, setSavedStatus] = useState("");
+  const manager = canUpdateProjects && !!p?.capabilities.updateProject;
   useEffect(() => {
     let alive = true;
     setError("");
     Promise.all([
       api<{ item: Project; people: Person[] }>(`/projects/${id}`),
-      canAccess(account,"deliverables","read") ? api<{ items: Deliverable[] }>(`/projects/${id}/deliverables`) : Promise.resolve({items:[]}),
-      canAccess(account,"directory","read")
+      canAccess(account, "deliverables", "read")
+        ? api<{ items: Deliverable[] }>(`/projects/${id}/deliverables`)
+        : Promise.resolve({ items: [] }),
+      canAccess(account, "directory", "read")
         ? api<{ items: Person[] }>("/people")
         : Promise.resolve({ items: [] as Person[] }),
     ])
       .then(([a, b, c]) => {
         if (alive) {
           setP(a.item);
+          setSavedStatus(a.item.status);
           setPeople(a.people);
           setDs(b.items);
           setEligible(c.items);
@@ -86,10 +94,27 @@ export default function ProjectDetail({ id }: { id: string }) {
     return () => {
       alive = false;
     };
-  }, [id, tick, manager, account]);
+  }, [id, tick, account]);
   async function saveProject(e: React.FormEvent) {
     e.preventDefault();
-    if (!p) return;
+    if (!p || !manager) return;
+    setSaved(false);
+    const missing = projectReadiness(p).filter((check) => !check.done);
+    if (
+      onboardingEnabled &&
+      p.status === "active" &&
+      savedStatus !== "active" &&
+      missing.length
+    ) {
+      setError(
+        `Before moving to active: ${missing.map((check) => check.label.toLowerCase()).join(", ")}. You can keep this project in draft while confirming the details.`,
+      );
+      return;
+    }
+    if (p.startDate && p.dueDate && p.dueDate < p.startDate) {
+      setError("Choose a due date on or after the start date.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -104,15 +129,18 @@ export default function ProjectDetail({ id }: { id: string }) {
       } = p;
       await api(`/projects/${id}`, "PATCH", {
         title,
-        ...(p.capabilities.scope ? {scope} : {}),
+        ...(p.capabilities.scope ? { scope } : {}),
         startDate,
         dueDate,
         status,
-        ...(p.capabilities.manageMembers ? (onboardingEnabled
-          ? { memberships: p.memberships }
-          : { assigneeIds }) : {}),
+        ...(p.capabilities.manageMembers
+          ? onboardingEnabled
+            ? { memberships: p.memberships }
+            : { assigneeIds }
+          : {}),
         revision,
       });
+      setSaved(true);
       setTick((t) => t + 1);
     } catch (e) {
       setError(message(e));
@@ -173,7 +201,8 @@ export default function ProjectDetail({ id }: { id: string }) {
                 title: df.title,
                 description: df.description,
                 dueDate: df.dueDate,
-                ...(edit.capabilities?.assign && df.assigneeId !== edit.assigneeId
+                ...(edit.capabilities?.assign &&
+                df.assigneeId !== edit.assigneeId
                   ? { assigneeId: df.assigneeId }
                   : {}),
               }
@@ -227,14 +256,33 @@ export default function ProjectDetail({ id }: { id: string }) {
         title={p.title}
         sub={`${p.clientName} · ${p.dueDate ? "Due " + p.dueDate : "No target date"}`}
       />
+      {onboardingEnabled && (
+        <ProjectReadiness
+          project={p}
+          onNavigate={(nextTab, field) => {
+            setTab(nextTab);
+            if (field)
+              requestAnimationFrame(() =>
+                document.getElementById(field)?.focus(),
+              );
+          }}
+        />
+      )}
       <Tabs value={tab} onValueChange={setTab} className="mb-5">
         <TabsList className="max-w-full flex-wrap justify-start gap-y-1 group-data-[orientation=horizontal]/tabs:h-auto">
           {[
             "overview",
-            ...(onboardingEnabled && (p.capabilities.tasksRead||p.capabilities.milestonesRead) ? ["work-board"] : []),
-            ...(onboardingEnabled && p.capabilities.viewInfrastructure ? ["inventory"] : []),
+            ...(onboardingEnabled &&
+            (p.capabilities.tasksRead || p.capabilities.milestonesRead)
+              ? ["work-board"]
+              : []),
+            ...(onboardingEnabled && p.capabilities.viewInfrastructure
+              ? ["inventory"]
+              : []),
             ...(p.capabilities.deliverablesRead ? ["deliverables"] : []),
-            ...(p.capabilities.documentsRead && p.kind !== "internal" ? ["client-drafts"] : []),
+            ...(p.capabilities.documentsRead && p.kind !== "internal"
+              ? ["client-drafts"]
+              : []),
           ].map((t) => (
             <TabsTrigger key={t} value={t} className="min-h-9 capitalize">
               {t.replaceAll("-", " ")}
@@ -256,8 +304,25 @@ export default function ProjectDetail({ id }: { id: string }) {
           <ErrorBox error={error} />
           {tab === "overview" && (
             <Card>
-              <RecordLifecycle path={`/projects/${id}`} revision={p.revision} archived={p.status==="archived"} capabilities={p.capabilities} reload={()=>{window.location.href="/admin/projects";}}/>
-              <form onSubmit={saveProject} className="space-y-4">
+              <RecordLifecycle
+                path={`/projects/${id}`}
+                revision={p.revision}
+                archived={p.status === "archived"}
+                capabilities={p.capabilities}
+                reload={() => {
+                  window.location.href = "/admin/projects";
+                }}
+              />
+              <form
+                onSubmit={saveProject}
+                className="space-y-4"
+                onChange={() => setSaved(false)}
+              >
+                {saved && (
+                  <p role="status" className="text-sm">
+                    Project changes saved.
+                  </p>
+                )}
                 <Field label="Title">
                   <Input
                     disabled={!manager}
@@ -267,8 +332,16 @@ export default function ProjectDetail({ id }: { id: string }) {
                     onChange={(e) => setP({ ...p, title: e.target.value })}
                   />
                 </Field>
-                <Field label="Scope">
+                <Field
+                  label="Scope"
+                  hint={
+                    onboardingEnabled
+                      ? "Required before moving to active. Describe the agreed outcome and deliverables."
+                      : undefined
+                  }
+                >
                   <Textarea
+                    id="project-scope"
                     disabled={!manager || !p.capabilities.scope}
                     rows={5}
                     value={p.scope}
@@ -283,10 +356,14 @@ export default function ProjectDetail({ id }: { id: string }) {
                   {(["startDate", "dueDate"] as const).map((k) => (
                     <Field
                       key={k}
-                      label={k === "startDate" ? "Start date" : "Due date"}
+                      label={`${k === "startDate" ? "Start date" : "Due date"}${onboardingEnabled && p.status !== "active" ? " (optional)" : ""}`}
                     >
                       <Input
+                        id={`project-${k}`}
                         disabled={!manager}
+                        min={
+                          k === "dueDate" ? p.startDate || undefined : undefined
+                        }
                         required={p.status === "active"}
                         type="date"
                         value={p[k]}
@@ -294,52 +371,78 @@ export default function ProjectDetail({ id }: { id: string }) {
                       />
                     </Field>
                   ))}
-                  <Field label="Status">
+                  <Field
+                    label="Status"
+                    hint={
+                      onboardingEnabled
+                        ? "Active projects need scope, a project lead, and both dates. Save as draft while these are being confirmed."
+                        : undefined
+                    }
+                  >
                     <Select
+                      id="project-status"
                       disabled={!manager}
                       value={p.status}
-                      options={labels(states.filter(s=>s!=="archived"||canAccess(account,"projects","archive")))}
+                      options={labels(
+                        states.filter(
+                          (s) =>
+                            s !== "archived" ||
+                            canAccess(account, "projects", "archive"),
+                        ),
+                      )}
                       onChange={(e) => setP({ ...p, status: e.target.value })}
                     />
                   </Field>
                 </div>
-                {manager && p.capabilities.manageMembers && onboardingEnabled ? (
-                  <Roles
-                    people={[
-                      ...eligible,
-                      ...p.memberships
-                        .filter((m) => !eligible.some((a) => a.id === m.userId))
-                        .map((m) => ({
-                          id: m.userId,
-                          name: "Inactive teammate " + m.userId.slice(-6),
-                        })),
-                    ]}
-                    value={p.memberships}
-                    onChange={(memberships) =>
-                      setP({
-                        ...p,
-                        memberships,
-                        assigneeIds: memberships.map((m) => m.userId),
-                      })
-                    }
-                  />
-                ) : manager && p.capabilities.manageMembers ? (
-                  <TeamPicker
-                    people={[
-                      ...eligible,
-                      ...people
-                        .filter((x) => !eligible.some((a) => a.id === x.id))
-                        .map((x) => ({ ...x, name: x.name + " (inactive)" })),
-                    ]}
-                    selected={p.assigneeIds}
-                    onChange={(assigneeIds) => setP({ ...p, assigneeIds })}
-                  />
-                ) : (
-                  <p className="text-sm">
-                    Team:{" "}
-                    {people.map((x) => x.name).join(", ") || "No team assigned"}
-                  </p>
-                )}
+                <div
+                  id="project-team"
+                  tabIndex={-1}
+                  className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                >
+                  {manager &&
+                  p.capabilities.manageMembers &&
+                  onboardingEnabled ? (
+                    <Roles
+                      people={[
+                        ...eligible,
+                        ...p.memberships
+                          .filter(
+                            (m) => !eligible.some((a) => a.id === m.userId),
+                          )
+                          .map((m) => ({
+                            id: m.userId,
+                            name: "Inactive teammate " + m.userId.slice(-6),
+                          })),
+                      ]}
+                      value={p.memberships}
+                      onChange={(memberships) => {
+                        setSaved(false);
+                        setP({
+                          ...p,
+                          memberships,
+                          assigneeIds: memberships.map((m) => m.userId),
+                        });
+                      }}
+                    />
+                  ) : manager && p.capabilities.manageMembers ? (
+                    <TeamPicker
+                      people={[
+                        ...eligible,
+                        ...people
+                          .filter((x) => !eligible.some((a) => a.id === x.id))
+                          .map((x) => ({ ...x, name: x.name + " (inactive)" })),
+                      ]}
+                      selected={p.assigneeIds}
+                      onChange={(assigneeIds) => setP({ ...p, assigneeIds })}
+                    />
+                  ) : (
+                    <p className="text-sm">
+                      Team:{" "}
+                      {people.map((x) => x.name).join(", ") ||
+                        "No team assigned"}
+                    </p>
+                  )}
+                </div>
                 {manager && (
                   <Btn type="submit" variant="primary" disabled={busy}>
                     {busy ? "Saving…" : "Save project"}
@@ -408,13 +511,21 @@ export default function ProjectDetail({ id }: { id: string }) {
                       </Btn>
                     )}
                     <Btn onClick={() => setHistory(d)}>History</Btn>
-                    <RecordLifecycle path={`/deliverables/${d.id}`} revision={d.revision} archived={d.archived} capabilities={d.capabilities} reload={()=>setTick(t=>t+1)}/>
+                    <RecordLifecycle
+                      path={`/deliverables/${d.id}`}
+                      revision={d.revision}
+                      archived={d.archived}
+                      capabilities={d.capabilities}
+                      reload={() => setTick((t) => t + 1)}
+                    />
                   </div>
                 </Card>
               ))}
             </div>
           )}
-          {tab === "client-drafts" && p.capabilities.documentsRead && <Drafts projectId={id} />}
+          {tab === "client-drafts" && p.capabilities.documentsRead && (
+            <Drafts projectId={id} />
+          )}
         </TabsContent>
       </Tabs>
       {edit !== undefined && (
@@ -457,7 +568,11 @@ export default function ProjectDetail({ id }: { id: string }) {
                   </Field>
                   <Field label="Assignee">
                     <Select
-                      disabled={edit ? !edit.capabilities?.assign : !p.capabilities.deliverablesAssign}
+                      disabled={
+                        edit
+                          ? !edit.capabilities?.assign
+                          : !p.capabilities.deliverablesAssign
+                      }
                       value={df.assigneeId}
                       options={[
                         { value: "", label: "Unassigned" },

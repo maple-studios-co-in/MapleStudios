@@ -1,116 +1,59 @@
 "use client";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  DialogHeader,
-} from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
-import { Choice, Roles } from "./WorkspaceControls";
+import { useRouter } from "next/navigation";
+import ProjectSetup from "./ProjectSetup";
 import Link from "next/link";
 import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
-import {
-  PageHead,
-  Btn,
-  Card,
-  Field,
-  Input,
-  Textarea,
-  Select,
-  Badge,
-} from "./WorkspaceForm";
+import { PageHead, Btn, Card, Badge } from "./WorkspaceForm";
 import {
   api,
   onboardingEnabled,
-  type Membership,
   all,
   Client,
   Project,
   Person,
   labels,
   states,
-  today,
   message,
 } from "./api";
-import { ErrorBox, Filters, Pager, TeamPicker, useList } from "./shared";
+import { ErrorBox, Filters, Pager, useList } from "./shared";
 export default function Projects() {
   const { account } = useAdmin();
-  const manager = canAccess(account,"projects","create");
+  const router = useRouter();
+  const manager = canAccess(account, "projects", "create");
   const [q, setQ] = useState(""),
     [status, setStatus] = useState(""),
     [page, setPage] = useState(1),
     [open, setOpen] = useState(false),
-    [busy, setBusy] = useState(false),
+    [loadingSetup, setLoadingSetup] = useState(false),
     [error, setError] = useState(""),
     [clients, setClients] = useState<Client[]>([]),
     [people, setPeople] = useState<Person[]>([]);
-  const [form, setForm] = useState({
-    kind: "client",
-    memberships: [] as Membership[],
-    clientId: "",
-    title: "",
-    scope: "",
-    startDate: onboardingEnabled ? "" : today(),
-    dueDate: onboardingEnabled ? "" : today(),
-    status: onboardingEnabled ? "draft" : "planned",
-    assigneeIds: [] as string[],
-  });
   const list = useList<Project>(
     `/projects?q=${encodeURIComponent(q)}&status=${status}&page=${page}`,
   );
   async function create() {
     setError("");
+    setLoadingSetup(true);
     try {
       const [c, p] = await Promise.all([
-        canAccess(account,"clients","read")?all<Client>("/clients?status=active"):Promise.resolve([]),
-        canAccess(account,"directory","read")?api<{ items: Person[] }>("/people"):Promise.resolve({items:[]}),
+        canAccess(account, "clients", "read")
+          ? all<Client>("/clients?status=active")
+          : Promise.resolve([]),
+        canAccess(account, "projects", "members") &&
+        canAccess(account, "directory", "read")
+          ? api<{ items: Person[] }>("/people")
+          : Promise.resolve({ items: [] }),
       ]);
       setClients(c);
       setPeople(p.items);
-      setForm({
-        kind: "client",
-        memberships: [],
-        clientId: "",
-        title: "",
-        scope: "",
-        startDate: onboardingEnabled ? "" : today(),
-        dueDate: onboardingEnabled ? "" : today(),
-        status: onboardingEnabled ? "draft" : "planned",
-        assigneeIds: [],
-      });
       setOpen(true);
     } catch (e) {
       setError(message(e));
-    }
-  }
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const { kind, memberships, ...legacy } = form;
-      await api(
-        "/projects",
-        "POST",
-        onboardingEnabled
-          ? {
-              ...legacy,
-              kind,
-              memberships,
-              clientId: kind === "client" ? form.clientId : undefined,
-            }
-          : legacy,
-      );
-      setOpen(false);
-      list.reload();
-    } catch (e) {
-      setError(message(e));
     } finally {
-      setBusy(false);
+      setLoadingSetup(false);
     }
   }
   return (
@@ -124,8 +67,8 @@ export default function Projects() {
         }
         action={
           manager && (
-            <Btn variant="primary" onClick={create}>
-              New project
+            <Btn variant="primary" onClick={create} disabled={loadingSetup}>
+              {loadingSetup ? "Loading setup…" : "New project"}
             </Btn>
           )
         }
@@ -198,132 +141,20 @@ export default function Projects() {
       )}
       <Pager meta={list.data?.meta} page={page} setPage={setPage} />
       {open && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!busy) setOpen(open);
+        <ProjectSetup
+          clients={clients}
+          people={people}
+          canReadClients={canAccess(account, "clients", "read")}
+          canCreateClients={canAccess(account, "clients", "create")}
+          canEditScope={canAccess(account, "projects", "scope")}
+          canAssignTeam={canAccess(account, "projects", "members")}
+          canReadDirectory={canAccess(account, "directory", "read")}
+          onClose={() => setOpen(false)}
+          onCreated={(project) => {
+            setOpen(false);
+            router.push(`/admin/projects/${project.id}`);
           }}
-        >
-          <DialogContent className="max-h-[85dvh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>New project</DialogTitle>
-              <DialogDescription>
-                Choose a project type, record its scope and assign the team.
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={save} className="space-y-4">
-              {onboardingEnabled && (
-                <>
-                  <div className="flex justify-between text-sm">
-                    <span>Project setup</span>
-                    <span>
-                      {
-                        [
-                          !!form.title,
-                          !!form.scope,
-                          !!form.memberships.length,
-                        ].filter(Boolean).length
-                      }{" "}
-                      / 3
-                    </span>
-                  </div>
-                  <Progress
-                    value={
-                      ([
-                        !!form.title,
-                        !!form.scope,
-                        !!form.memberships.length,
-                      ].filter(Boolean).length /
-                        3) *
-                      100
-                    }
-                  />
-                  <Choice
-                    label="Project type"
-                    value={form.kind}
-                    options={[
-                      { value: "client", label: "Client project" },
-                      { value: "internal", label: "Internal product" },
-                    ]}
-                    onChange={(kind) => setForm({ ...form, kind })}
-                  />
-                </>
-              )}
-              {form.kind === "client" && (
-                <Field label="Client">
-                  <Select
-                    required
-                    value={form.clientId}
-                    onChange={(e) =>
-                      setForm({ ...form, clientId: e.target.value })
-                    }
-                    options={[
-                      { value: "", label: "Choose client" },
-                      ...clients.map((c) => ({ value: c.id, label: c.name })),
-                    ]}
-                  />
-                </Field>
-              )}
-              {form.kind === "client" && !clients.length && (
-                <Link href="/admin/clients" className="underline">
-                  Add a client first
-                </Link>
-              )}
-              <Field label="Project title">
-                <Input
-                  required
-                  maxLength={200}
-                  value={form.title}
-                  onChange={(e) => setForm({ ...form, title: e.target.value })}
-                />
-              </Field>
-              <Field label="Scope">
-                <Textarea
-                  maxLength={5000}
-                  value={form.scope}
-                  onChange={(e) => setForm({ ...form, scope: e.target.value })}
-                />
-              </Field>
-              <div className="grid grid-cols-2 gap-4">
-                {(["startDate", "dueDate"] as const).map((k) => (
-                  <Field
-                    key={k}
-                    label={k === "startDate" ? "Start date" : "Due date"}
-                  >
-                    <Input
-                      required={!onboardingEnabled}
-                      type="date"
-                      value={form[k]}
-                      onChange={(e) =>
-                        setForm({ ...form, [k]: e.target.value })
-                      }
-                    />
-                  </Field>
-                ))}
-              </div>
-              {onboardingEnabled ? (
-                <Roles
-                  people={people}
-                  value={form.memberships}
-                  onChange={(memberships) => setForm({ ...form, memberships })}
-                />
-              ) : (
-                <TeamPicker
-                  people={people}
-                  selected={form.assigneeIds}
-                  onChange={(assigneeIds) => setForm({ ...form, assigneeIds })}
-                />
-              )}
-              <ErrorBox error={error} />
-              <Button
-                type="submit"
-                disabled={busy || (form.kind === "client" && !form.clientId)}
-              >
-                {busy ? "Saving…" : "Create project"}
-              </Button>
-            </form>
-          </DialogContent>
-        </Dialog>
+        />
       )}
     </div>
   );
