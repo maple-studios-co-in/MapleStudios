@@ -4,11 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { ExternalLink, Plus, Trash2 } from "lucide-react";
 
+import { canAccess } from "@/lib/admin/permissions";
+import { useAdmin } from "../AdminShell";
 import { Badge, Btn, Confirm, CsvField, Field, Input, Select, Spinner, Textarea } from "../cms/ui";
 import { useAction, useApi, useItem } from "./api";
 import { Drawer, ErrorText, Kv, cap, fmtIst, fullName, growthTone, isoToIstInput, istInputToIso } from "./shared";
 import { LEAD_STAGES, type Lead, type LeadStage, type OutreachTarget } from "./types";
-import { HANDOFF_KEYS, toNextActionInput, type LeadHandoffInput } from "./leadHandoff";
+import { HANDOFF_KEYS, prepareLeadHandoffInput, toNextActionInput, type LeadHandoffInput } from "./leadHandoff";
 
 /**
  * One lead: editable fields, stage, notes, the activity timeline, and the
@@ -26,6 +28,7 @@ export default function LeadDrawer({
   show: (text: string, bad?: boolean) => void;
 }) {
   const api = useApi();
+  const { account } = useAdmin();
   const isNew = leadId === "new";
   const { item, loading, error, setItem } = useItem<Lead>(isNew ? null : `/leads/${leadId}`);
   const { busy, run } = useAction(show);
@@ -60,11 +63,11 @@ export default function LeadDrawer({
       footer={
         !isNew && lead ? (
           <>
-            <Btn variant="quiet" onClick={() => setConfirming(true)} disabled={busy !== null}>
+            <Btn variant="quiet" onClick={() => setConfirming(true)} disabled={busy !== null || !canAccess(account, "leads", "delete")}>
               <Trash2 size={12} /> Delete
             </Btn>
             <span className="flex-1" />
-            <Btn onClick={() => setOutreach(true)} disabled={busy !== null}>
+            <Btn onClick={() => setOutreach(true)} disabled={busy !== null || !canAccess(account, "outreach", "create")}>
               <Plus size={12} /> Add to outreach
             </Btn>
           </>
@@ -235,6 +238,10 @@ function LeadForm({
   busy: boolean;
   onSave: (values: LeadHandoffInput) => Promise<void>;
 }) {
+  const { account } = useAdmin();
+  const canAssign = canAccess(account, "leads", "assign");
+  const canConsent = canAccess(account, "leads", "consent");
+  const canSave = canAccess(account, "leads", lead ? "update" : "create");
   const [d, setD] = useState<Draft>(() => toDraft(lead));
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -248,7 +255,7 @@ function LeadForm({
     if (d.custom.some((field) => HANDOFF_KEYS.includes(field.key.trim()))) return setProblem("Edit sales handoff fields in the Sales handoff section instead of adding a duplicate custom field.");
     if (d.sourceUrl.trim() && !/^https?:\/\/\S+$/i.test(d.sourceUrl.trim())) return setProblem("Use a full source URL starting with https:// or http://.");
     setProblem(null);
-    void onSave(toInput(d, Boolean(lead)));
+    void onSave(prepareLeadHandoffInput(toInput(d, Boolean(lead)), lead, { canAssign, canConsent }));
   };
 
   return (
@@ -284,11 +291,12 @@ function LeadForm({
         <Field label="Segment">
           <Input value={d.segment} onChange={(e) => set("segment", e.target.value)} />
         </Field>
-        <Field label="Stage" hint="Changing it records a stage activity">
+        <Field label="Stage" hint={!canConsent && lead?.stage === "unsubscribed" ? "Consent permission is required to change an unsubscribed lead’s stage" : "Changing it records a stage activity"}>
           <Select
             value={d.stage}
+            disabled={!canSave || (!canConsent && lead?.stage === "unsubscribed")}
             onChange={(e) => set("stage", e.target.value as LeadStage)}
-            options={LEAD_STAGES.map((s) => ({ value: s, label: cap(s) }))}
+            options={LEAD_STAGES.filter((s) => canConsent || s !== "unsubscribed" || s === lead?.stage).map((s) => ({ value: s, label: cap(s) }))}
           />
         </Field>
         <CsvField label="Tags" value={d.tags} onChange={(v) => set("tags", v)} />
@@ -300,8 +308,8 @@ function LeadForm({
           Give the salesperson a reason to reach out, the evidence behind it, and a clear next step.
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Sales owner" hint="Use the same name as the owner filter; leave blank until assigned">
-            <Input value={d.owner} maxLength={120} onChange={(e) => set("owner", e.target.value)} placeholder="Unassigned" />
+          <Field label="Sales owner" hint={canAssign ? "Use the same name as the owner filter; leave blank until assigned" : "Assignment is managed by an authorized account"}>
+            <Input value={d.owner} disabled={!canSave || !canAssign} maxLength={120} onChange={(e) => set("owner", e.target.value)} placeholder="Unassigned" />
           </Field>
           <Field label="Potential service" hint="A proposed service, not confirmed interest">
             <Input value={d.serviceInterest} maxLength={1000} onChange={(e) => set("serviceInterest", e.target.value)} placeholder="Website, content production, ads…" />
@@ -387,7 +395,7 @@ function LeadForm({
       ) : null}
 
       <div className="mt-4 flex justify-end">
-        <Btn variant="primary" onClick={submit} disabled={busy}>
+        <Btn variant="primary" onClick={submit} disabled={busy || !canSave}>
           {busy ? "Saving…" : lead ? "Save changes" : "Create lead"}
         </Btn>
       </div>

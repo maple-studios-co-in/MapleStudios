@@ -12,3 +12,24 @@ export function toNextActionInput(at: string, note: string, editing: boolean): L
   if (!at) return editing ? null : undefined;
   return { at, note: note.trim() };
 }
+
+/** Send only explicit changes to independently authorized assignment/consent fields.
+ * API checks remain authoritative; presentation capabilities are not access grants.
+ */
+export function prepareLeadHandoffInput(
+  input: LeadHandoffInput,
+  previous: Pick<Lead, "owner" | "stage"> | null,
+  capabilities: { canAssign: boolean; canConsent: boolean },
+): LeadHandoffInput {
+  const result = { ...input };
+  if (!capabilities.canAssign || (previous && (input.owner ?? "") === (previous.owner ?? ""))) {
+    delete result.owner;
+  }
+  if (
+    (previous && input.stage === previous.stage) ||
+    (!capabilities.canConsent && (input.stage === "unsubscribed" || previous?.stage === "unsubscribed"))
+  ) {
+    delete result.stage;
+  }
+  return result;
+}

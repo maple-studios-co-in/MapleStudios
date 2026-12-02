@@ -37,3 +37,9 @@ node --experimental-strip-types --test src/components/pages/admin/growth/leadHan
 ```
 
 Before release, run the frontend typecheck/build and inspect Leads at desktop and mobile widths. Confirm saving and reopening an existing lead preserves unrelated custom/source fields, clearing follow-up removes it after reload, manual contact notes remain visible, and scoped users retain their existing access boundaries. This change does not research or import candidates, assign a salesperson, send messages, create campaigns, or grant access.
+
+## Sales role boundaries
+
+Leads currently support company-wide (`all`) permissions only. A salesperson can manage the shared lead book with `leads.read/create/update/delete`; the Owner retains access. Owner names are coordination labels and do not enforce record isolation. The built-in Legacy Admin baseline includes every lead permission; other built-in baselines do not. Exclusive salesperson access therefore requires reviewing all active roles and assignments, including custom roles, rather than just assigning an owner label.
+
+The drawer omits unchanged owner and stage values from patches. This lets update-only salespeople edit research and follow-ups without accidentally requesting `leads.assign` or `leads.consent`. Assignment controls and unsubscribe transitions reflect the account's actual capabilities; backend authorization remains authoritative. Import, export, bulk updates, delete, and outreach controls also respect their corresponding capabilities. Leads access does not require segment permissions.

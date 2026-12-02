@@ -3,7 +3,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { Download, Plus, Upload } from "lucide-react";
 
-import { EmptyState, relTime } from "../AdminShell";
+import { canAccess } from "@/lib/admin/permissions";
+import { EmptyState, relTime, useAdmin } from "../AdminShell";
 import { Badge, Btn, Card, Check, Input, PageHead, Select, Spinner, Table, Td, Tr, useToast } from "../cms/ui";
 import { useAction, useApi, useList } from "./api";
 import ImportWizard from "./ImportWizard";
@@ -34,6 +35,7 @@ const SORTS = [
 
 export default function Leads() {
   const api = useApi();
+  const { account } = useAdmin();
   const { show, node: toast } = useToast();
   const { busy, run } = useAction(show);
 
@@ -50,7 +52,7 @@ export default function Leads() {
   );
 
   const list = useList<Lead>("/leads", params);
-  const segments = useList<Segment>("/segments");
+  const segments = useList<Segment>(canAccess(account, "segments", "read") ? "/segments" : null);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | "new" | null>(null);
@@ -123,13 +125,13 @@ export default function Leads() {
         sub="Research potential customers, assign a sales owner, and keep the next follow-up clear."
         action={
           <>
-            <Btn onClick={exportCsv} disabled={busy === "export" || list.items.length === 0}>
+            <Btn onClick={exportCsv} disabled={busy === "export" || list.items.length === 0 || !canAccess(account, "leads", "export")}>
               <Download size={12} /> Export CSV
             </Btn>
-            <Btn onClick={() => setImporting(true)}>
+            <Btn onClick={() => setImporting(true)} disabled={!canAccess(account, "leads", "import") || !canAccess(account, "leads", "create")}>
               <Upload size={12} /> Import CSV
             </Btn>
-            <Btn variant="primary" onClick={() => setOpen("new")}>
+            <Btn variant="primary" onClick={() => setOpen("new")} disabled={!canAccess(account, "leads", "create")}>
               <Plus size={13} /> New lead
             </Btn>
           </>
@@ -188,6 +190,7 @@ export default function Leads() {
           <button
             type="button"
             onClick={() => setManaging(true)}
+            disabled={!canAccess(account, "segments", "read")}
             className="cursor-pointer font-sans-luxury text-[11px] font-bold uppercase tracking-[0.12em] text-[#741a14] hover:underline"
           >
             Segments ({segments.items.length})
@@ -403,6 +406,10 @@ function BulkBar({
   onAddTags: (tags: string[]) => void;
   onRemoveTags: (tags: string[]) => void;
 }) {
+  const { account } = useAdmin();
+  const canUpdate = canAccess(account, "leads", "update");
+  const canAssign = canUpdate && canAccess(account, "leads", "assign");
+  const canConsent = canAccess(account, "leads", "consent");
   const [stage, setStage] = useState<string>("");
   const [owner, setOwner] = useState("");
   const [add, setAdd] = useState("");
@@ -421,19 +428,19 @@ function BulkBar({
               aria-label="Set stage"
               value={stage}
               onChange={(e) => setStage(e.target.value)}
-              options={[{ value: "", label: "Set stage…" }, ...LEAD_STAGES.map((s) => ({ value: s, label: cap(s) }))]}
+              options={[{ value: "", label: "Set stage…" }, ...LEAD_STAGES.filter((s) => canConsent || s !== "unsubscribed").map((s) => ({ value: s, label: cap(s) }))]}
             />
           </div>
-          <Btn disabled={!stage || busy} onClick={() => onStage(stage as LeadStage)}>
+          <Btn disabled={!stage || busy || !canUpdate} onClick={() => onStage(stage as LeadStage)}>
             Apply
           </Btn>
         </div>
 
         <div className="flex items-center gap-1.5">
           <div className="w-[130px]">
-            <Input aria-label="Set owner" value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Owner" />
+            <Input aria-label="Set owner" disabled={!canAssign} value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Owner" />
           </div>
-          <Btn disabled={!owner.trim() || busy} onClick={() => onOwner(owner.trim())}>
+          <Btn disabled={!owner.trim() || busy || !canAssign} onClick={() => onOwner(owner.trim())}>
             Set
           </Btn>
         </div>
@@ -448,7 +455,7 @@ function BulkBar({
             />
           </div>
           <Btn
-            disabled={!splitCsv(add).length || busy}
+            disabled={!splitCsv(add).length || busy || !canUpdate}
             onClick={() => {
               onAddTags(splitCsv(add));
               setAdd("");
@@ -468,7 +475,7 @@ function BulkBar({
             />
           </div>
           <Btn
-            disabled={!splitCsv(remove).length || busy}
+            disabled={!splitCsv(remove).length || busy || !canUpdate}
             onClick={() => {
               onRemoveTags(splitCsv(remove));
               setRemove("");
