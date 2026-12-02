@@ -21,3 +21,9 @@ Creation separately respects client read/create, scope, team-assignment and dire
 ## Release validation
 
 Check desktop and narrow mobile layouts with a long team list; keyboard progression and Back; retained input after an API error; client refresh after adding a client; internal-product creation without a client; a draft with blank dates; successful navigation; missing scope/team permissions; infrastructure-hidden accounts; readiness actions and active-status validation. Verify the onboarding flag is enabled in the intended release before expecting draft behavior.
+
+## Assigned task navigation
+
+The Team menu now includes **Tasks** when the account has task-read access. `/admin/tasks` reads the existing employee `/team/self` endpoint, whose task query already combines authenticated assignee, employee status, project membership and read scopes. It never requests the broader project task list for this page. Search, project and status filters operate on that assigned snapshot; open tasks appear by default, and an empty state can reset filters. The endpoint's existing 200-task cap is disclosed when reached.
+
+Task links select the authorized project Work board and open the exact task using the existing detail endpoint and editor. Query IDs are validated, tab selection checks project capabilities, and all reads/updates still pass through the existing server permission checks. No roles or backend behavior change. Syntax and menu-permission assertions passed; release validation should confirm each employee sees their own assignments, exact task links open correctly, and progress updates honor own-task permissions.

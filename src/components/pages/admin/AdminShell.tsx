@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import {
   Briefcase,
+  ListTodo,
   CalendarCheck,
   CalendarClock,
   FileText,
@@ -64,7 +65,7 @@ type NavItem = { href: string; label: string; icon: typeof Gauge; exact?: boolea
     screens and their routes are unchanged; the CMS groups are additive. */
 const NAV: { group: string; items: NavItem[] }[] = [
   {group:"Business",items:[{href:"/admin/clients",label:"Clients",icon:Handshake},{href:"/admin/projects",label:"Projects",icon:Briefcase},{href:"/admin/content",label:"Content",icon:CalendarClock},{href:"/admin/drafts",label:"Client drafts",icon:FileText},{href:"/admin/company",label:"Company & templates",icon:SettingsIcon}]},
-  {group:"Team",items:[{href:"/admin/my-workspace",label:"My workspace",icon:LayoutDashboard},{href:"/admin/team",label:"Team & attendance",icon:Users},{href:"/admin/offers",label:"Offers & onboarding",icon:FileText},{href:"/admin/payroll",label:"Payroll",icon:FileText}]},
+  {group:"Team",items:[{href:"/admin/my-workspace",label:"My workspace",icon:LayoutDashboard},{href:"/admin/tasks",label:"Tasks",icon:ListTodo},{href:"/admin/team",label:"Team & attendance",icon:Users},{href:"/admin/offers",label:"Offers & onboarding",icon:FileText},{href:"/admin/payroll",label:"Payroll",icon:FileText}]},
   {
     group: "Studio",
     items: [

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
@@ -66,6 +66,8 @@ export default function ProjectDetail({ id }: { id: string }) {
   const [formError, setFormError] = useState("");
   const [saved, setSaved] = useState(false);
   const [savedStatus, setSavedStatus] = useState("");
+  const [linkedTaskId, setLinkedTaskId] = useState<string>();
+  const initialNavigation = useRef("");
   const manager = canUpdateProjects && !!p?.capabilities.updateProject;
   useEffect(() => {
     let alive = true;
@@ -95,6 +97,21 @@ export default function ProjectDetail({ id }: { id: string }) {
       alive = false;
     };
   }, [id, tick, account]);
+  useEffect(() => {
+    if (!p || initialNavigation.current === p.id) return;
+    initialNavigation.current = p.id;
+    const query = new URLSearchParams(window.location.search);
+    if (
+      onboardingEnabled &&
+      query.get("tab") === "work-board" &&
+      (p.capabilities.tasksRead || p.capabilities.milestonesRead)
+    ) {
+      setTab("work-board");
+      const taskId = query.get("task");
+      if (p.capabilities.tasksRead && taskId && /^[a-f0-9]{24}$/i.test(taskId))
+        setLinkedTaskId(taskId);
+    }
+  }, [p]);
   async function saveProject(e: React.FormEvent) {
     e.preventDefault();
     if (!p || !manager) return;
@@ -291,7 +308,13 @@ export default function ProjectDetail({ id }: { id: string }) {
         </TabsList>
         <TabsContent value={tab}>
           {tab === "work-board" && (
-            <TaskBoard project={p} people={people} userId={account?.id} />
+            <TaskBoard
+              project={p}
+              people={people}
+              userId={account?.id}
+              initialTaskId={linkedTaskId}
+              onInitialTaskOpened={() => setLinkedTaskId(undefined)}
+            />
           )}
           {tab === "inventory" && (
             <Inventory

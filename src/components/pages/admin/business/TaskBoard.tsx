@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -37,9 +37,9 @@ const lanes = [
 const priorities = ["low", "normal", "high", "urgent"];
 type Kind = "tasks" | "milestones";
 type Work = {
-  archived?:boolean;
+  archived?: boolean;
   contentItemId?: string;
-  capabilities?:Record<string,boolean>;
+  capabilities?: Record<string, boolean>;
   id: string;
   revision: number;
   kind: Kind;
@@ -71,10 +71,14 @@ const blank = (kind: Kind): Work => ({
 export default function TaskBoard({
   project,
   people,
+  initialTaskId,
+  onInitialTaskOpened,
 }: {
   project: Project;
   people: Person[];
   userId?: string;
+  initialTaskId?: string;
+  onInitialTaskOpened?: () => void;
 }) {
   const [rows, setRows] = useState<Work[]>([]),
     [tick, setTick] = useState(0),
@@ -93,15 +97,18 @@ export default function TaskBoard({
     }),
     [original, setOriginal] = useState<Work>(),
     [milestoneOptions, setMilestoneOptions] = useState<Work[]>([]);
+  const initialTaskOpened = useRef("");
   const path = "/projects/" + project.id;
   useEffect(() => {
     let live = true;
     setLoading(true);
     Promise.all(
       (["tasks", "milestones"] as const).map((k) =>
-        project.capabilities[k==="tasks"?"tasksRead":"milestonesRead"] ? api<List<Work> & { done: number }>(
-          path + "/" + k + "?page=" + pages[k] + "&limit=30",
-        ) : Promise.resolve({items:[],done:0,meta:{total:0}}),
+        project.capabilities[k === "tasks" ? "tasksRead" : "milestonesRead"]
+          ? api<List<Work> & { done: number }>(
+              path + "/" + k + "?page=" + pages[k] + "&limit=30",
+            )
+          : Promise.resolve({ items: [], done: 0, meta: { total: 0 } }),
       ),
     )
       .then((results) => {
@@ -127,37 +134,78 @@ export default function TaskBoard({
     };
   }, [path, tick, pages, project.capabilities]);
   const tasks = rows.filter((r) => r.kind === "tasks"),
-    milestones = rows.filter((r) => r.kind === "milestones");
+    milestones = useMemo(
+      () => rows.filter((r) => r.kind === "milestones"),
+      [rows],
+    );
   const closed = ["archived", "completed"].includes(project.status);
-  const lead = !closed && (draft ? (draft.id ? !!draft.capabilities?.assign : !!project.capabilities[draft.kind==="tasks"?"tasksCreate":"milestonesCreate"]) : !!(project.capabilities.tasksCreate||project.capabilities.milestonesCreate));
-  const writable = !closed && !!draft && !draft.archived && (draft.id ? !!draft.capabilities?.update : lead);
+  const lead =
+    !closed &&
+    (draft
+      ? draft.id
+        ? !!draft.capabilities?.assign
+        : !!project.capabilities[
+            draft.kind === "tasks" ? "tasksCreate" : "milestonesCreate"
+          ]
+      : !!(
+          project.capabilities.tasksCreate ||
+          project.capabilities.milestonesCreate
+        ));
+  const writable =
+    !closed &&
+    !!draft &&
+    !draft.archived &&
+    (draft.id ? !!draft.capabilities?.update : lead);
   const acceptedTask = original?.kind === "tasks" && original.status === "done";
   const editable =
     writable && (!acceptedTask || (lead && draft?.status !== "done"));
-  async function open(r: Work) {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    setFormError("");
-    setComment("");
-    try {
-      const [detail, choices] = await Promise.all([
-        r.id
-          ? api<{ item: Work }>(path + "/" + r.kind + "/" + r.id)
-          : Promise.resolve({ item: r }),
-        r.kind === "tasks" && project.capabilities.milestonesRead
-          ? all<Work>(path + "/milestones")
-          : Promise.resolve(milestones),
-      ]);
-      setOriginal(r.id ? detail.item : undefined);
-      setMilestoneOptions(choices);
-      setDraft({ ...detail.item });
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const open = useCallback(
+    async (r: Work) => {
+      if (busy) return;
+      setBusy(true);
+      setError("");
+      setFormError("");
+      setComment("");
+      try {
+        const [detail, choices] = await Promise.all([
+          r.id
+            ? api<{ item: Work }>(path + "/" + r.kind + "/" + r.id)
+            : Promise.resolve({ item: r }),
+          r.kind === "tasks" && project.capabilities.milestonesRead
+            ? all<Work>(path + "/milestones")
+            : Promise.resolve(milestones),
+        ]);
+        setOriginal(r.id ? detail.item : undefined);
+        setMilestoneOptions(choices);
+        setDraft({ ...detail.item });
+      } catch (e) {
+        setError(message(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, path, project.capabilities.milestonesRead, milestones],
+  );
+  useEffect(() => {
+    if (
+      !initialTaskId ||
+      loading ||
+      busy ||
+      initialTaskOpened.current === initialTaskId ||
+      !project.capabilities.tasksRead
+    )
+      return;
+    initialTaskOpened.current = initialTaskId;
+    void open({ ...blank("tasks"), id: initialTaskId });
+    onInitialTaskOpened?.();
+  }, [
+    initialTaskId,
+    loading,
+    busy,
+    open,
+    onInitialTaskOpened,
+    project.capabilities.tasksRead,
+  ]);
   function pager(kind: Kind) {
     const totalPages = Math.ceil(totals[kind] / 30);
     if (totalPages <= 1) return null;
@@ -263,10 +311,19 @@ export default function TaskBoard({
         </div>
         {lead && (
           <div className="flex gap-2">
-            <Button disabled={!project.capabilities.milestonesCreate} variant="outline" onClick={() => open(blank("milestones"))}>
+            <Button
+              disabled={!project.capabilities.milestonesCreate}
+              variant="outline"
+              onClick={() => open(blank("milestones"))}
+            >
               Add milestone
             </Button>
-            <Button disabled={!project.capabilities.tasksCreate} onClick={() => open(blank("tasks"))}>Add task</Button>
+            <Button
+              disabled={!project.capabilities.tasksCreate}
+              onClick={() => open(blank("tasks"))}
+            >
+              Add task
+            </Button>
           </div>
         )}
       </div>
@@ -360,7 +417,18 @@ export default function TaskBoard({
                   : "Record the title, assignment and target date."}
               </DialogDescription>
             </DialogHeader>
-            {draft.contentItemId && <p className="text-sm"><a className="font-medium underline" href={`/admin/content?project=${project.id}&item=${draft.contentItemId}`}>Open production item</a> to edit the script, upload final assets, change assignment or submit for review.</p>}
+            {draft.contentItemId && (
+              <p className="text-sm">
+                <a
+                  className="font-medium underline"
+                  href={`/admin/content?project=${project.id}&item=${draft.contentItemId}`}
+                >
+                  Open production item
+                </a>{" "}
+                to edit the script, upload final assets, change assignment or
+                submit for review.
+              </p>
+            )}
             <form className="space-y-4" onSubmit={save}>
               {field("title", "Title", !editable)}
               {field("description", "Description", !editable)}
@@ -421,7 +489,11 @@ export default function TaskBoard({
               {(draft.id || draft.kind === "milestones") && (
                 <Choice
                   label="Status"
-                  disabled={!!draft.contentItemId || !writable || (acceptedTask && !lead)}
+                  disabled={
+                    !!draft.contentItemId ||
+                    !writable ||
+                    (acceptedTask && !lead)
+                  }
                   value={draft.status}
                   options={labels(
                     draft.kind === "tasks"
@@ -429,7 +501,8 @@ export default function TaskBoard({
                           (s) =>
                             s !== "done" ||
                             original?.status === "done" ||
-                            (draft.capabilities?.review && original?.status === "in-review"),
+                            (draft.capabilities?.review &&
+                              original?.status === "in-review"),
                         )
                       : ["planned", "active", "done"],
                   )}
@@ -445,8 +518,19 @@ export default function TaskBoard({
               )}
               {draft.id && (
                 <>
-                  {draft.id && <RecordLifecycle path={path+"/"+draft.kind+"/"+draft.id} revision={draft.revision} archived={draft.archived} capabilities={draft.capabilities} reload={()=>{setDraft(undefined);setTick(t=>t+1);}}/>}
-              {writable && (
+                  {draft.id && (
+                    <RecordLifecycle
+                      path={path + "/" + draft.kind + "/" + draft.id}
+                      revision={draft.revision}
+                      archived={draft.archived}
+                      capabilities={draft.capabilities}
+                      reload={() => {
+                        setDraft(undefined);
+                        setTick((t) => t + 1);
+                      }}
+                    />
+                  )}
+                  {writable && (
                     <FormField label="Comment">
                       <Textarea
                         value={comment}

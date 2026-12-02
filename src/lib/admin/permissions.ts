@@ -2,7 +2,7 @@ export type PermissionAccount={id?:string;role?:unknown;permissions?:Record<stri
 /** Server-issued summary for presentation only. API authorization is always authoritative. */
 export function canAccess(account:PermissionAccount,resource:string,action:string){return !!account&&(account.role==='owner'||account.permissions?.[resource]?.includes(action)===true);}
 export const adminPageResources:Record<string,string[]>={
- '/admin':['overview'],'/admin/clients':['clients'],'/admin/projects':['projects'],'/admin/content':['content','ideas'],'/admin/drafts':['documents'],'/admin/company':['company','documentTemplates'],
+ '/admin':['overview'],'/admin/tasks':['tasks'],'/admin/clients':['clients'],'/admin/projects':['projects'],'/admin/content':['content','ideas'],'/admin/drafts':['documents'],'/admin/company':['company','documentTemplates'],
  '/admin/team':['directory','employees','attendance','leave'],'/admin/offers':['offers'],'/admin/payroll':['payroll'],
  '/admin/inquiries':['inquiries'],'/admin/bookings':['bookings'],'/admin/slots':['availability'],'/admin/dashboard':['cms.dashboard'],
  ...Object.fromEntries(['portfolio','video','blog','services','categories','testimonials','press','recommendations','careers'].map(r=>['/admin/'+r,['website.'+r]])),
