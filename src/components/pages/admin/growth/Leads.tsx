@@ -120,7 +120,7 @@ export default function Leads() {
     <>
       <PageHead
         title="Leads"
-        sub="Everyone you might sell to — imported, filtered into segments, and fed to campaigns and outreach."
+        sub="Research potential customers, assign a sales owner, and keep the next follow-up clear."
         action={
           <>
             <Btn onClick={exportCsv} disabled={busy === "export" || list.items.length === 0}>
@@ -265,7 +265,7 @@ export default function Leads() {
       ) : (
         <>
           <Table
-            head={["", "Name", "Company", "Email / phone", "Stage", "Owner", "Last contacted"]}
+            head={["", "Contact", "Business / potential service", "Email / phone", "Stage", "Sales owner", "Next follow-up (IST)", "Last recorded contact"]}
             empty="No leads match."
           >
             {list.items.map((l) => (
@@ -293,7 +293,11 @@ export default function Leads() {
                     </span>
                   ) : null}
                 </Td>
-                <Td>{l.company || <span className="text-[#c3b8a8]">—</span>}</Td>
+                <Td className="min-w-[180px] max-w-[260px]">
+                  <span className="block">{l.company || "Company not recorded"}</span>
+                  {l.custom?.service_interest ? <span className="mt-1 block text-[11.5px] text-[#4a443d]">{l.custom.service_interest}</span> : null}
+                  {l.custom?.service_fit ? <p className="mt-1 line-clamp-2 text-[11.5px] text-[#4a443d]" title={l.custom.service_fit}>{l.custom.service_fit}</p> : null}
+                </Td>
                 <Td>
                   <span className="block truncate">{l.email || <span className="text-[#c3b8a8]">—</span>}</span>
                   {l.phone ? <span className="block text-[11px] text-[#8b8178]">{l.phone}</span> : null}
@@ -306,12 +310,20 @@ export default function Leads() {
                 <Td>
                   <Badge tone={growthTone(l.stage)}>{cap(l.stage)}</Badge>
                 </Td>
-                <Td>{l.owner || <span className="text-[#c3b8a8]">—</span>}</Td>
+                <Td>{l.owner || <span className="text-[#4a443d]">Unassigned</span>}</Td>
+                <Td className="min-w-[180px] max-w-[250px]">
+                  {l.nextAction?.at ? (
+                    <>
+                      <span className="block tabular-nums">{fmtIst(l.nextAction.at)}</span>
+                      {l.nextAction.note ? <span className="mt-1 block text-[11.5px] text-[#4a443d]">{l.nextAction.note}</span> : null}
+                    </>
+                  ) : <span className="text-[#4a443d]">Not scheduled</span>}
+                </Td>
                 <Td className="whitespace-nowrap text-[#8b8178]">
                   {l.lastContactedAt ? (
                     <span title={fmtIst(l.lastContactedAt)}>{relTime(l.lastContactedAt)}</span>
                   ) : (
-                    <span className="text-[#c3b8a8]">never</span>
+                    <span className="text-[#4a443d]">Not recorded</span>
                   )}
                 </Td>
               </Tr>

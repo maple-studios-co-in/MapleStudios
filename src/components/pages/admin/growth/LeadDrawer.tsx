@@ -7,7 +7,8 @@ import { ExternalLink, Plus, Trash2 } from "lucide-react";
 import { Badge, Btn, Confirm, CsvField, Field, Input, Select, Spinner, Textarea } from "../cms/ui";
 import { useAction, useApi, useItem } from "./api";
 import { Drawer, ErrorText, Kv, cap, fmtIst, fullName, growthTone, isoToIstInput, istInputToIso } from "./shared";
-import { LEAD_STAGES, type Lead, type LeadInput, type LeadStage, type OutreachTarget } from "./types";
+import { LEAD_STAGES, type Lead, type LeadStage, type OutreachTarget } from "./types";
+import { HANDOFF_KEYS, toNextActionInput, type LeadHandoffInput } from "./leadHandoff";
 
 /**
  * One lead: editable fields, stage, notes, the activity timeline, and the
@@ -158,6 +159,10 @@ type Draft = {
   tags: string[];
   nextAt: string;
   nextNote: string;
+  serviceInterest: string;
+  serviceFit: string;
+  sourceUrl: string;
+  verifiedAt: string;
   custom: { key: string; value: string }[];
 };
 
@@ -179,17 +184,28 @@ function toDraft(l: Lead | null): Draft {
     tags: l?.tags ?? [],
     nextAt: isoToIstInput(l?.nextAction?.at),
     nextNote: l?.nextAction?.note ?? "",
-    custom: Object.entries(l?.custom ?? {}).map(([key, value]) => ({ key, value })),
+    serviceInterest: l?.custom?.service_interest ?? "",
+    serviceFit: l?.custom?.service_fit ?? "",
+    sourceUrl: l?.custom?.source_url ?? "",
+    verifiedAt: l?.custom?.verified_at ?? "",
+    custom: Object.entries(l?.custom ?? {})
+      .filter(([key]) => !HANDOFF_KEYS.includes(key))
+      .map(([key, value]) => ({ key, value })),
   };
 }
 
 /** On create, blank optional fields are omitted. On edit they are sent as
     "", which the API treats as "clear this field" — omitting them would
     leave the old value in place and make a field impossible to empty. */
-function toInput(d: Draft, editing: boolean): LeadInput {
+function toInput(d: Draft, editing: boolean): LeadHandoffInput {
   const opt = (s: string) => (s.trim() ? s.trim() : editing ? "" : undefined);
   const custom: Record<string, string> = {};
   for (const c of d.custom) if (c.key.trim()) custom[c.key.trim()] = c.value;
+  const handoff = { service_interest: d.serviceInterest, service_fit: d.serviceFit, source_url: d.sourceUrl, verified_at: d.verifiedAt };
+  for (const [key, value] of Object.entries(handoff)) {
+    if (value.trim()) custom[key] = value.trim();
+    else delete custom[key];
+  }
   return {
     firstName: d.firstName.trim(),
     lastName: d.lastName.trim(),
@@ -205,7 +221,7 @@ function toInput(d: Draft, editing: boolean): LeadInput {
     owner: opt(d.owner),
     stage: d.stage,
     tags: d.tags,
-    nextAction: d.nextAt ? { at: istInputToIso(d.nextAt), note: d.nextNote.trim() } : undefined,
+    nextAction: toNextActionInput(istInputToIso(d.nextAt), d.nextNote, editing),
     custom,
   };
 }
@@ -217,7 +233,7 @@ function LeadForm({
 }: {
   lead: Lead | null;
   busy: boolean;
-  onSave: (values: LeadInput) => Promise<void>;
+  onSave: (values: LeadHandoffInput) => Promise<void>;
 }) {
   const [d, setD] = useState<Draft>(() => toDraft(lead));
   const [problem, setProblem] = useState<string | null>(null);
@@ -225,8 +241,12 @@ function LeadForm({
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
 
   const submit = () => {
-    if (!d.firstName.trim() && !d.lastName.trim()) return setProblem("A name is required.");
+    if (!d.firstName.trim()) return setProblem("A first name or business contact label is required.");
     if (!d.email.trim() && !d.phone.trim()) return setProblem("An email or a phone number is required.");
+    if (d.nextNote.trim() && !d.nextAt) return setProblem("Choose a follow-up date to save the next action, or clear the next action text.");
+    if (d.nextAt && !istInputToIso(d.nextAt)) return setProblem("Choose a valid follow-up date and time.");
+    if (d.custom.some((field) => HANDOFF_KEYS.includes(field.key.trim()))) return setProblem("Edit sales handoff fields in the Sales handoff section instead of adding a duplicate custom field.");
+    if (d.sourceUrl.trim() && !/^https?:\/\/\S+$/i.test(d.sourceUrl.trim())) return setProblem("Use a full source URL starting with https:// or http://.");
     setProblem(null);
     void onSave(toInput(d, Boolean(lead)));
   };
@@ -234,7 +254,7 @@ function LeadForm({
   return (
     <section>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="First name" required>
+        <Field label="First name / business contact" required hint="Use a public contact label when a person is not named">
           <Input value={d.firstName} onChange={(e) => set("firstName", e.target.value)} />
         </Field>
         <Field label="Last name">
@@ -264,12 +284,6 @@ function LeadForm({
         <Field label="Segment">
           <Input value={d.segment} onChange={(e) => set("segment", e.target.value)} />
         </Field>
-        <Field label="Owner">
-          <Input value={d.owner} onChange={(e) => set("owner", e.target.value)} />
-        </Field>
-        <Field label="Source">
-          <Input value={d.source} onChange={(e) => set("source", e.target.value)} />
-        </Field>
         <Field label="Stage" hint="Changing it records a stage activity">
           <Select
             value={d.stage}
@@ -278,13 +292,45 @@ function LeadForm({
           />
         </Field>
         <CsvField label="Tags" value={d.tags} onChange={(v) => set("tags", v)} />
-        <Field label="Next action (IST)">
-          <Input type="datetime-local" value={d.nextAt} onChange={(e) => set("nextAt", e.target.value)} />
-        </Field>
-        <Field label="Next action note">
-          <Input value={d.nextNote} onChange={(e) => set("nextNote", e.target.value)} />
-        </Field>
       </div>
+
+      <section className="mt-6 border-t border-[#d8c3a5]/45 pt-5 [&_label>span]:text-[#4a443d] [&_input::placeholder]:text-[#76695c]" aria-labelledby="sales-handoff-title">
+        <h3 id="sales-handoff-title" className="font-sans-luxury text-[15px] font-semibold text-[#11100e]">Sales handoff</h3>
+        <p className="mb-4 mt-1 font-sans-luxury text-[12.5px] leading-relaxed text-[#4a443d]">
+          Give the salesperson a reason to reach out, the evidence behind it, and a clear next step.
+        </p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Sales owner" hint="Use the same name as the owner filter; leave blank until assigned">
+            <Input value={d.owner} maxLength={120} onChange={(e) => set("owner", e.target.value)} placeholder="Unassigned" />
+          </Field>
+          <Field label="Potential service" hint="A proposed service, not confirmed interest">
+            <Input value={d.serviceInterest} maxLength={1000} onChange={(e) => set("serviceInterest", e.target.value)} placeholder="Website, content production, ads…" />
+          </Field>
+          <Field label="Why this business may fit" className="sm:col-span-2" hint="Record the observed need and label any inference; do not assume buying intent">
+            <Textarea rows={3} value={d.serviceFit} maxLength={1000} onChange={(e) => set("serviceFit", e.target.value)} />
+          </Field>
+          <Field label="Lead source" hint="Where this lead was found">
+            <Input value={d.source} maxLength={120} onChange={(e) => set("source", e.target.value)} />
+          </Field>
+          <Field label="Source URL" hint="Public page supporting the contact details or service fit">
+            <Input type="url" value={d.sourceUrl} maxLength={1000} onChange={(e) => set("sourceUrl", e.target.value)} placeholder="https://" />
+          </Field>
+          <Field label="Contact details verified on" hint="Leave blank if not checked">
+            <Input type="date" value={d.verifiedAt} onChange={(e) => set("verifiedAt", e.target.value)} />
+          </Field>
+          <Field label="Next follow-up (IST)">
+            <Input type="datetime-local" value={d.nextAt} onChange={(e) => set("nextAt", e.target.value)} />
+          </Field>
+          <Field label="Next action" className="sm:col-span-2" hint="Choose a follow-up date above to save this action">
+            <Input value={d.nextNote} maxLength={400} onChange={(e) => set("nextNote", e.target.value)} placeholder="Review the business and prepare a first call" />
+          </Field>
+        </div>
+        {d.nextAt || d.nextNote ? (
+          <Btn className="mt-3" onClick={() => { set("nextAt", ""); set("nextNote", ""); }}>
+            Clear follow-up
+          </Btn>
+        ) : null}
+      </section>
 
       <div className="mt-4">
         <Field label="Custom fields" hint="Available to templates as {{custom_<name>}}">
@@ -328,7 +374,7 @@ function LeadForm({
 
       {lead ? (
         <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[#d8c3a5]/45 pt-4 sm:grid-cols-3">
-          <Kv label="Last contacted">{lead.lastContactedAt ? fmtIst(lead.lastContactedAt) : "never"}</Kv>
+          <Kv label="Last recorded contact">{lead.lastContactedAt ? fmtIst(lead.lastContactedAt) : "Not recorded"}</Kv>
           <Kv label="Suppressed">{lead.suppressed ? <Badge tone="archived">Yes</Badge> : "No"}</Kv>
           <Kv label="Import batch">{lead.importBatchId ?? "—"}</Kv>
         </dl>
@@ -364,7 +410,8 @@ function Notes({ lead, busy, onAdd }: { lead: Lead; busy: boolean; onAdd: (text:
         rows={2}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="What happened, what to do next…"
+        aria-label="Contact notes"
+        placeholder="Record the call or message date, channel, outcome, and next step…"
       />
       <div className="mt-2 flex justify-end">
         <Btn
