@@ -145,7 +145,7 @@ export default function Social() {
     <>
       <PageHead
         title="Publishing"
-        sub="Connected accounts, saved drafts and posting history. Approval-to-publishing integration is pending; planned content dates do not create outbound jobs."
+        sub="Connect destination accounts here. Schedule approved Instagram content from its project content card; this calendar retains legacy drafts and posting history."
         action={
           <Btn disabled={!canAccess(account,"socialPosts","create")} variant="primary" onClick={() => setComposing({ post: null, date: selectedDay })}>
             <Plus size={13} /> New post

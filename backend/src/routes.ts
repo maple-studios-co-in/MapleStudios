@@ -1,3 +1,5 @@
+import { contentDeliveryRoutes } from "./modules/content/publishing.routes.js";
+import { whatsappAdmin } from "./modules/whatsapp/routes.js";
 import { routeGate } from "./modules/access/route-gate.js";
 import { accessRoutes } from "./modules/access/routes.js";
 import {selfRoutes} from "./modules/team/self.routes.js";
@@ -22,6 +24,8 @@ export const api = Router();
 
 api.use(publicLimiter);
 api.use(routeGate);
+api.use("/content-delivery", contentDeliveryRoutes);
+api.use("/admin/whatsapp", whatsappAdmin);
 
 // public
 api.use("/", publicSlotRoutes);

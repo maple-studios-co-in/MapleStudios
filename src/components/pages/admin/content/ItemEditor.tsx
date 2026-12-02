@@ -1,6 +1,7 @@
 "use client";
 
 import ReviewFeedback from "./ReviewFeedback";
+import PublishingPanel from "./PublishingPanel";
 import Image from "next/image";
 import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Archive, ChevronDown, ChevronUp, Eye, Link2, Upload, X } from "lucide-react";
@@ -533,7 +534,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
 
   const permissions=item?.capabilities||{};
   const lead = project.capabilities.createContent===true;
-  const canEdit = !!item && !item.archived && permissions.update===true;
+  const canEdit = !!item && !item.archived && !item.publishingLock && permissions.update===true;
   const canReview = !!item && !item.archived && permissions.review===true;
   const assignable = people.filter((person) => project.memberships.some((membership) => membership.userId === person.id && membership.role !== "viewer"));
   const personName = (id: string | null) => id === currentUser.id ? "You" : people.find((person) => person.id === id)?.name ?? (id ? "Studio teammate" : "Unassigned");
@@ -727,6 +728,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                         }[action])}
                         onUpload={upload}
                       />
+                      {channel === "instagram" && <PublishingPanel item={item} onRefresh={() => void mutate(() => contentApi(path), "Publishing status refreshed.")} />}
                     </TabsContent>
                   );
                 })}

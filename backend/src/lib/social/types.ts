@@ -27,6 +27,12 @@ export interface PublisherAccount {
 export interface PublisherPost {
   text: string;
   mediaUrls: string[];
+  /** Omitted preserves the original single-image Instagram behavior. */
+  format?: "image" | "reel" | "carousel" | "story";
+  /** Parallel to mediaUrls. Defaults to video for reels and image otherwise. */
+  mediaTypes?: ("image" | "video")[];
+  /** Persist the final container and publishing phase before dispatch; failure aborts dispatch. */
+  onPublishAttempt?: (containerId: string) => Promise<void>;
 }
 
 export interface PublishResult {
@@ -43,7 +49,8 @@ export interface Publisher {
  * one that changes state (the account is flagged so the operator sees it);
  * `invalid` is the post's fault, `rejected` is the provider's answer.
  */
-export type PublishFailure = "reconnect" | "rejected" | "invalid";
+/** uncertain requires operator reconciliation; never automatically retry it. */
+export type PublishFailure = "reconnect" | "rejected" | "invalid" | "uncertain";
 
 export class PublishError extends Error {
   constructor(

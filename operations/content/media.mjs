@@ -293,12 +293,14 @@ async function inventory(
   signal,
   uploadEvidence = true,
   remoteEvidence = true,
+  publishingEvidence = true,
 ) {
   const evidence = {};
   for (const name of [
     "content_items",
     "content_assets",
     "content_media.files",
+    ...(publishingEvidence ? ["content_publishing_jobs", "content_publish_destinations"] : []),
     ...(uploadEvidence
       ? ["content_upload_sessions", "content_upload_chunks"]
       : []),
@@ -342,7 +344,7 @@ export async function verify(
 ) {
   if (
     !manifest ||
-    ![1, 2, 3].includes(manifest.schema) ||
+    ![1, 2, 3, 4].includes(manifest.schema) ||
     !manifest.backupId ||
     !expectedSource ||
     manifest.sourceDatabase !== expectedSource
@@ -367,6 +369,7 @@ export async function verify(
     (await db.collection("content_assets").countDocuments({ storage: "r2" }))
   )
     throw Error("Legacy backup does not authenticate R2-primary media");
+  if(manifest.schema < 4 && ((await db.collection("content_publishing_jobs").countDocuments()) || (await db.collection("content_publish_destinations").countDocuments()))) throw Error("Legacy backup does not authenticate publishing records");
   const result = await inspect(db, {
     ...options,
     remoteVerification: "metadata",
@@ -378,6 +381,7 @@ export async function verify(
         undefined,
         manifest.schema >= 2,
         manifest.schema >= 3,
+        manifest.schema >= 4,
       ),
       manifest.evidence,
     )
@@ -439,7 +443,7 @@ export async function backup(
     { upsert: true },
   );
   const lock = await control.updateOne(
-    { _id: "gate", $expr: { $lte: ["$pauseUntil", "$$NOW"] } },
+    { _id: "gate", lastBackup:{$ne:"in_progress"}, $expr: { $lte: ["$pauseUntil", "$$NOW"] } },
     [
       {
         $set: {
@@ -452,7 +456,7 @@ export async function backup(
       },
     ],
   );
-  if (!lock.modifiedCount) throw Error("Another maintenance window is active");
+  if (!lock.modifiedCount) throw Error("Another maintenance window or unreconciled restored backup is active");
   const lease = {
     _id: "gate",
     holder: token,
@@ -473,7 +477,7 @@ export async function backup(
       archive = join(temp, "backup.gz");
     await writeFile(config, JSON.stringify({ uri }), { mode: 0o600 });
     const manifest = {
-      schema: 3,
+      schema: 4,
       backupId: token,
       sourceDatabase: db.databaseName,
       createdAt: new Date().toISOString(),
@@ -605,6 +609,22 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
           },
         );
   }
+  // Restored scheduling times are not authorization to resend: a newer live
+  // database may already have dispatched them after this archive was captured.
+  for await (const job of db.collection("content_publishing_jobs").find({$or:[{status:{$in:["scheduled","preparing","publishing","uncertain"]}},{status:{$in:["cancelled","failed"]},containerId:{$exists:false}}]})) {
+    const item=ObjectId.isValid(job.itemId)?await db.collection("content_items").findOne({_id:new ObjectId(job.itemId)}):null;
+    const variant=item?.variants?.find(v=>v.channel==="instagram");
+    const current=variant?.status==="approved"&&job.snapshot&&isDeepStrictEqual(variant.snapshot,job.snapshot);
+    // A stale job without a dispatch checkpoint could never pass the online
+    // publish gate. Cancel it rather than letting it lock a newer approval.
+    if(!job.containerId&&!current) {
+      if(!["cancelled","failed"].includes(job.status))await db.collection("content_publishing_jobs").updateOne({_id:job._id},{$set:{status:"cancelled",finishedAt:new Date(),error:"Stale unattempted snapshot cancelled during recovery."}});
+      if(item?.publishingLock===job._id)await db.collection("content_items").updateOne({_id:item._id,publishingLock:job._id},{$unset:{publishingLock:""}});
+      continue;
+    }
+    await db.collection("content_publishing_jobs").updateOne({_id:job._id},{$set:{status:"uncertain",finishedAt:new Date(),error:"Restored or interrupted publication. Check Instagram and record the outcome before continuing."}});
+    if(ObjectId.isValid(job.itemId))await db.collection("content_items").updateOne({_id:new ObjectId(job.itemId),publishingLock:{$exists:false}},{$set:{publishingLock:job._id}});
+  }
   await db.collection("content_upload_chunks").deleteMany({});
   const total = await assets
     .aggregate([{ $group: { _id: null, bytes: { $sum: "$size" } } }])
@@ -620,7 +640,7 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
     .collection("content_control")
     .updateOne(
       { _id: "gate" },
-      { $set: { active: [], pauseUntil: new Date(0) }, $unset: { holder: "" } },
+      { $set: { active: [], pauseUntil: new Date(0), lastBackup:"reconciled" }, $unset: { holder: "" } },
       { upsert: true },
     );
   return { removed };

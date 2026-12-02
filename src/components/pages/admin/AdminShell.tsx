@@ -100,6 +100,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: "Growth",
     items: [
+      { href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle },
       { href: "/admin/leads", label: "Leads", icon: UserSearch },
       { href: "/admin/campaigns", label: "Campaigns", icon: Send },
       { href: "/admin/templates", label: "Templates", icon: LayoutTemplate },

@@ -1,3 +1,5 @@
+import { publishingRoutes } from "./publishing.routes.js";
+import { invalidateContentJobs } from "./publishing.js";
 import { invalidateItemExamples } from "./learning.js";
 import { MARKETING_PROJECT_ID, withEditorialMutation } from "./references.js";
 import { can, canAny, assertPermission, scopeFilter } from "../access/policy.js";
@@ -48,6 +50,7 @@ contentRoutes.use((_req, _res, next) => {
     String(process.env.NODE_ENV !== "production");
   next(enabled === "true" ? undefined : AppError.notFound());
 });
+contentRoutes.use(publishingRoutes);
 contentRoutes.use(automationRoutes);
 contentRoutes.use(uploadSessionRoutes);
 const base = "/projects/:projectId/items",
@@ -116,6 +119,7 @@ async function change(
     const ctx = await read(req);
     await writeAccess(ctx, req, action);
     const item = ctx.item;
+    if ((item as Item & {publishingLock?:string}).publishingLock) throw AppError.conflict("Instagram publishing is in progress or needs reconciliation. Resolve it before editing this item.");
     if (item.revision !== expected)
       throw AppError.conflict("Reload the latest item.");
     const examples=item.variants.filter(v=>["approved","published"].includes(v.status)&&v.snapshot).map(v=>({channel:v.channel,version:v.snapshot!.version}));
@@ -134,11 +138,12 @@ async function change(
       );
     await assertPermission(req,"content",action,{projectId:ctx.projectId,ownerId:ctx.item.contributorIds.includes(actor(req))?actor(req):ctx.item.ownerId||undefined});
     const updated = await items().replaceOne(
-      { _id: item._id, projectId: item.projectId, revision: expected },
+      { _id: item._id, projectId: item.projectId, revision: expected, publishingLock: {$exists:false} } as mongoose.mongo.Filter<Item>,
       item,
     );
     if (!updated.modifiedCount)
       throw AppError.conflict("Reload the latest item.");
+    await invalidateContentJobs(item);
     await syncProductionTask(item);
     return { item: await itemWire(req,item) };
   });

@@ -48,6 +48,7 @@ export type Variant = Working & {
   publications: { snapshot: Snapshot; approvedBy: string; publishedBy: string; publishedAt: string; publishedUrl: string }[];
 };
 export type Item = Brief & {
+  publishingLock?:string;
   deleted?:boolean;
   capabilities?: Record<string,boolean>;
   id: string;

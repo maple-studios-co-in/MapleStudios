@@ -1,3 +1,4 @@
+import { whatsappWebhook } from "./modules/whatsapp/routes.js";
 import crypto from "node:crypto";
 import express, { type Express } from "express";
 import helmet from "helmet";
@@ -31,7 +32,7 @@ export function createApp(): Express {
       serializers: {
         req: (req) => {
           // Keep query strings out of offer logs, including rejected URL searches.
-          if (/^\/api\/v1\/(?:team\/(?:offers|self)|auth\/employee-setup|content)(?:[/?]|$)/i.test(req.url)) {
+          if (/^\/api\/v1\/(?:team\/(?:offers|self)|auth\/employee-setup|content(?:-delivery)?|connect|webhooks\/whatsapp|admin\/whatsapp)(?:[/?]|$)/i.test(req.url)) {
             req.url = req.url.split("?")[0];
             req.query = undefined;
           }
@@ -55,6 +56,8 @@ export function createApp(): Express {
     })
   );
   app.use(compression());
+  // Authenticate the exact provider bytes before JSON parsing or sanitization.
+  app.use("/api/v1/webhooks/whatsapp", whatsappWebhook);
   // Keep the exact bytes: the Resend webhook verifies an HMAC over the raw
   // body, and a re-serialised (and sanitised) object would not match.
   const parseBody = express.Router();

@@ -12,6 +12,8 @@ export const coreRoutes=()=>[[authRoutes,'/auth'],[accessRoutes,'/access'],[proj
 if(process.argv.includes('--print'))process.stdout.write(JSON.stringify(coreRoutes(),null,2)+'\n');
 export async function platformRoutes(){
  const modules=await Promise.all([
+ import('../modules/content/publishing.routes.js').then(m=>[[m.contentDeliveryRoutes,'/content-delivery']]),
+ import('../modules/whatsapp/routes.js').then(m=>[[m.whatsappWebhook,'/webhooks/whatsapp'],[m.whatsappAdmin,'/admin/whatsapp']]),
  import('../modules/slots/slot.routes.js').then(m=>[[m.publicSlotRoutes,''],[m.adminSlotRoutes,'/admin']]),
  import('../modules/inquiries/inquiry.routes.js').then(m=>[[m.publicInquiryRoutes,''],[m.adminInquiryRoutes,'/admin']]),
  import('../modules/summary/summary.routes.js').then(m=>[[m.summaryRoutes,'/admin']]),

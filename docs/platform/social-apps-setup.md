@@ -48,9 +48,7 @@ Instagram's API only publishes for **Business or Creator** accounts that are
    `pages_show_list`, `pages_read_engagement`.
 6. Settings → Basic → **App ID** and **App Secret** → `META_APP_ID`, `META_APP_SECRET`.
 
-Instagram cannot publish a text-only post: every Instagram post needs at
-least one image URL (the Media library's URLs work). Stories are not
-available through the API.
+Instagram publishing now uses approved content snapshots and a project-bound destination. The content planner supports JPEG images, reels, carousels and stories through the official API; story publishing requires an eligible business account. Private asset URLs are short-lived and tied to the publishing job. The legacy Social composer remains draft-only. See `docs/integrations/instagram-publishing.md` for current provider limits and sources.
 
 ## LinkedIn
 
@@ -78,3 +76,9 @@ template; you send it from LinkedIn yourself and mark the stage.
 
 `ssh maple 'pm2 restart maple-studios-api --update-env'`, then open
 `/admin/social` and press **Connect** for the platform.
+
+## Maple Studios connection rollout, 2 December 2026
+
+Company-owned app: Maple Studios Platform (`1664568892076393`). Instagram use case was added alongside WhatsApp. Public notice URLs are `/privacy` and `/data-deletion`; configure the latter as data deletion instructions. The Facebook Login callback remains the exact URL above. App secrets and WhatsApp access tokens must be provisioned into production without printing them.
+
+Connecting an account does not automatically grant a project access to it. An authorized account administrator must bind the account to the project before its approved content can be scheduled. Account disconnection, revoked permissions, approval changes and archived content block scheduled jobs. Unknown provider outcomes require operator reconciliation; they are never retried automatically.

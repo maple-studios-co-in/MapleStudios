@@ -1,6 +1,19 @@
 // Explicit route allowlist. Update inventory and authorization tests when adding endpoints.
 export type RoutePermission = {method:string;path:string;public:boolean;authority:string;permissions:string[];note?:string;conditional?:string};
 export const routeManifest:RoutePermission[] = [
+{method:"GET",path:"/api/v1/content-delivery/:jobId/:assetId",public:true,authority:"public",permissions:[],note:"Signed, expiring job/asset capability; current approval and publisher permission required."},
+{method:"GET",path:"/api/v1/content/projects/:projectId/items/:id/publishing",public:false,authority:"permission",permissions:["content.read"]},
+{method:"POST",path:"/api/v1/content/projects/:projectId/items/:id/publishing",public:false,authority:"permission",permissions:["content.publish"]},
+{method:"POST",path:"/api/v1/content/projects/:projectId/items/:id/publishing/:jobId/cancel",public:false,authority:"permission",permissions:["content.publish"]},
+{method:"POST",path:"/api/v1/content/projects/:projectId/items/:id/publishing/:jobId/reconcile",public:false,authority:"permission",permissions:["content.publish"]},
+{method:"PUT",path:"/api/v1/content/projects/:projectId/publishing-destination",public:false,authority:"permission",permissions:["socialAccounts.connect","content.read"]},
+{"method": "GET", "path": "/api/v1/webhooks/whatsapp", "public": true, "authority": "public", "permissions": [], "note": "Verified raw-body provider webhook."},
+{"method": "POST", "path": "/api/v1/webhooks/whatsapp", "public": true, "authority": "public", "permissions": [], "note": "Verified raw-body provider webhook."},
+{"method": "GET", "path": "/api/v1/admin/whatsapp/status", "public": false, "authority": "owner", "permissions": [], "note": "Active individual owner only; no delegated WhatsApp scope."},
+{"method": "GET", "path": "/api/v1/admin/whatsapp/conversations", "public": false, "authority": "owner", "permissions": [], "note": "Active individual owner only; no delegated WhatsApp scope."},
+{"method": "GET", "path": "/api/v1/admin/whatsapp/conversations/:id/messages", "public": false, "authority": "owner", "permissions": [], "note": "Active individual owner only; no delegated WhatsApp scope."},
+{"method": "POST", "path": "/api/v1/admin/whatsapp/check", "public": false, "authority": "owner", "permissions": [], "note": "Active individual owner only; no delegated WhatsApp scope."},
+{"method": "POST", "path": "/api/v1/admin/whatsapp/conversations/:id/replies", "public": false, "authority": "owner", "permissions": [], "note": "Active individual owner only; no delegated WhatsApp scope."},
 {"method": "POST", "path": "/api/v1/content/projects/:projectId/items/:id/uploads", "public": false, "authority": "permission", "permissions": ["content.read", "content.upload"], "note": "Handler requires both grants against the current item, plus session creator ownership; rechecks before chunks and completion."},
 {"method": "GET", "path": "/api/v1/content/projects/:projectId/items/:id/uploads/:uploadId", "public": false, "authority": "permission", "permissions": ["content.read", "content.upload"], "note": "Handler requires both grants against the current item, plus session creator ownership; rechecks before chunks and completion."},
 {"method": "PUT", "path": "/api/v1/content/projects/:projectId/items/:id/uploads/:uploadId/chunks/:index", "public": false, "authority": "permission", "permissions": ["content.read", "content.upload"], "note": "Handler requires both grants against the current item, plus session creator ownership; rechecks before chunks and completion."},

@@ -9,6 +9,7 @@ export const logger = pino({
       "req.headers.authorization",
       'req.headers["x-admin-key"]',
       "req.headers.cookie",
+      'req.headers["x-hub-signature-256"]',
       "*.password",
       "*.passwordHash",
       "*.token",

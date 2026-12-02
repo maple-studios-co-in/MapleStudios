@@ -157,7 +157,7 @@ export function createItem(
     history: [{ action: "create", actor, at: now() }] as Event[],
   };
 }
-export type Item = ReturnType<typeof createItem> & { productionTaskId?: string; ideaId?: string };
+export type Item = ReturnType<typeof createItem> & { publishingLock?: string; productionTaskId?: string; ideaId?: string };
 function invalidate(v: Variant) {
   if (
     ["approved", "in_review", "published", "changes_requested"].includes(
