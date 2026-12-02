@@ -12,8 +12,8 @@ type Job = { id: string; itemId: string; title: string; status: string; version:
 type Feed = { enabled: boolean; account: { handle: string } | null; jobs: Job[]; hasMore: boolean };
 const labels: Record<string, string> = { scheduled: "Scheduled", preparing: "Preparing media", publishing: "Publishing", published: "Published", failed: "Needs attention", uncertain: "Check Instagram", cancelled: "Cancelled" };
 
-export default function ProjectPublishing({ projectId, rows, person, onOpen, onAccessLost, revision }: {
-  projectId: string; rows: Row[]; person: (id: string | null) => string; onOpen: (row: Row) => void; onAccessLost: (error: unknown) => void; revision: string;
+export default function ProjectPublishing({ projectId, rows, person, onOpen, onAccessLost, onRefresh, refreshing, revision }: {
+  projectId: string; rows: Row[]; person: (id: string | null) => string; onOpen: (row: Row) => void; onAccessLost: (error: unknown) => void; onRefresh: () => void; refreshing: boolean; revision: string;
 }) {
   const [page, setPage] = useState(1);
   const [reload, setReload] = useState(0);
@@ -30,7 +30,7 @@ export default function ProjectPublishing({ projectId, rows, person, onOpen, onA
   }, [projectId, page, reload, revision, onAccessLost]);
   const ready = rows.filter(row => !row.item.archived && row.variant?.status === "approved");
   return <div className="space-y-6">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Publishing</h2><p className="text-sm text-muted-foreground">Open approved content to schedule it or check its publishing result.</p></div><Button variant="outline" onClick={() => setReload(n => n + 1)}>Refresh publishing</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Publishing</h2><p className="text-sm text-muted-foreground">Open approved content to schedule it or check its publishing result.</p></div><Button variant="outline" disabled={refreshing} onClick={() => { setReload(n => n + 1); onRefresh(); }}>Refresh publishing</Button></div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {data && <Card><CardContent className="space-y-1"><p className="text-sm">{data.account ? `Instagram destination: @${data.account.handle}` : "No Instagram destination assigned to this project."}</p><p className="text-sm text-muted-foreground">{data.enabled ? "Only approved versions can be scheduled. Other channels can be published manually and recorded in the content item." : "Automatic publishing is not yet enabled. Continue creating and approving content; you can also publish manually and record the link in its content item."}</p></CardContent></Card>}
     <section className="space-y-3" aria-label="Approved content"><h3 className="font-semibold">Approved content</h3><WorkList rows={ready} onOpen={onOpen} person={person} /></section>

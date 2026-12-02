@@ -16,6 +16,7 @@ publishingRoutes.get('/projects/:projectId/publishing',async(req,res)=>{
  if(!await Project.exists({_id:projectId,deleted:{$ne:true}}))throw AppError.notFound();
  // Apply the same own/project visibility as the planner before paging receipts.
  const visible=await items().find({$and:[{projectId,deleted:{$ne:true}},await scopeFilter(req,'content','read',{project:'projectId',owner:['ownerId','contributorIds']})]},{projection:{_id:1,title:1}}).toArray();
+ if(!visible.length&&!await can(req,'content','read',{projectId}))throw AppError.forbidden('No visible content in this project.');
  const titles=new Map(visible.map(item=>[String(item._id),item.title]));
  const jobs=await publishingJobs().find({projectId,itemId:{$in:[...titles.keys()]}}).sort({createdAt:-1,_id:-1}).skip((page-1)*50).limit(51).toArray();
  const account=await boundAccount(projectId).catch(()=>null);

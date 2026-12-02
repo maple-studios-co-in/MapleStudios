@@ -58,7 +58,13 @@ it('filters publishing receipts by own-record access and project binding',async(
  const other=(await Project.create({kind:'internal',title:'Other',status:'active'})).id;
  expect((await publicationList(other)).status).toBe(403);
  await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{deleted:true}});
- expect((await publicationList()).body.jobs).toEqual([]);
+ expect((await publicationList()).status).toBe(403);
+});
+it('does not disclose a project destination to an unbound own-only reader with no visible items',async()=>{
+ const {AccessRole}=await import('../modules/access/model.js');
+ const role=await AccessRole.create({name:'Own content only',status:'active',grants:[{resource:'content',action:'read',scope:'own'}]});
+ await AdminUser.updateOne({_id:actor},{$set:{role:'member',accessRoles:[{roleId:String(role._id),projectIds:null}]}});
+ const response=await publicationList();expect(response.status).toBe(403);expect(response.body.account).toBeUndefined();
 });
 it('paginates publishing history without losing records',async()=>{
  const job=await schedule();

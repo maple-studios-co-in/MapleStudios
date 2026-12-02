@@ -158,7 +158,8 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
 
   return (
     <div className="min-w-0 space-y-5" ref={fallback} tabIndex={-1}>
-      {workspaceView === "publishing" ? <ProjectPublishing projectId={projectId} rows={items.flatMap(item => item.variants.map(variant => ({ item, variant })))} person={person} onOpen={open} onAccessLost={onAccessLost} revision={items.map(item => `${item.id}:${item.revision}`).join(",")} /> : <>
+      {workspaceView === "publishing" && error && <p role="alert" className="text-sm text-destructive">{error} Refresh publishing to reload the content list.</p>}
+      {workspaceView === "publishing" ? <ProjectPublishing projectId={projectId} rows={items.flatMap(item => item.variants.map(variant => ({ item, variant })))} person={person} onOpen={open} onAccessLost={onAccessLost} onRefresh={refresh} refreshing={loading} revision={items.map(item => `${item.id}:${item.revision}`).join(",")} /> : <>
       {projectId === "6b0edcdd63642319d8242c9b" && canAccess(account,"ideas","read") && <IdeaInbox project={project} people={people} onOpen={async id=>{try{const latest=await getItems(projectId);setData(current=>current&&({...current,items:latest}));const found=latest.find(i=>i.id===id);if(found)setActive({item:found,variant:found.variants[0]});}catch(e){setError(message(e));}}}/>}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="grid w-full min-w-0 gap-3 sm:flex-1 sm:grid-cols-3">
