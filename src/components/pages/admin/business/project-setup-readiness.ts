@@ -8,7 +8,7 @@ export function projectReadiness(project: {
   return [
     {
       key: "scope",
-      label: "Scope confirmed",
+      label: "Scope added",
       done: !!project.scope.trim(),
       field: "project-scope",
     },

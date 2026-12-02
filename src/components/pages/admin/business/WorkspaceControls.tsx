@@ -75,7 +75,7 @@ export function Roles({
       <CardContent className="space-y-4">
         <h3 className="font-semibold">Project team</h3>
         <p className="text-sm text-muted-foreground">
-          Owners and administrators retain organization-wide access.
+          Team membership works alongside the permissions assigned in Settings.
         </p>
         {people.length === 0 && (
           <p className="text-sm">No active teammates available.</p>

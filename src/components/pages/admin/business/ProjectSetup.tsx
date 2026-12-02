@@ -443,8 +443,8 @@ export default function ProjectSetup({
                 <div className="border-t pt-4 text-sm">
                   <p className="font-medium">
                     {onboardingEnabled
-                      ? "Saved as a draft"
-                      : "Created as planned"}
+                      ? "Will be saved as a draft"
+                      : "Will be created as planned"}
                   </p>
                   <p className="mt-1 text-muted-foreground">
                     {onboardingEnabled
