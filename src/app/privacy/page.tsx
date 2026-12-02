@@ -29,7 +29,7 @@ export default function PrivacyPage() {
         <section className="space-y-3"><h2 className="text-2xl font-semibold">Retention and disconnection</h2>
           <p>WhatsApp inbox records have a 30-day active retention period from the message or event time. Expired records are excluded from the inbox and scheduled for database deletion. Project content and publishing history are retained for the work they support and can be reviewed through a deletion request.</p>
           <p>Recovery backups are separate from the active database. Deleting an active record does not immediately remove every backup copy. Backup copies remain restricted to recovery and administration; we will explain any remaining backup or required record retention when handling a deletion request.</p>
-          <p>An authorized administrator can disconnect a social account in Publishing. You can also revoke the app&apos;s permissions in the relevant Meta account settings. Disconnecting the platform does not delete posts already published on Instagram or Facebook.</p>
+          <p>An authorized administrator can disconnect a social account in Content → Channels. You can also revoke the app&apos;s permissions in the relevant Meta account settings. Disconnecting the platform does not delete posts already published on Instagram or Facebook.</p>
         </section>
         <section className="space-y-3"><h2 className="text-2xl font-semibold">Your requests</h2>
           <p>Email us to request access, correction or deletion of information held by this platform. We may ask for enough information to verify that the request relates to your account. Do not send passwords, access tokens, identity documents or payment details with an initial request.</p>

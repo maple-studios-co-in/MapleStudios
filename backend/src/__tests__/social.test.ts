@@ -44,7 +44,7 @@ const auth = {
   authorization: `Bearer ${signAccessToken({ sub: "000000000000000000000001", email: "owner@maplestudios.co.in", role: "owner", ver: 1 })}`,
 };
 const admin = "/api/v1/admin/social";
-const consoleUrl = (q: string) => `${env.PUBLIC_BASE_URL}/admin/social?${q}`;
+const consoleUrl = (q: string) => `${env.PUBLIC_BASE_URL}/admin/content?view=channels&${q}`;
 
 // --- scripted HTTP: every provider call is answered here, none leaves the box ---
 

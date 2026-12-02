@@ -1,7 +1,7 @@
 import {Router} from 'express';
 import {z} from 'zod';
-import {assertPermission,can} from '../access/policy.js';
-import {withWrite} from './storage.js';
+import {assertPermission,can,scopeFilter} from '../access/policy.js';
+import {items,withWrite} from './storage.js';
 import {download} from './assets.js';
 import {id} from './workflow.js';
 import {authorizeDelivery,boundAccount,cancelContentJob,jobWire,publishingContext,publishingDestinations,publishingJobs,scheduleContent,reconcileContentJob,contentPublishingEnabled} from './publishing.js';
@@ -9,6 +9,18 @@ import {SocialAccount} from '../social/account.model.js';
 import {Project} from '../business/business.model.js';
 import {AppError} from '../../lib/AppError.js';
 export const publishingRoutes=Router();
+publishingRoutes.get('/projects/:projectId/publishing',async(req,res)=>{
+ const projectId=id.parse(req.params.projectId);
+ const {page}=z.object({page:z.coerce.number().int().min(1).max(10000).default(1)}).strict().parse(req.query);
+ await assertPermission(req,'content','read',{projectId,ownerId:req.admin!.id});
+ if(!await Project.exists({_id:projectId,deleted:{$ne:true}}))throw AppError.notFound();
+ // Apply the same own/project visibility as the planner before paging receipts.
+ const visible=await items().find({$and:[{projectId,deleted:{$ne:true}},await scopeFilter(req,'content','read',{project:'projectId',owner:['ownerId','contributorIds']})]},{projection:{_id:1,title:1}}).toArray();
+ const titles=new Map(visible.map(item=>[String(item._id),item.title]));
+ const jobs=await publishingJobs().find({projectId,itemId:{$in:[...titles.keys()]}}).sort({createdAt:-1,_id:-1}).skip((page-1)*50).limit(51).toArray();
+ const account=await boundAccount(projectId).catch(()=>null);
+ res.json({enabled:contentPublishingEnabled(),account:account?{id:String(account._id),handle:account.handle,displayName:account.displayName}:null,page,hasMore:jobs.length>50,jobs:jobs.slice(0,50).map(job=>({...jobWire(job),itemId:job.itemId,title:titles.get(job.itemId)}))});
+});
 const base='/projects/:projectId/items/:id/publishing';
 publishingRoutes.get(base,async(req,res)=>{
  const projectId=id.parse(req.params.projectId),itemId=id.parse(req.params.id);

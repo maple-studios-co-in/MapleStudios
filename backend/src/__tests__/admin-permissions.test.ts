@@ -1,5 +1,6 @@
 import {expect,it} from 'vitest';
 import {canAccess,canVisitAdmin} from '../../../src/lib/admin/permissions';
+it('keeps channels accessible inside Content for a social-only role without granting content access',()=>{const account={role:'member',permissions:{socialAccounts:['read']}};expect(canVisitAdmin(account,'/admin/content')).toBe(true);expect(canAccess(account,'content','read')).toBe(false);expect(canVisitAdmin(account,'/admin/projects')).toBe(false);});
 import {cmsPermissions} from '../../../src/lib/admin/access-policy';
 it('permits member content navigation without exposing HR or payroll',()=>{const account={id:'a'.repeat(24),role:'member',permissions:{content:['read','update'],generation:['read']}};expect(canVisitAdmin(account,'/admin/content')).toBe(true);expect(canVisitAdmin(account,'/admin/payroll')).toBe(false);expect(canVisitAdmin(account,'/admin/team')).toBe(false);expect(canVisitAdmin(account,'/admin/settings')).toBe(true);expect(canAccess(account,'content','review')).toBe(false);});
 it('fails closed for missing capabilities and unmapped URLs',()=>{expect(canVisitAdmin({role:'admin'},'/admin/content')).toBe(false);expect(canVisitAdmin({role:'owner'},'/admin/unknown')).toBe(false);});

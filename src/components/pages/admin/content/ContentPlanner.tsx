@@ -14,12 +14,13 @@ import { contentApi, dayKey, getItems, isAccessDenied, summarizeItem, type ItemS
 import ItemEditor from "./ItemEditor";
 import {canAccess} from "@/lib/admin/permissions";
 import IdeaInbox from "./IdeaInbox";
+import ProjectPublishing from "./ProjectPublishing";
 import { Choice, option, statusOptions, channelOptions, WorkBoard, WorkCalendar, WorkList, type Row } from "./views";
 
 type ProjectData = { items: ItemSummary[]; people: Person[]; project: Project };
 type Account = NonNullable<ReturnType<typeof useAdmin>["account"]>;
 
-export default function ContentPlanner() {
+export default function ContentPlanner({ workspaceView = "production" }: { workspaceView?: "production" | "publishing" }) {
   const { account } = useAdmin();
   const [config, setConfig] = useState<{ uploadsEnabled: boolean }>();
   const [projects, setProjects] = useState<Project[]>();
@@ -50,10 +51,6 @@ export default function ContentPlanner() {
 
   return (
     <div className="maple-workspace min-w-0 space-y-6 bg-background text-foreground">
-      <header className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Content planner</h1>
-        <p className="max-w-prose text-sm text-muted-foreground">Choose daily topics, assign production, and review each version before publication.</p>
-      </header>
       {error ? (
         <Card><CardContent className="space-y-3"><p role="alert" className="text-sm text-destructive">{error}</p><Button variant="outline" onClick={() => { setError(""); setReload((current) => current + 1); }}>Retry</Button></CardContent></Card>
       ) : !projects ? (
@@ -62,17 +59,17 @@ export default function ContentPlanner() {
         <Card><CardContent className="space-y-2"><h2 className="font-medium">No available projects</h2><p className="text-sm text-muted-foreground">Content items belong to a project. Select one when it becomes available to you.</p></CardContent></Card>
       ) : (
         <div className="space-y-5">
-          <Choice label="Project" value={projectId} className="max-w-sm" onChange={setProjectId}
+          <Choice label="Project" value={projectId} className="max-w-sm" onChange={id => { setProjectId(id); const url = new URL(window.location.href); url.searchParams.set("project", id); url.searchParams.delete("item"); window.history.replaceState(null, "", url); }}
             options={projects.map((project) => option(project.id, project.title))} />
-          {projectId && account && config && <ProjectContent key={projectId} projectId={projectId} uploadsEnabled={config.uploadsEnabled} account={account} onAccessLost={clearProjects} />}
+          {projectId && account && config && <ProjectContent key={projectId} projectId={projectId} uploadsEnabled={config.uploadsEnabled} account={account} onAccessLost={clearProjects} workspaceView={workspaceView} />}
         </div>
       )}
     </div>
   );
 }
 
-function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost }: {
-  projectId: string; uploadsEnabled: boolean; account: Account; onAccessLost: (error: unknown) => void;
+function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, workspaceView }: {
+  projectId: string; uploadsEnabled: boolean; account: Account; onAccessLost: (error: unknown) => void; workspaceView: "production" | "publishing";
 }) {
   const [data, setData] = useState<ProjectData>();
   const [error, setError] = useState("");
@@ -161,6 +158,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost }: {
 
   return (
     <div className="min-w-0 space-y-5" ref={fallback} tabIndex={-1}>
+      {workspaceView === "publishing" ? <ProjectPublishing projectId={projectId} rows={items.flatMap(item => item.variants.map(variant => ({ item, variant })))} person={person} onOpen={open} onAccessLost={onAccessLost} revision={items.map(item => `${item.id}:${item.revision}`).join(",")} /> : <>
       {projectId === "6b0edcdd63642319d8242c9b" && canAccess(account,"ideas","read") && <IdeaInbox project={project} people={people} onOpen={async id=>{try{const latest=await getItems(projectId);setData(current=>current&&({...current,items:latest}));const found=latest.find(i=>i.id===id);if(found)setActive({item:found,variant:found.variants[0]});}catch(e){setError(message(e));}}}/>}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="grid w-full min-w-0 gap-3 sm:flex-1 sm:grid-cols-3">
@@ -208,6 +206,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost }: {
           <WorkList rows={rows.filter(({ item }) => assignedTo(item, account.id))} onOpen={open} person={person} />
         </TabsContent>
       </Tabs>
+      </>}
       {active !== undefined && (
         <ItemEditor project={project} people={people} currentUser={account} uploadsEnabled={uploadsEnabled} initial={active}
           onSave={(item) => {

@@ -53,7 +53,7 @@ export function requireConfig(platform: Platform): PlatformConfig {
  */
 export const redirectUri = (platform: Platform) => `${env.PUBLIC_BASE_URL}/api/connect/${platform}/callback`;
 
-export const consoleUrl = (query: string) => `${env.PUBLIC_BASE_URL}/admin/social?${query}`;
+export const consoleUrl = (query: string) => `${env.PUBLIC_BASE_URL}/admin/content?view=channels&${query}`;
 
 /** A connection failure the callback turns into `?error=<code>` on the console. */
 export class OAuthError extends Error {

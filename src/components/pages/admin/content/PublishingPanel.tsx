@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useState} from 'react';
+import Link from 'next/link';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {Input} from '@/components/ui/input';
@@ -26,6 +27,7 @@ export default function PublishingPanel({item,onRefresh}:{item:Item;onRefresh:()
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   {!data?<p className="text-sm text-muted-foreground">Loading publishing status…</p>:<>
    <p className="text-sm text-muted-foreground">{data.account?`Project account: @${data.account.handle}`:'No connected Instagram account is assigned to this project.'}</p>
+   {data.canBindDestination&&<Link href={`/admin/content?view=channels&project=${item.projectId}`} className="inline-block text-sm underline">Manage connected channels</Link>}
    {!data.enabled&&<p className="text-sm text-muted-foreground">Instagram publishing is not yet available. You can continue preparing and approving content.</p>}
    {data.canBindDestination&&<details className="text-sm"><summary className="cursor-pointer">Choose project account</summary><form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();const values=new FormData(e.currentTarget);void change(()=>contentApi(`/projects/${item.projectId}/publishing-destination`,'PUT',{accountId:String(values.get('accountId'))}));}}>
     <div className="grid gap-1"><Label htmlFor={`ig-account-${item.id}`}>Connected Instagram account</Label><select id={`ig-account-${item.id}`} name="accountId" className="h-9 rounded-md border bg-background px-3" defaultValue={data.account?.id||''} required><option value="" disabled>Choose account</option>{data.accounts.map(a=><option key={a.id} value={a.id}>@{a.handle} · {a.displayName}</option>)}</select></div><Button disabled={busy||!data.accounts.length} size="sm" type="submit">Assign account</Button>

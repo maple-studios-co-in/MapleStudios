@@ -2,6 +2,7 @@
 export type RoutePermission = {method:string;path:string;public:boolean;authority:string;permissions:string[];note?:string;conditional?:string};
 export const routeManifest:RoutePermission[] = [
 {method:"GET",path:"/api/v1/content-delivery/:jobId/:assetId",public:true,authority:"public",permissions:[],note:"Signed, expiring job/asset capability; current approval and publisher permission required."},
+{method:"GET",path:"/api/v1/content/projects/:projectId/publishing",public:false,authority:"permission",permissions:["content.read"]},
 {method:"GET",path:"/api/v1/content/projects/:projectId/items/:id/publishing",public:false,authority:"permission",permissions:["content.read"]},
 {method:"POST",path:"/api/v1/content/projects/:projectId/items/:id/publishing",public:false,authority:"permission",permissions:["content.publish"]},
 {method:"POST",path:"/api/v1/content/projects/:projectId/items/:id/publishing/:jobId/cancel",public:false,authority:"permission",permissions:["content.publish"]},

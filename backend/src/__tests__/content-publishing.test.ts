@@ -13,6 +13,10 @@ let actor:string,projectId:string,itemId:string,accountId:string;
 const now=new Date();
 const req=()=>({admin:{id:actor,email:'owner@example.test',role:'owner' as const}});
 const schedule=()=>scheduleContent(req(),projectId,itemId,{revision:0,variantRevision:2,accountId,scheduledAt:new Date(now.getTime()+60000).toISOString()},now);
+async function publicationList(project=projectId,page=1){
+ const {default:request}=await import('supertest');const {createApp}=await import('../app.js');const {signAccessToken}=await import('../middleware/auth.js');
+ return request(createApp()).get(`/api/v1/content/projects/${project}/publishing?page=${page}`).auth(signAccessToken({sub:actor,email:'owner@example.test',role:'owner',ver:0}),{type:'bearer'});
+}
 beforeEach(async()=>{
  for(const name of ['content_items','content_assets','content_control','content_publishing_jobs','content_publish_destinations','content_media.files','content_media.chunks'])await db().collection(name).deleteMany({});
  setPublisher('instagram',{publish:async()=>{throw Error('No test provider configured');}});
@@ -29,6 +33,40 @@ beforeEach(async()=>{
  await items().insertOne({_id:new mongoose.mongo.ObjectId(itemId),...item});
 });
 afterEach(async()=>{for(const name of ['content_items','content_assets','content_control','content_publishing_jobs','content_publish_destinations','content_media.files','content_media.chunks'])await db().collection(name).deleteMany({});setPublisher('instagram',null);delete process.env.CONTENT_PUBLISH_BASE_URL;});
+it('lists project publishing receipts without exposing snapshots or provider credentials',async()=>{
+ const job=await schedule();
+ const response=await publicationList();expect(response.status,JSON.stringify(response.body)).toBe(200);
+ expect(response.body.jobs).toHaveLength(1);
+ expect(response.body.jobs[0]).toMatchObject({id:job._id,itemId,title:'Approved',status:'scheduled'});
+ expect(response.body.jobs[0]).not.toHaveProperty('snapshot');
+ expect(response.body.account).toMatchObject({id:accountId,handle:'studio'});
+ expect(JSON.stringify(response.body)).not.toContain('secret');
+ expect(response.body.hasMore).toBe(false);
+});
+it('filters publishing receipts by own-record access and project binding',async()=>{
+ await schedule();
+ await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{ownerId:actor}});
+ const foreign=createItem(projectId,{title:'Private other item',format:'image',channels:['instagram'],ownerId:oid()},actor);
+ const foreignId=oid();await items().insertOne({_id:new mongoose.mongo.ObjectId(foreignId),...foreign});
+ const job=(await publishingJobs().findOne({itemId}))!;
+ await publishingJobs().insertOne({...job,_id:'foreign-job',itemId:foreignId});
+ const {AccessRole}=await import('../modules/access/model.js');
+ const role=await AccessRole.create({name:'Own content reader',status:'active',grants:[{resource:'content',action:'read',scope:'own'}]});
+ await AdminUser.updateOne({_id:actor},{$set:{role:'member',accessRoles:[{roleId:String(role._id),projectIds:[projectId]}]}});
+ const response=await publicationList();expect(response.status,JSON.stringify(response.body)).toBe(200);
+ expect(response.body.jobs.map((j:{itemId:string})=>j.itemId)).toEqual([itemId]);
+ const other=(await Project.create({kind:'internal',title:'Other',status:'active'})).id;
+ expect((await publicationList(other)).status).toBe(403);
+ await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{deleted:true}});
+ expect((await publicationList()).body.jobs).toEqual([]);
+});
+it('paginates publishing history without losing records',async()=>{
+ const job=await schedule();
+ await publishingJobs().insertMany(Array.from({length:51},(_,i)=>({...job,_id:`history-${i}`,createdAt:new Date(now.getTime()+i+1)})));
+ const first=await publicationList();expect(first.status,JSON.stringify(first.body)).toBe(200);expect(first.body.jobs).toHaveLength(50);expect(first.body.hasMore).toBe(true);
+ const second=await publicationList(projectId,2);expect(second.body.jobs).toHaveLength(2);expect(second.body.hasMore).toBe(false);
+ expect(new Set([...first.body.jobs,...second.body.jobs].map(j=>j.id)).size).toBe(52);
+});
 it('rejects unapproved snapshots, unsupported media and a foreign destination',async()=>{
  await db().collection('content_publish_destinations').deleteMany({});await expect(schedule()).rejects.toThrow();
  await db().collection('content_publish_destinations').insertOne({_id:projectId,accountId} as never);
@@ -115,7 +153,7 @@ it('streams only authorized signed media through the public Next delivery proxy'
  const previous=process.env.GROWTH_API_ORIGIN;process.env.GROWTH_API_ORIGIN=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
  try{
   const url=deliveryUrl(job,assetId);const params=Promise.resolve({jobId:job._id,assetId});
-  const response=await GET(new Request(url),{params});expect(response.status).toBe(200);expect(response.headers.get('cache-control')).toBe('private, no-store');expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array(100).fill(7));
+  const response=await GET(new Request(url),{params});expect(response.status,JSON.stringify(response.body)).toBe(200);expect(response.headers.get('cache-control')).toBe('private, no-store');expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array(100).fill(7));
   const tampered=new URL(url);tampered.searchParams.set('token','0'.repeat(64));expect((await GET(new Request(tampered),{params})).status).toBe(404);
   await publishingJobs().updateOne({_id:job._id},{$set:{status:'cancelled'}});expect((await GET(new Request(url),{params})).status).toBe(404);
  }finally{if(previous===undefined)delete process.env.GROWTH_API_ORIGIN;else process.env.GROWTH_API_ORIGIN=previous;await new Promise<void>(resolve=>server.close(()=>resolve()));}
