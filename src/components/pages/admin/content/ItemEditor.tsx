@@ -2,8 +2,9 @@
 
 import ReviewFeedback from "./ReviewFeedback";
 import PublishingPanel from "./PublishingPanel";
+import DeliveryControls, { formatOptions } from "./DeliveryControls";
 import Image from "next/image";
-import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Archive, ChevronDown, ChevronUp, Eye, Link2, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ type EditorProps = {
 };
 
 const ItemPermissions = createContext<Record<string,boolean>>({});
+const ItemDirty = createContext<{report:(section:string,dirty:boolean)=>void;any:boolean}>({report:()=>{},any:false});
 const channelKeys = Object.keys(channels) as Channel[];
 const actionLabels = { submit: "Submit for review", approve: "Approve", changes: "Request changes", publish: "Record publication" };
 const historyLabels: Record<string, string> = {
@@ -225,6 +227,8 @@ function BriefForm({ item, people, canEdit, canAssign, onSubmit }: {
   const [contributors, setContributors] = useState(item?.contributorIds ?? []);
   const [selectedChannels, setSelectedChannels] = useState<Channel[]>([]);
   const [dirty, setDirty] = useState(false);
+  const {report}=useContext(ItemDirty);
+  useEffect(()=>{report("brief",dirty);return()=>report("brief",false);},[report,dirty]);
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -261,7 +265,7 @@ function BriefForm({ item, people, canEdit, canAssign, onSubmit }: {
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="content-campaign" label="Campaign"><Input name="campaign" id="content-campaign" maxLength={240} readOnly={!canEdit} defaultValue={item?.campaign} /></Field>
         <Field id="content-audience" label="Audience"><Input name="audience" id="content-audience" maxLength={240} readOnly={!canEdit} defaultValue={item?.audience} /></Field>
-        <Field id="content-format" label="Format"><Input name="format" id="content-format" maxLength={240} readOnly={!canEdit} defaultValue={item?.format} placeholder="Reel, carousel, or post" /></Field>
+        <Field id="content-format" label="Format"><select className="h-9 w-full rounded-md border bg-background px-3 text-sm" name="format" id="content-format" disabled={!canEdit} defaultValue={item?.format||""}><option value="">Choose format</option>{item?.format&&!formatOptions.some(f=>f.value===item.format)&&<option value={item.format}>{item.format}</option>}{formatOptions.map(f=><option key={f.value} value={f.value}>{f.label}</option>)}</select></Field>
         <Field id="content-deadline" label="Deadline (IST)"><Input type="datetime-local" name="deadline" id="content-deadline" readOnly={!canEdit} defaultValue={localInput(item?.deadline)} /></Field>
       </div>
       <Choice label="Owner" value={owner} options={owners} disabled={!canAssign} onChange={(value) => { setOwner(value); setDirty(true); }} />
@@ -355,13 +359,16 @@ function ReviewActionForm({ actions, onAction, version, requiresReason }: {
 }
 
 function VariantPanel({
-  item, variant, channel, projectId, canEdit, canReview, currentUser, uploadsEnabled, remainingBytes, person, onSave, onAction, onUpload,
+  item, variant, channel, projectId, canEdit, canReview, currentUser, uploadsEnabled, remainingBytes, person, onSave, onAction, onUpload, people, onDelivery, onHandoff,
 }: {
   item: Item; variant?: Variant; channel: Channel; projectId: string; canEdit: boolean; canReview: boolean;
   currentUser: EditorProps["currentUser"]; uploadsEnabled: boolean; remainingBytes?:number; person: (id: string | null) => string;
-  onSave: (channel: Channel, fields: object) => void;
+  onSave: (channel: Channel, fields: object, submit?:boolean) => void;
   onAction: (channel: Channel, action: ReviewAction, fields: object) => void;
   onUpload: (file: File) => Promise<Asset | null>;
+  people:Person[];
+  onDelivery:(channel:Channel,format:string)=>void;
+  onHandoff:(ownerId:string)=>void;
 }) {
   const permissions=useContext(ItemPermissions);
   const field = useId();
@@ -369,11 +376,15 @@ function VariantPanel({
   const [assetNames, setAssetNames] = useState<Record<string, string>>({});
   const [workingStatus, setWorkingStatus] = useState<Variant["status"]>();
   const state = workingStatus ?? variant?.status ?? "idea";
-  const [dirty, setDirty] = useState(!variant);
+  const [dirty, setDirty] = useState(false);
+  const {report,any:hasUnsaved}=useContext(ItemDirty);
+  useEffect(()=>{report(channel,dirty);return()=>report(channel,false);},[report,channel,dirty]);
   const isEditableStatus = editableStatuses.some(({ value }) => value === state);
   const ownSubmission = variant?.snapshot?.submittedBy === currentUser.id;
   const actions: ReviewAction[] = [];
-  if (variant && !dirty && permissions.submit && !item.archived && !["in_review", "approved", "published"].includes(variant.status)) actions.push("submit");
+  const readiness=item.reviewReadiness?.[channel];
+  const canSubmit=permissions.submit && !item.archived && !["in_review", "approved", "published"].includes(variant?.status??"");
+  if (variant && !dirty && canSubmit && readiness?.ready!==false) actions.push("submit");
   if (variant && !dirty && canReview && variant.status === "in_review") {
     if (!ownSubmission || currentUser.role === "owner") actions.push("approve");
     actions.push("changes");
@@ -383,6 +394,7 @@ function VariantPanel({
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    const submit=(event.nativeEvent as SubmitEvent).submitter?.getAttribute("value")==="review";
     const schedule = text(data, "intendedAt");
     const fields = {
       caption: String(data.get("caption") ?? ""),
@@ -395,7 +407,7 @@ function VariantPanel({
       fields.caption !== variant.caption || fields.script !== (variant.script ?? "") || fields.intendedAt !== variant.intendedAt || fields.sourceUrl !== variant.sourceUrl ||
       fields.assets.join(",") !== variant.assets.map(({ id }) => id).join(",") || (isEditableStatus && state !== variant.status)
     ) : true;
-    if (edits) onSave(channel, { ...fields, ...(isEditableStatus ? { status: state } : {}) });
+    if (edits || submit) onSave(channel, { ...fields, ...(isEditableStatus ? { status: state } : {}) },submit);
     else {
       setWorkingStatus(undefined);
       setDirty(false);
@@ -409,16 +421,18 @@ function VariantPanel({
         <h3 className="text-base font-medium">{channels[channel]}</h3>
         <StatusBadge row={{ item, variant }} />
       </div>
+      {variant&&<DeliveryControls key={`${channel}:${item.format}:${item.ownerId}`} item={item} channel={channel} people={people} disabled={hasUnsaved} onDelivery={onDelivery} onHandoff={onHandoff}/>}
       <form onSubmit={save} onChange={(event) => {
         if (!(event.target instanceof HTMLInputElement && event.target.type === "file")) setDirty(true);
       }} className="space-y-4">
-        <Field id={`${field}-channel-script`} label="Script / slide copy">
+        <details className="rounded-lg border p-3" open={!variant?.script||undefined}><summary className="cursor-pointer text-sm font-medium">Script & caption <span className="ml-2 text-xs font-normal text-muted-foreground">{variant?.script?"Draft saved":"Add production copy"}</span></summary><div className="mt-4 space-y-4"><Field id={`${field}-channel-script`} label="Script / slide copy">
           <Textarea id={`${field}-channel-script`} className="min-h-48" name="script" maxLength={20000} readOnly={!canEdit} defaultValue={variant?.script ?? ""} placeholder="Reel: hook, narration and scene directions. Carousel: copy for each slide. Story: copy and directions for each frame." />
           <p className="text-xs text-muted-foreground">Production copy for this channel, separate from the published caption. Included when you submit for review.</p>
         </Field>
         <Field id={`${field}-channel-caption`} label="Caption">
           <Textarea id={`${field}-channel-caption`} className="min-h-28" name="caption" maxLength={6000} readOnly={!canEdit} defaultValue={variant?.caption} />
         </Field>
+        </div></details>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id={`${field}-channel-intended`} label="Planned publishing time (IST)">
             <Input id={`${field}-channel-intended`} name="intendedAt" type="datetime-local" readOnly={!canEdit} defaultValue={localInput(variant?.intendedAt)} />
@@ -475,10 +489,12 @@ function VariantPanel({
           <div className="space-y-2">
             {dirty && variant && ["in_review", "approved", "published"].includes(variant.status) &&
               <p className="text-sm text-muted-foreground">{variant.status === "published" ? "These edits start a new working version and preserve publication history." : "Saving changes returns this channel to production unless you select a different working status."}</p>}
-            <Button type="submit" disabled={!dirty}>{variant ? "Save channel" : "Add channel"}</Button>
+            <div className="flex flex-wrap gap-2"><Button type="submit" variant="outline" disabled={!dirty}>{variant ? "Save draft" : "Add channel"}</Button>{dirty&&canSubmit&&<Button type="submit" name="intent" value="review">Save & submit for review</Button>}</div>
+            {dirty&&<p className="text-xs text-muted-foreground">Unsaved changes — completed uploads will be attached when you save.</p>}
           </div>
         )}
       </form>
+      {!dirty&&canSubmit&&readiness?.ready===false&&<div role="status" className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-50/50 p-3 text-sm dark:bg-amber-950/20"><p className="font-medium">Before you submit</p><ul className="list-disc space-y-1 pl-4">{readiness.issues.map(issue=><li key={issue}>{issue}</li>)}</ul></div>}
       {variant?.snapshot && (
         <details className="rounded-md border p-3" open={variant.status === "in_review" ? true : undefined}>
           <summary className="cursor-pointer text-sm font-medium">Review snapshot · version {variant.snapshot.version}</summary>
@@ -527,10 +543,13 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [deleteOpen,setDeleteOpen]=useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [dirtySections,setDirtySections]=useState<Record<string,boolean>>({});
+  const reportDirty=useCallback((section:string,dirty:boolean)=>setDirtySections(previous=>previous[section]===dirty?previous:{...previous,[section]:dirty}),[]);
+  const hasUnsaved=Object.values(dirtySections).some(Boolean);
   const [savedChannels, setSavedChannels] = useState<Partial<Record<Channel, number>>>({});
 
   useEffect(()=>()=>{const task=activeUpload.current;activeUpload.current=null;task?.controller?.abort();task?.resolve(null);},[]);
-  useEffect(()=>{if(!uploadView)return;const warn=(event:BeforeUnloadEvent)=>event.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[uploadView]);
+  useEffect(()=>{if(!uploadView&&!hasUnsaved)return;const warn=(event:BeforeUnloadEvent)=>event.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[uploadView,hasUnsaved]);
 
   const permissions=item?.capabilities||{};
   const lead = project.capabilities.createContent===true;
@@ -621,7 +640,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   const canLeaveUpload=!!uploadView&&['paused','failed','checking','cancel_failed'].includes(uploadView.state);
   const briefKey = item ? JSON.stringify([item.briefRevision, item.deadline, item.ownerId, item.contributorIds]) : "new";
   return (
-    <ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && (!working || canLeaveUpload)) onClose(); }}>
+    <ItemDirty.Provider value={{report:reportDirty,any:hasUnsaved}}><ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && (!working || canLeaveUpload) && (!hasUnsaved || window.confirm("Discard your unsaved edits? Saved drafts and uploaded files will be retained."))) onClose(); }}>
       <SheetContent
         className="w-full gap-0 overflow-hidden sm:max-w-2xl"
         onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
@@ -634,6 +653,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6" aria-busy={working}>
           {failure && <ErrorMessage>{failure}</ErrorMessage>}
+          {hasUnsaved&&<p role="status" className="text-xs text-amber-700 dark:text-amber-300">You have unsaved changes. Save each edited section before changing delivery or handing off work.</p>}
           {stale && <Button variant="outline" disabled={working} onClick={() => void mutate(() => contentApi(path), "Latest item loaded.", { reload: true })}>Reload item and discard local changes</Button>}
           <p role="status" className="text-sm text-muted-foreground" hidden={!notice}>{notice}</p>
           {item?.archived && <><Badge variant="outline">Archived</Badge>{permissions.restore && <Button disabled={working} onClick={()=>void mutate(()=>contentApi(`${path}/restore`,"POST",{revision:item.revision}),"Item restored.")}>Restore item</Button>}</>}
@@ -722,7 +742,17 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                         uploadsEnabled={uploadsEnabled}
                         remainingBytes={remainingUploadBytes}
                         person={personName}
-                        onSave={(_, fields) => void mutate(() => contentApi(variantPath, "PUT", { ...revisions, ...fields }), "Channel saved.", { savedChannel: channel })}
+                        people={assignable}
+                        onDelivery={(destination,format)=>void mutate(async()=>{const result=await contentApi<{item:Item}>(`${path}/delivery`,"POST",{revision:item.revision,fromChannel:channel,channel:destination,format});setTab(destination);return result;},"Delivery updated. Script and uploads retained.",{reload:true})}
+                        onHandoff={ownerId=>void mutate(()=>contentApi(`${path}/handoff`,"POST",{revision:item.revision,ownerId}),"Work handed off.",{reload:true})}
+                        onSave={(_, fields,submit) => void mutate(async()=>{
+                          const saved=await contentApi<{item:Item}>(variantPath,"PUT",{...revisions,...fields});
+                          if(!submit)return saved;
+                          accept(saved);
+                          setSavedChannels(current=>({...current,[channel]:(current[channel]??0)+1}));
+                          const fresh=saved.item.variants.find(v=>v.channel===channel)!;
+                          return contentApi(`${variantPath}/submit`,"POST",{revision:saved.item.revision,variantRevision:fresh.revision});
+                        },submit?"Submitted for review.":"Draft saved.",{savedChannel:channel})}
                         onAction={(_, action, fields) => void mutate(() => contentApi(`${variantPath}/${action}`, "POST", { ...revisions, ...fields }), {
                           submit: "Submitted for review.", approve: "Snapshot approved.", changes: "Changes requested.", publish: "Publication recorded.",
                         }[action])}
@@ -781,6 +811,6 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
           </fieldset>
         </div>
       </SheetContent>
-    </Sheet></ItemPermissions.Provider>
+    </Sheet></ItemPermissions.Provider></ItemDirty.Provider>
   );
 }

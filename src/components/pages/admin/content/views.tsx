@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Film, ImageIcon, Layers, Type, CircleUserRound } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { channels, dayKey, formatDate, formatInstant, statuses, type ItemSummary, type Status, type VariantSummary } from "./api";
+import { channels, dayKey, formatDate, formatInstant, statuses, type ItemSummary, type VariantSummary } from "./api";
 
 export type Row = { item: ItemSummary; variant?: VariantSummary };
 type Props = { rows: Row[]; onOpen: (row: Row) => void; person: (id: string | null) => string };
@@ -111,34 +111,28 @@ function EmptyRows() {
 }
 
 export function WorkBoard({ rows, onOpen, person }: Props) {
-  const lanes = ["unplanned", "idea", "ready", "in_production", "in_review", "changes_requested", "approved", "published", "archived"] as const;
-  const groups = lanes.map((lane) => ({
-    lane,
-    rows: rows.filter((row) => (row.item.archived ? "archived" : row.variant?.status ?? "unplanned") === lane),
-  })).filter((group) => group.rows.length || !["unplanned", "archived"].includes(group.lane));
-
-  return (
-    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-      {groups.map(({ lane, rows }) => {
-        const title = lane === "unplanned" ? "No channel" : lane === "archived" ? "Archived" : statuses[lane as Status];
-        return (
-          <section key={lane} aria-label={title} className="min-w-0 space-y-3 rounded-lg border bg-muted/40 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-medium">{title}</h2>
-              <Badge variant="secondary">{rows.length}</Badge>
-            </div>
-            {rows.map((row) => (
-              <button key={rowKey(row)} type="button" onClick={() => onOpen(row)} className="grid w-full cursor-pointer gap-2 rounded-lg border bg-card p-3 text-left hover:border-ring focus-visible:outline-2">
-                <span className="wrap-anywhere text-sm font-medium">{row.item.title}</span>
-                <span className="text-xs text-muted-foreground">{channelText(row)} · {person(row.item.ownerId)}</span>
-              </button>
-            ))}
-            {!rows.length && <p className="py-2 text-xs text-muted-foreground">No items</p>}
-          </section>
-        );
-      })}
-    </div>
-  );
+  const lanes = [
+    {key:"planned",title:"Planned",states:["unplanned","idea","ready"],color:"bg-slate-400"},
+    {key:"making",title:"In production",states:["in_production","changes_requested"],color:"bg-blue-500"},
+    {key:"review",title:"In review",states:["in_review"],color:"bg-amber-500"},
+    {key:"ready",title:"Approved / published",states:["approved","published"],color:"bg-emerald-500"},
+    ...(rows.some(row=>row.item.archived)?[{key:"archived",title:"Archived",states:["archived"],color:"bg-slate-300"}]:[]),
+  ];
+  return <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">{lanes.map(lane=>{
+    const grouped=rows.filter(row=>lane.states.includes(row.item.archived?"archived":row.variant?.status??"unplanned"));
+    return <section key={lane.key} aria-label={lane.title} className="min-w-0 rounded-xl bg-muted/35 p-3">
+      <div className="mb-4 flex items-center gap-2"><span className={cn("size-2 rounded-full",lane.color)}/><h3 className="text-xs font-semibold">{lane.title}</h3><span className="ml-auto text-xs tabular-nums text-muted-foreground">{grouped.length}</span></div>
+      <div className="space-y-3">{grouped.map(row=>{
+        const Icon=row.item.format==="reel"?Film:row.item.format==="carousel"?Layers:row.item.format==="text"?Type:ImageIcon;
+        return <button key={rowKey(row)} type="button" onClick={()=>onOpen(row)} className="flex w-full cursor-pointer flex-col gap-3 rounded-lg border bg-card p-3.5 text-left shadow-xs transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-ring">
+          <span className="flex w-full items-center justify-between gap-2"><span className="flex size-8 items-center justify-center rounded-md bg-muted"><Icon className="size-4 text-muted-foreground"/></span><span className="text-[11px] text-muted-foreground">{channelText(row)}</span></span>
+          <span className="line-clamp-3 text-sm font-medium leading-5">{row.item.title}</span>
+          <span className="flex flex-wrap gap-1"><Badge variant="outline" className="capitalize">{row.item.format||"Draft"}</Badge>{row.variant?.status==="changes_requested"&&<Badge variant="secondary">Changes requested</Badge>}{row.variant?.status==="published"&&<Badge variant="secondary">Published</Badge>}</span>
+          <span className="flex w-full items-center gap-1.5 border-t pt-2 text-xs text-muted-foreground"><CircleUserRound className="size-3.5"/><span className="truncate">{person(row.item.ownerId)}</span></span>
+        </button>;
+      })}{!grouped.length&&<p className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">No creatives here</p>}</div>
+    </section>;
+  })}</div>;
 }
 
 const dateLabel = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });

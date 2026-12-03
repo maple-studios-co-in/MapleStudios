@@ -192,6 +192,26 @@ export function editVariant(
   v.revision++;
 }
 export const actions = z.enum(["submit", "approve", "changes", "publish"]);
+/** Shared by submission and the editor's saved-version preflight. */
+export function submissionIssues(item: Item, v: Variant): string[] {
+  if (!item.productionTaskId) return [];
+  const issues: string[] = [];
+  const images = v.assets.filter(a => ["image/jpeg", "image/png", "image/webp"].includes(a.mime)).length;
+  const videos = v.assets.filter(a => a.mime === "video/mp4").length;
+  const count = v.assets.length;
+  const requirements: Record<string, [boolean, string]> = {
+    text: [count === 0, "Text posts cannot include media. Remove the attachment or change the format."],
+    reel: [videos === 1 && images <= 1 && count === videos + images, "A reel needs one MP4 video and, optionally, one cover image."],
+    carousel: [images >= 2 && images === count, "A carousel needs at least two images. For a single MP4 video, change the format to Reel; your uploaded file will be kept."],
+    story: [images + videos > 0 && images + videos === count, "A story needs at least one image or MP4 frame."],
+    image: [images === 1 && count === 1, "An image post needs one image. For an MP4 video, change the format to Reel."],
+  };
+  const rule = requirements[item.format];
+  if (!rule) issues.push("Choose Reel, Carousel, Story, Image post or Text post as the format.");
+  else if (!rule[0]) issues.push(rule[1]);
+  if (!v.script?.trim()) issues.push("Save the production script before submitting.");
+  return issues;
+}
 export function review(
   item: Item,
   v: Variant,
@@ -205,13 +225,8 @@ export function review(
       "This action is unavailable for the current variant status.",
     );
   if (action === "submit") {
-    if (item.productionTaskId) {
-      const images=v.assets.filter(a=>["image/jpeg","image/png","image/webp"].includes(a.mime)).length;
-      const videos=v.assets.filter(a=>a.mime==="video/mp4").length;
-      const valid=item.format==="text" ? v.assets.length===0 : item.format==="reel" ? videos===1&&images<=1&&v.assets.length===videos+images : item.format==="carousel" ? images>=2&&images===v.assets.length : item.format==="story" ? images+videos>0&&images+videos===v.assets.length : item.format==="image" ? images===1&&v.assets.length===1 : false;
-      if(!valid)throw AppError.badRequest("Attach the final media for this format before submitting: reel video, carousel images, story frames or one image post.");
-      if(!v.script.trim())throw AppError.badRequest("Save the production script before submitting.");
-    }
+    const issues = submissionIssues(item, v);
+    if (issues.length) throw AppError.badRequest(issues.join(" "));
     if (["published", "in_review", "approved"].includes(v.status))
       throw conflict();
     const { title, brief, campaign, audience, format, briefRevision } = item;

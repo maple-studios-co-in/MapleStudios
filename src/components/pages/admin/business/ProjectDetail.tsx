@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ArrowUpRight, CalendarDays, CheckCheck, ClipboardList, FolderGit2, Pencil, Users } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
 import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
 import {
@@ -66,6 +68,10 @@ export default function ProjectDetail({ id }: { id: string }) {
   const [formError, setFormError] = useState("");
   const [saved, setSaved] = useState(false);
   const [savedStatus, setSavedStatus] = useState("");
+  const [editingProject, setEditingProject] = useState(false);
+  const [focusField, setFocusField] = useState<string>();
+  const projectBeforeEdit = useRef<Project | undefined>(undefined);
+  const [workSummary, setWorkSummary] = useState<{tasks?:number;accepted?:number;milestones?:number}>({});
   const [linkedTaskId, setLinkedTaskId] = useState<string>();
   const [createLinkedTask, setCreateLinkedTask] = useState(false);
   const initialNavigation = useRef("");
@@ -114,6 +120,36 @@ export default function ProjectDetail({ id }: { id: string }) {
       else if (p.capabilities.tasksCreate && query.get("newTask") === "1") setCreateLinkedTask(true);
     }
   }, [p]);
+  const canReadTasks = onboardingEnabled && !!p?.capabilities.tasksRead;
+  const canReadMilestones = onboardingEnabled && !!p?.capabilities.milestonesRead;
+  useEffect(() => {
+    if(tab!=="overview")return;
+    let active = true;
+    setWorkSummary({});
+    Promise.all([
+      canReadTasks ? api<{meta:{total:number};done:number}>(`/projects/${id}/tasks?limit=1&page=1`) : Promise.resolve(undefined),
+      canReadMilestones ? api<{meta:{total:number};done:number}>(`/projects/${id}/milestones?limit=1&page=1`) : Promise.resolve(undefined),
+    ]).then(([tasks,milestones])=>{if(active)setWorkSummary({tasks:tasks?.meta.total,accepted:tasks?.done,milestones:milestones?.meta.total});}).catch(()=>{if(active)setWorkSummary({});});
+    return()=>{active=false;};
+  }, [id, tick, tab, canReadTasks, canReadMilestones]);
+  useEffect(()=>{
+    if(editingProject&&focusField)document.getElementById(focusField)?.focus();
+  },[editingProject,focusField]);
+  function openProjectEditor(field?:string){
+    if(!p||!manager)return;
+    projectBeforeEdit.current=structuredClone(p);
+    setFocusField(field);
+    setSaved(false);
+    setError("");
+    setEditingProject(true);
+  }
+  function closeProjectEditor(){
+    if(busy)return;
+    if(projectBeforeEdit.current)setP(projectBeforeEdit.current);
+    setEditingProject(false);
+    setFocusField(undefined);
+    setError("");
+  }
   async function saveProject(e: React.FormEvent) {
     e.preventDefault();
     if (!p || !manager) return;
@@ -160,6 +196,7 @@ export default function ProjectDetail({ id }: { id: string }) {
         revision,
       });
       setSaved(true);
+      setEditingProject(false);
       setTick((t) => t + 1);
     } catch (e) {
       setError(message(e));
@@ -273,17 +310,17 @@ export default function ProjectDetail({ id }: { id: string }) {
       </Link>
       <PageHead
         title={p.title}
-        sub={`${p.clientName} · ${p.dueDate ? "Due " + p.dueDate : "No target date"}`}
+        sub={p.kind === "internal" ? "Internal product" : p.clientName || "Client project"}
+        action={manager && <Btn onClick={()=>openProjectEditor()}><Pencil className="size-4"/>Edit project</Btn>}
       />
+      {saved && <p role="status" className="mb-4 text-sm text-muted-foreground">Project changes saved.</p>}
+      <div className="mb-5 flex flex-wrap items-center gap-2"><Badge tone={p.status === "active" ? "live" : "neutral"}>{p.status}</Badge><span className="text-xs text-muted-foreground">{p.startDate ? projectDate(p.startDate) : "Start not set"} <span aria-hidden="true">→</span> {p.dueDate ? projectDate(p.dueDate) : "Target not set"}</span></div>
       {onboardingEnabled && (
         <ProjectReadiness
           project={p}
           onNavigate={(nextTab, field) => {
-            setTab(nextTab);
-            if (field)
-              requestAnimationFrame(() =>
-                document.getElementById(field)?.focus(),
-              );
+            if(nextTab === "overview" && field) openProjectEditor(field);
+            else setTab(nextTab);
           }}
         />
       )}
@@ -304,7 +341,7 @@ export default function ProjectDetail({ id }: { id: string }) {
               : []),
           ].map((t) => (
             <TabsTrigger key={t} value={t} className="min-h-9 capitalize">
-              {t.replaceAll("-", " ")}
+              {{overview:"Overview","work-board":"Tasks","inventory":"Resources","deliverables":"Deliverables","client-drafts":"Client documents"}[t] ?? t}
             </TabsTrigger>
           ))}
         </TabsList>
@@ -329,153 +366,29 @@ export default function ProjectDetail({ id }: { id: string }) {
           )}
           <ErrorBox error={error} />
           {tab === "overview" && (
-            <Card>
-              <RecordLifecycle
-                path={`/projects/${id}`}
-                revision={p.revision}
-                archived={p.status === "archived"}
-                capabilities={p.capabilities}
-                reload={() => {
-                  window.location.href = "/admin/projects";
-                }}
-              />
-              <form
-                onSubmit={saveProject}
-                className="space-y-4"
-                onChange={() => setSaved(false)}
-              >
-                {saved && (
-                  <p role="status" className="text-sm">
-                    Project changes saved.
-                  </p>
-                )}
-                <Field label="Title">
-                  <Input
-                    disabled={!manager}
-                    value={p.title}
-                    required
-                    maxLength={200}
-                    onChange={(e) => setP({ ...p, title: e.target.value })}
-                  />
-                </Field>
-                <Field
-                  label="Scope"
-                  hint={
-                    onboardingEnabled
-                      ? "Required before moving to active. Describe the agreed outcome and deliverables."
-                      : undefined
-                  }
-                >
-                  <Textarea
-                    id="project-scope"
-                    disabled={!manager || !p.capabilities.scope}
-                    rows={5}
-                    value={p.scope}
-                    maxLength={5000}
-                    onChange={(e) => setP({ ...p, scope: e.target.value })}
-                  />
-                </Field>
-                {!!p.scopeHistory?.length && (
-                  <ScopeHistory key={p.id + "/" + p.revision} project={p} />
-                )}
-                <div className="grid gap-4 sm:grid-cols-3">
-                  {(["startDate", "dueDate"] as const).map((k) => (
-                    <Field
-                      key={k}
-                      label={`${k === "startDate" ? "Start date" : "Due date"}${onboardingEnabled && p.status !== "active" ? " (optional)" : ""}`}
-                    >
-                      <Input
-                        id={`project-${k}`}
-                        disabled={!manager}
-                        min={
-                          k === "dueDate" ? p.startDate || undefined : undefined
-                        }
-                        required={p.status === "active"}
-                        type="date"
-                        value={p[k]}
-                        onChange={(e) => setP({ ...p, [k]: e.target.value })}
-                      />
-                    </Field>
-                  ))}
-                  <Field
-                    label="Status"
-                    hint={
-                      onboardingEnabled
-                        ? "Active projects need scope, a project lead, and both dates. Save as draft while these are being confirmed."
-                        : undefined
-                    }
-                  >
-                    <Select
-                      id="project-status"
-                      disabled={!manager}
-                      value={p.status}
-                      options={labels(
-                        states.filter(
-                          (s) =>
-                            s !== "archived" ||
-                            canAccess(account, "projects", "archive"),
-                        ),
-                      )}
-                      onChange={(e) => setP({ ...p, status: e.target.value })}
-                    />
-                  </Field>
+            <div className="space-y-5">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <ProjectStat icon={CalendarDays} label="Target date" value={p.dueDate ? projectDate(p.dueDate) : "Not set"} detail={p.startDate ? `Starts ${projectDate(p.startDate)}` : "Start date not set"}/>
+                <ProjectStat icon={Users} label="Project lead" value={p.memberships.filter(m=>m.role==="lead").map(m=>people.find(person=>person.id===m.userId)?.name??"Assigned lead").join(", ")||"Not assigned"} detail={`${p.memberships.length} teammates`}/>
+                {canReadTasks&&<ProjectStat icon={ClipboardList} label="Tasks" value={workSummary.tasks===undefined ? "—" : String(workSummary.tasks)} detail={workSummary.accepted===undefined?"Open Tasks for current progress":`${workSummary.accepted} accepted`} onClick={()=>setTab("work-board")}/>}
+                {p.capabilities.deliverablesRead&&<ProjectStat icon={CheckCheck} label="Deliverables" value={String(ds.filter(d=>!d.archived).length)} detail={`${ds.filter(d=>!d.archived&&d.status==="approved").length} approved`} onClick={()=>setTab("deliverables")}/>}
+              </div>
+              <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+                <div className="space-y-5">
+                  <Card><div className="mb-4 flex items-center justify-between gap-3"><h2 className="font-semibold">Scope</h2>{manager&&p.capabilities.scope&&<Btn onClick={()=>openProjectEditor("project-scope")}>Edit scope</Btn>}</div>
+                    {p.scope?<><p className="line-clamp-3 whitespace-pre-line text-sm leading-6 text-muted-foreground">{p.scope}</p><details className="mt-3"><summary className="cursor-pointer text-xs font-medium">Read full scope</summary><p className="mt-3 whitespace-pre-wrap break-words rounded-lg bg-muted/40 p-4 text-sm leading-6">{p.scope}</p></details></>:<p className="text-sm text-muted-foreground">No scope recorded yet.</p>}
+                  </Card>
+                  {(canReadTasks||canReadMilestones)&&<Card><div className="flex items-center justify-between gap-3"><h2 className="font-semibold">Delivery progress</h2><Btn onClick={()=>setTab("work-board")}>Open tasks<ArrowUpRight className="size-4"/></Btn></div>
+                    {workSummary.tasks!==undefined&&workSummary.accepted!==undefined?<div className="mt-5 space-y-3"><Progress value={workSummary.tasks?workSummary.accepted/workSummary.tasks*100:0} aria-label="Accepted project tasks"/><div className="flex justify-between gap-3 text-xs text-muted-foreground"><span>{workSummary.accepted} of {workSummary.tasks} tasks accepted</span>{workSummary.milestones!==undefined&&<span>{workSummary.milestones} milestones</span>}</div></div>:<p className="mt-3 text-sm text-muted-foreground">Tasks and milestones are available on the work board.</p>}
+                  </Card>}
+                  {onboardingEnabled&&p.capabilities.viewInfrastructure&&<Card><div className="flex items-center justify-between gap-3"><h2 className="flex items-center gap-2 font-semibold"><FolderGit2 className="size-4"/>Resources</h2><Btn onClick={()=>setTab("inventory")}>Open resources</Btn></div><div className="mt-4 flex gap-5 text-sm text-muted-foreground"><span>{p.repositories.length} repositories</span><span>{p.environments.length} environments</span></div></Card>}
                 </div>
-                <div
-                  id="project-team"
-                  tabIndex={-1}
-                  className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-                >
-                  {manager &&
-                  p.capabilities.manageMembers &&
-                  onboardingEnabled ? (
-                    <Roles
-                      people={[
-                        ...eligible,
-                        ...p.memberships
-                          .filter(
-                            (m) => !eligible.some((a) => a.id === m.userId),
-                          )
-                          .map((m) => ({
-                            id: m.userId,
-                            name: "Inactive teammate " + m.userId.slice(-6),
-                          })),
-                      ]}
-                      value={p.memberships}
-                      onChange={(memberships) => {
-                        setSaved(false);
-                        setP({
-                          ...p,
-                          memberships,
-                          assigneeIds: memberships.map((m) => m.userId),
-                        });
-                      }}
-                    />
-                  ) : manager && p.capabilities.manageMembers ? (
-                    <TeamPicker
-                      people={[
-                        ...eligible,
-                        ...people
-                          .filter((x) => !eligible.some((a) => a.id === x.id))
-                          .map((x) => ({ ...x, name: x.name + " (inactive)" })),
-                      ]}
-                      selected={p.assigneeIds}
-                      onChange={(assigneeIds) => setP({ ...p, assigneeIds })}
-                    />
-                  ) : (
-                    <p className="text-sm">
-                      Team:{" "}
-                      {people.map((x) => x.name).join(", ") ||
-                        "No team assigned"}
-                    </p>
-                  )}
-                </div>
-                {manager && (
-                  <Btn type="submit" variant="primary" disabled={busy}>
-                    {busy ? "Saving…" : "Save project"}
-                  </Btn>
-                )}
-              </form>
-            </Card>
+                <Card><div className="mb-4 flex items-center justify-between gap-3"><h2 className="font-semibold">Team</h2>{manager&&p.capabilities.manageMembers&&<Btn onClick={()=>openProjectEditor("project-team")}>Manage team</Btn>}</div>
+                  <ul className="space-y-3">{p.memberships.map(m=>{const name=people.find(person=>person.id===m.userId)?.name??"Assigned teammate";return <li key={m.userId} className="flex items-center gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium" aria-hidden="true">{name.split(" ").slice(0,2).map(n=>n[0]).join("")}</span><div className="min-w-0"><p className="truncate text-sm font-medium">{name}</p><p className="text-xs capitalize text-muted-foreground">{m.role}</p></div></li>;})}</ul>{!p.memberships.length&&<p className="text-sm text-muted-foreground">No team assigned.</p>}
+                </Card>
+              </div>
+              {(!!p.scopeHistory?.length||p.capabilities.archive||p.capabilities.restore||p.capabilities.delete)&&<details className="rounded-lg border p-4"><summary className="cursor-pointer text-xs text-muted-foreground">Project history & management</summary><div className="mt-4 space-y-4">{!!p.scopeHistory?.length&&<ScopeHistory key={p.id+"/"+p.revision} project={p}/>}<RecordLifecycle path={`/projects/${id}`} revision={p.revision} archived={p.status==="archived"} capabilities={p.capabilities} reload={()=>{window.location.href="/admin/projects";}}/></div></details>}
+            </div>
           )}
           {tab === "deliverables" && (
             <div className="space-y-4">
@@ -554,6 +467,134 @@ export default function ProjectDetail({ id }: { id: string }) {
           )}
         </TabsContent>
       </Tabs>
+      {editingProject&&<Modal title="Edit project" onClose={closeProjectEditor}>
+              <form
+                onSubmit={saveProject}
+                className="space-y-4"
+                onChange={() => setSaved(false)}
+              >
+                <ErrorBox error={error}/>
+                <p className="text-xs text-muted-foreground">Keep scope brief: the outcome and main deliverables.</p>
+                <Field label="Title">
+                  <Input
+                    disabled={!manager}
+                    value={p.title}
+                    required
+                    maxLength={200}
+                    onChange={(e) => setP({ ...p, title: e.target.value })}
+                  />
+                </Field>
+                <Field
+                  label="Scope"
+                  hint={
+                    onboardingEnabled
+                      ? "Agreed outcome and main deliverables. Required for active projects."
+                      : undefined
+                  }
+                >
+                  <Textarea
+                    id="project-scope"
+                    disabled={!manager || !p.capabilities.scope}
+                    rows={5}
+                    value={p.scope}
+                    maxLength={5000}
+                    onChange={(e) => setP({ ...p, scope: e.target.value })}
+                  />
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  {(["startDate", "dueDate"] as const).map((k) => (
+                    <Field
+                      key={k}
+                      label={`${k === "startDate" ? "Start date" : "Due date"}${onboardingEnabled && p.status !== "active" ? " (optional)" : ""}`}
+                    >
+                      <Input
+                        id={`project-${k}`}
+                        disabled={!manager}
+                        min={
+                          k === "dueDate" ? p.startDate || undefined : undefined
+                        }
+                        required={p.status === "active"}
+                        type="date"
+                        value={p[k]}
+                        onChange={(e) => setP({ ...p, [k]: e.target.value })}
+                      />
+                    </Field>
+                  ))}
+                  <Field
+                    label="Status"
+                    hint={
+                      onboardingEnabled
+                        ? "Active needs scope, a lead and both dates."
+                        : undefined
+                    }
+                  >
+                    <Select
+                      id="project-status"
+                      disabled={!manager}
+                      value={p.status}
+                      options={labels(
+                        states.filter(
+                          (s) =>
+                            s !== "archived" ||
+                            canAccess(account, "projects", "archive"),
+                        ),
+                      )}
+                      onChange={(e) => setP({ ...p, status: e.target.value })}
+                    />
+                  </Field>
+                </div>
+                <div
+                  id="project-team"
+                  tabIndex={-1}
+                  className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                >
+                  {manager &&
+                  p.capabilities.manageMembers &&
+                  onboardingEnabled ? (
+                    <Roles
+                      people={[
+                        ...eligible,
+                        ...p.memberships
+                          .filter(
+                            (m) => !eligible.some((a) => a.id === m.userId),
+                          )
+                          .map((m) => ({
+                            id: m.userId,
+                            name: "Inactive teammate " + m.userId.slice(-6),
+                          })),
+                      ]}
+                      value={p.memberships}
+                      onChange={(memberships) => {
+                        setSaved(false);
+                        setP({
+                          ...p,
+                          memberships,
+                          assigneeIds: memberships.map((m) => m.userId),
+                        });
+                      }}
+                    />
+                  ) : manager && p.capabilities.manageMembers ? (
+                    <TeamPicker
+                      people={[
+                        ...eligible,
+                        ...people
+                          .filter((x) => !eligible.some((a) => a.id === x.id))
+                          .map((x) => ({ ...x, name: x.name + " (inactive)" })),
+                      ]}
+                      selected={p.assigneeIds}
+                      onChange={(assigneeIds) => setP({ ...p, assigneeIds })}
+                    />
+                  ) : (
+                    <p className="text-sm">
+                      Team:{" "}
+                      {people.map((x) => x.name).join(", ") ||
+                        "No team assigned"}
+                    </p>
+                  )}
+                </div>
+                <div className="flex justify-end gap-2"><Btn type="button" onClick={closeProjectEditor} disabled={busy}>Cancel</Btn><Btn type="submit" variant="primary" disabled={busy}>{busy ? "Saving…" : "Save project"}</Btn></div>
+              </form>
+      </Modal>}
       {edit !== undefined && (
         <Modal
           title={edit ? "Update deliverable" : "New deliverable"}
@@ -816,7 +857,7 @@ function ScopeHistory({ project }: { project: Project }) {
             {new Date(h.at).toLocaleString("en-IN", {
               timeZone: "Asia/Kolkata",
             })}
-            <dl className="mt-2 grid gap-1">
+            <details className="mt-2"><summary className="cursor-pointer text-xs text-muted-foreground">View scope comparison</summary><dl className="mt-3 grid gap-1">
               <dt className="font-medium">Previous scope</dt>
               <dd className="whitespace-pre-wrap">
                 {h.previous || "No scope recorded"}
@@ -825,7 +866,7 @@ function ScopeHistory({ project }: { project: Project }) {
               <dd className="whitespace-pre-wrap">
                 {h.current || "No scope recorded"}
               </dd>
-            </dl>
+            </dl></details>
           </li>
         ))}
       </ol>
@@ -850,4 +891,12 @@ function ScopeHistory({ project }: { project: Project }) {
       )}
     </details>
   );
+}
+
+function projectDate(value:string){
+  return new Intl.DateTimeFormat("en-IN",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(value+"T00:00:00Z"));
+}
+function ProjectStat({icon:Icon,label,value,detail,onClick}:{icon:typeof CalendarDays;label:string;value:string;detail:string;onClick?:()=>void}){
+  const content=<><div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground"><Icon className="size-4" aria-hidden="true"/>{label}{onClick&&<ArrowUpRight className="ml-auto size-3.5"/>}</div><p className="truncate text-lg font-semibold" title={value}>{value}</p><p className="mt-1 text-xs text-muted-foreground">{detail}</p></>;
+  return onClick?<button type="button" className="min-w-0 rounded-xl border bg-card p-4 text-left transition-shadow hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring" onClick={onClick}>{content}</button>:<div className="min-w-0 rounded-xl border bg-card p-4">{content}</div>;
 }

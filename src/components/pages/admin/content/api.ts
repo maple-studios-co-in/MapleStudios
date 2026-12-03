@@ -51,6 +51,7 @@ export type Item = Brief & {
   publishingLock?:string;
   deleted?:boolean;
   capabilities?: Record<string,boolean>;
+  reviewReadiness?: Partial<Record<Channel,{ready:boolean;issues:string[]}>>;
   id: string;
   projectId: string;
   revision: number;

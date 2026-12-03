@@ -10,6 +10,8 @@ import {
   jobs,
   ideas,
   marketingProject as projectId,
+  settings,
+  selectIdea,
 } from "../modules/content/automation.js";
 import {
   captureEditorialContext,
@@ -58,6 +60,59 @@ const call = (
 ) =>
   request(app)[method](base + path)
     .auth(token, { type: "bearer" });
+
+it("dismisses without deleting, filters dismissed topics and restores with revision history",async()=>{
+  const idea=await create();
+  const dismissed=await call("post",`/ideas/${idea._id}/dismiss`).send({revision:1});
+  expect(dismissed.status,JSON.stringify(dismissed.body)).toBe(200);
+  expect(dismissed.body.idea.state).toBe("dismissed");
+  expect((await call("get","/idea-library?view=active")).body.meta.total).toBe(0);
+  expect((await call("get","/idea-library?view=dismissed")).body.ideas[0]._id).toBe(idea._id);
+  expect((await ideas().findOne({_id:idea._id}))?.deleted).toBe(false);
+  expect((await call("post",`/ideas/${idea._id}/restore`).send({revision:1})).status).toBe(409);
+  const restored=await call("post",`/ideas/${idea._id}/restore`).send({revision:2});
+  expect(restored.status).toBe(200);expect(restored.body.idea.state).toBe("new");
+  expect((await call("get",`/ideas/${idea._id}/history`)).body.history.some((h:{action:string})=>h.action==="dismiss")).toBe(true);
+});
+
+it("dismisses selected topics only after active jobs finish and retains their production history",async()=>{
+  const idea=await create();
+  await ideas().updateOne({_id:idea._id},{$set:{state:"selected"}});
+  await jobs().insertOne({_id:"draft",projectId,kind:"draft",ideaId:idea._id,state:"applying",createdAt:new Date().toISOString(),provider:"anthropic"});
+  expect((await call("post",`/ideas/${idea._id}/dismiss`).send({revision:1})).status).toBe(409);
+  await jobs().updateOne({_id:"draft"},{$set:{state:"complete"}});
+  expect((await call("post",`/ideas/${idea._id}/dismiss`).send({revision:1})).status).toBe(200);
+  expect((await jobs().findOne({_id:"draft"}))?.state).toBe("complete");
+  const restored=await call("post",`/ideas/${idea._id}/restore`).send({revision:2});
+  expect(restored.body.idea.state).toBe("selected");
+  const searched=await call("get","/idea-library?view=active&q=missing");
+  expect(searched.status).toBe(200);expect(searched.body.meta.total).toBe(0);
+});
+
+it("serializes selection with topic dismissal so a draft cannot appear after the topic was dismissed",async()=>{
+  const idea=await create(),owner=await AdminUser.findOne({role:"owner"});
+  await settings().insertOne({_id:projectId,enabled:true,provider:"anthropic",revision:0,time:"09:00",count:1,monthlyUsd:10,managerId:owner!.id,brief:"Studio stories",authorizedBy:owner!.id});
+  const snapshot=await captureEditorialContext(projectId);
+  let release!:()=>void,entered!:()=>void;
+  const ready=new Promise<void>(r=>{entered=r;}),wait=new Promise<void>(r=>{release=r;});
+  const lease=withEditorialContext(snapshot,async()=>{entered();await wait;});
+  await ready;
+  try{
+    await expect(selectIdea({projectId,ideaId:idea._id,ideaRevision:1,channel:"instagram",format:"reel",assigneeId:owner!.id,actor:owner!.id})).rejects.toThrow();
+    expect(await jobs().countDocuments({ideaId:idea._id})).toBe(0);
+    expect((await ideas().findOne({_id:idea._id}))?.state).toBe("new");
+  }finally{release();await lease;}
+});
+
+it("does not retry or spend generation on a dismissed topic",async()=>{
+  const idea=await create(),owner=await AdminUser.findOne({role:"owner"});
+  await settings().insertOne({_id:projectId,enabled:true,provider:"anthropic",revision:0,time:"09:00",count:1,monthlyUsd:10,managerId:owner!.id,brief:"Studio stories",authorizedBy:owner!.id});
+  await jobs().insertOne({_id:"failed-draft",projectId,kind:"draft",ideaId:idea._id,state:"failed",createdAt:new Date().toISOString(),provider:"anthropic",channel:"instagram",format:"reel",actor:owner!.id});
+  expect((await call("post",`/ideas/${idea._id}/dismiss`).send({revision:1})).status).toBe(200);
+  const retried=await call("post","/automation/jobs/failed-draft/retry").send({});
+  expect(retried.status).toBe(409);
+  expect((await jobs().findOne({_id:"failed-draft"}))?.state).toBe("failed");
+});
 async function create() {
   const result = await call("post", "/ideas").send({
     title: "Studio story",

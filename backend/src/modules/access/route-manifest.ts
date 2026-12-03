@@ -1,6 +1,8 @@
 // Explicit route allowlist. Update inventory and authorization tests when adding endpoints.
 export type RoutePermission = {method:string;path:string;public:boolean;authority:string;permissions:string[];note?:string;conditional?:string};
 export const routeManifest:RoutePermission[] = [
+{method:"POST",path:"/api/v1/content/projects/:projectId/items/:id/handoff",public:false,authority:"permission",permissions:["content.update"],note:"Current maker or item assign authority; active eligible target within same project."},
+{method:"POST",path:"/api/v1/content/projects/:projectId/items/:id/delivery",public:false,authority:"permission",permissions:["content.update"],note:"Item-scoped update; revision checked, no published variants or destination overwrites."},
 {method:"GET",path:"/api/v1/content-delivery/:jobId/:assetId",public:true,authority:"public",permissions:[],note:"Signed, expiring job/asset capability; current approval and publisher permission required."},
 {method:"GET",path:"/api/v1/content/projects/:projectId/publishing",public:false,authority:"permission",permissions:["content.read"]},
 {method:"GET",path:"/api/v1/content/projects/:projectId/items/:id/publishing",public:false,authority:"permission",permissions:["content.read"]},

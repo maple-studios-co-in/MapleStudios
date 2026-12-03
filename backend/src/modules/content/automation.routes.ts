@@ -16,7 +16,7 @@ import {normalizeGeneration} from './generation-settings.js';
 import { providerOptions } from "./automation-provider.js";
 import {editorialRoutes} from './editorial.routes.js';
 import {captureEditorialContext} from './learning.js';
-import {withEditorialMutation} from './references.js';
+import {editorialState,withEditorialContextLock,withEditorialMutation} from './references.js';
 import {callTotals} from './generation-budget.js';
 import {previewRoutes} from './preview.routes.js';
 export const automationRoutes=Router();
@@ -100,11 +100,6 @@ automationRoutes.post(base+"/ideas/:ideaId/select",async(req,res)=>withWrite(asy
   await assertPermission(req,'generation','run',{projectId});
   const job=await selectIdea({...input,projectId,ideaId:z.string().max(200).parse(req.params.ideaId),actor:req.admin!.id});res.json({job:{_id:job._id,state:job.state,itemId:job.itemId,taskId:job.taskId}});
 }));
-automationRoutes.post(base+"/ideas/:ideaId/dismiss",async(req,res)=>withWrite(async()=>{
-  const {projectId}=await context(req,'ideas','update',true);z.object({}).strict().parse(req.body);
-  const result=await ideas().updateOne({_id:z.string().max(200).parse(req.params.ideaId),projectId,state:"new"},{$set:{state:"dismissed"}});
-  if(!result.modifiedCount)throw AppError.conflict("Only an unselected topic can be dismissed.");res.json({dismissed:true});
-}));
 automationRoutes.post(base+"/automation/jobs/:jobId/retry",async(req,res)=>withWrite(async()=>{
   const {projectId,project}=await context(req,'generation','run',true);
   const input=z.object({assigneeId:id.optional()}).strict().parse(req.body);
@@ -122,7 +117,12 @@ automationRoutes.post(base+"/automation/jobs/:jobId/retry",async(req,res)=>withW
   if(job.kind==='draft')await assertPermission(req,'ideas','select',{projectId});
   const config=await settings().findOne({_id:projectId});if(!config?.enabled)throw AppError.conflict('Enable generation before retrying.');
   const fresh=job.state==='failed'?{editorialContext:await captureEditorialContext(projectId,job.format,job.channel),generation:normalizeGeneration(config),settingsRevision:config.revision,provider:config.provider,brief:config.brief}:{};
+  await withEditorialContextLock(projectId,fresh.editorialContext?.revision??(await editorialState(projectId)).revision,async()=>{
+  if(job.kind==='draft'&&!await ideas().findOne({_id:job.ideaId,projectId,state:{$ne:'dismissed'},archived:{$ne:true},deleted:{$ne:true}}))throw AppError.conflict('Restore the topic before retrying its draft.');
+  await assertPermission(req,'generation','run',{projectId});
+  if(job.kind==='draft')await assertPermission(req,'ideas','select',{projectId});
   const result=await jobs().updateOne({_id:job._id,state:job.state,attempts:job.attempts===undefined?{$exists:false}:job.attempts},{$set:{actor:req.admin!.id,state:job.state==="generated"?"generated":"queued",...fresh,...(input.assigneeId?{assigneeId:input.assigneeId}:{}),lastApplyAt:new Date(0).toISOString()},$unset:{error:""},$inc:{attempts:1}});
   if(!result.modifiedCount)throw AppError.conflict("Job changed. Refresh first.");
+  });
   const latest=await jobs().findOne({_id:job._id});res.json({job:latest?{_id:latest._id,state:latest.state,itemId:latest.itemId,taskId:latest.taskId}:null});
 }));

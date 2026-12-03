@@ -36,6 +36,7 @@ type MutableIdea = Idea & {
   deleted?: boolean;
   updatedAt?: string;
   updatedBy?: string;
+  stateBeforeDismiss?: "new" | "selected";
 };
 const rows = () => db().collection<MutableIdea>("content_ideas");
 async function scope(req: Request, action: string, write = false) {
@@ -92,17 +93,21 @@ const pageInput = z.coerce.number().int().min(1).max(100000).default(1),
   pageSize = 30;
 ideaCrudRoutes.get(base + "/idea-library", async (req, res) => {
   const projectId = await scope(req, "read");
-  const { page, view } = z
+  const { page, view, q } = z
     .object({
       page: pageInput,
-      view: z.enum(["active", "archived", "deleted", "all"]).default("active"),
+      view: z.enum(["active", "dismissed", "archived", "deleted", "all"]).default("active"),
+      q: z.string().trim().max(200).default(""),
     })
     .strict()
     .parse(req.query);
-  const filter = {
+  const filter: mongoose.mongo.Filter<MutableIdea> = {
     projectId,
+    ...(q ? { title: { $regex:q.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),$options:"i" } } : {}),
     ...(view === "active"
-      ? { archived: { $ne: true }, deleted: { $ne: true } }
+      ? { archived: { $ne: true }, deleted: { $ne: true }, state: { $ne: "dismissed" } }
+      : view === "dismissed"
+        ? {state:"dismissed",archived:{$ne:true},deleted:{$ne:true}}
       : view === "archived"
         ? { archived: true, deleted: { $ne: true } }
         : view === "deleted"
@@ -127,7 +132,7 @@ ideaCrudRoutes.get(base + "/idea-library", async (req, res) => {
   const histories = await jobs()
     .find(
       { projectId, ideaId: { $in: ideas.map((idea) => idea._id) } },
-      { projection: { ideaId: 1, state: 1 } },
+      { projection: { ideaId: 1, state: 1, channel:1,format:1,itemId:1 } },
     )
     .toArray();
   res.json({
@@ -140,7 +145,8 @@ ideaCrudRoutes.get(base + "/idea-library", async (req, res) => {
           ["queued", "running", "generated", "applying"].includes(job.state),
       ),
     })),
-    capabilities,
+    deliveries: histories,
+    capabilities: {...capabilities,dismiss:capabilities.update,select:await can(req,"ideas","select",{projectId})&&await can(req,"generation","run",{projectId}),retry:await can(req,"generation","run",{projectId}),feedback:await can(req,"content","review",{projectId})},
     meta: { page, total, pages: Math.max(1, Math.ceil(total / pageSize)) },
   });
 });
@@ -250,10 +256,11 @@ ideaCrudRoutes.patch(base + "/ideas/:ideaId", async (req, res) =>
     res.json({ idea: updated });
   }),
 );
-for (const action of ["archive", "restore", "delete"] as const) {
+for (const action of ["archive", "restore", "delete", "dismiss"] as const) {
   const handler = async (req: Request, res: Response) =>
     withWrite(async () => {
-      const projectId = await scope(req, action, true),
+      const permission = action === "dismiss" ? "update" : action;
+      const projectId = await scope(req, permission, true),
         ideaId = key(req),
         { revision: rev } = z.object({ revision }).strict().parse(req.body);
       const state = await editorialState(projectId);
@@ -267,6 +274,7 @@ for (const action of ["archive", "restore", "delete"] as const) {
           ...expected(rev),
         });
         if (!old) throw AppError.conflict("The topic changed. Refresh first.");
+        if(action==="dismiss"&&(old.state==="dismissed"||old.archived||old.deleted))throw AppError.conflict("This topic is already dismissed or archived. Refresh the list.");
         if (
           action !== "restore" &&
           (await jobs().findOne({
@@ -276,18 +284,20 @@ for (const action of ["archive", "restore", "delete"] as const) {
           }))
         )
           throw AppError.conflict(
-            "Finish or resolve the active generation job before archiving this topic.",
+            "Finish or resolve the active generation job before dismissing or archiving this topic.",
           );
         if (old.deleted && action !== "restore")
           throw AppError.conflict(
             "This topic is already removed. Restore it first.",
           );
-        await assertPermission(req, "ideas", action, { projectId });
+        await assertPermission(req, "ideas", permission, { projectId });
+        const restoredState=old.state==="dismissed" ? old.stateBeforeDismiss ?? ((await jobs().findOne({projectId,ideaId}))?"selected":"new") : old.state;
         const updated = await rows().findOneAndUpdate(
           { _id: ideaId, projectId, state: old.state, ...expected(rev) },
           {
             $set: {
-              archived: action !== "restore",
+              archived: action === "dismiss" ? false : action !== "restore",
+              ...(action==="dismiss"?{state:"dismissed" as const,stateBeforeDismiss:old.state as "new"|"selected"}:action==="restore"?{state:restoredState}:{}),
               deleted:
                 action === "delete"
                   ? true

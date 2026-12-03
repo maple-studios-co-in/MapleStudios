@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { ArrowUpRight, CalendarDays, FolderKanban, Users } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { useRouter } from "next/navigation";
 import ProjectSetup from "./ProjectSetup";
@@ -62,8 +63,8 @@ export default function Projects() {
         title="Projects"
         sub={
           manager
-            ? "Plan the work, assign the team and keep client approvals tied to a submitted version."
-            : "Your assigned projects and upcoming deliverables."
+            ? "Work, people and delivery at a glance."
+            : "Your projects and delivery progress."
         }
         action={
           manager && (
@@ -87,48 +88,15 @@ export default function Projects() {
         options={labels(states)}
       />
       <ErrorBox error={list.error || (!open ? error : "")} />
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {list.data?.items.map((p) => (
           <Card key={p.id}>
-            <div className="flex justify-between gap-3">
-              <p className="text-sm text-muted-foreground">{p.clientName}</p>
-              <Badge>{p.status}</Badge>
-            </div>
-            <h2 className="my-2 font-semibold tracking-tight text-2xl">
-              <Link
-                className="underline decoration-border underline-offset-4"
-                href={`/admin/projects/${p.id}`}
-              >
-                {p.title}
-              </Link>
-            </h2>
-            <p className="text-sm">
-              {p.scope && (
-                <span className="mb-3 block line-clamp-2 text-muted-foreground">
-                  {p.scope}
-                </span>
-              )}
-              {p.dueDate ? "Due " + p.dueDate : "No target date"} ·{" "}
-              {p.assigneeIds.length} teammates
-            </p>
-            {onboardingEnabled && p.summary && (
-              <div className="mt-4 space-y-2 border-t pt-3">
-                <div className="flex justify-between gap-2 text-xs text-muted-foreground">
-                  <span>
-                    {p.summary.accepted} / {p.summary.tasks} tasks accepted
-                  </span>
-                  <span>{p.summary.milestones} milestones</span>
-                </div>
-                <Progress
-                  value={
-                    p.summary.tasks
-                      ? (p.summary.accepted / p.summary.tasks) * 100
-                      : 0
-                  }
-                  aria-label="Accepted work"
-                />
-              </div>
-            )}
+            <div className="flex items-center justify-between gap-3"><span className="flex size-9 items-center justify-center rounded-lg bg-muted"><FolderKanban className="size-4" aria-hidden="true"/></span><Badge tone={p.status==="active"?"live":"neutral"}>{p.status}</Badge></div>
+            <p className="mt-4 truncate text-xs text-muted-foreground">{p.kind==="internal"?"Internal product":p.clientName||"Client project"}</p>
+            <h2 className="mt-1 line-clamp-2 min-h-14 text-lg font-semibold leading-7 tracking-tight"><Link className="hover:underline focus-visible:outline-2 focus-visible:outline-ring" href={`/admin/projects/${p.id}`}>{p.title}</Link></h2>
+            <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground"><span className="flex items-center gap-1.5"><CalendarDays className="size-3.5" aria-hidden="true"/>{p.dueDate?`Due ${new Intl.DateTimeFormat("en-IN",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(p.dueDate+"T00:00:00Z"))}`:"No target date"}</span><span className="flex items-center gap-1.5"><Users className="size-3.5" aria-hidden="true"/>{p.assigneeIds.length} teammates</span></div>
+            {onboardingEnabled&&p.summary&&<div className="mt-5 space-y-2"><div className="flex justify-between gap-2 text-xs text-muted-foreground"><span>{p.summary.accepted}/{p.summary.tasks} tasks accepted</span><span>{p.summary.milestones} milestones</span></div><Progress value={p.summary.tasks?p.summary.accepted/p.summary.tasks*100:0} aria-label="Accepted work"/></div>}
+            <div className="mt-4 flex items-center justify-between border-t pt-3 text-xs"><Link className="font-medium hover:underline" href={`/admin/projects/${p.id}`}>Open project</Link>{onboardingEnabled&&p.capabilities.tasksRead&&<Link className="flex items-center gap-1 text-muted-foreground hover:text-foreground" href={`/admin/projects/${p.id}?tab=work-board`}>Tasks<ArrowUpRight className="size-3.5" aria-hidden="true"/></Link>}</div>
           </Card>
         ))}
       </div>

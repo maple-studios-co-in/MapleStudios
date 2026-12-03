@@ -1,13 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarDays, Columns3, List, Plus, RefreshCw, UserRound } from "lucide-react";
+import { Columns3, List, Plus, RefreshCw, Search, SlidersHorizontal, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAdmin } from "../AdminShell";
 import { all, api, message, type Person, type Project } from "../business/api";
 import { contentApi, dayKey, getItems, isAccessDenied, summarizeItem, type ItemSummary } from "./api";
@@ -17,10 +16,11 @@ import IdeaInbox from "./IdeaInbox";
 import ProjectPublishing from "./ProjectPublishing";
 import { Choice, option, statusOptions, channelOptions, WorkBoard, WorkCalendar, WorkList, type Row } from "./views";
 
+type WorkspaceView = "topics" | "production" | "review" | "calendar" | "publishing";
 type ProjectData = { items: ItemSummary[]; people: Person[]; project: Project };
 type Account = NonNullable<ReturnType<typeof useAdmin>["account"]>;
 
-export default function ContentPlanner({ workspaceView = "production" }: { workspaceView?: "production" | "publishing" }) {
+export default function ContentPlanner({ workspaceView = "production" }: { workspaceView?: WorkspaceView }) {
   const { account } = useAdmin();
   const [config, setConfig] = useState<{ uploadsEnabled: boolean }>();
   const [projects, setProjects] = useState<Project[]>();
@@ -69,13 +69,16 @@ export default function ContentPlanner({ workspaceView = "production" }: { works
 }
 
 function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, workspaceView }: {
-  projectId: string; uploadsEnabled: boolean; account: Account; onAccessLost: (error: unknown) => void; workspaceView: "production" | "publishing";
+  projectId: string; uploadsEnabled: boolean; account: Account; onAccessLost: (error: unknown) => void; workspaceView: WorkspaceView;
 }) {
   const [data, setData] = useState<ProjectData>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
-  const [view, setView] = useState("calendar");
+  const [view, setView] = useState("board");
+  const [search, setSearch] = useState("");
+  const [mine, setMine] = useState(false);
+  const [reviewStatus, setReviewStatus] = useState("in_review");
   const [channel, setChannel] = useState("all");
   const [assignee, setAssignee] = useState("all");
   const [status, setStatus] = useState("active");
@@ -139,10 +142,13 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
     || first.item.title.localeCompare(second.item.title);
   const rows = items
     .filter((item) => status === "archived" ? item.archived : !item.archived)
+    .filter((item) => !search || item.title.toLowerCase().includes(search.toLowerCase()))
+    .filter((item) => !mine || assignedTo(item, account.id))
     .filter((item) => assignee === "all" || (assignee === "unassigned" ? !item.ownerId && !item.contributorIds.length : assignedTo(item, assignee)))
     .flatMap<Row>((item) => item.variants.length ? item.variants.map((variant) => ({ item, variant })) : [{ item }])
+    .filter(({ variant }) => workspaceView !== "review" || variant?.status === reviewStatus)
     .filter(({ variant }) => channel === "all" || variant?.channel === channel)
-    .filter(({ variant }) => status === "active" || status === "archived" || variant?.status === status)
+    .filter(({ variant }) => workspaceView === "review" || status === "active" || status === "archived" || variant?.status === status)
     .filter(({ variant }) => {
       if (!start && !end) return true;
       if (!variant?.intendedAt) return false;
@@ -151,62 +157,42 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
     })
     .sort(compareRows);
 
-  const tabs = [
-    ["calendar", "Calendar", CalendarDays], ["board", "Board", Columns3],
-    ["list", "List", List], ["mine", "My work", UserRound],
-  ] as const;
+  const pending = items.filter(i=>!i.archived).flatMap(i=>i.variants).filter(v=>v.status==="in_review").length;
+  const openItem = async (id:string) => {
+    try {
+      const latest=await getItems(projectId);
+      setData(current=>current&&({...current,items:latest}));
+      const found=latest.find(i=>i.id===id);
+      if(found)open({item:found,variant:found.variants[0]});
+      else setError("This production item is no longer available to your account.");
+    }catch(e){setError(message(e));}
+  };
 
   return (
     <div className="min-w-0 space-y-5" ref={fallback} tabIndex={-1}>
-      {workspaceView === "publishing" && error && <p role="alert" className="text-sm text-destructive">{error} Refresh publishing to reload the content list.</p>}
-      {workspaceView === "publishing" ? <ProjectPublishing projectId={projectId} rows={items.flatMap(item => item.variants.map(variant => ({ item, variant })))} person={person} onOpen={open} onAccessLost={onAccessLost} onRefresh={refresh} refreshing={loading} revision={items.map(item => `${item.id}:${item.revision}`).join(",")} /> : <>
-      {projectId === "6b0edcdd63642319d8242c9b" && canAccess(account,"ideas","read") && <IdeaInbox project={project} people={people} onOpen={async id=>{try{const latest=await getItems(projectId);setData(current=>current&&({...current,items:latest}));const found=latest.find(i=>i.id===id);if(found)setActive({item:found,variant:found.variants[0]});}catch(e){setError(message(e));}}}/>}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="grid w-full min-w-0 gap-3 sm:flex-1 sm:grid-cols-3">
-          <Choice label="Channel" value={channel} onChange={setChannel} options={[option("all", "All channels"), ...channelOptions]} />
-          <Choice label="Assignee" value={assignee} onChange={setAssignee} options={[
-            option("all", "All assignees"), option("unassigned", "Unassigned"),
-            ...(!people.some(({ id }) => id === account.id) ? [option(account.id, "You")] : []),
-            ...people.map(({ id }) => option(id, person(id))),
-          ]} />
-          <Choice label="Status" value={status} onChange={setStatus} options={[option("active", "All active statuses"), ...statusOptions, option("archived", "Archived")]} />
+      {workspaceView === "topics" ? <>
+        {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+        {projectId === "6b0edcdd63642319d8242c9b" && canAccess(account,"ideas","read") ? <IdeaInbox project={project} people={people} onOpen={id=>void openItem(id)}/> : <p className="rounded-lg border border-dashed p-8 text-sm text-muted-foreground">The topic library is available for Maple Studios Marketing. Use New content in Production for this project.</p>}
+      </> : workspaceView === "publishing" ? <>
+        {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+        <ProjectPublishing projectId={projectId} rows={items.flatMap(item => item.variants.map(variant => ({ item, variant })))} person={person} onOpen={open} onAccessLost={onAccessLost} onRefresh={refresh} refreshing={loading} revision={items.map(item => `${item.id}:${item.revision}`).join(",")} />
+      </> : <>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="text-xl font-semibold tracking-tight">{workspaceView==="review"?"Review queue":workspaceView==="calendar"?"Content calendar":"Production"}</h2><p className="mt-1 text-sm text-muted-foreground">{workspaceView==="review"?`${pending} waiting for review`:workspaceView==="calendar"?"See what is planned and what still needs a date.":`${items.filter(i=>!i.archived).length} active creatives`}</p></div>
+          <div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Refresh planner" disabled={loading} onClick={refresh}><RefreshCw className="size-4"/></Button>{project.capabilities.createContent&&<Button disabled={loading||!!error} onClick={()=>open(null)}><Plus className="size-4"/>New content</Button>}</div>
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="icon" aria-label="Refresh planner" disabled={loading} onClick={refresh}><RefreshCw aria-hidden="true" /></Button>
-          {project.capabilities.createContent && <Button disabled={loading || !!error} onClick={() => open(null)}><Plus aria-hidden="true" /> New item</Button>}
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="relative min-w-48 flex-1"><Search className="absolute bottom-2.5 left-3 size-4 text-muted-foreground"/><Input aria-label="Search creatives" className="pl-9" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search creatives…"/></div>
+          <Choice label="Platform" value={channel} onChange={setChannel} className="w-40" options={[option("all","All platforms"),...channelOptions]}/>
+          <Choice label="Maker" value={assignee} onChange={setAssignee} className="w-48" options={[option("all","Everyone"),option("unassigned","Unassigned"),...people.map(p=>option(p.id,person(p.id)))]}/>
+          <Button variant={mine?"secondary":"outline"} aria-pressed={mine} onClick={()=>setMine(!mine)}><UserRound className="size-4"/>My work</Button>
         </div>
-      </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="space-y-2">
-          <Label htmlFor="content-range-start">Scheduled from (IST)</Label>
-          <Input type="date" id="content-range-start" value={start} max={end || undefined} onChange={(event) => setStart(event.target.value)} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="content-range-end">Scheduled through (IST)</Label>
-          <Input type="date" id="content-range-end" value={end} min={start || undefined} onChange={(event) => setEnd(event.target.value)} />
-        </div>
-        {(start || end) && <Button variant="ghost" onClick={() => { setStart(""); setEnd(""); }}>Clear dates</Button>}
-      </div>
-      {start && end && start > end && <p role="alert" className="text-sm text-destructive">The end date must be on or after the start date.</p>}
-      {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error} Showing the last loaded results until refresh succeeds.</p>}
-      <Tabs value={view} onValueChange={setView} className="min-w-0 gap-4">
-        <div className="max-w-full overflow-x-auto pb-1">
-          <TabsList aria-label="Planner views">
-            {tabs.map(([value, label, Icon]) => (
-              <TabsTrigger key={value} value={value}><Icon aria-hidden="true" className="hidden sm:block" />{label}</TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
-        <TabsContent value="calendar" forceMount className="min-w-0 data-[state=inactive]:hidden">
-          <WorkCalendar rows={rows} onOpen={open} person={person} />
-        </TabsContent>
-        <TabsContent value="board" className="min-w-0"><WorkBoard rows={rows} onOpen={open} person={person} /></TabsContent>
-        <TabsContent value="list" className="min-w-0"><WorkList rows={rows} onOpen={open} person={person} /></TabsContent>
-        <TabsContent value="mine" className="min-w-0 space-y-2">
-          <p className="text-sm text-muted-foreground">Items you own or contribute to on this project.</p>
-          <WorkList rows={rows.filter(({ item }) => assignedTo(item, account.id))} onOpen={open} person={person} />
-        </TabsContent>
-      </Tabs>
+        {workspaceView==="review"?<div className="flex flex-wrap gap-2">{[["in_review","Awaiting approval"],["changes_requested","Changes requested"],["approved","Approved"]].map(([value,label])=><Button key={value} size="sm" variant={reviewStatus===value?"secondary":"ghost"} aria-pressed={reviewStatus===value} onClick={()=>setReviewStatus(value)}>{label}</Button>)}</div>:<div className="flex flex-wrap items-center justify-between gap-3">
+          {workspaceView==="production"&&<div className="flex gap-1 rounded-lg bg-muted/50 p-1"><Button size="sm" variant={view==="board"?"secondary":"ghost"} aria-pressed={view==="board"} onClick={()=>setView("board")}><Columns3 className="size-4"/>Board</Button><Button size="sm" variant={view==="list"?"secondary":"ghost"} aria-pressed={view==="list"} onClick={()=>setView("list")}><List className="size-4"/>List</Button></div>}
+          <details className="max-w-full"><summary className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"><SlidersHorizontal className="size-3.5"/>More filters{status!=="active"||start||end?" · Applied":""}</summary><div className="mt-3 flex flex-wrap items-end gap-3 rounded-lg border p-3"><Choice label="Status" value={status} onChange={setStatus} options={[option("active","All active statuses"),...statusOptions,option("archived","Archived")]}/><div className="space-y-2"><Label htmlFor="content-range-start">Scheduled from (IST)</Label><Input type="date" id="content-range-start" value={start} max={end||undefined} onChange={e=>setStart(e.target.value)}/></div><div className="space-y-2"><Label htmlFor="content-range-end">Scheduled through (IST)</Label><Input type="date" id="content-range-end" value={end} min={start||undefined} onChange={e=>setEnd(e.target.value)}/></div><Button variant="ghost" onClick={()=>{setStatus("active");setStart("");setEnd("");}}>Reset filters</Button></div></details>
+        </div>}
+        {error&&<p role="alert" className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">{error} Showing last loaded results.</p>}
+        {workspaceView==="calendar"?<WorkCalendar rows={rows} onOpen={open} person={person}/>:workspaceView==="review"?<WorkList rows={rows} onOpen={open} person={person}/>:view==="board"?<WorkBoard rows={rows} onOpen={open} person={person}/>:<WorkList rows={rows} onOpen={open} person={person}/>}
       </>}
       {active !== undefined && (
         <ItemEditor project={project} people={people} currentUser={account} uploadsEnabled={uploadsEnabled} initial={active}

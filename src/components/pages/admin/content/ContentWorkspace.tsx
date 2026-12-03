@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Film, Radio, Send } from "lucide-react";
+import { CalendarDays, CheckCheck, Film, Lightbulb, Radio, Send } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
@@ -14,9 +14,10 @@ export default function ContentWorkspace() {
   const params = useSearchParams();
   const canReadContent = canAccess(account, "content", "read");
   const canReadChannels = canAccess(account, "socialAccounts", "read") || canAccess(account, "socialPosts", "read");
+  const canReadIdeas = canAccess(account, "ideas", "read");
   const requested = params.get("view");
   const view = requested === "channels" && canReadChannels ? "channels"
-    : canReadContent ? requested === "publishing" ? "publishing" : "production" : "channels";
+    : canReadContent ? requested === "topics" && canReadIdeas ? "topics" : requested === "publishing" || requested === "review" || requested === "calendar" ? requested : "production" : "channels";
   function changeView(next: string) {
     const query = new URLSearchParams(params.toString());
     query.set("view", next);
@@ -31,13 +32,16 @@ export default function ContentWorkspace() {
       <p className="max-w-prose text-sm text-muted-foreground">Plan, create, review and publish your team’s content in one place.</p>
     </header>
     <Tabs value={view} onValueChange={changeView} className="min-w-0 gap-5">
-      <TabsList aria-label="Content workflow">
+      <div className="max-w-full overflow-x-auto pb-1"><TabsList aria-label="Content workflow">
+        {canReadContent && canReadIdeas && <TabsTrigger value="topics"><Lightbulb aria-hidden="true" />Topics</TabsTrigger>}
         {canReadContent && <TabsTrigger value="production"><Film aria-hidden="true" />Production</TabsTrigger>}
+        {canReadContent && <TabsTrigger value="review"><CheckCheck aria-hidden="true" />Review</TabsTrigger>}
+        {canReadContent && <TabsTrigger value="calendar"><CalendarDays aria-hidden="true" />Calendar</TabsTrigger>}
         {canReadContent && <TabsTrigger value="publishing"><Send aria-hidden="true" />Publishing</TabsTrigger>}
         {canReadChannels && <TabsTrigger value="channels"><Radio aria-hidden="true" />Channels</TabsTrigger>}
-      </TabsList>
-      {canReadContent && <TabsContent value={view === "publishing" ? "publishing" : "production"} className="min-w-0">
-        {view !== "channels" && <ContentPlanner workspaceView={view === "publishing" ? "publishing" : "production"} />}
+      </TabsList></div>
+      {canReadContent && <TabsContent value={view === "channels" ? "production" : view} className="min-w-0">
+        {view !== "channels" && <ContentPlanner workspaceView={view} />}
       </TabsContent>}
       {canReadChannels && <TabsContent value="channels" className="min-w-0"><Channels /></TabsContent>}
     </Tabs>

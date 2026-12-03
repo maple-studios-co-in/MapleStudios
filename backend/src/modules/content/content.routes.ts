@@ -34,6 +34,7 @@ import {
   actions,
   actionInput,
   review,
+  submissionIssues,
   type Item,
 } from "./workflow.js";
 import { upload, download, uploadsEnabled } from "./assets.js";
@@ -66,7 +67,9 @@ const actor = (req: Request) => req.admin!.id;
 async function itemWire(req:Request,item:RecordItem){
  const ctx={projectId:item.projectId,ownerId:item.contributorIds.includes(actor(req))?actor(req):item.ownerId||undefined};
  const capabilities=Object.fromEntries(await Promise.all(["update","assign","upload","download","submit","review","publish","archive","restore","delete"].map(async action=>[action,await can(req,"content",action,ctx)])));
- return {...wire(item),capabilities};
+ capabilities.handoff=capabilities.assign || (item.ownerId===actor(req) && capabilities.update);
+ const reviewReadiness=Object.fromEntries(item.variants.map(v=>{const issues=submissionIssues(item,v);return [v.channel,{ready:issues.length===0,issues}];}));
+ return {...wire(item),capabilities,reviewReadiness};
 }
 
 async function context(req: Request) {
@@ -119,6 +122,7 @@ async function change(
     const ctx = await read(req);
     await writeAccess(ctx, req, action);
     const item = ctx.item;
+    const originalAccess = {projectId:item.projectId,ownerId:item.contributorIds.includes(actor(req))?actor(req):item.ownerId||undefined};
     if ((item as Item & {publishingLock?:string}).publishingLock) throw AppError.conflict("Instagram publishing is in progress or needs reconciliation. Resolve it before editing this item.");
     if (item.revision !== expected)
       throw AppError.conflict("Reload the latest item.");
@@ -136,7 +140,7 @@ async function change(
         "ITEM_SIZE",
         "This item has reached its history limit. Start a new item.",
       );
-    await assertPermission(req,"content",action,{projectId:ctx.projectId,ownerId:ctx.item.contributorIds.includes(actor(req))?actor(req):ctx.item.ownerId||undefined});
+    await assertPermission(req,"content",action,originalAccess);
     const updated = await items().replaceOne(
       { _id: item._id, projectId: item.projectId, revision: expected, publishingLock: {$exists:false} } as mongoose.mongo.Filter<Item>,
       item,
@@ -230,6 +234,40 @@ contentRoutes.patch(path, async (req, res) => {
       event(ctx.item, req, "edit");
     }),
   );
+});
+contentRoutes.post(path + "/handoff", async (req, res) => {
+  const input = z.object({revision,ownerId:id}).strict().parse(req.body);
+  res.json(await change(req,input.revision,"update",async ctx=>{
+    const access={projectId:ctx.projectId,ownerId:ctx.item.ownerId||undefined};
+    if(ctx.item.ownerId!==actor(req)) await assertPermission(req,"content","assign",access);
+    await assignments(ctx.project,input.ownerId);
+    const target=await AdminUser.findById(input.ownerId);
+    if(!target || target.setupPending || target.active===false) throw AppError.badRequest("Choose an active project maker who has completed account setup.");
+    const targetRequest={admin:{id:target.id,email:target.email,role:target.role,tokenVersion:target.tokenVersion}};
+    const targetContext={projectId:ctx.projectId,ownerId:target.id};
+    if(!await can(targetRequest,"content","read",targetContext)||!await can(targetRequest,"content","update",targetContext))
+      throw AppError.badRequest("This teammate needs content editing access for this project.");
+    const previous=ctx.item.ownerId;
+    ctx.item.ownerId=input.ownerId;
+    ctx.item.contributorIds=ctx.item.contributorIds.filter(id=>id!==previous&&id!==input.ownerId);
+    ctx.item.history.push({action:"handoff",actor:actor(req),at:new Date().toISOString(),reason:`Reassigned from ${previous??"unassigned"} to ${input.ownerId}`});
+  }));
+});
+contentRoutes.post(path + "/delivery", async (req, res) => {
+  const input=z.object({revision,fromChannel:channel,channel,format:z.enum(["reel","carousel","story","image","text"])}).strict().parse(req.body);
+  if((input.channel==="x"&&!['image','text'].includes(input.format)) || (input.channel==="linkedin"&&['reel','story'].includes(input.format)) || (input.channel==="instagram"&&input.format==="text"))
+    throw AppError.badRequest("Choose a supported format for this platform.");
+  res.json(await change(req,input.revision,"update",({item})=>{
+    const v=item.variants.find(v=>v.channel===input.fromChannel);
+    if(!v)throw AppError.notFound("Channel draft not found.");
+    if(v.status==="published"||v.publications.length)throw AppError.conflict("Keep published history on its original platform. Create a new content item for this delivery.");
+    if(input.channel!==input.fromChannel&&item.variants.some(v=>v.channel===input.channel))throw AppError.conflict("This platform already has a draft. Open that draft instead.");
+    if(item.variants.length>1&&item.format!==input.format)throw AppError.conflict("This item has multiple platform drafts. Change its shared format in Brief, or create a separate content item.");
+    editShared(item,{format:input.format});
+    editVariant(v,{});
+    v.channel=input.channel;
+    item.history.push({action:"delivery",actor:actor(req),at:new Date().toISOString(),channel:input.channel,reason:`Delivery changed from ${input.fromChannel} to ${input.channel} / ${input.format}`});
+  }));
 });
 contentRoutes.put(variant, async (req, res) => {
   const key = channel.parse(req.params.channel);
