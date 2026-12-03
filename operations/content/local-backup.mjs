@@ -5,7 +5,6 @@ import {pipeline} from 'node:stream/promises';
 import {createRequire} from 'node:module';
 import {resolve,dirname,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {backup} from './media.mjs';
 const magic=Buffer.from('MSBKP001');
 export async function encryptFile(source,target,key){
  const iv=randomBytes(12),header=Buffer.concat([magic,iv]),cipher=createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(header);
@@ -49,6 +48,7 @@ async function main(){
  if(command==='decrypt'){if(!target||!out)throw Error('Supply encrypted source and empty destination');await decryptFile(target,out,key);return;}
  if(command!=='backup'||!target)throw Error('Use backup ARCHIVE_PREFIX or decrypt SOURCE DESTINATION');
  const require=createRequire(new URL('../../backend/package.json',import.meta.url));const {MongoClient}=require('mongoose').mongo;
+ const {backup}=await import('./media.mjs');
  const client=new MongoClient(process.env.MONGODB_URI);await client.connect();
  try {
   await publishBackup(target,key,plain=>backup(client.db(process.env.MONGODB_DB||'maple_studios'),process.env.MONGODB_URI,plain,{pauseMs:300000}));
