@@ -19,29 +19,32 @@ No provider calls or publishing in tests. No new dependencies or permissions. Pr
 
 ### Task 1: Dedicated creative settings
 Files: app/admin/content/settings/page.tsx; settings/CreativeSettings.tsx; cms/Settings.tsx; content/ContentWorkspace.tsx; lib/admin/permissions.ts.
-- [ ] Move creative forms into a dedicated route, restore company role editor to general Settings, add permission-aware links.
-- [ ] Preserve validated project context and protect unsaved navigation.
-- [ ] Typecheck and verify permission routing with scoped account fixtures.
+- [x] Move creative forms into a dedicated route, restore company role editor to general Settings, add permission-aware links.
+- [x] Preserve validated project context and protect unsaved navigation.
+- [x] Typecheck and verify permission routing with scoped account fixtures.
 
 ### Task 2: Guided creative stages
 Files: content/CreativeFlow.tsx; content/creative-flow.ts; content/ItemEditor.tsx; content/ContentPlanner.tsx.
 Interfaces: CreativeStage = brief | script | design | review | publish; stage facts derive from selected Variant and saved Item, not estimates.
-- [ ] Add pure stage facts tests for empty/multi-channel/non-carousel/review/published cases, observe failure.
-- [ ] Implement flow and drawer navigation; retain editor form mounts, selected channel and workflow actions.
-- [ ] Add real production stage counters without inferring unavailable script/asset fields.
-- [ ] Run targeted tests and typecheck.
+- [x] Add pure stage facts tests for empty/multi-channel/non-carousel/review/published cases, observe failure.
+- [x] Implement flow and drawer navigation; retain editor form mounts, selected channel and workflow actions.
+- [x] Add real production stage counters without inferring unavailable script/asset fields.
+- [x] Run targeted tests and typecheck.
 
 ### Task 3: Carousel panels
 Files: content/CarouselStudio.tsx.
-- [ ] Group existing code into Create, Edit slides, Results and Export; keep inactive sections mounted and all controls reachable.
-- [ ] Show job transitions and route queued results to Results; save/apply remain explicit.
-- [ ] Run existing carousel UI tests, lint and production build.
+- [x] Group existing code into Create, Edit slides, Results and Export; keep inactive sections mounted and all controls reachable.
+- [x] Show job transitions and route queued results to Results; save/apply remain explicit.
+- [x] Run existing carousel UI tests, lint and production build.
 
 ### Task 4: Review and release
-- [ ] Fresh independent review; fix important findings.
-- [ ] Candidate build, guarded backup/release, permission/live checks.
-- [ ] Browser check settings relocation, stage routing, preserved edits and narrow layout; record release evidence.
+- [x] Fresh independent review; fix important findings.
+- [x] Candidate build, guarded backup/release, permission/live checks.
+- [x] Browser check settings relocation, stage routing, preserved edits and narrow layout; record release evidence.
 
 ## Execution ledger
 Approval: user said “start it then” after the written design. Native implementation continues the established execution method; no additional process approval required.
 Ruling: presentation-only routing uses real saved facts; no new backend state machine.
+
+Verification: 12 focused tests, 5 route-access checks, TypeScript, scoped lint and both production builds passed. Independent review identified and verified fixes for cross-view filters, Back navigation and project context. Browser confirmed settings separation, dirty Back cancellation/confirmation, discard, preserved script across stages, non-carousel uploads, carousel panels, LinkedIn selection, retained calendar data and a 390px drawer without overflow. No saved production edits or paid calls were made.
+Ruling: pending content job blocked combined release; verified frontend/docs-only diff permits web-only deployment while preserving API/worker processes. This narrower release was independently reviewed.
