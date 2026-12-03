@@ -9,11 +9,11 @@ import {id,revision,editVariant,type Item} from './workflow.js';
 import {invalidateContentJobs} from './publishing.js';
 import {invalidateItemExamples} from './learning.js';
 import {withEditorialMutation} from './references.js';
-export const slideSchema=z.object({id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),type:z.enum(['image','video']),heading:z.string().max(160),body:z.string().max(800),visualPrompt:z.string().max(3000),assetId:id.optional(),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),textColor:z.string().regex(/^#[0-9a-fA-F]{6}$/),locked:z.boolean(),sourceIds:z.array(z.string().max(128)).max(10).default([])}).strict();
+export const slideSchema=z.object({id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),type:z.enum(['image','video']),heading:z.string().max(160),body:z.string().max(800),visualPrompt:z.string().max(3000),assetId:id.optional(),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),textColor:z.string().regex(/^#[0-9a-fA-F]{6}$/),locked:z.boolean(),sourceIds:z.array(z.string().max(128)).max(10).default([]),layout:z.enum(['cover','split','editorial','quote','steps','closing']).optional(),accent:z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),font:z.enum(['sans','serif']).optional(),footer:z.string().max(60).optional()}).strict();
 export const slidesSchema=z.array(slideSchema).min(2).max(10).refine(slides=>new Set(slides.map(s=>s.id)).size===slides.length,'Slide IDs must be unique.');
 export type Slide=z.infer<typeof slideSchema>;
-export type StudioVersion={revision:number;slides:Slide[];updatedAt:string;updatedBy:string};
-export type Studio={versions?:StudioVersion[];slides:Slide[];updatedAt:string;updatedBy:string;storyboardApproved:boolean;figma?:{fileKey:string;importedAt:string;nodes?:{slideId:string;nodeId:string}[]}};
+export type StudioVersion={style?:{id:string;revision:number;name:string};revision:number;slides:Slide[];updatedAt:string;updatedBy:string};
+export type Studio={style?:{id:string;revision:number;name:string};versions?:StudioVersion[];slides:Slide[];updatedAt:string;updatedBy:string;storyboardApproved:boolean;figma?:{fileKey:string;importedAt:string;nodes?:{slideId:string;nodeId:string}[]}};
 export type StudioItem=mongoose.mongo.WithId<Item & {studio?:Studio;deleted?:boolean}>;
 export const studioItems=()=>items() as unknown as mongoose.mongo.Collection<StudioItem>;
 export function accessContext(item:StudioItem,actor:string){return {projectId:item.projectId,ownerId:item.contributorIds.includes(actor)?actor:item.ownerId||undefined};}
@@ -27,7 +27,7 @@ export async function readStudio(req:PolicyRequest,projectId:string,itemId:strin
  if(action!=='read'&&(item.archived||item.publishingLock||['archived','completed'].includes(project.status)))throw AppError.conflict('Reopen the item/project or resolve publishing before editing.');
  return item;
 }
-export function deck(item:StudioItem){return {schemaVersion:1,deckId:item._id.toHexString(),revision:item.revision,title:item.title,width:1080,height:1350,slides:item.studio?.slides??[],storyboardApproved:item.studio?.storyboardApproved??false,figma:item.studio?.figma,versions:item.studio?.versions??[]};}
+export function deck(item:StudioItem){return {schemaVersion:1,deckId:item._id.toHexString(),revision:item.revision,title:item.title,width:1080,height:1350,slides:item.studio?.slides??[],storyboardApproved:item.studio?.storyboardApproved??false,figma:item.studio?.figma,versions:item.studio?.versions??[],style:item.studio?.style};}
 export async function studioWire(req:PolicyRequest,item:StudioItem){const ctx=accessContext(item,req.admin!.id);const bound=[...(item.studio?.slides??[]),...(item.studio?.versions??[]).flatMap(v=>v.slides)].flatMap(s=>s.assetId?[new mongoose.mongo.ObjectId(s.assetId)]:[])??[];const media=await assets().find({_id:{$in:bound},projectId:item.projectId,itemId:item._id.toHexString()},{projection:{_id:1,mime:1,size:1}}).toArray();return {deck:deck(item),assets:media.map(a=>({id:a._id.toHexString(),mime:a.mime,size:a.size})),capabilities:{edit:await can(req,'content','update',ctx),export:await can(req,'content','download',ctx),generate:await can(req,'generation','run',{projectId:item.projectId})&&await can(req,'content','update',ctx)}};}
 export async function saveDeck(req:PolicyRequest,projectId:string,itemId:string,expected:number,slides:Slide[],action='studio_edit',extra:Partial<Studio>={},beforeCommit?:()=>Promise<void>,editorialLocked=false):Promise<Awaited<ReturnType<typeof studioWire>>>{
  return withWrite(async()=>{
@@ -40,7 +40,7 @@ export async function saveDeck(req:PolicyRequest,projectId:string,itemId:string,
  for(const slide of parsed){if(!slide.assetId)continue;const asset=await assets().findOne({_id:new mongoose.mongo.ObjectId(slide.assetId),projectId,itemId});if(!asset)throw AppError.notFound('Choose an asset uploaded to this creative.');if(slide.type==='video'?asset.mime!=='video/mp4':!['image/jpeg','image/png','image/webp'].includes(asset.mime))throw AppError.badRequest('The slide type does not match its asset.');}
  // The review snapshot remains an immutable rendered delivery. Any deck change requires a fresh review.
  for(const v of item.variants)editVariant(v,{});
- const versions=[...(item.studio?.versions??[]),...(item.studio?.slides.length?[{revision:item.revision,slides:item.studio.slides,updatedAt:item.studio.updatedAt,updatedBy:item.studio.updatedBy}]:[])].slice(-10);
+ const versions=[...(item.studio?.versions??[]),...(item.studio?.slides.length?[{revision:item.revision,slides:item.studio.slides,...(item.studio.style?{style:item.studio.style}:{}),updatedAt:item.studio.updatedAt,updatedBy:item.studio.updatedBy}]:[])].slice(-10);
  item.studio={...item.studio,versions,slides:parsed,updatedAt:new Date().toISOString(),updatedBy:req.admin!.id,storyboardApproved:false,...extra};
  item.history.push({action,actor:req.admin!.id,at:new Date().toISOString()});item.revision++;
  if(mongoose.mongo.BSON.calculateObjectSize(item)>15*1024*1024)throw AppError.conflict('History limit reached. Start a new creative.');
@@ -53,12 +53,18 @@ export async function saveDeck(req:PolicyRequest,projectId:string,itemId:string,
  return studioWire(req,item);
  });
 }
+export async function restoreDeckVersion(req:PolicyRequest,projectId:string,itemId:string,expected:number,restoreRevision:number,slides:Slide[]){
+ const item=await readStudio(req,projectId,itemId,'update');
+ const version=item.studio?.versions?.find(v=>v.revision===restoreRevision);
+ if(!version)throw AppError.conflict('The saved version is no longer available. Reload the deck.');
+ return saveDeck(req,projectId,itemId,expected,slides,'studio_restore',{style:version.style});
+}
 export function parseFigma(value:unknown,item:StudioItem){
  const header=z.object({schemaVersion:z.literal(1),deckId:id,revision,frames:z.array(z.unknown()).min(2).max(10),fileKey:z.string().regex(/^[A-Za-z0-9_-]{1,160}$/)}).passthrough().parse(value);
  if(header.deckId!==item._id.toHexString()||header.revision!==item.revision)throw AppError.conflict('This Figma file is based on an older or different deck. Export the latest version first.');
- const frames=header.frames.map(value=>z.object({nodeId:z.string().regex(/^[0-9]+:[0-9]+$/).max(64).optional(),slideId:z.string(),heading:z.string().max(160),body:z.string().max(800),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),textColor:z.string().regex(/^#[0-9a-fA-F]{6}$/)}).passthrough().parse(value));
+ const frames=header.frames.map(value=>z.object({nodeId:z.string().regex(/^[0-9]+:[0-9]+$/).max(64).optional(),slideId:z.string(),heading:z.string().max(160),body:z.string().max(800),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),textColor:z.string().regex(/^#[0-9a-fA-F]{6}$/),layout:slideSchema.shape.layout,accent:slideSchema.shape.accent,font:slideSchema.shape.font,footer:slideSchema.shape.footer}).passthrough().parse(value));
  const slides=item.studio?.slides??[];
  if(frames.length!==slides.length||new Set(frames.map(f=>f.slideId)).size!==slides.length||frames.some(f=>!slides.some(s=>s.id===f.slideId)))throw AppError.badRequest('Return each existing slide exactly once.');
- return {fileKey:header.fileKey,nodes:frames.flatMap(f=>f.nodeId?[{slideId:f.slideId,nodeId:f.nodeId}]:[]),slides:frames.map(f=>({...slides.find(s=>s.id===f.slideId)!,heading:f.heading,body:f.body,background:f.background,textColor:f.textColor,locked:true}))};
+ return {fileKey:header.fileKey,nodes:frames.flatMap(f=>f.nodeId?[{slideId:f.slideId,nodeId:f.nodeId}]:[]),slides:frames.map(f=>({...slides.find(s=>s.id===f.slideId)!,heading:f.heading,body:f.body,background:f.background,textColor:f.textColor,...(f.layout?{layout:f.layout}:{}),...(f.accent?{accent:f.accent}:{}),...(f.font?{font:f.font}:{}),...(f.footer!==undefined?{footer:f.footer}:{}),locked:true}))};
 }
 export function params(req:Request){return {projectId:id.parse(req.params.projectId),itemId:id.parse(req.params.itemId)};}

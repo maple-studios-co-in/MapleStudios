@@ -73,3 +73,15 @@ test("refuses mixed text color and leaves no revision page after missing fonts",
   assert.match((await r.send({type:"import",json:JSON.stringify(deck())})).text,/Inter Regular and Bold/);
   assert.equal(r.pages.length,1);
 });
+
+test("layout metadata and serif copy survive native frame roundtrip without inventing media", async () => {
+  const r = runtime(); const value = deck();
+  Object.assign(value.slides[0], { layout: "editorial", accent: "#B75B77", font: "serif", footer: "Made by Maple" });
+  assert.equal((await r.send({ type: "import", json: JSON.stringify(value) })).type, "status");
+  const frame = r.figma.currentPage.selection[0];
+  assert.equal(frame.children.filter(n => n.name === "Image").length, 0);
+  assert.equal(frame.children.find(n => n.getPluginData("maple-role") === "heading").fontName.family, "Georgia");
+  const result = await r.send({ type: "export", fileKey: "Abc123Company" });
+  assert.equal(result.type, "manifest");
+  for (const key of ["layout", "accent", "font", "footer"]) assert.equal(result.manifest.frames[0][key], value.slides[0][key]);
+});

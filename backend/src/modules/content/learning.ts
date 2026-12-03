@@ -231,6 +231,12 @@ async function eligibleRules(projectId: string) {
   }
   return result;
 }
+/** Caller must check learning.read for this project; do not expose linked private example text. */
+export async function studioEditorialRules(projectId:string){
+ assertEditorialProject(projectId);
+ if(!(await learningSettings(projectId)).enabled)return [];
+ return (await eligibleRules(projectId)).map(r=>({id:r._id,revision:r.revision,text:r.text}));
+}
 export async function captureEditorialContext(
   projectId: string,
   format?: string,

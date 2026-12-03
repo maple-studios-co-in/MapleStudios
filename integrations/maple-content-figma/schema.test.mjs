@@ -44,3 +44,19 @@ test("accepts only a Figma Design file URL or simple key as unverified provenanc
   assert.equal(api.fileKey("Abc123Example"), "Abc123Example");
   for (const input of ["https://evil.example/design/Abc123Example", "https://figma.com.evil.example/file/Abc123Example", "https://user@figma.com/file/Abc123Example", "javascript:bad", ""]) assert.throws(() => api.fileKey(input));
 });
+
+test("accepts bounded layout metadata and rejects unsupported design instructions", () => {
+  const deck = sample();
+  Object.assign(deck.slides[0], { layout: "quote", accent: "#B75B77", font: "serif", footer: "Maple Studios" });
+  assert.equal(api.validateDeck(deck).slides[0].layout, "quote");
+  for (const bad of [{ layout: "html" }, { accent: "red" }, { font: "remote" }, { footer: "x".repeat(61) }]) {
+    assert.throws(() => api.validateDeck({ ...deck, slides: [{ ...deck.slides[0], ...bad }, deck.slides[1]] }));
+  }
+});
+
+test("plugin layout boxes match the production renderer geometry", async () => {
+  const { layoutGeometry } = await import("../../shared/carousel-layout.mjs");
+  for (const layout of ["cover", "split", "editorial", "quote", "steps", "closing"]) {
+    for (const media of [true, false]) assert.deepEqual(JSON.parse(JSON.stringify(api.layoutGeometry(layout, media))), layoutGeometry(layout, media));
+  }
+});

@@ -30,18 +30,18 @@ Normal plugins cannot obtain `figma.fileKey`; it is restricted to private plugin
 }
 ```
 
-Only listed fields and optional slide `assetUrl` / `embeddedImage` are accepted. IDs are 1–128 ASCII letters, numbers, `_` or `-`; revision is a nonnegative safe integer; title is at most 240 characters; heading at most 160; body at most 800; visualPrompt at most 3,000. Colors use six-digit hex. There must be 2–10 unique slides. Unknown fields, versions, dimensions, duplicate IDs and arbitrary node/effect/code structures are rejected.
+Only listed fields and optional slide `assetUrl` / `embeddedImage`, `layout`, `accent`, `font`, and `footer` are accepted. Layout is one of cover, split, editorial, quote, steps or closing; accent is six-digit hex; font is sans or serif; footer is at most 60 characters. Existing decks without these fields remain supported. IDs are 1–128 ASCII letters, numbers, `_` or `-`; revision is a nonnegative safe integer; title is at most 240 characters; heading at most 160; body at most 800; visualPrompt at most 3,000. Colors use six-digit hex. There must be 2–10 unique slides. Unknown fields, versions, dimensions, duplicate IDs and arbitrary node/effect/code structures are rejected.
 
-`assetUrl` is optional HTTPS metadata only and is **never fetched**. To include a raster image or video poster, optionally supply `embeddedImage` as a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL, at most 2 MiB decoded and 4096×4096 pixels. The entire JSON file is limited to 12 MiB. Invalid raster bytes fail import. SVG, external fetches, scripts and embedded video are not supported. Without embedded bytes, the frame has a labelled placeholder. Maple’s first export supplies no embedded images; place separately downloaded media manually in Figma.
+`assetUrl` is optional HTTPS metadata only and is **never fetched**. To include a raster image or video poster, optionally supply `embeddedImage` as a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL, at most 2 MiB decoded and 4096×4096 pixels. The entire JSON file is limited to 12 MiB. Invalid raster bytes fail import. SVG, external fetches, scripts and embedded video are not supported. Without embedded bytes, slides with an attached media identity have a labelled placeholder. New typography-only layouts have no media placeholder. Maple’s first export supplies no embedded images; place separately downloaded media manually in Figma.
 
-All text uses native Inter Regular/Bold as the template fallback. Missing fonts produce an actionable error. Long copy is reduced to a minimum of 16px; if it still overflows the template, import fails and removes the incomplete revision page. Shorten the copy in Maple and retry. The Maple `locked` value is preserved as editorial metadata, not a Figma frame lock, so the manual editor can still refine the frame.
+Text uses native Inter Regular/Bold, or Georgia Regular/Bold for serif slides. Supported layout geometry follows Maple’s canvas; branding is represented by editable text in Figma. Missing fonts produce an actionable error. Long copy is reduced to a minimum of 36px for headings and 24px for body copy; if it still overflows the template, import fails and removes the incomplete revision page. Shorten the copy in Maple and retry. The Maple `locked` value is preserved as editorial metadata, not a Figma frame lock, so the manual editor can still refine the frame.
 
 ## Returned manifest
 
 ```text
 { schemaVersion:1, deckId, revision, fileKey, frames:[
   { slideId, nodeId, type, heading, body, visualPrompt, assetId?,
-    background, textColor, locked, posterOnly,
+    background, textColor, locked, posterOnly, layout?, accent?, font?, footer?,
     texts:[{role:'heading'|'body', nodeId, text, x,y,width,height,
             fontSize,fontFamily,fontStyle,color}] }
 ] }
@@ -49,7 +49,7 @@ All text uses native Inter Regular/Bold as the template fallback. Missing fonts 
 
 `revision` is the imported baseline, never a new server revision. Frame order is left to right (then top to bottom for equal x positions). Each returned frame includes the original slide identity and Figma node identity. Mixing decks/revisions or selecting duplicate slide IDs fails. Frame colors must be opaque solid fills; text layers must each use a single font and share a color. Bounds are local to the frame.
 
-Maple currently imports **heading, body, colors and ordering only**, while preserving media identities and manual locks. Text bounds/fonts/node IDs are provenance for a later renderer, not a promise that arbitrary layouts will round-trip. This manifest does not contain image bytes or frame renders. To preserve a finished Figma composition, separately export the frame as JPEG using Figma’s native Export panel and upload it through Maple’s normal media workflow. Video frames are explicitly `posterOnly:true`; the original MP4 and timing stay in Maple. No playable video timeline, components, arbitrary effects, newly added layers or lossless round-trip is promised.
+Maple currently imports **heading, body, colors and ordering**, and preserves supported layout, accent, font and footer metadata, while preserving media identities and manual locks. Text bounds/fonts/node IDs are provenance for a later renderer, not a promise that arbitrary layouts will round-trip. This manifest does not contain image bytes or frame renders. To preserve a finished Figma composition, separately export the frame as JPEG using Figma’s native Export panel and upload it through Maple’s normal media workflow. Video frames are explicitly `posterOnly:true`; the original MP4 and timing stay in Maple. No playable video timeline, components, arbitrary effects, newly added layers or lossless round-trip is promised.
 
 ## Validation
 

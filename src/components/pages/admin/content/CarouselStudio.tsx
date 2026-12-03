@@ -44,18 +44,12 @@ import {
 import { TeamRequestError } from "../team/api";
 import { message } from "../business/api";
 
-type Slide = {
-  id: string;
-  type: "image" | "video";
-  heading: string;
-  body: string;
-  visualPrompt: string;
-  assetId?: string;
-  background: string;
-  textColor: string;
-  locked: boolean;
-  sourceIds: string[];
-};
+import { CarouselResultPreview } from "./CarouselResultPreview";
+import { hasCarouselEdits } from "./carousel-draft";
+import { renderSlide, type CarouselSlide as Slide, type MediaLoader as CarouselMediaLoader } from "./carousel-renderer";
+type MediaLoader = CarouselMediaLoader<Asset>;
+type CarouselOptions = { slideCount: number; imageCount: number; styleId: string };
+type StyleOption = { id: string; revision: number; name: string; active: boolean };
 type SavedVersion = {
   revision: number;
   slides: Slide[];
@@ -78,7 +72,7 @@ type Studio = {
   capabilities: { edit: boolean; export: boolean; generate: boolean };
   assets?: Asset[];
 };
-type JobKind = "storyboard" | "image";
+type JobKind = "storyboard" | "image" | "carousel";
 type Job = {
   _id: string;
   kind: JobKind;
@@ -99,8 +93,16 @@ type Job = {
   costMicros?: number;
   cacheHit?: boolean;
   cancelRequested?: boolean;
+  progress?: { stage: string; completedImages: number; totalImages: number };
+  resultStyle?: { id: string; revision: number; name: string };
+  quality?: { checks: string[]; warnings: string[] };
 };
 type Estimate = {
+  options?: CarouselOptions;
+  contextToken?: string;
+  slideCount?: number;
+  imageCount?: number;
+  stages?: string[];
   reservationMicros?: number;
   model: string;
   revision: number;
@@ -108,6 +110,8 @@ type Estimate = {
   slideId?: string;
 };
 type GenerationRequest = {
+  options?: CarouselOptions;
+  contextToken?: string;
   revision: number;
   eventId: string;
   kind: JobKind;
@@ -158,119 +162,6 @@ function downloadBlob(blob: Blob, filename: string) {
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function wrapText(ctx: CanvasRenderingContext2D, value: string, width: number) {
-  const lines: string[] = [];
-  for (const paragraph of value.split("\n")) {
-    let line = "";
-    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-      if (ctx.measureText(word).width > width) {
-        if (line) {
-          lines.push(line);
-          line = "";
-        }
-        for (const char of Array.from(word)) {
-          if (line && ctx.measureText(line + char).width > width) {
-            lines.push(line);
-            line = "";
-          }
-          line += char;
-        }
-      } else if (line && ctx.measureText(`${line} ${word}`).width > width) {
-        lines.push(line);
-        line = word;
-      } else line = line ? `${line} ${word}` : word;
-    }
-    lines.push(line);
-  }
-  return lines;
-}
-function drawText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  initial: number,
-  weight: number,
-) {
-  let size = initial;
-  let lines: string[] = [];
-  while (size >= 12) {
-    ctx.font = `${weight} ${size}px Arial, sans-serif`;
-    lines = wrapText(ctx, text, width);
-    if (lines.length * size * 1.25 <= height) break;
-    size -= 2;
-  }
-  ctx.textBaseline = "top";
-  for (const [index, line] of lines.entries())
-    ctx.fillText(line, x, y + index * size * 1.25);
-}
-type MediaLoader = (
-  asset: Asset,
-) => Promise<HTMLImageElement | HTMLVideoElement>;
-async function renderSlide(
-  slide: Slide,
-  index: number,
-  total: number,
-  asset: Asset | undefined,
-  loadMedia: MediaLoader,
-) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1080;
-  canvas.height = 1350;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("This browser cannot create a slide image.");
-  ctx.fillStyle = slide.background;
-  ctx.fillRect(0, 0, 1080, 1350);
-  if (slide.assetId) {
-    if (!asset)
-      throw new Error(
-        "The slide's media is unavailable. Reload the studio or choose another attached asset.",
-      );
-    const media = await loadMedia(asset);
-    const width =
-      media instanceof HTMLVideoElement ? media.videoWidth : media.naturalWidth;
-    const height =
-      media instanceof HTMLVideoElement
-        ? media.videoHeight
-        : media.naturalHeight;
-    if (!width || !height) throw new Error("The media has no readable frame.");
-    const ratio = Math.min(936 / width, 570 / height);
-    ctx.drawImage(
-      media,
-      72 + (936 - width * ratio) / 2,
-      380 + (570 - height * ratio) / 2,
-      width * ratio,
-      height * ratio,
-    );
-  }
-  ctx.fillStyle = slide.textColor;
-  drawText(
-    ctx,
-    slide.heading,
-    72,
-    slide.assetId ? 80 : 200,
-    936,
-    slide.assetId ? 260 : 400,
-    72,
-    700,
-  );
-  drawText(
-    ctx,
-    slide.body,
-    72,
-    slide.assetId ? 990 : 690,
-    936,
-    slide.assetId ? 285 : 500,
-    38,
-    400,
-  );
-  ctx.font = "400 22px Arial, sans-serif";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillText(`${index + 1} / ${total}`, 72, 1310);
-  return canvas;
-}
 function canvasBlob(
   canvas: HTMLCanvasElement,
   mime: "image/png" | "image/jpeg",
@@ -314,9 +205,15 @@ function SlideCanvas({
         : slide;
     void renderSlide(drawing, index, total, asset, loadMedia)
       .then((canvas) => {
-        if (!live || !ref.current) return;
-        ref.current.getContext("2d")?.drawImage(canvas, 0, 0);
-        setLoading(false);
+        if (live && ref.current) {
+          ref.current.width = 1080;
+          ref.current.height = 1350;
+          ref.current.getContext("2d")?.drawImage(canvas, 0, 0);
+          setLoading(false);
+        }
+        // Rendering creates a temporary full-size bitmap; release it after copying.
+        canvas.width = 0;
+        canvas.height = 0;
       })
       .catch((e) => {
         if (live) {
@@ -328,6 +225,13 @@ function SlideCanvas({
       live = false;
     };
   }, [slide, index, total, asset, loadMedia, previewAllowed]);
+  useEffect(() => {
+    const canvas = ref.current;
+    return () => {
+      // Closing a result gallery releases its backing stores immediately.
+      if (canvas) { canvas.width = 0; canvas.height = 0; }
+    };
+  }, []);
   return (
     <div className="relative mx-auto w-full max-w-[420px]">
       <canvas
@@ -381,6 +285,7 @@ export default function CarouselStudio({
   const [studio, setStudio] = useState<Studio | null>(null);
   const [slides, setSlides] = useState<Slide[]>([]);
   const [selected, setSelected] = useState("");
+  const [restoredRevision,setRestoredRevision]=useState<number|null>(null);
   const [previewRevision, setPreviewRevision] = useState<number | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [error, setError] = useState("");
@@ -389,8 +294,13 @@ export default function CarouselStudio({
   const [conflict, setConflict] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [expandedResultId, setExpandedResultId] = useState<string | null>(null);
   const [jobsError, setJobsError] = useState("");
   const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const [generationOptions, setGenerationOptions] = useState<CarouselOptions>({ slideCount: 6, imageCount: 2, styleId: "maple-editorial" });
+  const [styles, setStyles] = useState<StyleOption[]>([]);
+  const [stylesError, setStylesError] = useState("");
+  const pristineInitial = useRef<Slide[]>([]);
   const [pending, setPending] = useState<GenerationRequest | null>(null);
   const [format, setFormat] = useState<"image/png" | "image/jpeg">("image/png");
   const [channel, setChannel] = useState<Channel>(
@@ -404,7 +314,8 @@ export default function CarouselStudio({
   });
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
-  const dirty = !!studio && !sameSlides(slides, studio.deck.slides);
+  const dirty = !!studio && (restoredRevision!==null || hasCarouselEdits(slides, studio.deck.slides, pristineInitial.current));
+  const unsavedDeck = !!studio && !sameSlides(slides, studio.deck.slides);
   draftRef.current = { dirty, base: studio?.deck.slides ?? [] };
   const callbacks = useRef({ onBusy, onSaved });
   callbacks.current = { onBusy, onSaved };
@@ -492,8 +403,20 @@ export default function CarouselStudio({
   const slide = slides[index];
   const editable =
     !!studio?.capabilities.edit && canEdit && !busy && !conflict && !pending;
-  const clean =
-    !dirty && !otherDirty && !conflict && !!studio?.deck.slides.length;
+  const generationClean = !dirty && !otherDirty && !conflict;
+  const clean = generationClean && !!studio?.deck.slides.length;
+  useEffect(() => {
+    let live = true;
+    void contentApi<{ styles: StyleOption[] }>("/studio/styles").then(result => {
+      if (!live) return;
+      const activeStyles = result.styles.filter(style => style.active);
+      setStyles(activeStyles);
+      setGenerationOptions(current => activeStyles.some(s=>s.id===current.styleId) ? current : {...current,styleId:activeStyles[0]?.id ?? ""});
+      setEstimate(null);
+      setStylesError("");
+    }).catch(e => { if (live) setStylesError(message(e)); });
+    return () => { live = false; };
+  }, [path, attempt]);
   useEffect(() => {
     reportDirty("studio", dirty || !!pending || !!attachedAssets);
     return () => reportDirty("studio", false);
@@ -515,11 +438,13 @@ export default function CarouselStudio({
         }
         setStudio(next);
         if (!draftRef.current.dirty) {
+          setRestoredRevision(null);
           const initial = next.deck.slides.length
             ? next.deck.slides
             : canEdit && next.capabilities.edit
               ? [makeSlide(item.title), makeSlide()]
               : [];
+          pristineInitial.current = next.deck.slides.length ? [] : initial;
           setSlides(initial);
           setSelected((current) =>
             initial.some((s) => s.id === current)
@@ -565,7 +490,7 @@ export default function CarouselStudio({
       (job) =>
         ["queued", "running"].includes(job.state) &&
         job.kind === kind &&
-        (kind === "storyboard" || job.slideId === slideId),
+        (kind !== "image" || job.slideId === slideId),
     );
   useEffect(() => {
     if (!active || !hasRunningJob) return;
@@ -594,6 +519,7 @@ export default function CarouselStudio({
     }
   }
   async function accept(next: Studio, success: string) {
+    setRestoredRevision(null);
     setStudio(next);
     setSlides(next.deck.slides);
     setConflict(false);
@@ -639,7 +565,7 @@ export default function CarouselStudio({
   }
   async function getEstimate(kind: JobKind) {
     if (
-      !clean ||
+      !(kind === "carousel" ? generationClean : clean) ||
       !studio ||
       requestInProgress(kind, kind === "image" ? slide?.id : undefined)
     )
@@ -647,16 +573,17 @@ export default function CarouselStudio({
     await run("estimate", async () => {
       const slideId = kind === "image" ? slide.id : undefined;
       const next = await contentApi<Omit<Estimate, "kind" | "slideId">>(
-        `${path}/estimate?kind=${kind}${slideId ? `&slideId=${encodeURIComponent(slideId)}` : ""}`,
+        `${path}/estimate?kind=${kind}${slideId ? `&slideId=${encodeURIComponent(slideId)}` : ""}${kind === "carousel" ? `&${new URLSearchParams({ slideCount: String(generationOptions.slideCount), imageCount: String(generationOptions.imageCount), styleId: generationOptions.styleId })}` : ""}`,
       );
       if (next.revision !== studio.deck.revision)
         throw new Error("The deck changed. Reload before starting generation.");
-      setEstimate({ ...next, kind, ...(slideId ? { slideId } : {}) });
+      setEstimate({ ...next, kind, ...(kind === "carousel" ? { options: { ...generationOptions } } : {}), ...(slideId ? { slideId } : {}) });
     });
   }
   async function queue() {
     if (
       (!estimate && !pending) ||
+      (!pending && !(estimate?.kind === "carousel" ? generationClean : clean)) ||
       (!pending &&
         estimate &&
         requestInProgress(estimate.kind, estimate.slideId))
@@ -666,6 +593,7 @@ export default function CarouselStudio({
       revision: estimate!.revision,
       eventId: crypto.randomUUID(),
       kind: estimate!.kind,
+      ...(estimate!.options ? { options: estimate!.options, contextToken: estimate!.contextToken } : {}),
       ...(estimate!.slideId ? { slideId: estimate!.slideId } : {}),
     };
     setPending(request);
@@ -833,6 +761,7 @@ export default function CarouselStudio({
     setEstimate(null);
     setAttachConfirm(false);
     setError("");
+    setRestoredRevision(version.revision);
     setNotice(
       `Revision ${version.revision} loaded as an unsaved draft. Protected current slides are unchanged. Save carousel to apply it.`,
     );
@@ -887,7 +816,7 @@ export default function CarouselStudio({
             <Button
               size="sm"
               disabled={
-                !dirty ||
+                !unsavedDeck ||
                 !!busy ||
                 conflict ||
                 !!pending ||
@@ -900,6 +829,7 @@ export default function CarouselStudio({
                     await contentApi<Studio>(path, "PUT", {
                       revision: studio.deck.revision,
                       slides,
+                      ...(restoredRevision!==null?{restoreRevision:restoredRevision}:{}),
                     }),
                     "Carousel saved. Channel review must use fresh rendered assets.",
                   ),
@@ -939,6 +869,57 @@ export default function CarouselStudio({
           Local edits are preserved. Copy any changes you need, then reload the
           latest deck.
         </p>
+      )}
+      {studio.capabilities.generate && canEdit && (
+        <section className="space-y-4 rounded-xl border border-primary/20 bg-accent/30 p-4 sm:p-5" aria-labelledby={`${field}-generate-title`}>
+          <div className="flex items-start gap-3">
+            <Sparkles className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+            <div>
+              <h4 id={`${field}-generate-title`} className="font-semibold">Generate a complete carousel</h4>
+              <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">Turn this item’s topic and references into an editable, designed draft. We write every slide, create your illustrations and compose the layouts in one run.</p>
+            </div>
+          </div>
+          <fieldset disabled={!!busy || !!pending || hasRunningJob} className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
+            <div className="space-y-2">
+              <Label htmlFor={`${field}-slide-count`}>Slides</Label>
+              <select id={`${field}-slide-count`} className={selectClass} value={generationOptions.slideCount} onChange={e => {
+                const slideCount = Number(e.target.value);
+                setGenerationOptions(current => ({ ...current, slideCount, imageCount: Math.min(current.imageCount, slideCount) })); setEstimate(null);
+              }}>
+                {Array.from({ length: 9 }, (_, n) => n + 2).map(n => <option key={n} value={n}>{n} slides</option>)}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={`${field}-image-count`}>Generated illustrations</Label>
+              <select id={`${field}-image-count`} className={selectClass} value={generationOptions.imageCount} onChange={e => { setGenerationOptions(current => ({ ...current, imageCount: Number(e.target.value) })); setEstimate(null); }}>
+                {Array.from({ length: Math.min(6, generationOptions.slideCount) + 1 }, (_, n) => n).map(n => <option key={n} value={n}>{n === 0 ? "None · typography only" : `${n} illustration${n === 1 ? "" : "s"}`}</option>)}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={`${field}-style`}>Carousel style</Label>
+              <select id={`${field}-style`} className={selectClass} value={generationOptions.styleId} onChange={e => { setGenerationOptions(current => ({ ...current, styleId: e.target.value })); setEstimate(null); }}>
+                {!styles.length && <option value="maple-editorial">Maple Editorial</option>}
+                {styles.map(style => <option key={style.id} value={style.id}>{style.name} · v{style.revision}</option>)}
+              </select>
+            </div>
+          </fieldset>
+          {stylesError && <p role="alert" className="text-xs text-destructive">Styles could not load: {stylesError} Reload to try again.</p>}
+          <p className="text-xs leading-5 text-muted-foreground">Protected and video slides stay in the deck. Results are saved only when you apply them; channel review and publishing remain separate.</p>
+          {!generationClean && <p className="text-sm text-muted-foreground">Save your edits before generating a complete carousel.</p>}
+          <Button variant="outline" size="sm" disabled={!generationClean || !!busy || !!pending || hasRunningJob || !!stylesError || !styles.length} onClick={() => void getEstimate("carousel")}>
+            {busy === "estimate" ? "Estimating…" : "Estimate full carousel"}
+          </Button>
+          {estimate?.kind === "carousel" && !pending && (
+            <div className="space-y-3 rounded-lg border bg-background p-4">
+              <p className="text-sm font-medium">{estimate.slideCount ?? estimate.options?.slideCount} slides · {estimate.imageCount ?? estimate.options?.imageCount} illustrations · {estimate.model}</p>
+              <p className="text-sm leading-6">{estimate.reservationMicros === undefined ? "Your role cannot view cost estimates. Ask an owner to review this request." : <>Full-run reservation: <strong>{usd(estimate.reservationMicros)}</strong>. Includes all slide copy and selected illustrations. Actual charges may differ; unused reservation is released.</>}</p>
+              <p className="text-xs text-muted-foreground">Uses the existing project budget. {(estimate.stages ?? ["Plan and write", "Create illustrations", "Compose layouts"]).join(" → ")}</p>
+              <Button size="sm" disabled={!!busy || !generationClean || hasRunningJob || estimate.reservationMicros === undefined || !estimate.contextToken} onClick={() => void queue()}>
+                <Sparkles className="size-4" aria-hidden="true" /> Generate carousel{estimate.reservationMicros !== undefined ? ` · reserve ${usd(estimate.reservationMicros)}` : ""}
+              </Button>
+            </div>
+          )}
+        </section>
       )}
       {slides.length ? (
         <>
@@ -1013,7 +994,7 @@ export default function CarouselStudio({
                     Slide {index + 1} of {slides.length}
                     {slide.type === "video" ? " · Video poster" : ""}
                   </span>
-                  <span>{dirty ? "Unsaved changes" : "Saved"}</span>
+                  <span>{dirty ? "Unsaved changes" : unsavedDeck ? "New draft" : "Saved"}</span>
                 </div>
                 <div className="flex flex-wrap justify-center gap-1">
                   <Button
@@ -1136,6 +1117,20 @@ export default function CarouselStudio({
                     </div>
                   ))}
                 </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2"><Label htmlFor={`${field}-layout`}>Layout</Label>
+                    <select id={`${field}-layout`} className={selectClass} value={slide.layout ?? ""} onChange={e => change({ layout: (e.target.value || undefined) as Slide["layout"] })}>
+                      <option value="">Classic</option>{["cover", "split", "editorial", "quote", "steps", "closing"].map(layout => <option key={layout} value={layout}>{layout[0].toUpperCase() + layout.slice(1)}</option>)}
+                    </select>
+                  </div>
+                  <div className="space-y-2"><Label htmlFor={`${field}-font`}>Type style</Label>
+                    <select id={`${field}-font`} className={selectClass} value={slide.font ?? "sans"} onChange={e => change({ font: e.target.value as Slide["font"] })}><option value="sans">Sans serif</option><option value="serif">Serif</option></select>
+                  </div>
+                </div>
+                {slide.layout && <>
+                  <div className="space-y-2"><Label htmlFor={`${field}-accent`}>Accent</Label><Input id={`${field}-accent`} type="color" value={slide.accent ?? "#B75B77"} onChange={e => change({ accent: e.target.value })} className="h-10 cursor-pointer p-1" /></div>
+                  <div className="space-y-2"><Label htmlFor={`${field}-footer`}>Footer</Label><Input id={`${field}-footer`} value={slide.footer ?? "Maple Studios"} maxLength={60} onChange={e => change({ footer: e.target.value })} /></div>
+                </>}
                 <div className="space-y-2">
                   <Label htmlFor={`${field}-asset`}>Attached media</Label>
                   <select
@@ -1340,7 +1335,7 @@ export default function CarouselStudio({
               Save all edits before requesting a generation estimate.
             </p>
           )}
-          {estimate && !pending && (
+          {estimate && estimate.kind !== "carousel" && !pending && (
             <div className="space-y-3 rounded-lg bg-accent p-3 text-accent-foreground">
               <p className="text-sm font-medium">
                 {estimate.kind === "image" ? "Image" : "Storyboard"} ·{" "}
@@ -1515,7 +1510,7 @@ export default function CarouselStudio({
             <article key={job._id} className="space-y-2 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-medium">
-                  {job.kind === "image" ? "Image" : "Storyboard"}{" "}
+                  {job.kind === "carousel" ? "Complete carousel" : job.kind === "image" ? "Image" : "Storyboard"}{" "}
                   <span className="text-xs font-normal text-muted-foreground">
                     {job.cacheHit ? "· Reused result" : ""}
                   </span>
@@ -1524,6 +1519,9 @@ export default function CarouselStudio({
                   {job.cancelRequested ? "Cancellation requested" : job.state}
                 </Badge>
               </div>
+              {job.progress && <p role="status" className="text-xs text-muted-foreground">{job.progress.stage.replace(/[_-]/g, " ")} · {job.progress.completedImages} / {job.progress.totalImages} illustrations</p>}
+              {job.resultStyle && <p className="text-xs text-muted-foreground">{job.resultStyle.name} · style v{job.resultStyle.revision}</p>}
+              {!!job.quality?.warnings.length && <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">{job.quality.warnings.map((warning, n) => <li key={n}>{warning}</li>)}</ul>}
               {job.costMicros !== undefined && (
                 <p className="text-xs text-muted-foreground">
                   Recorded cost: {usd(job.costMicros)}
@@ -1547,13 +1545,19 @@ export default function CarouselStudio({
                 </p>
               )}
               {job.result && job.state === "generated" && (
-                <details className="rounded-lg bg-muted/40 p-3">
-                  <summary className="cursor-pointer text-xs font-medium">
-                    Preview proposed{" "}
-                    {job.kind === "image" ? "image" : "slide copy"}
-                  </summary>
-                  <div className="mt-3 space-y-3">
-                    {job.kind === "image"
+                <CarouselResultPreview
+                  open={expandedResultId === job._id}
+                  onToggle={() => setExpandedResultId(current => current === job._id ? null : job._id)}
+                  label={`proposed ${job.kind === "carousel" ? "complete carousel" : job.kind === "image" ? "image" : "slide copy"} · ${job.result.length} slides`}
+                >
+                    {job.kind === "carousel" ? (
+                      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                        {job.result.map((value, position) => <div key={value.id} className="space-y-2">
+                          <SlideCanvas slide={value} index={position} total={job.result!.length} asset={allAssets.find(a => a.id === value.assetId)} loadMedia={loadMedia} previewAllowed={studio.capabilities.export} />
+                          <p className="text-xs text-muted-foreground">Slide {position + 1}{value.locked || value.type === "video" ? " · Protected" : ""}{value.layout ? ` · ${value.layout}` : ""}</p>
+                        </div>)}
+                      </div>
+                    ) : job.kind === "image"
                       ? (() => {
                           const proposed =
                             job.result.find((s) => s.id === job.slideId) ??
@@ -1604,14 +1608,13 @@ export default function CarouselStudio({
                             </p>
                           </div>
                         ))}
-                  </div>
-                </details>
+                </CarouselResultPreview>
               )}
               {job.state === "generated" && (
                 <Button
                   size="sm"
                   disabled={
-                    !clean ||
+                    !(job.kind === "carousel" ? generationClean : clean) ||
                     !canEdit ||
                     !!busy ||
                     !!pending ||
@@ -1703,7 +1706,7 @@ export default function CarouselStudio({
           <h5 className="text-sm font-medium">Figma handoff</h5>
           <p className="text-xs leading-5 text-muted-foreground">
             Import the exported JSON with the Maple Content plugin, then return
-            its JSON here. Only text, colors and slide order sync; media is
+            its JSON here. Text, colors, supported layout settings and slide order sync; media is
             retained. Imported slides are protected from AI edits.
           </p>
           <a

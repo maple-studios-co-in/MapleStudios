@@ -1,8 +1,23 @@
 import {createRequire} from 'node:module';
+import {isDeepStrictEqual} from 'node:util';
 const require=createRequire(new URL('../../backend/package.json',import.meta.url));
 const {ObjectId}=require('mongoose').mongo;
 const validId=value=>typeof value==='string'&&/^[a-f0-9]{24}$/.test(value);
 export const studioCollections=['content_source_imports','content_studio_jobs','content_studio_settings','content_studio_admission','content_ideas','content_idea_history'];
+export const studioStyleCollections=['content_studio_styles','content_studio_style_versions'];
+export async function verifyStudioStyles(db){
+ const profiles=db.collection('content_studio_styles'),versions=db.collection('content_studio_style_versions');
+ for await(const version of versions.find()){
+  if(typeof version._id!=='string'||!version._id||typeof version.styleId!=='string'||!Number.isSafeInteger(version.revision)||version.revision<1||version.profile?.id!==version.styleId||version.profile?.revision!==version.revision)throw Error('Invalid studio style revision identity');
+ }
+ for await(const stored of profiles.find()){
+  const {_id,versionId,...profile}=stored;
+  if(typeof _id!=='string'||profile.id!==_id||typeof versionId!=='string'||!versionId)throw Error('Invalid studio style profile identity');
+  const immutable=await versions.findOne({_id:versionId,styleId:_id,revision:profile.revision});
+  if(!immutable||!isDeepStrictEqual(profile,immutable.profile))throw Error('Missing or inconsistent immutable studio style revision');
+ }
+ // Unreferenced immutable candidates are legitimate: append precedes activation.
+}
 export async function validateSource(db,source){
  if(!validId(source._id)||!validId(source.projectId)||!validId(source.actorId)||source.referenceOnly!==true||!['document','url','visual'].includes(source.kind))throw Error('Invalid source import identity');
  if(!await db.collection('businessprojects').findOne({_id:new ObjectId(source.projectId)},{projection:{_id:1}}))throw Error('Missing parent project for source import');

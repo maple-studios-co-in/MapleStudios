@@ -4,7 +4,7 @@ import {availableModels,defaultModels,providerKey,resolveModel,usageInput,usageM
 export type {Provider} from './model-catalog.js';
 export const providerOptions={anthropic:{model:defaultModels.anthropic,key:'ANTHROPIC_API_KEY',input:2,output:10},openai:{model:defaultModels.openai,key:'OPENAI_API_KEY',input:2,output:10}} as const;
 export const callReservation=200000; // Compatibility for older stored jobs; new jobs use model-specific bounds.
-export type GenerateOptions={model?:string;effort?:'low'|'medium'|'high';maxOutputTokens?:number};
+export type GenerateOptions={model?:string;effort?:'low'|'medium'|'high';maxOutputTokens?:number;systemInstructions?:string;beforeSend?:()=>Promise<void>};
 export function preflight(provider:Provider,prompt:string,options:GenerateOptions={}) {
  const model=resolveModel(provider,options.model);if(!process.env[providerKey(provider)])throw AppError.unavailable('The selected provider key is not configured.');
  if(Buffer.byteLength(prompt)>96000)throw AppError.badRequest('Generation context is too large.');
@@ -13,12 +13,15 @@ export function preflight(provider:Provider,prompt:string,options:GenerateOption
  return model;
 }
 export async function generate(provider:Provider,prompt:string,options:GenerateOptions={}) {
- const model=preflight(provider,prompt,options),key=process.env[providerKey(provider)]!;
+ let model:ReturnType<typeof preflight>,key:string;
+ try{model=preflight(provider,prompt,options);key=process.env[providerKey(provider)]!;
  if(!(await availableModels(provider)).some(m=>m.id===model.id))throw AppError.unavailable('The selected model is not available to this API account.');
+ await options.beforeSend?.();
+ }catch(error){throw new ProviderResultError(error instanceof AppError?error.message:'Model availability could not be verified. No generation request was sent.',0,{notSent:true});}
  const max=options.maxOutputTokens??6000,effort=options.effort??'medium';
  const response=await fetch(provider==='anthropic'?'https://api.anthropic.com/v1/messages':'https://api.openai.com/v1/responses',{
   method:'POST',redirect:'error',signal:AbortSignal.timeout(120000),headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`,...(provider==='anthropic'?{'anthropic-version':'2026-10-21'}:{})},
-  body:JSON.stringify(provider==='anthropic'?{model:model.id,max_tokens:max,output_config:{effort},messages:[{role:'user',content:prompt}]}:{model:model.id,max_output_tokens:max,reasoning:{effort},input:prompt,store:false}),
+  body:JSON.stringify(provider==='anthropic'?{model:model.id,max_tokens:max,...(options.systemInstructions?{system:options.systemInstructions}:{}),output_config:{effort},messages:[{role:'user',content:prompt}]}:{model:model.id,max_output_tokens:max,reasoning:{effort},...(options.systemInstructions?{instructions:options.systemInstructions}:{}),input:prompt,store:false}),
  });
  if(!response.ok){if(response.status<500)throw new ProviderResultError(`The provider rejected this request (HTTP ${response.status}).`,0,{httpStatus:response.status});throw AppError.unavailable(`Generation provider returned HTTP ${response.status}.`);}
  const data=JSON.parse(await boundedText(response,300000));const usage=usageInput.parse(data.usage);const costMicros=usageMicros(model,usage);

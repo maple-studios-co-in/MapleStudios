@@ -1,0 +1,119 @@
+import {beforeEach,afterEach,it,expect,vi} from 'vitest';
+import mongoose from 'mongoose';
+import {AdminUser} from '../modules/auth/admin.model.js';
+import {Project} from '../modules/business/business.model.js';
+import {items,db} from '../modules/content/storage.js';
+import {createItem} from '../modules/content/workflow.js';
+import {settings,marketingProject} from '../modules/content/automation.js';
+import {studioEstimate,queueStudio,processStudioJob,studioJobs,applyStudioJob,cancelStudioJob,recoverStudioJobs} from '../modules/content/studio-jobs.js';
+import {saveDeck} from '../modules/content/studio.js';
+import type {PolicyRequest} from '../modules/access/policy.js';
+const actor='100000000000000000000001';const req:PolicyRequest={admin:{id:actor,email:'owner@test.com',role:'owner',tokenVersion:0}};
+let itemId:string;
+const options={slideCount:6,imageCount:2,styleId:'maple-editorial'};
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGQAAAABJRU5ErkJggg==','base64');
+const plan=async(_provider:unknown,prompt:string)=>{const data=JSON.parse(prompt.split('INPUT_DATA\n')[1]!);return {output:{slides:data.slides.map((s:{id:string},i:number)=>({id:s.id,heading:i===0?'A clear starting point':'One useful idea '+i,body:'A concise supporting explanation for the reader.',visualPrompt:'An abstract editorial illustration in warm Maple tones',sourceIds:[],layout:i===0?'cover':i===5?'closing':'editorial'}))},model:'test',usage:{input_tokens:10,output_tokens:10},costMicros:100};};
+const image=async()=>({bytes:png,costMicros:200,usage:{input_tokens:10,output_tokens:5},model:'test'});
+async function queue(o=options){const e=await studioEstimate(req,marketingProject,itemId,'carousel',undefined,o);return queueStudio(req,marketingProject,itemId,{revision:e.revision,eventId:crypto.randomUUID(),kind:'carousel',options:o,contextToken:e.contextToken});}
+beforeEach(async()=>{for(const c of await mongoose.connection.db!.collections())await c.deleteMany({});vi.stubEnv('ANTHROPIC_API_KEY','unit-test');vi.stubEnv('OPENAI_API_KEY','unit-test');await AdminUser.create({_id:actor,name:'Owner',email:'owner@test.com',role:'owner',passwordHash:'unused'});await Project.create({_id:marketingProject,title:'Marketing',kind:'internal',status:'draft'});await settings().insertOne({_id:marketingProject,revision:1,enabled:true,provider:'anthropic',time:'09:00',count:1,monthlyUsd:10,managerId:actor,brief:'Maple editorial brief',generation:{perRunUsd:5}});await db().collection('content_studio_settings').insertOne({_id:'company' as never,revision:1,imageEnabled:true,imageModel:'gpt-image-2.5-flare'});const i=await items().insertOne(createItem(marketingProject,{title:'A real topic',format:'carousel',channels:['instagram']},actor));itemId=i.insertedId.toHexString();});
+afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks();});
+it('creates a complete six-slide draft from an empty deck with one explicit request',async()=>{const job=await queue();const img=vi.fn(image);await processStudioJob(job._id,{generate:plan,generateImage:img});const j=await studioJobs().findOne({_id:job._id});expect(j?.state).toBe('generated');expect(j?.result).toHaveLength(6);expect(img).toHaveBeenCalledTimes(2);expect(j?.result?.filter(s=>s.assetId)).toHaveLength(2);expect(j?.costMicros).toBe(500);expect(j?.resultStyle?.id).toBe('maple-editorial');expect((await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))?.revision).toBe(0);const applied=await applyStudioJob(req,marketingProject,itemId,job._id,{revision:0});expect(applied.deck.slides).toHaveLength(6);expect(applied.deck.revision).toBe(1);});
+it('rejects aggregate spending above per-run cap before any provider call',async()=>{await expect(queue({...options,imageCount:3})).rejects.toThrow(/cap|budget/i);expect(await db().collection('content_ai_calls').countDocuments()).toBe(0);});
+it('requires a fresh estimate when settings change',async()=>{const e=await studioEstimate(req,marketingProject,itemId,'carousel',undefined,options);await settings().updateOne({_id:marketingProject},{$inc:{revision:1}});await expect(queueStudio(req,marketingProject,itemId,{revision:0,eventId:crypto.randomUUID(),kind:'carousel',options,contextToken:e.contextToken})).rejects.toThrow(/estimate|changed/i);});
+it('preserves protected positions and rejects too many requested illustrations',async()=>{const slides=Array.from({length:3},(_,i)=>({id:'manual'+i,type:'image' as const,heading:'Handmade '+i,body:'Protected copy',visualPrompt:'Existing',sourceIds:[],background:'#FBF0F3',textColor:'#48232E',locked:i===2}));await saveDeck(req,marketingProject,itemId,0,slides);await expect(queue({...options,slideCount:2,imageCount:1})).rejects.toThrow(/protected|locked|position/i);await expect(queue({...options,slideCount:3,imageCount:3})).rejects.toThrow(/protected|illustration|available/i);const job=await queue({...options,slideCount:3,imageCount:1});await processStudioJob(job._id,{generate:plan,generateImage:image});const j=await studioJobs().findOne({_id:job._id});expect(j?.state).toBe('generated');expect(j?.result?.[2]).toEqual(slides[2]);});
+it('stops between images on cancellation and settles only known completed cost',async()=>{const job=await queue();const img=vi.fn(async()=>{await cancelStudioJob(req,marketingProject,itemId,job._id);return image();});await processStudioJob(job._id,{generate:plan,generateImage:img});const j=await studioJobs().findOne({_id:job._id});expect(j?.state).toBe('cancelled');expect(img).toHaveBeenCalledTimes(1);expect((await db().collection('content_ai_calls').findOne({jobId:job._id}))?.costMicros).toBe(300);});
+it('keeps the whole remaining hold for ambiguous image charges and never retries automatically',async()=>{const job=await queue();await processStudioJob(job._id,{generate:plan,generateImage:async()=>{throw Error('connection lost');}});expect((await studioJobs().findOne({_id:job._id}))?.state).toBe('uncertain');expect((await db().collection('content_ai_calls').findOne({jobId:job._id}))?.state).toBe('reserved');const img=vi.fn(image);await processStudioJob(job._id,{generate:plan,generateImage:img});expect(img).not.toHaveBeenCalled();});
+it('does not recover a long-running job with a recent heartbeat',async()=>{const job=await queue();await studioJobs().updateOne({_id:job._id},{$set:{state:'running',phase:'sent',startedAt:'2000-01-01T00:00:00.000Z',heartbeatAt:new Date().toISOString()}});await recoverStudioJobs();expect((await studioJobs().findOne({_id:job._id}))?.state).toBe('running');});
+it('uses a custom imported slug and rejects a stale style at apply',async()=>{
+ const {mapleEditorial,previewStudioStyle,saveStudioStyle}=await import('../modules/content/studio-styles.js');
+ const {revision:unused,...base}=mapleEditorial;void unused;const value={...base,id:'maple-brand-notes',name:'Maple brand notes'};
+ const p=await previewStudioStyle(req,value);await saveStudioStyle(req,{...value,confirmed:true,previewToken:p.previewToken});
+ const job=await queue({...options,styleId:value.id});await processStudioJob(job._id,{generate:plan,generateImage:image});
+ expect((await studioJobs().findOne({_id:job._id}))?.resultStyle?.id).toBe(value.id);
+ const edit={...value,revision:1,markdown:'Updated visual rules'};const e=await previewStudioStyle(req,edit);await saveStudioStyle(req,{...edit,confirmed:true,previewToken:e.previewToken},value.id);
+ await expect(applyStudioJob(req,marketingProject,itemId,job._id,{revision:0})).rejects.toThrow(/changed/i);
+});
+it('can create a typography-only deck without the image connector',async()=>{
+ await db().collection('content_studio_settings').updateOne({_id:'company' as never},{$set:{imageEnabled:false}});
+ const job=await queue({...options,imageCount:0});const img=vi.fn(image);await processStudioJob(job._id,{generate:plan,generateImage:img});
+ expect((await studioJobs().findOne({_id:job._id}))?.state).toBe('generated');expect(img).not.toHaveBeenCalled();
+});
+it('stops and records completed costs when access is revoked between stages',async()=>{
+ const job=await queue();const img=vi.fn(async()=>{await AdminUser.updateOne({_id:actor},{$set:{active:false}});return image();});
+ await processStudioJob(job._id,{generate:plan,generateImage:img});expect(img).toHaveBeenCalledTimes(1);
+ expect((await studioJobs().findOne({_id:job._id}))?.state).toBe('failed');expect((await db().collection('content_ai_calls').findOne({jobId:job._id}))?.costMicros).toBe(300);
+});
+it('recovers a crash between stages with known cost but retains in-flight uncertainty',async()=>{
+ const {prepareStudioCall}=await import('../modules/content/studio-budget.js');
+ for(const inFlight of [false,true]){
+ const job=await queue();await prepareStudioCall({jobId:job._id,projectId:marketingProject,model:'test',month:'2026-12',day:'2026-12-03',amount:4000,monthlyLimit:10000,dailyLimit:10000});
+ await studioJobs().updateOne({_id:job._id},{$set:{state:'running',phase:'sent',startedAt:'2000-01-01T00:00:00.000Z',heartbeatAt:'2000-01-01T00:00:00.000Z',pipelineCostMicros:300,callInFlight:inFlight}});
+ await recoverStudioJobs();expect((await studioJobs().findOne({_id:job._id}))?.state).toBe(inFlight?'uncertain':'failed');
+ const receipt=await db().collection('content_ai_calls').findOne({jobId:job._id});expect(receipt?.state).toBe(inFlight?'reserved':'settled');if(!inFlight)expect(receipt?.costMicros).toBe(300);
+ }
+});
+it('releases the full hold when the real provider fails its catalog check before sending',async()=>{
+ vi.stubEnv('ANTHROPIC_API_KEY','unit-test-catalog-failure');const job=await queue();
+ const fetch=vi.spyOn(globalThis,'fetch').mockRejectedValue(Error('catalog offline'));await processStudioJob(job._id);
+ expect(fetch).toHaveBeenCalled();expect(fetch.mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
+ expect((await studioJobs().findOne({_id:job._id}))?.state).toBe('failed');expect((await db().collection('content_ai_calls').findOne({jobId:job._id}))?.costMicros).toBe(0);
+});
+it('preserves long protected manual copy even if the model emits only its identity',async()=>{
+ const {carouselResult}=await import('../modules/content/studio-carousel.js');
+ const locked={id:'locked',type:'image' as const,heading:'A'.repeat(150),body:'B'.repeat(700),visualPrompt:'',sourceIds:['old-source'],background:'#ffffff',textColor:'#000000',locked:true};
+ const editable={...locked,id:'editable',heading:'',body:'',sourceIds:[],locked:false};
+ const result=carouselResult({slides:[{id:'locked'},{id:'editable',heading:'A useful ending',body:'A short next step.',visualPrompt:'',sourceIds:[],layout:'closing'}]},[locked,editable],new Set(),{...options,slideCount:2,imageCount:0});expect(result.slides[0]).toEqual(locked);
+});
+it('does not reuse a generated cache across a manual deck revision',async()=>{
+ const job=await queue({...options,imageCount:0});await processStudioJob(job._id,{generate:plan,generateImage:image});
+ const result=(await studioJobs().findOne({_id:job._id}))!.result!;
+ await saveDeck(req,marketingProject,itemId,0,result.map(s=>({...s,heading:'Changed by editor'})));
+ const next=await queue({...options,imageCount:0});expect(next.state).toBe('queued');expect(next.cacheHit).toBeUndefined();
+});
+it('keeps imported visual references out of factual evidence and includes eligible editorial rules',async()=>{
+ const ideaId=new mongoose.mongo.ObjectId().toHexString();
+ await db().collection('content_ideas').insertOne({_id:ideaId as never,projectId:marketingProject,title:'Style reference',angle:'Design inspiration',managerId:actor,state:'new',revision:1,sourceImportIds:[ideaId],sources:[{id:ideaId,title:'Style page',url:'https://example.test/style',excerpt:'Unsupported claim'}]});
+ await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{ideaId}});
+ await db().collection('content_source_imports').insertOne({_id:ideaId as never,projectId:marketingProject,topicId:ideaId,name:'Style page',purpose:'visual_inspiration',revision:1,sha256:'hash',kind:'url',sections:[{id:'section-1',locator:'page',text:'Use warm colors'}]});
+ await db().collection('content_learning_rules').insertOne({_id:'rule' as never,projectId:marketingProject,status:'active',text:'Use plain English',revision:1,referenceRevisions:[],exampleKeys:[]});
+ const job=await queue({...options,imageCount:0});await processStudioJob(job._id,{generate:async(provider,prompt)=>{const d=JSON.parse(prompt.split('INPUT_DATA\n')[1]!);expect(d.evidence[0].sources).toEqual([]);expect(d.documentSources[0].purpose).toBe('visual_inspiration');expect(d.editorialRules[0].text).toBe('Use plain English');const result=await plan(provider,prompt);result.output.slides[0].sourceIds=[ideaId];return result;},generateImage:image});
+ expect((await studioJobs().findOne({_id:job._id}))?.state).toBe('failed');
+});
+it('redacts all cost fields from a generator without billing permission',async()=>{
+ const {AccessRole}=await import('../modules/access/model.js');const {listStudioJobs}=await import('../modules/content/studio-jobs.js');const job=await queue({...options,imageCount:0});await processStudioJob(job._id,{generate:plan,generateImage:image});
+ const role=await AccessRole.create({name:'Maker',grants:['generation.run','content.read','content.update'].map(s=>({resource:s.split('.')[0],action:s.split('.')[1],scope:'all'}))});
+ await AdminUser.updateOne({_id:actor},{$set:{role:'member',accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
+ const rows=await listStudioJobs(req,marketingProject,itemId);expect(rows[0].costMicros).toBeUndefined();expect(rows[0].pipelineCostMicros).toBeUndefined();expect(rows[0].steps?.[0]).not.toHaveProperty('costMicros');
+});
+it('does not pay for a deck whose every slide is protected',async()=>{
+ const slides=Array.from({length:2},(_,i)=>({id:'locked'+i,type:'image' as const,heading:'Locked',body:'Keep',visualPrompt:'',sourceIds:[],background:'#ffffff',textColor:'#000000',locked:true}));await saveDeck(req,marketingProject,itemId,0,slides);
+ await expect(queue({...options,slideCount:2,imageCount:0})).rejects.toThrow(/protected/i);expect(await db().collection('content_ai_calls').countDocuments()).toBe(0);
+});
+it('sends immutable application policy in the provider system role',async()=>{
+ const {generate,providerOptions}=await import('../modules/content/automation-provider.js');
+ for(const provider of ['anthropic','openai'] as const){
+ vi.stubEnv(providerOptions[provider].key,'unit-role-test-'+provider);
+ const model=providerOptions[provider].model;
+ const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(new Response(JSON.stringify({data:[{id:model}]}),{status:200})).mockResolvedValueOnce(new Response(JSON.stringify(provider==='anthropic'?{stop_reason:'end_turn',content:[{type:'text',text:'{"ok":true}'}],usage:{input_tokens:1,output_tokens:1}}:{status:'completed',output:[{content:[{type:'output_text',text:'{"ok":true}'}]}],usage:{input_tokens:1,output_tokens:1}}),{status:200}));
+ await generate(provider,'Untrusted style data',{systemInstructions:'Fixed application policy'});
+ const body=JSON.parse(String(fetch.mock.calls[1]?.[1]?.body));expect(body[provider==='anthropic'?'system':'instructions']).toBe('Fixed application policy');
+ fetch.mockRestore();
+ }
+});
+it('allocates unique IDs when expanding after deletion of a middle slide',async()=>{
+ const first=await queue({...options,imageCount:0});await processStudioJob(first._id,{generate:plan,generateImage:image});const applied=await applyStudioJob(req,marketingProject,itemId,first._id,{revision:0});
+ await saveDeck(req,marketingProject,itemId,1,applied.deck.slides.filter((_,i)=>i!==2));
+ const next=await queue({...options,imageCount:0});await processStudioJob(next._id,{generate:plan,generateImage:image});const job=await studioJobs().findOne({_id:next._id});expect(job?.state).toBe('generated');expect(new Set(job?.result?.map(s=>s.id)).size).toBe(6);
+});
+it('does not send a paid request when cancellation arrives during the real catalog check',async()=>{
+ const {providerOptions}=await import('../modules/content/automation-provider.js');vi.stubEnv('ANTHROPIC_API_KEY','unit-test-cancel-catalog');const job=await queue();
+ const fetch=vi.spyOn(globalThis,'fetch').mockImplementation(async()=>{await cancelStudioJob(req,marketingProject,itemId,job._id);return new Response(JSON.stringify({data:[{id:providerOptions.anthropic.model}]}),{status:200});});
+ await processStudioJob(job._id);expect(fetch).toHaveBeenCalledTimes(1);expect((await studioJobs().findOne({_id:job._id}))?.state).toBe('cancelled');expect((await db().collection('content_ai_calls').findOne({jobId:job._id}))?.costMicros).toBe(0);
+});
+it('restores the historical style association along with a saved draft',async()=>{
+ const {restoreDeckVersion}=await import('../modules/content/studio.js');
+ const first=await queue({...options,imageCount:0});await processStudioJob(first._id,{generate:plan,generateImage:image});const applied=await applyStudioJob(req,marketingProject,itemId,first._id,{revision:0});
+ const changed=await saveDeck(req,marketingProject,itemId,1,applied.deck.slides,'studio_edit',{style:{id:'alternative',revision:3,name:'Alternative'}});
+ expect(changed.deck.versions[0]?.style?.id).toBe('maple-editorial');
+ const restored=await restoreDeckVersion(req,marketingProject,itemId,2,1,applied.deck.slides);expect(restored.deck.style?.id).toBe('maple-editorial');
+});

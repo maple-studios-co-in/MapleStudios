@@ -1,0 +1,128 @@
+import { layoutGeometry, checkCarouselFit, contrastRatio } from "../../../../../shared/carousel-layout.mjs";
+/** One canvas renderer for previews, downloads and channel attachments. */
+export type CarouselLayout = "cover" | "split" | "editorial" | "quote" | "steps" | "closing";
+export type CarouselSlide = {
+  id: string; type: "image" | "video"; heading: string; body: string;
+  visualPrompt: string; assetId?: string; background: string; textColor: string;
+  locked: boolean; sourceIds: string[]; layout?: CarouselLayout;
+  accent?: string; font?: "sans" | "serif"; footer?: string;
+};
+export type MediaLoader<A> = (asset: A) => Promise<HTMLImageElement | HTMLVideoElement>;
+type Box = { x: number; y: number; width: number; height: number; size: number };
+export type Composition = { heading: Box; body: Box; media?: Box };
+const box = (x: number, y: number, width: number, height: number, size = 0): Box => ({ x, y, width, height, size });
+
+export const composition = layoutGeometry;
+
+export function wrapText(ctx: Pick<CanvasRenderingContext2D, "measureText">, value: string, width: number) {
+  const lines: string[] = [];
+  for (const paragraph of value.split("\n")) {
+    let line = "";
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      if (ctx.measureText(word).width > width) {
+        if (line) { lines.push(line); line = ""; }
+        // Keep combining marks and joined emoji together when wrapping Unicode text.
+        const parts = typeof Intl.Segmenter === "function"
+          ? Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(word), s => s.segment)
+          : Array.from(word);
+        for (const char of parts) {
+          if (ctx.measureText(char).width > width) throw new Error("A character cannot fit inside this slide. Shorten the copy.");
+          if (line && ctx.measureText(line + char).width > width) { lines.push(line); line = ""; }
+          line += char;
+        }
+      } else if (line && ctx.measureText(`${line} ${word}`).width > width) { lines.push(line); line = word; }
+      else line = line ? `${line} ${word}` : word;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+export function fitText(ctx: Pick<CanvasRenderingContext2D, "font" | "measureText">, text: string, bounds: Box, minimum: number, weight: number, family: string) {
+  for (let size = bounds.size; size >= minimum; size -= 2) {
+    ctx.font = `${weight} ${size}px ${family}`;
+    const lines = wrapText(ctx, text, bounds.width);
+    if (lines.length * size * 1.25 <= bounds.height) return { size, lines, font: ctx.font };
+  }
+  throw new Error(`This slide has more text than fits readably. Shorten the ${minimum === 36 ? "heading" : "body"} or choose an editorial layout.`);
+}
+export {contrastRatio} from "../../../../../shared/carousel-layout.mjs";
+let logoPromise: Promise<HTMLImageElement> | undefined;
+function loadLogo() {
+  if (!logoPromise) logoPromise = new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => { logoPromise = undefined; reject(new Error("The Maple logo could not load. Reload before exporting.")); };
+    image.src = "/brand/maple-mark.png";
+  });
+  return logoPromise;
+}
+export async function renderSlide<A>(slide: CarouselSlide, index: number, total: number, asset: A | undefined, loadMedia: MediaLoader<A>) {
+  const canvas = document.createElement("canvas"); canvas.width = 1080; canvas.height = 1350;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("This browser cannot create a slide image.");
+  if (slide.layout && contrastRatio(slide.background, slide.textColor) < 4.5)
+    throw new Error("Text needs stronger contrast. Choose a darker text color or lighter background before exporting.");
+  const family = slide.font === "serif" ? "Georgia, serif" : "Arial, sans-serif";
+  const readable = slide.layout ? checkCarouselFit(slide) : null;
+  if (readable && !readable.valid) throw new Error(`${readable.issues.join(" ")} Shorten the copy before exporting.`);
+  let effectiveLayout = readable?.layout ?? slide.layout;
+  let plan = composition(effectiveLayout, !!slide.assetId);
+  const fit = (p: Composition) => ({ heading: fitText(ctx, slide.heading, p.heading, 36, 700, family), body: fitText(ctx, slide.body, p.body, 24, 400, family) });
+  let fitted: ReturnType<typeof fit>;
+  try { fitted = fit(plan); }
+  catch (e) {
+    if (!slide.layout) throw e;
+    effectiveLayout = "editorial";
+    plan = composition(effectiveLayout, !!slide.assetId); fitted = fit(plan);
+  }
+  ctx.fillStyle = slide.background; ctx.fillRect(0, 0, 1080, 1350);
+  const accent = slide.accent ?? "#B75B77";
+  if (slide.layout) {
+    ctx.fillStyle = accent;
+    if (plan.media) {
+      // Media layouts have their own tighter copy boxes; keep ornaments above them.
+      ctx.fillRect(72, plan.heading.y - 24, 72, 8);
+    } else if (effectiveLayout === "closing") {
+      ctx.fillRect(72, plan.heading.y - 80, 936, 6);
+      ctx.fillRect(72, plan.body.y + plan.body.height + 24, 936, 6);
+    } else if (effectiveLayout === "quote") {
+      ctx.fillRect(plan.heading.x - 48, plan.heading.y, 8, plan.heading.height);
+    } else if (effectiveLayout === "steps") {
+      ctx.fillRect(plan.body.x - 48, plan.body.y, 8, plan.body.height);
+    } else {
+      ctx.fillRect(72, 170, effectiveLayout === "cover" ? 180 : 72, 8);
+    }
+    const logo = await loadLogo();
+    // A white plaque keeps the original brand mark legible with custom style colors.
+    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(72, 56, 64, 64);
+    const scale = Math.min(48 / logo.naturalWidth, 48 / logo.naturalHeight);
+    ctx.drawImage(logo, 104 - logo.naturalWidth * scale / 2, 88 - logo.naturalHeight * scale / 2, logo.naturalWidth * scale, logo.naturalHeight * scale);
+    ctx.fillStyle = slide.textColor; ctx.font = "700 24px Arial, sans-serif"; ctx.textBaseline = "middle"; ctx.fillText("MAPLE STUDIOS", 154, 88);
+    ctx.font = "400 22px Arial, sans-serif"; ctx.textAlign = "right"; ctx.fillText(String(index + 1).padStart(2, "0"), 1008, 88); ctx.textAlign = "left";
+  }
+  if (slide.assetId && plan.media) {
+    if (!asset) throw new Error("The slide's media is unavailable. Reload the studio or choose another attached asset.");
+    const media = await loadMedia(asset);
+    const width = "videoWidth" in media ? media.videoWidth : media.naturalWidth;
+    const height = "videoHeight" in media ? media.videoHeight : media.naturalHeight;
+    if (!width || !height) throw new Error("The media has no readable frame.");
+    const region = plan.media, ratio = Math.min(region.width / width, region.height / height);
+    ctx.drawImage(media, region.x + (region.width - width * ratio) / 2, region.y + (region.height - height * ratio) / 2, width * ratio, height * ratio);
+  }
+  ctx.fillStyle = slide.textColor; ctx.textBaseline = "top";
+  for (const role of ["heading", "body"] as const) {
+    ctx.font = fitted[role].font;
+    fitted[role].lines.forEach((line, n) => ctx.fillText(line, plan[role].x, plan[role].y + n * fitted[role].size * 1.25));
+  }
+  ctx.font = "400 22px Arial, sans-serif"; ctx.textBaseline = "alphabetic";
+  if (slide.layout) {
+    ctx.fillStyle = accent; ctx.fillRect(72, 1248, 936, 2);
+    ctx.fillStyle = slide.textColor;
+    const footer = slide.footer ?? "Maple Studios";
+    const foot = fitText(ctx, footer, box(72, 1270, 790, 60, 24), 16, 400, "Arial, sans-serif");
+    ctx.font = foot.font;
+    foot.lines.forEach((line, n) => ctx.fillText(line, 72, 1295 + n * foot.size * 1.25));
+    ctx.textAlign = "right"; ctx.fillText(`${index + 1} / ${total}`, 1008, 1310);
+  } else ctx.fillText(`${index + 1} / ${total}`, 72, 1310);
+  return canvas;
+}

@@ -9,6 +9,7 @@ import AccessAudit from "../settings/AccessAudit";
 import AccessSettings from "../settings/AccessSettings";
 import ContentGenerationSettings from "../settings/ContentGenerationSettings";
 import ContentStudioSettings from "../settings/ContentStudioSettings";
+import CarouselStyleSettings from "../settings/CarouselStyleSettings";
 import EmployeeInvitations from "../team/EmployeeInvitations";
 type Account = {
   id: string;
@@ -255,6 +256,7 @@ export default function Settings() {
       {canAccess(account,"integrations","read") && <Integrations />}
       {canAccess(account,"generation","read") ? <ContentGenerationSettings /> : null}
       {account?.role === "owner" ? <ContentStudioSettings /> : null}
+      {account?.role === "owner" ? <CarouselStyleSettings /> : null}
     </>
   );
 }

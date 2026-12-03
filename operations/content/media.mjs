@@ -1,4 +1,4 @@
-import {studioCollections,sourceExtractionBytes,sourceAssetParent,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
+import {studioCollections,studioStyleCollections,verifyStudioStyles,sourceExtractionBytes,sourceAssetParent,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
 // Run with the repository's installed backend dependencies.
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -33,6 +33,7 @@ const refs = (item) => [
   ...item.history.flatMap((event) => event.snapshot?.assets ?? []),
 ];
 async function verifyReferences(db) {
+  await verifyStudioStyles(db);
   await verifyStudioReferences(db);
   for await (const item of db.collection("content_items").find()) {
     if (
@@ -297,6 +298,7 @@ async function inventory(
   remoteEvidence = true,
   publishingEvidence = true,
   studioEvidence = true,
+  styleEvidence = true,
 ) {
   const evidence = {};
   for (const name of [
@@ -304,6 +306,7 @@ async function inventory(
     "content_assets",
     "content_media.files",
     ...(studioEvidence ? studioCollections : []),
+    ...(styleEvidence ? studioStyleCollections : []),
     ...(publishingEvidence ? ["content_publishing_jobs", "content_publish_destinations"] : []),
     ...(uploadEvidence
       ? ["content_upload_sessions", "content_upload_chunks"]
@@ -348,7 +351,7 @@ export async function verify(
 ) {
   if (
     !manifest ||
-    ![1, 2, 3, 4, 5].includes(manifest.schema) ||
+    ![1, 2, 3, 4, 5, 6].includes(manifest.schema) ||
     !manifest.backupId ||
     !expectedSource ||
     manifest.sourceDatabase !== expectedSource
@@ -375,6 +378,7 @@ export async function verify(
     throw Error("Legacy backup does not authenticate R2-primary media");
   if(manifest.schema < 4 && ((await db.collection("content_publishing_jobs").countDocuments()) || (await db.collection("content_publish_destinations").countDocuments()))) throw Error("Legacy backup does not authenticate publishing records");
   if(manifest.schema < 5)for(const name of studioCollections.slice(0,4))if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate source and studio records");
+  if(manifest.schema < 6)for(const name of studioStyleCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate studio style records");
   const result = await inspect(db, {
     ...options,
     remoteVerification: "metadata",
@@ -388,6 +392,7 @@ export async function verify(
         manifest.schema >= 3,
         manifest.schema >= 4,
         manifest.schema >= 5,
+        manifest.schema >= 6,
       ),
       manifest.evidence,
     )
@@ -483,7 +488,7 @@ export async function backup(
       archive = join(temp, "backup.gz");
     await writeFile(config, JSON.stringify({ uri }), { mode: 0o600 });
     const manifest = {
-      schema: 5,
+      schema: 6,
       backupId: token,
       sourceDatabase: db.databaseName,
       createdAt: new Date().toISOString(),

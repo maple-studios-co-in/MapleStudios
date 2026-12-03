@@ -47,11 +47,15 @@ const MapleDeck = (() => {
     assert(Array.isArray(deck.slides) && deck.slides.length >= 2 && deck.slides.length <= 10, "Choose a deck with 2–10 slides.");
     const ids = new Set();
     for (const slide of deck.slides) {
-      fields(slide, ["id", "type", "heading", "body", "visualPrompt", "assetId", "assetUrl", "embeddedImage", "background", "textColor", "locked"], "Slide");
+      fields(slide, ["id", "type", "heading", "body", "visualPrompt", "assetId", "assetUrl", "embeddedImage", "background", "textColor", "locked", "layout", "accent", "font", "footer"], "Slide");
       identifier(slide.id, "Slide ID"); assert(!ids.has(slide.id), "Slide IDs must be unique."); ids.add(slide.id);
       assert(slide.type === "image" || slide.type === "video", "Slide type must be image or video.");
       string(slide.heading, 160, "Heading"); string(slide.body, 800, "Body"); string(slide.visualPrompt, 3000, "Visual prompt");
       color(slide.background); color(slide.textColor); assert(typeof slide.locked === "boolean", "Slide locked must be a boolean.");
+      if (slide.layout !== undefined) assert(["cover", "split", "editorial", "quote", "steps", "closing"].includes(slide.layout), "Unsupported slide layout.");
+      if (slide.accent !== undefined) color(slide.accent);
+      if (slide.font !== undefined) assert(slide.font === "sans" || slide.font === "serif", "Unsupported slide font.");
+      if (slide.footer !== undefined) string(slide.footer, 60, "Footer");
       if (slide.assetId !== undefined) identifier(slide.assetId, "Asset ID");
       if (slide.assetUrl !== undefined) {
         string(slide.assetUrl, 2048, "Asset URL");
@@ -73,7 +77,30 @@ const MapleDeck = (() => {
     assert(/^[A-Za-z0-9]{6,128}$/.test(key), "Paste the current company Figma file URL or file key.");
     return key;
   }
-  return { validateDeck, parseDeck, decodeImage, fileKey, assert };
+/** Portable geometry and conservative copy validation used before completion and by canvas. */
+const box = (x, y, width, height, size = 0) => ({ x, y, width, height, size });
+function layoutGeometry(layout, hasMedia) {
+  if (!layout) return {
+    heading: box(72, hasMedia ? 80 : 200, 936, hasMedia ? 260 : 400, 72),
+    body: box(72, hasMedia ? 990 : 690, 936, hasMedia ? 285 : 500, 38),
+    ...(hasMedia ? { media: box(72, 380, 936, 570) } : {}),
+  };
+  if (hasMedia && layout === "split") return {
+    heading: box(72, 230, 440, 350, 66), body: box(72, 630, 440, 570, 36), media: box(560, 230, 448, 880),
+  };
+  if (hasMedia) return {
+    heading: box(72, 185, 936, 230, 76), body: box(72, 900, 936, 300, 36), media: box(72, 445, 936, 410),
+  };
+  switch (layout) {
+    case "cover": return { heading: box(72, 290, 936, 440, 100), body: box(72, 860, 800, 340, 40) };
+    case "quote": return { heading: box(120, 300, 840, 460, 84), body: box(120, 850, 840, 350, 38) };
+    case "steps": return { heading: box(72, 200, 936, 280, 76), body: box(120, 570, 840, 570, 42) };
+    case "closing": return { heading: box(100, 360, 880, 400, 90), body: box(100, 850, 880, 350, 40) };
+    default: return { heading: box(72, 230, 936, 330, 82), body: box(72, 670, 880, 480, 42) };
+  }
+}
+
+  return { validateDeck, parseDeck, decodeImage, fileKey, assert, layoutGeometry };
 })();
 
 if (typeof figma !== "undefined") {
@@ -88,6 +115,10 @@ if (typeof figma !== "undefined") {
     const deck = MapleDeck.parseDeck(json);
     try { await figma.loadFontAsync({ family: "Inter", style: "Regular" }); await figma.loadFontAsync({ family: "Inter", style: "Bold" }); }
     catch { throw new Error("Inter Regular and Bold could not load. Enable these fonts in Figma and retry."); }
+    if (deck.slides.some(slide => slide.font === "serif")) {
+      try { await figma.loadFontAsync({ family: "Georgia", style: "Regular" }); await figma.loadFontAsync({ family: "Georgia", style: "Bold" }); }
+      catch { throw new Error("Georgia Regular and Bold could not load. Enable these fonts in Figma and retry."); }
+    }
     // Validate/decode every embedded image before creating the revision page.
     const images = [];
     for (const slide of deck.slides) {
@@ -106,24 +137,37 @@ if (typeof figma !== "undefined") {
         const metadata = { ...slide };
         delete metadata.embeddedImage;
         frame.setPluginData(tag, JSON.stringify({ deckId: deck.deckId, revision: deck.revision, slide: metadata }));
-        function text(role, value, y, maxHeight, fontSize, style) {
+        function text(role, value, y, maxHeight, fontSize, style, x = 80, width = 920) {
           const node = figma.createText(); frame.appendChild(node); node.name = role; node.setPluginData("maple-role", role);
-          node.fontName = { family: "Inter", style }; node.fontSize = fontSize; node.characters = value;
-          node.fills = [paint(slide.textColor)]; node.x = 80; node.y = y; node.resize(920, 10); node.textAutoResize = "HEIGHT";
-          while (node.height > maxHeight && node.fontSize > 16) node.fontSize -= 1;
+          node.fontName = { family: slide.font === "serif" ? "Georgia" : "Inter", style }; node.fontSize = fontSize; node.characters = value;
+          node.fills = [paint(slide.textColor)]; node.x = x; node.y = y; node.resize(width, 10); node.textAutoResize = "HEIGHT";
+          const minimum = role === "heading" ? 36 : role === "footer" ? 16 : 24;
+          while (node.height > maxHeight && node.fontSize > minimum) node.fontSize -= 1;
           MapleDeck.assert(node.height <= maxHeight, `Slide ${i+1} ${role} is too long for this template. Shorten the text in Maple and download again.`);
           return node;
         }
-        text("heading", slide.heading, 80, 230, 64, "Bold");
-        text("body", slide.body, 340, 310, 34, "Regular");
-        const media = figma.createRectangle(); frame.appendChild(media); media.name = slide.type === "video" ? "Video poster — original clip stays in Maple" : "Image";
-        media.x = 80; media.y = 700; media.resize(920, 510); media.cornerRadius = 16;
-        media.fills = images[i] ? [{ type: "IMAGE", imageHash: images[i].hash, scaleMode: "FILL" }] : [paint("#e5e7eb")];
-        if (!images[i]) {
-          const note = text("placeholder", slide.type === "video" ? "VIDEO POSTER\nOriginal video stays in Maple" : "IMAGE PLACEHOLDER\nPlace your downloaded asset here", 885, 180, 28, "Regular");
-          note.fills = [paint("#374151")];
+        const plan = slide.layout ? MapleDeck.layoutGeometry(slide.layout, !!slide.assetId || !!slide.embeddedImage) : {
+          heading: { x:80, y:80, width:920, height:230, size:64 }, body: { x:80, y:340, width:920, height:310, size:34 }, media: { x:80, y:700, width:920, height:510 }
+        };
+        text("heading", slide.heading, plan.heading.y, plan.heading.height, plan.heading.size, "Bold", plan.heading.x, plan.heading.width);
+        text("body", slide.body, plan.body.y, plan.body.height, plan.body.size, "Regular", plan.body.x, plan.body.width);
+        if (plan.media) {
+          const area = plan.media;
+          const media = figma.createRectangle(); frame.appendChild(media); media.name = slide.type === "video" ? "Video poster — original clip stays in Maple" : "Image";
+          media.x = area.x; media.y = area.y; media.resize(area.width, area.height); media.cornerRadius = 0;
+          media.fills = images[i] ? [{ type: "IMAGE", imageHash: images[i].hash, scaleMode: "FIT" }] : [paint("#e5e7eb")];
+          if (!images[i]) {
+            const note = text("placeholder", slide.type === "video" ? "VIDEO POSTER\nOriginal video stays in Maple" : "IMAGE PLACEHOLDER\nPlace your downloaded asset here", area.y + area.height / 2 - 50, 180, 28, "Regular", area.x + 20, area.width - 40);
+            note.fills = [paint("#374151")];
+          }
         }
-        const footer = text("label", `${i+1} / ${deck.slides.length}${slide.type === "video" ? " · VIDEO POSTER ONLY" : ""}`, 1250, 50, 20, "Regular");
+        if (slide.layout) {
+          const rule = figma.createRectangle(); frame.appendChild(rule); rule.name = "Maple accent";
+          rule.x = 72; rule.y = 170; rule.resize(slide.layout === "cover" ? 180 : 72, 8); rule.fills = [paint(slide.accent || "#B75B77")];
+          text("brand", "MAPLE STUDIOS", 72, 40, 24, "Bold", 72, 936);
+          text("footer", slide.footer === undefined ? "Maple Studios" : slide.footer, 1270, 60, 24, "Regular", 72, 790);
+        }
+        const footer = text("label", `${i+1} / ${deck.slides.length}${slide.type === "video" && !slide.layout ? " · VIDEO POSTER ONLY" : ""}`, slide.layout ? 1280 : 1250, 50, 24, "Regular", slide.layout ? 900 : 80, slide.layout ? 140 : 920);
         footer.opacity = 0.7;
       }
       page.selection = page.children.filter(node => node.type === "FRAME");
@@ -160,6 +204,7 @@ if (typeof figma !== "undefined") {
       const result = { slideId:meta.slide.id, nodeId:frame.id, type:meta.slide.type, heading:texts[0].text, body:texts[1].text, visualPrompt:meta.slide.visualPrompt,
         background:hex(frame.fills), textColor:texts[0].color, locked:meta.slide.locked, texts, posterOnly:meta.slide.type === "video" };
       if (meta.slide.assetId !== undefined) result.assetId = meta.slide.assetId;
+      for (const key of ["layout", "accent", "font", "footer"]) if (meta.slide[key] !== undefined) result[key] = meta.slide[key];
       return result;
     });
     return { schemaVersion:1, deckId, revision, fileKey, frames };
