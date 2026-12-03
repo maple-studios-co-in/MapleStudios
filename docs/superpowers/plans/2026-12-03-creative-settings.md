@@ -27,5 +27,5 @@ Cross-project leakage; pending learning entering prompts; stale setting/job race
 - [x] Initialize carousel UI from saved defaults, retaining user changes after load.
 
 ### Task 4: Verification and release
-- [ ] Focused tests, full backend suite, frontend/backend builds, lint, independent review.
-- [ ] Reuse guarded encrypted backup/deployment procedure if available; verify current release and browser behavior. Otherwise report the exact blocker.
+- [x] Focused tests, full backend suite, frontend/backend builds, lint, independent review.
+- [x] Reuse guarded encrypted backup/deployment procedure if available; verify current release and browser behavior. Otherwise report the exact blocker.
