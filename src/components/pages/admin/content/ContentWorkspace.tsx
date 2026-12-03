@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CalendarDays, CheckCheck, Film, Lightbulb, Radio, Send } from "lucide-react";
+import { CalendarDays, CheckCheck, Film, Lightbulb, Radio, Send, Settings2 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
@@ -15,6 +16,7 @@ export default function ContentWorkspace() {
   const canReadContent = canAccess(account, "content", "read");
   const canReadChannels = canAccess(account, "socialAccounts", "read") || canAccess(account, "socialPosts", "read");
   const canReadIdeas = canAccess(account, "ideas", "read");
+  const canReadSettings = canAccess(account, "generation", "read");
   const requested = params.get("view");
   const view = requested === "channels" && canReadChannels ? "channels"
     : canReadContent ? requested === "topics" && canReadIdeas ? "topics" : requested === "publishing" || requested === "review" || requested === "calendar" ? requested : "production" : "channels";
@@ -27,10 +29,11 @@ export default function ContentWorkspace() {
     router.replace(`/admin/content?${query}`, { scroll: false });
   }
   return <div className="maple-workspace maple-studio studio-canvas min-w-0 space-y-5 text-foreground">
-    <header className="studio-heading flex items-center gap-3"><span className="studio-heading-icon"><Film className="size-5" aria-hidden="true"/></span><div className="space-y-1">
+    <header className="studio-heading flex flex-wrap items-center gap-3"><span className="studio-heading-icon"><Film className="size-5" aria-hidden="true"/></span><div className="space-y-1">
       <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Content</h1>
       <p className="max-w-prose text-sm text-muted-foreground">From the first idea to the final post.</p>
-    </div></header>
+    </div>{canReadSettings && <Link href={`/admin/content/settings${params.get("project") ? `?project=${encodeURIComponent(params.get("project")!)}` : ""}`} className="ml-auto inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm font-medium hover:bg-accent"><Settings2 className="size-4" aria-hidden="true"/>Creative settings</Link>}</header>
+    {!canReadContent && !canReadChannels && <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">Open Creative settings to manage the projects available to your role.</p>}
     <Tabs value={view} onValueChange={changeView} className="min-w-0 gap-5">
       <div className="max-w-full overflow-x-auto pb-1"><TabsList className="studio-view-tabs" aria-label="Content workflow">
         {canReadContent && canReadIdeas && <TabsTrigger value="topics"><Lightbulb aria-hidden="true" />Topics</TabsTrigger>}

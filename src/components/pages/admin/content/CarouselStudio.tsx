@@ -25,6 +25,7 @@ import {
   UnlockKeyhole,
   Upload,
 } from "lucide-react";
+import {Tabs,TabsList,TabsTrigger,TabsContent} from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -282,6 +283,7 @@ export default function CarouselStudio({
 }: Props) {
   const path = `/projects/${projectId}/items/${item.id}/studio`;
   const field = useId();
+  const [panel,setPanel]=useState("create");
   const [studio, setStudio] = useState<Studio | null>(null);
   const [slides, setSlides] = useState<Slide[]>([]);
   const [selected, setSelected] = useState("");
@@ -618,6 +620,7 @@ export default function CarouselStudio({
         ]);
         setPending(null);
         setEstimate(null);
+        setPanel("results");
         setNotice("Generation queued. Review the result before applying it.");
         await loadJobs();
       } catch (e) {
@@ -873,6 +876,37 @@ export default function CarouselStudio({
           latest deck.
         </p>
       )}
+          {pending && (
+            <div className="space-y-3 rounded-lg border p-3">
+              <p className="text-sm">
+                {busy === "generation"
+                  ? "Submitting your request…"
+                  : "The request could not be confirmed. Check jobs or retry the same request; its request ID is retained to prevent a duplicate job."}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!!busy}
+                  onClick={() => void loadJobs()}
+                >
+                  Check jobs
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={!!busy}
+                  onClick={() => void queue()}
+                >
+                  Retry same request
+                </Button>
+              </div>
+            </div>
+          )}
+      <Tabs value={panel} onValueChange={setPanel} className="gap-5">
+      <div className="overflow-x-auto"><TabsList aria-label="Carousel workflow"><TabsTrigger value="create">Create</TabsTrigger><TabsTrigger value="edit">Edit slides</TabsTrigger><TabsTrigger value="results">Results{jobs.some(j=>['queued','running','generated'].includes(j.state))?' · New':''}</TabsTrigger><TabsTrigger value="export">Export</TabsTrigger></TabsList></div>
+      <TabsContent value="create" forceMount className="space-y-4 data-[state=inactive]:hidden">
+      <div className="rounded-xl border bg-card p-4"><p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Your direction</p><h4 className="mt-2 font-semibold">{item.title}</h4><p className="mt-2 line-clamp-4 whitespace-pre-wrap text-sm text-muted-foreground">{item.brief||'Add the audience, objective and references in Brief before generating.'}</p></div>
+      {(!studio.capabilities.generate||!canEdit)&&<p className="text-sm text-muted-foreground">Your role can view this carousel. Open Edit slides to inspect the saved design.</p>}
       {studio.capabilities.generate && canEdit && (
         <section className="space-y-4 rounded-xl border border-primary/20 bg-accent/30 p-4 sm:p-5" aria-labelledby={`${field}-generate-title`}>
           <div className="flex items-start gap-3">
@@ -925,6 +959,8 @@ export default function CarouselStudio({
           )}
         </section>
       )}
+      </TabsContent>
+      <TabsContent value="edit" forceMount className="space-y-4 data-[state=inactive]:hidden">
       {slides.length ? (
         <>
           <div
@@ -1367,34 +1403,11 @@ export default function CarouselStudio({
               </Button>
             </div>
           )}
-          {pending && (
-            <div className="space-y-3 rounded-lg border p-3">
-              <p className="text-sm">
-                {busy === "generation"
-                  ? "Submitting your request…"
-                  : "The request could not be confirmed. Check jobs or retry the same request; its request ID is retained to prevent a duplicate job."}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!!busy}
-                  onClick={() => void loadJobs()}
-                >
-                  Check jobs
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={!!busy}
-                  onClick={() => void queue()}
-                >
-                  Retry same request
-                </Button>
-              </div>
-            </div>
-          )}
+
         </section>
       )}
+      </TabsContent>
+      <TabsContent value="results" forceMount className="space-y-4 data-[state=inactive]:hidden">
       {!!studio.deck.versions?.length && (
         <details className="space-y-3 rounded-xl border bg-card p-4">
           <summary className="cursor-pointer text-sm font-semibold">
@@ -1635,6 +1648,7 @@ export default function CarouselStudio({
                         ),
                         "Generated result applied. Review your slides before delivery.",
                       );
+                      setPanel("edit");
                       await loadJobs();
                     })
                   }
@@ -1667,6 +1681,8 @@ export default function CarouselStudio({
           ))}
         </div>
       </section>
+      </TabsContent>
+      <TabsContent value="export" forceMount className="space-y-4 data-[state=inactive]:hidden">
       <section
         className="space-y-4 rounded-xl border bg-card p-4"
         aria-label="Export and review"
@@ -1856,6 +1872,7 @@ export default function CarouselStudio({
           </div>
         )}
       </section>
+      </TabsContent></Tabs>
     </section>
   );
 }

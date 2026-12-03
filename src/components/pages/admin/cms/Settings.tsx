@@ -6,7 +6,8 @@ import { Btn, Card, Field, Input, Select, PageHead, Badge } from "./ui";
 import { canAccess } from "@/lib/admin/permissions";
 import Integrations from "../settings/Integrations";
 import AccessAudit from "../settings/AccessAudit";
-import CreativeSettings from "../settings/CreativeSettings";
+import AccessSettings from "../settings/AccessSettings";
+import Link from "next/link";
 import EmployeeInvitations from "../team/EmployeeInvitations";
 type Account = {
   id: string;
@@ -63,7 +64,7 @@ export default function Settings() {
     <>
       <PageHead
         title="Settings"
-        sub="Your account, people, permissions and content generation."
+        sub="Your account, people, permissions and company connections."
       />
       {error ? (
         <p role="alert" className="mb-4 text-red-800">
@@ -75,7 +76,7 @@ export default function Settings() {
           {message}
         </p>
       ) : null}
-      {canAccess(account,"generation","read") ? <CreativeSettings /> : null}
+      {canAccess(account,"generation","read") && <p className="mb-6 rounded-xl border bg-white/60 p-4 text-sm">Brand, models and creative preferences now have their own space. <Link href="/admin/content/settings" className="font-medium underline underline-offset-4">Open Creative settings →</Link></p>}
       <Card>
         <h2 className="mb-3 text-xl">Your account</h2>
         <p>
@@ -249,6 +250,7 @@ export default function Settings() {
           </Card>
         </>
       ) : null}
+      {account?.role === "owner" && <div id="roles"><AccessSettings /></div>}
       {canAccess(account,"audit","read") && <AccessAudit />}
       {canAccess(account,"integrations","read") && <Integrations />}
     </>

@@ -1,0 +1,18 @@
+import type {Item, ItemSummary, Variant} from './api';
+export type CreativeStage = 'brief' | 'script' | 'design' | 'review' | 'publish';
+export function creativeStageFacts(item:Pick<Item,'brief'|'format'>|null, variant?:Pick<Variant,'script'|'caption'|'assets'|'status'|'publications'>):Record<CreativeStage,string>{
+  const count=variant?.assets.length??0, publications=variant?.publications.length??0;
+  return {
+    brief:item?(item.brief.trim()?'Brief saved':'Add direction'):'Save your brief',
+    script:variant?.script?.trim()||variant?.caption?.trim()?'Copy saved':'Add copy',
+    design:count?`${count} attached asset${count===1?'':'s'}`:item?.format==='text'?'Text creative':'No review assets',
+    review:variant?.status==='in_review'?'Awaiting approval':variant?.status==='changes_requested'?'Changes requested':['approved','published'].includes(variant?.status??'')?'Approved':'Not submitted',
+    publish:variant?.status==='published'?'Published':publications?`${publications} past publication${publications===1?'':'s'}`:variant?.status==='approved'?'Ready to schedule':'Needs approval',
+  };
+}
+export function productionStageCounts(items:Pick<ItemSummary,'archived'|'variants'>[]){
+ const counts={brief:0,production:0,review:0,approved:0,published:0};
+ for(const item of items){if(item.archived)continue;if(!item.variants.length)counts.brief++;
+  for(const variant of item.variants){if(variant.status==='in_review')counts.review++;else if(variant.status==='approved')counts.approved++;else if(variant.status==='published')counts.published++;else counts.production++;}
+ }return counts;
+}

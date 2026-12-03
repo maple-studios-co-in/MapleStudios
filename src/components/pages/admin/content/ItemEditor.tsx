@@ -1,5 +1,7 @@
 "use client";
 
+import CreativeFlow, {creativeStages} from "./CreativeFlow";
+import {creativeStageFacts, type CreativeStage} from "./creative-flow";
 import ReviewFeedback from "./ReviewFeedback";
 import CarouselStudio from "./CarouselStudio";
 import PublishingPanel from "./PublishingPanel";
@@ -17,7 +19,7 @@ import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import type { Person, Project } from "../business/api";
 import { message } from "../business/api";
@@ -365,9 +367,9 @@ function ReviewActionForm({ actions, onAction, version, requiresReason }: {
 }
 
 function VariantPanel({
-  item, variant, channel, projectId, canEdit, canReview, currentUser, uploadsEnabled, remainingBytes, person, onSave, onAction, onUpload, people, onDelivery, onHandoff,
+  section, item, variant, channel, projectId, canEdit, canReview, currentUser, uploadsEnabled, remainingBytes, person, onSave, onAction, onUpload, people, onDelivery, onHandoff,
 }: {
-  item: Item; variant?: Variant; channel: Channel; projectId: string; canEdit: boolean; canReview: boolean;
+  section:CreativeStage; item: Item; variant?: Variant; channel: Channel; projectId: string; canEdit: boolean; canReview: boolean;
   currentUser: EditorProps["currentUser"]; uploadsEnabled: boolean; remainingBytes?:number; person: (id: string | null) => string;
   onSave: (channel: Channel, fields: object, submit?:boolean) => void;
   onAction: (channel: Channel, action: ReviewAction, fields: object) => void;
@@ -427,19 +429,19 @@ function VariantPanel({
         <h3 className="text-base font-medium">{channels[channel]}</h3>
         <StatusBadge row={{ item, variant }} />
       </div>
-      {variant&&<DeliveryControls key={`${channel}:${item.format}:${item.ownerId}`} item={item} channel={channel} people={people} disabled={hasUnsaved} onDelivery={onDelivery} onHandoff={onHandoff}/>}
+      {variant&&<div hidden={section!=='script'}><DeliveryControls key={`${channel}:${item.format}:${item.ownerId}`} item={item} channel={channel} people={people} disabled={hasUnsaved} onDelivery={onDelivery} onHandoff={onHandoff}/></div>}
       <form onSubmit={save} onChange={(event) => {
         if (!(event.target instanceof HTMLInputElement && event.target.type === "file")) setDirty(true);
       }} className="space-y-4">
-        <details className="rounded-lg border p-3" open={!variant?.script||undefined}><summary className="cursor-pointer text-sm font-medium">Script & caption <span className="ml-2 text-xs font-normal text-muted-foreground">{variant?.script?"Draft saved":"Add production copy"}</span></summary><div className="mt-4 space-y-4"><Field id={`${field}-channel-script`} label="Script / slide copy">
+        <div hidden={section!=="script"}><details className="rounded-lg border p-3" open><summary className="cursor-pointer text-sm font-medium">Script & caption <span className="ml-2 text-xs font-normal text-muted-foreground">{variant?.script?"Draft saved":"Add production copy"}</span></summary><div className="mt-4 space-y-4"><Field id={`${field}-channel-script`} label="Script / slide copy">
           <Textarea id={`${field}-channel-script`} className="min-h-48" name="script" maxLength={20000} readOnly={!canEdit} defaultValue={variant?.script ?? ""} placeholder="Reel: hook, narration and scene directions. Carousel: copy for each slide. Story: copy and directions for each frame." />
           <p className="text-xs text-muted-foreground">Production copy for this channel, separate from the published caption. Included when you submit for review.</p>
         </Field>
         <Field id={`${field}-channel-caption`} label="Caption">
           <Textarea id={`${field}-channel-caption`} className="min-h-28" name="caption" maxLength={6000} readOnly={!canEdit} defaultValue={variant?.caption} />
         </Field>
-        </div></details>
-        <div className="grid gap-4 sm:grid-cols-2">
+        </div></details></div>
+        <div hidden={section!=="script" && section!=="publish"}><div className="grid gap-4 sm:grid-cols-2">
           <Field id={`${field}-channel-intended`} label="Planned publishing time (IST)">
             <Input id={`${field}-channel-intended`} name="intendedAt" type="datetime-local" readOnly={!canEdit} defaultValue={localInput(variant?.intendedAt)} />
           </Field>
@@ -452,8 +454,8 @@ function VariantPanel({
           <Input id={`${field}-channel-source`} name="sourceUrl" type="url" maxLength={2048} readOnly={!canEdit} defaultValue={variant?.sourceUrl} />
         </Field>
         <p className="text-xs text-muted-foreground">A planned time does not queue a social post. Automatic publishing requires a connected destination account.</p>
-        <ExternalLink href={variant?.sourceUrl ?? ""}>Open saved source reference</ExternalLink>
-        <div className="space-y-2">
+        <ExternalLink href={variant?.sourceUrl ?? ""}>Open saved source reference</ExternalLink></div>
+        <div className="space-y-2" hidden={section!=="design" && section!=="review"}>
           <h4 className="text-sm font-medium">Review assets</h4>
           <AssetList assets={assets} projectId={projectId} names={assetNames} onRemove={canEdit ? (id) => {
             setAssets((current) => current.filter((asset) => asset.id !== id));
@@ -495,25 +497,27 @@ function VariantPanel({
           <div className="space-y-2">
             {dirty && variant && ["in_review", "approved", "published"].includes(variant.status) &&
               <p className="text-sm text-muted-foreground">{variant.status === "published" ? "These edits start a new working version and preserve publication history." : "Saving changes returns this channel to production unless you select a different working status."}</p>}
-            <div className="flex flex-wrap gap-2"><Button type="submit" variant="outline" disabled={!dirty}>{variant ? "Save draft" : "Add channel"}</Button>{dirty&&canSubmit&&<Button type="submit" name="intent" value="review">Save & submit for review</Button>}</div>
+            <div className="flex flex-wrap gap-2"><Button type="submit" variant="outline" disabled={!dirty}>{variant ? "Save draft" : "Add channel"}</Button>{section==="review"&&dirty&&canSubmit&&<Button type="submit" name="intent" value="review">Save & submit for review</Button>}</div>
             {dirty&&<p className="text-xs text-muted-foreground">Unsaved changes — completed uploads will be attached when you save.</p>}
           </div>
         )}
       </form>
-      {!dirty&&canSubmit&&readiness?.ready===false&&<div role="status" className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-50/50 p-3 text-sm dark:bg-amber-950/20"><p className="font-medium">Before you submit</p><ul className="list-disc space-y-1 pl-4">{readiness.issues.map(issue=><li key={issue}>{issue}</li>)}</ul></div>}
-      {variant?.snapshot && (
+      {section==="review"&&!dirty&&canSubmit&&readiness?.ready===false&&<div role="status" className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-50/50 p-3 text-sm dark:bg-amber-950/20"><p className="font-medium">Before you submit</p><ul className="list-disc space-y-1 pl-4">{readiness.issues.map(issue=><li key={issue}>{issue}</li>)}</ul></div>}
+      {section==="review"&&variant&&!variant.snapshot&&<section className="space-y-3 rounded-xl border bg-card p-4" aria-label="Saved copy for review"><h4 className="text-sm font-medium">Saved copy</h4><p className="whitespace-pre-wrap text-sm">{variant.script||'No script saved.'}</p>{variant.caption&&<p className="whitespace-pre-wrap border-t pt-3 text-sm text-muted-foreground">{variant.caption}</p>}</section>}
+      {section==="review" && variant?.snapshot && (
         <details className="rounded-md border p-3" open={variant.status === "in_review" ? true : undefined}>
           <summary className="cursor-pointer text-sm font-medium">Review snapshot · version {variant.snapshot.version}</summary>
           <ReviewSnapshot snapshot={variant.snapshot} projectId={projectId} person={person} />
           {variant.approvedBy && <p className="mt-2 text-xs text-muted-foreground">Approved by {person(variant.approvedBy)}</p>}
         </details>
       )}
-      {ownSubmission && canReview && variant?.status === "in_review" && currentUser.role !== "owner" && (
+      {section==="review" && ownSubmission && canReview && variant?.status === "in_review" && currentUser.role !== "owner" && (
         <p className="text-sm text-muted-foreground">Ask another reviewer to approve your submission.</p>
       )}
-      <ReviewActionForm key={variant?.revision} actions={actions} onAction={(action, fields) => onAction(channel, action, fields)} version={variant?.snapshot?.version} requiresReason={ownSubmission} />
-      {canReview && variant && projectId==="6b0edcdd63642319d8242c9b" && <ReviewFeedback item={item} variant={variant}/>}
-      {!!variant?.publications.length && (
+      <div hidden={section!=="review"}><ReviewActionForm key={`review:${variant?.revision}`} actions={actions.filter(action=>action!=="publish")} onAction={(action, fields) => onAction(channel, action, fields)} version={variant?.snapshot?.version} requiresReason={ownSubmission} /></div>
+      <div hidden={section!=="publish"}><ReviewActionForm key={`publish:${variant?.revision}`} actions={actions.filter(action=>action==="publish")} onAction={(action, fields) => onAction(channel, action, fields)} version={variant?.snapshot?.version} requiresReason={ownSubmission} /></div>
+      {canReview && variant && projectId==="6b0edcdd63642319d8242c9b" && <div hidden={section!=="review"}><ReviewFeedback item={item} variant={variant}/></div>}
+      {section==="publish" && !!variant?.publications.length && (
         <section className="space-y-2" aria-label="Publication history">
           <h4 className="text-sm font-medium">Publication history</h4>
           {[...variant.publications].reverse().map((publication) => (
@@ -538,7 +542,9 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   const [item, setItem] = useState<Item | null>(null);
   const [initialLoading, setInitialLoading] = useState(!!initial);
   const [initialAttempt, setInitialAttempt] = useState(0);
-  const [tab, setTab] = useState(initial?.variant?.channel ?? "brief");
+  const [tab, setTab] = useState<string>(initial?.variant?.channel ?? "brief");
+  const [stage,setStage]=useState<CreativeStage>(initial?.variant?'script':'brief');
+  const [selectedChannel,setSelectedChannel]=useState<Channel>(initial?.variant?.channel??initial?.item.variants[0]?.channel??'instagram');
   const [working, setWorking] = useState(false);
   const [studioOpened, setStudioOpened] = useState(false);
   const [uploadView,setUploadView]=useState<UploadView|null>(null);
@@ -645,12 +651,17 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   }
 
   const canLeaveUpload=!!uploadView&&['paused','failed','checking','cancel_failed'].includes(uploadView.state);
+  function navigateStage(next:CreativeStage, channel=selectedChannel){
+    setStage(next);setSelectedChannel(channel);
+    const nextTab=next==='brief'?'brief':next==='design'&&item?.format==='carousel'?'studio':channel;
+    setTab(nextTab);if(nextTab==='studio')setStudioOpened(true);
+  }
   const briefKey = item ? JSON.stringify([item.briefRevision, item.deadline, item.ownerId, item.contributorIds]) : "new";
   return (
     <ItemDirty.Provider value={{report:reportDirty,any:hasUnsaved}}><ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && (!working || canLeaveUpload) && (!hasUnsaved || window.confirm("Discard your unsaved edits? Saved drafts and uploaded files will be retained."))) onClose(); }}>
       <SheetContent
         overlayClassName="bg-black/20"
-        className={`maple-studio w-full gap-0 overflow-hidden ${tab === "studio" ? "sm:max-w-[1100px]" : "sm:max-w-2xl"}`}
+        className={`maple-studio w-full gap-0 overflow-hidden ${tab === "studio" ? "sm:max-w-[1200px]" : "sm:max-w-[960px]"}`}
         onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
         onEscapeKeyDown={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
         onInteractOutside={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
@@ -690,16 +701,15 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
               <BriefForm projectId={project.id} key={reloadKey} item={null} people={assignable} canEdit={lead} canAssign={project.capabilities.assignContent===true}
                 onSubmit={(fields) => void mutate(() => contentApi(path, "POST", fields), "Content item created.")} />
             ) : (
-              <Tabs value={tab} onValueChange={value => { setTab(value); if (value === "studio") setStudioOpened(true); }} className="gap-5">
-                <div className="max-w-full overflow-x-auto pb-1">
-                  <TabsList aria-label="Content item sections">
-                    <TabsTrigger value="brief">Brief</TabsTrigger>
-                    {channelKeys.map((channel) => (
-                      <TabsTrigger key={channel} value={channel} disabled={!canEdit && !item.variants.some((variant) => variant.channel === channel)}>{channels[channel]}</TabsTrigger>
-                    ))}
-                    <TabsTrigger value="studio">Carousel studio</TabsTrigger>
-                    <TabsTrigger value="activity">Activity</TabsTrigger>
-                  </TabsList>
+              <Tabs value={tab} className="gap-5">
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <Choice label="Platform" value={selectedChannel} onChange={channel=>navigateStage(stage,channel as Channel)} options={channelKeys.filter(channel=>canEdit||item.variants.some(v=>v.channel===channel)).map(channel=>option(channel,channels[channel]))}/>
+                    <Button type="button" variant={tab==='activity'?'secondary':'ghost'} size="sm" onClick={()=>setTab(tab==='activity'?(stage==='brief'?'brief':stage==='design'&&item.format==='carousel'?'studio':selectedChannel):'activity')}>Activity & history</Button>
+                  </div>
+                  <CreativeFlow value={tab==='activity'?null:stage} facts={creativeStageFacts(item,item.variants.find(v=>v.channel===selectedChannel))} onChange={next=>navigateStage(next)}/>
+                  {stage==='design'&&item.format==='carousel'&&tab!=='activity'&&<div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant={tab==='studio'?'secondary':'outline'} onClick={()=>{setTab('studio');setStudioOpened(true);}}>Carousel designer</Button><Button type="button" size="sm" variant={tab===selectedChannel?'secondary':'outline'} onClick={()=>setTab(selectedChannel)}>Upload finished assets</Button></div>}
+                  {tab!=='activity'&&<div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold">{creativeStages.find(s=>s.id===stage)?.label}</h3><p className="text-sm text-muted-foreground">{creativeStages.find(s=>s.id===stage)?.description}</p></div>{stage!=='publish'&&<Button type="button" size="sm" variant="outline" onClick={()=>navigateStage(creativeStages[creativeStages.findIndex(s=>s.id===stage)+1].id)}>Next: {creativeStages[creativeStages.findIndex(s=>s.id===stage)+1].label} →</Button>}</div>}
                 </div>
                 <TabsContent value="brief" forceMount className="space-y-5 data-[state=inactive]:hidden">
                   <BriefForm projectId={project.id}
@@ -740,6 +750,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                   return (
                     <TabsContent key={channel} value={channel} forceMount className="data-[state=inactive]:hidden">
                       <VariantPanel
+                        section={stage}
                         key={`${reloadKey}:${savedChannels[channel] ?? 0}`}
                         item={item}
                         projectId={project.id}
@@ -752,7 +763,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                         remainingBytes={remainingUploadBytes}
                         person={personName}
                         people={assignable}
-                        onDelivery={(destination,format)=>void mutate(async()=>{const result=await contentApi<{item:Item}>(`${path}/delivery`,"POST",{revision:item.revision,fromChannel:channel,channel:destination,format});setTab(destination);return result;},"Delivery updated. Script and uploads retained.",{reload:true})}
+                        onDelivery={(destination,format)=>void mutate(async()=>{const result=await contentApi<{item:Item}>(`${path}/delivery`,"POST",{revision:item.revision,fromChannel:channel,channel:destination,format});setSelectedChannel(destination);setStage('script');setTab(destination);return result;},"Delivery updated. Script and uploads retained.",{reload:true})}
                         onHandoff={ownerId=>void mutate(()=>contentApi(`${path}/handoff`,"POST",{revision:item.revision,ownerId}),"Work handed off.",{reload:true})}
                         onSave={(_, fields,submit) => void mutate(async()=>{
                           const saved=await contentApi<{item:Item}>(variantPath,"PUT",{...revisions,...fields});
@@ -767,7 +778,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                         }[action])}
                         onUpload={upload}
                       />
-                      {channel === "instagram" && <PublishingPanel item={item} onRefresh={() => void mutate(() => contentApi(path), "Publishing status refreshed.")} />}
+                      {channel === "instagram" && <div hidden={stage!=="publish"}><PublishingPanel item={item} onRefresh={() => void mutate(() => contentApi(path), "Publishing status refreshed.")} /></div>}
                     </TabsContent>
                   );
                 })}
