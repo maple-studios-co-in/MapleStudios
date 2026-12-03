@@ -54,3 +54,9 @@ The checked items above record the shipped foundations; they do not close every 
 Figma first-use terms acceptance and vendor distribution remain separate unfinished gates. The owner Canva export pilot is complete; do not include it among untested operations. Automatic provider import, messaging and channel publishing remain outside these shipped capabilities.
 
 Follow-up release `804f661` is live: 890 backend tests passed / 1 skipped, 41 local frontend helper tests, both builds, authenticated encrypted backups and seven-account checks passed. Browser Back cancellation preserved an unsaved link; client context panel and Waiting queue verified. See `docs/platform/releases/2026-12-03-sales-context-content-safety.md`. Goal remains active for the unresolved manager-scope decision and vendor setup/distribution gates.
+
+## Restricted vendor review preparation
+
+A separate synthetic review project and pre-created Canva/Figma items are ready. The owner UI downloaded the Figma fixture's two-slide editable JSON; this is Maple export evidence, not a Figma round-trip claim. Seven-account read checks returned two authorized Owner reads and twelve denied non-owner reads. No reviewer account or live grants were added.
+
+Five local integration tests verify a minimal reviewer role: projects.read plus content.read/update/upload/download, with every role binding restricted to the one synthetic project. No fake Employee, membership or item assignment is necessary. These tests passed independently; they do not replace the eventual reviewer login and provider pilot. Canva's draft now has website, support, destination and synthetic test instructions saved. Listing media, walkthrough, legal coverage, reviewer provisioning and submission remain unfinished. Production remains at `804f661`; these documentation/test additions do not require a new deployment.

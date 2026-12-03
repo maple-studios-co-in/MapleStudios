@@ -6,7 +6,7 @@ Prepared 3 December 2026. This document prepares submission material; it does no
 
 The release operator reported both owner OAuth connections working and, during this session, a successful live Canva test using synthetic content: blank-design creation, private design metadata and PNG export. The Maple test item was subsequently archived. Archiving the Maple item does not delete the Canva design, OAuth grant or recovery copies. No paid generation was used. This pack's author verified source behavior; it did not independently repeat those live operations.
 
-The replacement Figma OAuth application is reported as **public, unlisted, Draft**. That is not approval. Connection success for an owner does not establish availability to reviewers or unrelated accounts. No successful live Figma file-metadata request or full plugin round trip is claimed here.
+The replacement Figma OAuth application is reported as **Draft**. That is not approval. Connection success for an owner does not establish availability to reviewers or unrelated accounts. No successful live Figma file-metadata request or full plugin round trip is claimed here.
 
 Current product boundaries:
 
@@ -47,15 +47,15 @@ Do not describe blank-design creation as automatic brief-to-design composition, 
 | --- | --- | --- |
 | 1 | Short description | Use the short description above; check portal character limit. |
 | 2 | Long description | Use the long description above; adapt only for field length. |
-| 3 | App icon | Existing brand source: `public/brand/maple-mark.svg` / `.png`. Prepare a correctly sized export using the portal's current specifications; confirm trademark/brand permission. No submission-ready export created here. |
-| 4 | Featured image | Create a restrained Maple cream/rose image showing the synthetic brief, Canva link and export step. Use authentic synthetic screenshots; no client names, owner account details, OAuth URLs or provider marks implying endorsement. Dimensions remain to be read from portal. |
-| 5 | Outside destination | Proposed `https://maplestudios.ai/admin/content`; use the explanation above. Requires sign-in and reviewer provisioning. |
-| 6 | Website URL | Proposed `https://maplestudios.ai/`; final owner confirmation and public availability check required. |
+| 3 | App icon | Existing brand source: `public/brand/maple-mark.svg` / `.png`. Prepare a square PNG of at least 512×512, at most 5 MB, using the company mark without stretching it. No submission-ready export created here. |
+| 4 | Featured image | Create a restrained Maple cream/rose image showing the synthetic brief, Canva link and export step. Use authentic synthetic screenshots; no client names, owner account details, OAuth URLs or provider marks implying endorsement. Observed requirement: at least 2400×1800, 4:3, PNG/JPG at most 5 MB. |
+| 5 | Outside destination | Saved `https://maplestudios.ai/admin/content` with Outside Canva selected. Requires sign-in and reviewer provisioning. |
+| 6 | Website URL | Saved `https://maplestudios.ai/` in the vendor draft. |
 | 7 | Terms URL | **Missing.** No dedicated Terms route was found in the source. Owner must approve actual service terms and a public URL. Do not substitute the privacy notice. |
 | 8 | Privacy URL | Existing route: `https://maplestudios.ai/privacy`. Source currently focuses on Meta/WhatsApp and does not explain Canva/Figma OAuth data. Update and approve the notice before relying on it for this submission. |
-| 9 | Support URL | Proposed `https://maplestudios.ai/contact`; route exists. Public notice lists `admin@maplestudios.ai`. Owner must confirm monitored support contact, response process and reviewer assistance. No response-time promise is made. |
+| 9 | Support URL | Saved `https://maplestudios.ai/contact` in the vendor draft; route exists. Public notice lists `admin@maplestudios.ai`. Owner must confirm monitored support contact, response process and reviewer assistance. No response-time promise is made. |
 | 10 | App/platform overview | Use “Reviewer overview” below. |
-| 11 | Testing instructions | Use the Canva test below after replacing fixture placeholders and verifying them as the restricted reviewer. |
+| 11 | Testing instructions | Saved instructions include the real synthetic fixture URL and explicitly state that reviewer access is not yet provisioned. Verify as that reviewer before submission. |
 | 12 | Walkthrough video | Record the storyboard below using synthetic records and a reviewer-equivalent account. Video and accessible private review URL are still missing. |
 | 13 | Test login | Supply one temporary Maple account per reviewer through the vendor's protected review channel. No account or credentials created; never paste them into this repository, video or public listing. |
 | 14 | Security overview | Use the verified implementation statement below, preserving its limitations. |
@@ -72,16 +72,24 @@ The final sentence describes the proposed reviewer setup below; use it only afte
 
 ## Restricted reviewer access architecture
 
-**Proposal, not yet provisioned:** use a new synthetic project named `Creative Integration Review` containing only fabricated briefs, captions, two-slide typography artwork and harmless placeholder assets. Do not reuse the owner-connected test item that was archived or grant access to its project merely for convenience.
+**Synthetic fixtures prepared; reviewer access not provisioned.** A separate internal draft project, **Creative Integration Review — synthetic only**, now contains a synthetic Canva image post and a two-slide typography carousel. Neither has staff assignments, approvals, schedules or publication history. No reviewer account or provider file was created by this preparation. The earlier owner-connected marketing test item remains archived and is not reused.
 
-1. Create a separate non-owner, non-admin Maple account for each vendor/reviewer. Use synthetic employee membership only if required by the platform's project-scope rules; it must contain no real HR/payroll data. Complete account setup before testing. No public signup is required or promised.
-2. Assign a custom role, bound to this one named project, with `projects.read` and `content.read`, `content.update`, `content.download`, `content.upload` at project scope. Add the account to the synthetic project. Pre-create the required content items so `content.create` is unnecessary. Verify the exact minimum through the UI; document any additional necessary grant before adding it.
+- [Review workspace](https://maplestudios.ai/admin/content?project=6b1184766a3e7a56fe8ace1c)
+- [Canva test item](https://maplestudios.ai/admin/content?project=6b1184766a3e7a56fe8ace1c&item=6b1184766a3e7a56fe8ace3b)
+- [Figma test item](https://maplestudios.ai/admin/content?project=6b1184766a3e7a56fe8ace1c&item=6b1184766a3e7a56fe8ace71)
+
+Owner browser verification opened the Figma fixture and downloaded its two-slide, revision-2 editable JSON. This verifies Maple's export, not Figma rendering or a plugin round trip. The deck contains synthetic typography and no attached media or provider credentials. Live read checks across seven active accounts recorded two Owner reads and twelve denied non-owner reads, with no grant changes. No restricted reviewer account exists yet, so these checks do not prove the proposed reviewer experience. The server receipt is `/home/deploy/private/connector-review/fixtures.json`; access evidence is adjacent `access-checks.json`.
+
+The instructions below remain prerequisites for provisioning a reviewer; fixture creation alone grants no reviewer access.
+
+1. Create a separate non-owner, non-admin Maple account for each vendor/reviewer. No Employee record, project membership or item assignment is required. Complete account setup before testing. No public signup is required or promised.
+2. Assign a custom role with exactly `projects.read`, `content.read`, `content.update`, `content.download` and `content.upload`. Each grant uses `scope: "all"`, but its account role binding MUST set `projectIds: ["6b1184766a3e7a56fe8ace1c"]`; an unbounded binding would be excessive. This scope vocabulary is not a company-wide access recommendation. Pre-created items remove the need for `content.create`. Five local integration tests verify this exact boundary without an Employee record, project membership or assignment; still verify the actual account and UI before reviewer delivery.
 3. Do not grant `generation.run`, generation costs/settings updates, content review/publish, social account/post permissions, company/access administration, employee records, payroll, clients, commercial, leads, enquiries or sales proposals. Personal My connections is available to individual active accounts without owner privileges. A provider connection must not require granting an owner account to the reviewer.
 4. Use synthetic provider files in a dedicated provider test workspace with no real client material. Each reviewer authorizes their own Canva/Figma identity. Do not provide the owner account, reuse owner tokens, or share provider passwords. Confirm the vendor's Draft/allowlist rules permit that reviewer before scheduling a test. If a provider-managed test identity is required, arrange it through the vendor review process.
 5. Verify using the actual restricted account: only the synthetic project and its items appear; guessed real project/item URLs return denied/not found; Payroll, clients, enquiries, sales, company settings and provider app secrets remain inaccessible. Verify a second person's unconnected account cannot use the first person's connection. Do not expose actual production identifiers in the review evidence.
 6. Record the access owner, review end date and cleanup responsibility. On completion, disable the Maple account, remove role/project assignments, disconnect local provider connections, revoke provider grants through the provider account controls, and remove/archive synthetic records according to the approved retention policy. Archival alone is not deletion. Recovery copies follow the separately approved backup lifecycle.
 
-**Before sending credentials:** replace `[REVIEW PROJECT LINK]`, `[CANVA TEST ITEM LINK]` and `[FIGMA TEST ITEM LINK]` with working URLs visible to the restricted account. Keep login secrets in the vendor's protected form, separate from these instructions. The existing authenticated entry is `https://maplestudios.ai/admin/connections`; the Maple sign-in screen appears when there is no session.
+**Before sending credentials:** use the prepared fixture links above and verify them as the actual restricted reviewer account. Keep login secrets in the vendor's protected form, separate from these instructions. The existing authenticated entry is `https://maplestudios.ai/admin/connections`; the Maple sign-in screen appears when there is no session.
 
 ## Canva reviewer testing instructions
 
@@ -89,8 +97,8 @@ Paste after provisioning and validating the reviewer account:
 
 1. Open `https://maplestudios.ai/admin/connections`. Sign in with the temporary Maple credentials supplied in the secure reviewer field. The platform has no public signup.
 2. Under **Canva**, choose **Connect Canva**. Sign in to your own authorized Canva test account and review the requested scopes. Finish authorization and confirm Maple displays **connected**. The OAuth redirect is `https://maplestudios.ai/admin/content/connectors/canva`.
-3. Open `[CANVA TEST ITEM LINK]` in `[REVIEW PROJECT LINK]`. Choose **Design**, then expand **Edit with Canva, Figma or Adobe**. The item contains synthetic content only.
-4. Choose **Create blank Canva design**. Maple creates a blank 1080 × 1350 design for the carousel test item and saves its link. Choose **Open design**, add a simple text label such as “Maple integration review” in Canva, and let Canva save. Do not select paid content or use generative features.
+3. Open `https://maplestudios.ai/admin/content?project=6b1184766a3e7a56fe8ace1c&item=6b1184766a3e7a56fe8ace3b` in `https://maplestudios.ai/admin/content?project=6b1184766a3e7a56fe8ace1c`. Choose **Design**, then expand **Edit with Canva, Figma or Adobe**. The item contains synthetic content only.
+4. Choose **Create blank Canva design**. Maple creates a blank 1080 × 1350 design for the synthetic image test item and saves its link. Choose **Open design**, add a simple text label such as “Maple integration review” in Canva, and let Canva save. Do not select paid content or use generative features.
 5. Return to Maple and choose **Check with my Canva account** on the saved design. Expect the linked design's title and any available page/update information. These private details are not persisted for other Maple users.
 6. In the Canva export controls choose **PNG**, then request the export. Use **Check export status** until the result is ready. Download the returned file. If the exact button labels differ, follow the current export/status controls in this same panel. Exports may require a fresh request after their tracking window expires.
 7. Optionally upload the downloaded file through the draft's standard upload control and save the draft. The file remains unapproved; do not publish or use any paid generation action.
@@ -108,11 +116,11 @@ A linked design that the reviewer cannot access should fail with a connection/ac
 
 > Maple Studios connects an individual user's Figma account to their permitted content workspace. A user links a Figma file to a content item and checks its name, last-modified information, editor type and version when available. The application requests file metadata access only. It does not edit Figma files or automatically synchronize design content. Design editing takes place in Figma. Maple access and Figma file access are checked separately.
 
-**Reviewer instructions for the public unlisted Draft app**
+**Reviewer instructions for the Draft app**
 
 1. Maple is invitation-only. Use the temporary restricted Maple login provided through the protected review field at `https://maplestudios.ai/admin/connections`; there is no signup step.
 2. Choose **Connect Figma**, authorize with your own approved Figma test account, and confirm **connected** on return. Requested scope: `file_metadata:read`. Redirect: `https://maplestudios.ai/admin/content/connectors/figma`.
-3. Open `[FIGMA TEST ITEM LINK]` in the synthetic project. In **Design → Edit with Canva, Figma or Adobe**, select **Figma**, paste the URL of an accessible synthetic Figma file and choose **Save link**. The reviewer should own that file or have explicit provider access to it.
+3. Open `https://maplestudios.ai/admin/content?project=6b1184766a3e7a56fe8ace1c&item=6b1184766a3e7a56fe8ace71` in the synthetic project. In **Design → Edit with Canva, Figma or Adobe**, select **Figma**, paste the URL of an accessible synthetic Figma file and choose **Save link**. The reviewer should own that file or have explicit provider access to it.
 4. Choose **Check with my Figma account**. Expect the name and available metadata. Change the synthetic file's name in Figma, then check again to demonstrate a fresh metadata request. Maple does not change the Figma file.
 5. If testing access isolation, use a second synthetic file that the current Figma identity cannot read. Expect an actionable access error. Do not use a real restricted client file.
 6. Disconnect from **My connections**, then confirm metadata checking asks for a connection. Revoke the grant separately through Figma account settings if desired.
@@ -197,3 +205,9 @@ Source review is not a fresh production configuration audit. Public URL availabi
 On 3 December, the short description and 170-character app description above were saved to Canva version 1. No review submission, terms acceptance or access changes occurred. The Media page requires a square PNG app icon of at least 512×512 (5 MB maximum), and a 4:3 featured PNG/JPG of at least 2400×1800 (5 MB maximum). The existing repository PNG mark is 240×156 and is not a compliant ready-to-upload icon. Brand artwork must be prepared to those dimensions without stretching the mark.
 
 The three existing Canva scope rationales were subsequently saved, explaining explicit design creation, private linked-design metadata and requested exports. The security contact was set to `aditya@maplestudios.ai`, following the owner's previously designated incident-notice address. All changes saved was observed. Optional claims about SCA, SAST, a bounty/disclosure program or penetration testing were left unselected; compliance/security attestations and retention statements remain unsubmitted.
+
+The website, support and outside-Canva destination URLs were also saved in the version-1 draft. Testing instructions now point to the synthetic Canva item above and explicitly disclose that reviewer credentials are not yet provisioned. The saved overview distinguishes external Canva editing, manual export upload and no automatic publishing or paid generation. Credentials, walkthrough video, Terms and updated privacy fields remain incomplete. No app was submitted.
+
+The portal identifies `integrations-support@canva.com` as its review identity where a Canva connection is needed. This is not authorization to invite it or share account credentials. Use the vendor's protected review process after provisioning is approved; do not disable owner MFA or share recovery codes.
+
+Local reviewer contract: `backend/src/__tests__/vendor-reviewer-access.test.ts` passed all five tests, with zero provider calls. It covers project-bounded listing/editing, saved handoffs, editable export, upload/download, personal connection status and denial of unrelated projects, HR, payroll, sales, access settings, generation, approval and publishing. The legacy project connector-settings endpoint still requires `generation.read`; the current handoff UI uses the personal connector endpoint, so no extra grant is needed. No live reviewer account or role was created by these tests.
