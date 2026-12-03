@@ -89,3 +89,5 @@ Read the "4 December continuation" section of `creative-vendor-review-pack.md` f
 ### Later on 4 December
 
 The local changes above were committed and released as `1d5afea` together with `/terms` and the Canva/Figma privacy and deletion coverage; see `releases/2026-12-04-policy-pages-content-mobile.md` for the procedure, evidence and rollback. Canva's Terms/Privacy URLs and data-management answers are saved (7 required actions remain). Still open: owner confirmation of the policy defaults, Security requirements confirmations and attestations, reviewer accounts, walkthrough videos, non-owner connection tests, the Figma plugin round trip, and a click-through acceptance flow if the owner wants one.
+
+The owner then approved a restricted reviewer: role `Vendor Reviewer` and account `admin@maplestudios.ai` bound to the synthetic project only (details and verification in the review pack's "Reviewer role and account provisioned" section). Next: sign in as that account to run the reviewer checks and the non-owner connection tests, then record the walkthrough videos.

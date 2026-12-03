@@ -269,3 +269,16 @@ The effective and updated dates in `src/lib/legal.ts` are set to 4 December 2026
 On the Canva Draft, the Links page had vendor placeholder values (`example.com`) for Terms and Privacy; both now hold `https://maplestudios.ai/terms` and `https://maplestudios.ai/privacy` and the section no longer appears under required actions. The three **Privacy and data management** answers (storage, retention, removal) are saved from the published notice and that section shows Completed; they state no hosting region because it is unverified. **Security requirements** was left untouched: its "I've reviewed" and "I confirm" checkboxes are the owner's attestations, although the four technical points it lists (redirect validation, minimal scopes, state validation, encrypted credentials) match the source evidence above.
 
 Canva now lists **7 required actions**: walkthrough video link, reviewer login details, Security requirements, developer details and the two attestation checkboxes. No app was submitted.
+
+## Reviewer role and account provisioned — 4 December
+
+Approved by the owner in session. Created through the owner's Settings page, so both changes are in the access audit.
+
+- **Role:** `Vendor Reviewer` (`6b11bf286a3e7a56fe8b029e`), active, exactly five grants: `projects.read`, `content.read`, `content.update`, `content.upload`, `content.download`, each scope `all`.
+- **Account:** `Vendor Reviewer (synthetic review only)`, sign-in `admin@maplestudios.ai` (the owner's choice; `aditya@maplestudios.ai` is already the owner's sign-in), base role member, active, no Employee record. The owner typed the initial password; it is not recorded anywhere in this repository or session.
+- **Binding:** one assignment, Vendor Reviewer on named project `6b1184766a3e7a56fe8ace1c` only. The form's automatic `Legacy Member` organization-wide assignment (which includes `directory.read`) was replaced in the same step, before the password was shared with anyone.
+- **Verified from the owner session:** the access API shows that single project-bound assignment, and the account's effective permissions are `projects: read` and `content: read, update, upload, download` with nothing else.
+
+This supersedes "No reviewer account or grant exists" above. One account now serves both vendors, rather than one per reviewer as step 1 proposed; and its sign-in address is also the published support contact and the company Canva/Figma identity, so do not confuse the Maple password with those providers' passwords.
+
+**Not yet verified as the reviewer:** nobody has signed in with this account. Step 5 (only the synthetic project visible, guessed URLs denied, HR/payroll/sales/settings unreachable, connect, check, export, disconnect) still has to be run in a reviewer session before the login is entered in either vendor's protected field. Record the review end date and disable the account when both reviews close.
