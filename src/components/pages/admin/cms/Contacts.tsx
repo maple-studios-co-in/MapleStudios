@@ -3,7 +3,7 @@ import { filterContacts } from "@/lib/admin/cms/audience-filter";
 import { useAdmin } from "../AdminShell";
 import { canAccess } from "@/lib/admin/permissions";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download, Trash2 } from "lucide-react";
 
 import { useCollection } from "./useCms";
@@ -49,6 +49,19 @@ function ContactsContent() {
     useCollection<Contact>("contacts");
   const [q, setQ] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const [linkedLeads, setLinkedLeads] = useState<Record<string, string>>({});
+  const [canLink, setCanLink] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setCanLink(false);
+    void adminFetch('/api/v2/admin/inquiries/link-capabilities').then(async response => {
+      if (!response.ok) return;
+      const result = await response.json();
+      if (current) setCanLink(result.canLink === true);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [adminFetch, account]);
   const [status, setStatus] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Contact | null>(null);
@@ -222,6 +235,26 @@ function ContactsContent() {
                   {active.message || "—"}
                 </p>
               </div>
+
+              {canAccess(account, 'leads', 'read') && (active.leadId || linkedLeads[active.id]) ? (
+                <a className="mt-5 inline-flex rounded-md border border-[#d8c3a5] px-3 py-2 text-sm font-medium text-[#741a14] focus-visible:outline focus-visible:outline-2" href={`/admin/leads?lead=${encodeURIComponent(active.leadId || linkedLeads[active.id])}`}>Open sales lead</a>
+              ) : canLink ? (
+                <div className="mt-5 border-t border-[#d8c3a5]/45 pt-4">
+                  <Btn disabled={linking} onClick={async () => {
+                    const inquiryId = active.id;
+                    setLinking(true);
+                    try {
+                      const response = await adminFetch(`/api/v2/admin/inquiries/${encodeURIComponent(inquiryId)}/lead`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+                      const result = await response.json();
+                      if (!response.ok) throw new Error(result.error || 'Could not link this enquiry. Please retry.');
+                      setLinkedLeads(current => ({ ...current, [inquiryId]: result.leadId }));
+                      show('Enquiry linked to sales');
+                    } catch (error) { show(error instanceof Error ? error.message : 'Could not link this enquiry. Please retry.'); }
+                    finally { setLinking(false); }
+                  }}>{linking ? 'Linking…' : 'Add to sales'}</Btn>
+                  <p className="mt-2 text-xs text-[#645b54]">Matches an existing lead by email, or creates one. Keeps this enquiry and its original message.</p>
+                </div>
+              ) : null}
 
               {active.email && permitted("reply") ? (
                 <a

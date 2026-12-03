@@ -1,6 +1,6 @@
 import {figmaStatus,saveFigmaConfig,beginFigma,completeFigma,disconnectFigma,inspectFigmaFile} from './personal-figma.js';
 import {Router} from 'express';
-import {connectorStatus,saveConnectorConfig,beginCanva,completeCanva,disconnectCanva,readHandoffs,saveHandoff,createCanvaDesign,startCanvaExport,canvaExportStatus} from './creative-connectors.js';
+import {connectorStatus,saveConnectorConfig,beginCanva,completeCanva,disconnectCanva,readHandoffs,saveHandoff,createCanvaDesign,startCanvaExport,canvaExportStatus,inspectCanvaDesign,recentCanvaExport} from './creative-connectors.js';
 export const creativeConnectorRoutes=Router();
 creativeConnectorRoutes.use((_req,res,next)=>{res.setHeader('Cache-Control','private, no-store');next();});
 creativeConnectorRoutes.get('/studio/connectors',async(req,res)=>res.json(await connectorStatus(req)));
@@ -19,6 +19,8 @@ const item='/projects/:projectId/items/:itemId';
 creativeConnectorRoutes.get(item+'/figma/file',async(req,res)=>res.json(await inspectFigmaFile(req,String(req.params.projectId),String(req.params.itemId))));
 creativeConnectorRoutes.get(item+'/handoffs',async(req,res)=>res.json(await readHandoffs(req,String(req.params.projectId),String(req.params.itemId))));
 creativeConnectorRoutes.put(item+'/handoffs',async(req,res)=>res.json(await saveHandoff(req,String(req.params.projectId),String(req.params.itemId),req.body)));
+creativeConnectorRoutes.get(item+'/canva/design',async(req,res)=>res.json(await inspectCanvaDesign(req,String(req.params.projectId),String(req.params.itemId))));
+creativeConnectorRoutes.get(item+'/canva/exports',async(req,res)=>res.json(await recentCanvaExport(req,String(req.params.projectId),String(req.params.itemId))));
 creativeConnectorRoutes.post(item+'/canva/designs',async(req,res)=>res.json(await createCanvaDesign(req,String(req.params.projectId),String(req.params.itemId),req.body)));
 creativeConnectorRoutes.post(item+'/canva/exports',async(req,res)=>res.json(await startCanvaExport(req,String(req.params.projectId),String(req.params.itemId),req.body)));
 creativeConnectorRoutes.get(item+'/canva/exports/:jobId',async(req,res)=>res.json(await canvaExportStatus(req,String(req.params.projectId),String(req.params.itemId),String(req.params.jobId))));

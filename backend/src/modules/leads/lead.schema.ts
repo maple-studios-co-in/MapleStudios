@@ -272,3 +272,24 @@ export const csvBody = z
     invalid_type_error: "Send the CSV as a text/csv request body.",
   })
   .min(1, "The CSV is empty.");
+
+/** Manual activity never claims a provider delivered a message. */
+export const followUpSchema = z.object({
+  channel: z.enum(["call", "email", "meeting", "whatsapp", "other"]),
+  outcome: z.enum(["connected", "no_answer", "waiting", "completed"]),
+  summary: text(4000).min(1),
+  occurredAt: z.string().datetime({ offset: true }).transform(v => new Date(v)).refine(v => v.getTime() <= Date.now() + 300_000, "Activity cannot be in the future."),
+  nextAction: z.object({ at: z.string().datetime({ offset: true }).transform(v => new Date(v)), note: text(400).min(1) }).strict().nullable(),
+}).strict();
+export type FollowUpInput = z.infer<typeof followUpSchema>;
+
+const acceptance = {
+  proposalReference: text(300).min(1),
+  acceptedScope: text(2000).min(1),
+  approvalReference: text(500).min(1),
+};
+export const convertLeadSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("new"), clientName: text(160).min(1), ...acceptance }).strict(),
+  z.object({ mode: z.literal("existing"), clientId: objectId("client").transform(v => v.toLowerCase()), ...acceptance }).strict(),
+]);
+export type ConvertLeadInput = z.infer<typeof convertLeadSchema>;

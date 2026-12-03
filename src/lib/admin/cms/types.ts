@@ -174,6 +174,7 @@ export type Contact = Base & {
   timeline: string;
   message: string;
   status: ContactStatus;
+  leadId?: string | null;
 };
 
 export type Subscriber = Base & {

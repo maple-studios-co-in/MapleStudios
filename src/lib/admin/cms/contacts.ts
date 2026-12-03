@@ -33,6 +33,7 @@ function toContact(i: Inquiry): Contact {
     timeline: "",
     message: i.message,
     status: i.status as ContactStatus,
+    leadId: i.leadId ?? null,
   };
 }
 

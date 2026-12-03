@@ -23,6 +23,7 @@ export const ACTIVITY_TYPES = [
   "note",
   "assignment",
   "follow_up",
+  "conversion",
   "stage",
   "email_queued",
   "email_sent",
@@ -45,6 +46,35 @@ export interface LeadActivity {
   summary: string;
   /** campaign id, outreach id, import batch id … */
   ref?: string;
+}
+
+export interface LeadFollowUp {
+  at: Date;
+  occurredAt: Date;
+  by: string;
+  ownerId?: string;
+  channel: "call" | "email" | "meeting" | "whatsapp" | "other";
+  outcome: "connected" | "no_answer" | "waiting" | "completed";
+  summary: string;
+  nextAction: { at: Date; note: string } | null;
+}
+
+export interface LeadHandoff {
+  mode: "new" | "existing";
+  clientId: string;
+  clientName: string;
+  proposalReference: string;
+  acceptedScope: string;
+  approvalReference: string;
+  requestedAt: Date;
+  requestedBy: string;
+  completedAt?: Date | null;
+  requestKey: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  source: string;
+  sourceUrl: string;
 }
 
 export interface ILead {
@@ -73,6 +103,8 @@ export interface ILead {
   custom: Map<string, string>;
   notes: LeadNote[];
   activities: LeadActivity[];
+  followUps: LeadFollowUp[];
+  handoff?: LeadHandoff | null;
   importBatchId?: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -107,6 +139,8 @@ export function leadWire(l: ILead & { _id: unknown }) {
     custom: l.custom instanceof Map ? Object.fromEntries(l.custom) : (l.custom ?? {}),
     notes: (l.notes ?? []).map((n) => ({ at: iso(n.at), by: n.by, text: n.text })),
     activities: (l.activities ?? []).map((a) => ({ at: iso(a.at), type: a.type, summary: a.summary, ref: a.ref ?? null })),
+    followUps: (l.followUps ?? []).map((f) => ({ at: iso(f.at), occurredAt: iso(f.occurredAt), by: f.by, ownerId: f.ownerId ?? null, channel: f.channel, outcome: f.outcome, summary: f.summary, nextAction: f.nextAction ? { at: iso(f.nextAction.at), note: f.nextAction.note } : null })),
+    handoff: l.handoff ? { mode: l.handoff.mode, clientId: l.handoff.clientId, clientName: l.handoff.clientName, proposalReference: l.handoff.proposalReference, acceptedScope: l.handoff.acceptedScope, approvalReference: l.handoff.approvalReference, requestedAt: iso(l.handoff.requestedAt), requestedBy: l.handoff.requestedBy, completedAt: iso(l.handoff.completedAt) } : null,
     importBatchId: l.importBatchId ?? null,
     createdAt: iso(l.createdAt),
     updatedAt: iso(l.updatedAt),
@@ -141,6 +175,8 @@ const LeadSchema = new Schema<ILead>(
       type: [{ at: Date, type: { type: String, enum: ACTIVITY_TYPES }, summary: { type: String, maxlength: 400 }, ref: String }],
       default: [],
     },
+    followUps: { type: [new Schema({ at: Date, occurredAt: Date, by: String, ownerId: String, channel: { type: String, enum: ["call", "email", "meeting", "whatsapp", "other"] }, outcome: { type: String, enum: ["connected", "no_answer", "waiting", "completed"] }, summary: { type: String, maxlength: 4000 }, nextAction: { type: new Schema({ at: Date, note: String }, { _id: false }), default: null } }, { _id: false })], default: [] },
+    handoff: { type: new Schema({ mode: { type: String, enum: ["new", "existing"] }, clientId: String, clientName: String, proposalReference: String, acceptedScope: String, approvalReference: String, requestedAt: Date, requestedBy: String, completedAt: { type: Date, default: null }, requestKey: String, contactName: String, email: String, phone: String, source: String, sourceUrl: String }, { _id: false }), default: null },
     importBatchId: { type: String },
   },
   {

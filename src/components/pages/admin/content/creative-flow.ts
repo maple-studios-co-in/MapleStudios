@@ -24,3 +24,12 @@ export function matchesProductionStage(view:string,stage:CreativeStage|null,item
  if(stage==='publish')return variant?.status==='approved';
  return !!variant&&['idea','ready','in_production','changes_requested'].includes(variant.status);
 }
+
+// Open the work that matches the saved channel status, without implying completion.
+export function initialCreativeStage(status?: Variant['status'], draft?: Pick<Variant, 'script' | 'caption' | 'assets'>, format?: string): CreativeStage {
+  if (status === 'in_review' || status === 'changes_requested') return 'review';
+  if (status === 'approved' || status === 'published') return 'publish';
+  if (!status) return 'brief';
+  if (!draft || !(draft.script?.trim() || draft.caption.trim())) return 'script';
+  return draft.assets.length || format === 'text' ? 'review' : 'design';
+}

@@ -7,6 +7,8 @@ import { leadWire } from "./lead.model.js";
 import { segmentWire } from "./segment.model.js";
 import {
   bulkLeadsSchema,
+  followUpSchema,
+  convertLeadSchema,
   createLeadSchema,
   createSegmentSchema,
   csvBody,
@@ -20,6 +22,7 @@ import {
   segmentIdParam,
 } from "./lead.schema.js";
 import * as leads from "./lead.service.js";
+import { logFollowUp, convertLead } from "./lead.handoff.js";
 
 /**
  * Nothing public in Phase 1 - the unsubscribe page belongs to campaigns.
@@ -127,6 +130,14 @@ adminLeadRoutes.post(
     res.json({ item: leadWire(updated) });
   }
 );
+
+adminLeadRoutes.post("/leads/:id/follow-ups", requireAnyPermission("leads", "update"), validate({ params: leadIdParam, body: followUpSchema }), async (req, res) => {
+  res.json({ item: leadWire(await logFollowUp(req, params(req, leadIdParam).id, body(req, followUpSchema))) });
+});
+
+adminLeadRoutes.post("/leads/:id/convert", requirePermission("leads", "convert"), validate({ params: leadIdParam, body: convertLeadSchema }), async (req, res) => {
+  res.json({ item: leadWire(await convertLead(req, params(req, leadIdParam).id, body(req, convertLeadSchema))) });
+});
 
 /* ---- segments: saved filters ---- */
 

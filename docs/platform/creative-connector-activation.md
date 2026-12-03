@@ -45,3 +45,7 @@ Opened a fresh Maple My connections page: both Canva and Figma show Setup needed
 3. Test developer-account OAuth, create/export (Canva) and linked-file metadata (Figma) with non-sensitive fixtures.
 4. Prepare isolated reviewer access, required listing/security/support materials and test evidence; remove draft prerequisites from review instructions once fulfilled.
 5. Submit for vendor review with required action-time confirmation. Employee-wide connections are not ready until vendor distribution permits them.
+# 3 December 2026 — both personal connections verified
+
+The owner completed Canva consent. Maple's callback confirmed success and My connections showed **Canva Connected** and **Figma Connected** in the same live page. This verifies the owner's OAuth setup, not vendor approval for all employees or a real create/export pilot. The new handoff enhancements are locally implemented separately; see creative-handoff-capabilities.md.
+

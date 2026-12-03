@@ -1,6 +1,12 @@
 // Explicit route allowlist. Update inventory and authorization tests when adding endpoints.
 export type RoutePermission = {method:string;path:string;public:boolean;authority:string;permissions:string[];note?:string;conditional?:string};
 export const routeManifest:RoutePermission[] = [
+{method:"GET",path:"/api/v1/admin/inquiries/link-capabilities",public:false,authority:"permission",permissions:["inquiries.read"],note:"Reports global lead-link capability without returning lead data."},
+{method:"GET",path:"/api/v1/content/projects/:projectId/items/:itemId/canva/design",public:false,authority:"permission",permissions:["content.read"],note:"Handler applies content project scope."},
+{method:"GET",path:"/api/v1/content/projects/:projectId/items/:itemId/canva/exports",public:false,authority:"permission",permissions:["content.download"],note:"Handler applies content project scope."},
+{method:"POST",path:"/api/v1/admin/inquiries/:id/lead",public:false,authority:"permission",permissions:["inquiries.read","inquiries.update","leads.read","leads.update","leads.create"],note:"Handler requires all five grants; preserves original enquiry and existing lead identity."},
+{method:"POST",path:"/api/v1/admin/leads/:id/follow-ups",public:false,authority:"permission",permissions:["leads.update"],note:"Manual follow-up; handler applies assigned-lead scope."},
+{method:"POST",path:"/api/v1/admin/leads/:id/convert",public:false,authority:"permission",permissions:["leads.convert"],note:"Handler additionally requires scoped lead read/update and client grants; new clients require commercial.update."},
 {method:"GET",path:"/api/v1/admin/leads/assignees",public:false,authority:"permission",permissions:["leads.assign"],note:"Active account options; requires organization-wide assignment permission."},
 {method:"POST",path:"/api/v1/admin/newsletter/preferences",public:false,authority:"permission",permissions:["audience.newsletter.read"]},
 {method:"POST",path:"/api/v1/admin/newsletter/unsubscribe",public:false,authority:"permission",permissions:["audience.newsletter.read","audience.newsletter.update","audience.newsletter.consent"]},

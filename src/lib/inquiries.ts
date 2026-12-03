@@ -14,6 +14,8 @@ export type Inquiry = {
   budget: string;
   message: string;
   status: InquiryStatus;
+  leadId?: string | null;
+  leadLinkedAt?: string | null;
 };
 
 export async function listInquiries(): Promise<Inquiry[]> {

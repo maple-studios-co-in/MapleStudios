@@ -1,0 +1,29 @@
+# Growth, Audience and creative workflow completion
+
+Goal authorised 3 December 2026. Work on `feature/content-creative-agents`; preserve existing records, personal connections and project permissions. A checked implementation item is not a deployment claim.
+
+## Completion checks
+
+- [x] Verify personal Canva and Figma OAuth connections in the live Maple UI. Both show Connected on 3 December.
+- [ ] Ship assigned sales queues and shared newsletter suppression after historical opt-out reconciliation.
+- [ ] Link repeat website enquiries to one email-matched lead without replacing submissions or changing consent.
+- [ ] Log structured manual follow-up outcomes and an explicit next action.
+- [ ] Convert a won lead to an explicitly selected existing/new client, preserving accepted scope and approval evidence; retries must not duplicate clients.
+- [ ] Connect proposals to sales handoffs. Clearly distinguish an external proposal reference from a generated/versioned proposal.
+- [ ] Prove Owner visibility and restricted-account denials; provide sales access presets without automatically granting staff access.
+- [ ] Improve personal Canva/Figma handoffs: validate explicit design links, private metadata checks, actionable export/retry state, editable Figma plugin workflow.
+- [ ] Simplify Content into a compact guided Brief → Script → Design → Review → Publish path, choosing the next incomplete saved step without discarding edits.
+- [ ] Run relevant tests, builds, independent review, migration checks and live read-only smoke checks; record exactly what shipped.
+
+## Delivery order
+
+1. Prepare a production candidate and retained encrypted backup. Reconcile the actual newsletter store; do not substitute an empty seed for historical data. Keep acquisition sending stopped during migration.
+2. Integrate the independent enquiry/follow-up/client-handoff slices. Explicit permission checks guard each boundary; salesperson assignment never implies project membership.
+3. Integrate creative handoff and UI improvements. Preserve estimates, explicit application, review and publishing boundaries. No paid generation or outbound messaging as a test.
+4. Validate and deploy an immutable revision, retaining rollback builds and suppression records. Verify current live state separately from local tests.
+
+## Vendor and later boundaries
+
+Canva and Figma apps remain development apps until their vendor distribution requirements are met. Each employee connects their own account. Canva Pro does not imply Enterprise autofill access; Figma REST metadata access does not imply arbitrary design editing. No paid upgrades or extra OAuth scopes are included implicitly.
+
+Mailbox/WhatsApp timeline sync, LinkedIn APIs, channel-specific re-subscription, a full proposal editor and automatic return of exported assets require their own reviewed slices. They must not be represented as operational simply because links or manual records exist. Carry unfinished items forward in the goal rather than claiming the entire platform complete.

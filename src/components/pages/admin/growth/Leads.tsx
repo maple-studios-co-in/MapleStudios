@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Download, Plus, Upload, LayoutGrid, List } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,8 @@ const SORTS = [
 
 export default function Leads() {
   const api = useApi();
+  const searchParams = useSearchParams();
+  const linkedLead = searchParams.get("lead");
   const { account } = useAdmin();
   const { show, node: toast } = useToast();
   const { busy, run } = useAction(show);
@@ -64,6 +67,7 @@ export default function Leads() {
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | "new" | null>(null);
+  useEffect(() => { if (linkedLead && /^[a-f0-9]{24}$/i.test(linkedLead)) setOpen(linkedLead.toLowerCase()); }, [linkedLead]);
   const [importing, setImporting] = useState(false);
   const [managing, setManaging] = useState(false);
 
@@ -330,6 +334,7 @@ export default function Leads() {
 
       {open ? (
         <LeadDrawer
+          key={open}
           leadId={open}
           onClose={() => setOpen(null)}
           onChanged={() => void list.reload()}

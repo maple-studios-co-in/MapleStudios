@@ -16,7 +16,8 @@ type Config={_id:string;revision:number;canvaClientId:string;canvaSecretEnc?:str
 type Connection={_id:string;actor:string;configRevision:number;accessEnc:string;refreshEnc:string;expiresAt:number;refreshLock?:string;refreshUntil?:number;authorizationId?:string};
 type OAuth={_id:string;actor:string;projectId?:string;configRevision:number;verifierEnc:string;expiresAt:number;authorizationId:string};
 type Handoff={_id:string;projectId:string;itemId:string;provider:'canva'|'figma'|'adobe';url:string;designId?:string;actor:string;sourceRevision:number;updatedAt:string;version:number};
-type Export={_id:string;actor:string;projectId:string;itemId:string;designId:string;jobId:string;createdAt:string};
+type Export={_id:string;actor:string;projectId:string;itemId:string;designId:string;jobId:string;createdAt:string;format?:'png'|'mp4'|'pdf';sourceRevision?:number;linkVersion?:number};
+const exportLifetimeMs=24*60*60*1000;
 const configRows=()=>db().collection<Config>('content_studio_settings');
 const connections=()=>db().collection<Connection>('content_studio_settings');
 const states=()=>db().collection<OAuth>('content_studio_settings');
@@ -56,7 +57,7 @@ export async function beginCanva(req:Request,projectId?:string){
 }
 async function boundedJSON(response:Response){
  const reader=response.body?.getReader();if(!reader)throw AppError.unavailable('The design provider returned no response.');let bytes=0,text='';const decoder=new TextDecoder();try{for(;;){const chunk=await reader.read();if(chunk.done)break;bytes+=chunk.value.length;if(bytes>1024*1024){await reader.cancel();throw AppError.unavailable('The design provider returned an oversized response.');}text+=decoder.decode(chunk.value,{stream:true});}}finally{reader.releaseLock();}
- if(!response.ok)throw AppError.unavailable(response.status===401?'The design connection expired. Reconnect Canva.':`Canva could not complete this request (${response.status}).`);
+ if(!response.ok){const messages:Record<number,string>={401:'The design connection expired. Reconnect Canva.',403:'Your Canva account cannot access this design or operation. Check its sharing and your permissions.',404:'Canva could not find this design or the export has expired. Open the design or request a new export.',429:'Canva is receiving too many requests. Wait a minute before retrying.'};throw AppError.unavailable(messages[response.status]??`Canva could not complete this request (${response.status}). Retry shortly.`);}
  try{return JSON.parse(text+decoder.decode()) as unknown;}catch{throw AppError.unavailable('The design provider returned an invalid response.');}
 }
 async function tokenRequest(c:Config,body:Record<string,string>){
@@ -104,10 +105,13 @@ async function canva(req:Request,path:string,body?:unknown,beforeSend?:()=>Promi
  // Recheck at the external-call boundary, including for unexpired access tokens.
  if((await config()).revision!==access.configRevision||!await connections().findOne({_id:'canva-user:'+req.admin!.id,configRevision:access.configRevision,accessEnc:access.accessEnc,refreshEnc:access.refreshEnc}))throw AppError.conflict('The connection or connector settings changed. Reconnect Canva.');
  await beforeSend?.();
- return boundedJSON(await fetch('https://api.canva.com/rest/v1'+path,{method:body===undefined?'GET':'POST',redirect:'error',signal:AbortSignal.timeout(25000),headers:{Authorization:'Bearer '+access.token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})}));
+ const result=await boundedJSON(await fetch('https://api.canva.com/rest/v1'+path,{method:body===undefined?'GET':'POST',redirect:'error',signal:AbortSignal.timeout(25000),headers:{Authorization:'Bearer '+access.token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})}));
+ await personalAccess(req);
+ if((await config()).revision!==access.configRevision||!await connections().findOne({_id:'canva-user:'+req.admin!.id,configRevision:access.configRevision,accessEnc:access.accessEnc,refreshEnc:access.refreshEnc}))throw AppError.conflict('The Canva connection changed. Reconnect.');
+ return result;
 }
-export function designLink(provider:Handoff['provider'],value:string){const url=new URL(value);const hosts={canva:['www.canva.com','canva.com'],figma:['www.figma.com','figma.com'],adobe:['express.adobe.com','new.express.adobe.com']};if(url.protocol!=='https:'||url.username||url.password||url.port||!hosts[provider].includes(url.hostname))throw AppError.badRequest('Use an HTTPS design link from the selected provider.');return url.href;}
-export async function readHandoffs(req:Request,projectId:string,itemId:string){const item=await readStudio(req,projectId,itemId);const rows=await handoffs().find({projectId,itemId,_id:{$regex:'^design-handoff:'}}).toArray();return {revision:item.revision,links:rows.map(({_id,...row})=>({...row,stale:row.sourceRevision!==item.revision})),canEdit:await can(req,'content','update',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined})};}
+export function designLink(provider:Handoff['provider'],value:string){const url=new URL(value);const hosts={canva:['www.canva.com','canva.com'],figma:['www.figma.com','figma.com'],adobe:['express.adobe.com','new.express.adobe.com']};if(url.protocol!=='https:'||url.username||url.password||url.port||!hosts[provider].includes(url.hostname))throw AppError.badRequest('Use an HTTPS design link from the selected provider.');if(provider==='canva'&&!/^\/design\/[A-Za-z0-9_-]{1,160}(?:\/|$)/.test(url.pathname))throw AppError.badRequest('Paste a Canva /design/ link from the editor, not a temporary return link.');if(provider==='figma'&&!/^\/(?:design|file|board|slides|buzz|make|proto)\/[A-Za-z0-9_-]{1,160}(?:\/|$)/.test(url.pathname))throw AppError.badRequest('Paste a Figma file link from the editor.');return url.href;}
+export async function readHandoffs(req:Request,projectId:string,itemId:string){const item=await readStudio(req,projectId,itemId);const rows=await handoffs().find({projectId,itemId,_id:{$regex:'^design-handoff:'}}).toArray();return {revision:item.revision,canDownload:await can(req,'content','download',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined}),links:rows.map(({_id,...row})=>({...row,stale:row.sourceRevision!==item.revision})),canEdit:await can(req,'content','update',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined})};}
 async function writeHandoff(row:Handoff,expected:number){
  if(expected===0){try{await handoffs().insertOne(row);}catch(e){if((e as {code?:number}).code===11000)throw AppError.conflict('The linked design changed. Reload before replacing it.');throw e;}}
  else{const {_id,...replacement}=row;if(!(await handoffs().replaceOne({_id,version:expected},replacement)).modifiedCount)throw AppError.conflict('The linked design changed. Reload before replacing it.');}
@@ -116,7 +120,60 @@ export async function saveHandoff(req:Request,projectId:string,itemId:string,val
 export async function createCanvaDesign(req:Request,projectId:string,itemId:string,value:unknown){const input=z.object({revision,requestId:z.string().uuid()}).strict().parse(value);return withWrite(async()=>{
  const item=await readStudio(req,projectId,itemId,'update');if(item.revision!==input.revision)throw AppError.conflict('This creative changed. Reload first.');await accessToken(req);const previousLink=await handoffs().findOne({_id:`design-handoff:${itemId}:canva`});
  const attemptKey=`canva-create:${req.admin!.id}:${input.requestId}`;const attempts=db().collection<{_id:string;state:string;projectId:string;itemId:string}>('content_studio_settings');try{await attempts.insertOne({_id:attemptKey,state:'pending',projectId,itemId});}catch(e){if((e as {code?:number}).code===11000)throw AppError.conflict('This request was already sent. Check Canva before creating another design.');throw e;}
- try{const raw=await canva(req,'/designs',{design_type:{type:'custom',width:1080,height:['reel','story'].includes(item.format)?1920:1350},title:item.title.slice(0,255)},async()=>{if((await readStudio(req,projectId,itemId,'update')).revision!==input.revision)throw AppError.conflict('This creative changed before Canva was called.');});const result=z.object({design:z.object({id:remoteId,urls:z.object({edit_url:z.string().url().max(4000)})})}).parse(raw);const url=designLink('canva',result.design.urls.edit_url);if((await readStudio(req,projectId,itemId,'update')).revision!==input.revision)throw AppError.conflict('This creative changed while Canva was creating the design.');await writeHandoff({_id:`design-handoff:${itemId}:canva`,projectId,itemId,provider:'canva',url,designId:result.design.id,actor:req.admin!.id,sourceRevision:item.revision,updatedAt:new Date().toISOString(),version:(previousLink?.version??0)+1},previousLink?.version??0);await attempts.updateOne({_id:attemptKey},{$set:{state:'complete'}});return readHandoffs(req,projectId,itemId);}catch(e){await attempts.updateOne({_id:attemptKey},{$set:{state:'uncertain'}});void e;throw AppError.unavailable('Canva did not confirm a saved design link. Check your Canva designs before creating another one.');}
+ try{const raw=await canva(req,'/designs',{design_type:{type:'custom',width:1080,height:['reel','story'].includes(item.format)?1920:1350},title:item.title.slice(0,255)},async()=>{if((await readStudio(req,projectId,itemId,'update')).revision!==input.revision)throw AppError.conflict('This creative changed before Canva was called.');});const result=z.object({design:z.object({id:remoteId,urls:z.object({edit_url:z.string().url().max(4000)})})}).parse(raw);const url=designLink('canva',`https://www.canva.com/design/${result.design.id}/edit`);if((await readStudio(req,projectId,itemId,'update')).revision!==input.revision)throw AppError.conflict('This creative changed while Canva was creating the design.');await writeHandoff({_id:`design-handoff:${itemId}:canva`,projectId,itemId,provider:'canva',url,designId:result.design.id,actor:req.admin!.id,sourceRevision:item.revision,updatedAt:new Date().toISOString(),version:(previousLink?.version??0)+1},previousLink?.version??0);await attempts.updateOne({_id:attemptKey},{$set:{state:'complete'}});return readHandoffs(req,projectId,itemId);}catch(e){await attempts.updateOne({_id:attemptKey},{$set:{state:'uncertain'}});void e;throw AppError.unavailable('Canva did not confirm a saved design link. Check your Canva designs before creating another one.');}
  });}
-export async function startCanvaExport(req:Request,projectId:string,itemId:string,value:unknown){const input=z.object({format:z.enum(['png','mp4','pdf'])}).strict().parse(value);return withWrite(async()=>{await readStudio(req,projectId,itemId,'download');const link=await handoffs().findOne({_id:`design-handoff:${itemId}:canva`,projectId,itemId});if(!link?.designId)throw AppError.conflict('Link a Canva /design/ URL or create a design first.');const result=z.object({job:z.object({id:remoteId})}).parse(await canva(req,'/exports',{design_id:link.designId,format:{type:input.format,...(input.format==='mp4'?{quality:'vertical_1080p'}:{})}},async()=>{await readStudio(req,projectId,itemId,'download');}));await exports().insertOne({_id:`canva-export:${req.admin!.id}:${result.job.id}`,actor:req.admin!.id,projectId,itemId,designId:link.designId,jobId:result.job.id,createdAt:new Date().toISOString()});return {jobId:result.job.id};});}
-export async function canvaExportStatus(req:Request,projectId:string,itemId:string,jobId:string){return withWrite(async()=>{remoteId.parse(jobId);await readStudio(req,projectId,itemId,'download');if(!await exports().findOne({_id:`canva-export:${req.admin!.id}:${jobId}`,projectId,itemId}))throw AppError.notFound();const result=z.object({job:z.object({id:remoteId,status:z.enum(['in_progress','success','failed']),urls:z.array(z.string().url().max(16000)).max(100).optional()})}).parse(await canva(req,'/exports/'+encodeURIComponent(jobId)));const urls=(result.job.urls??[]).map(value=>{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||!(u.hostname.endsWith('.canva.com')||u.hostname.endsWith('.canvausercontent.com')))throw AppError.unavailable('Canva returned an unexpected download host.');return u.href;});await readStudio(req,projectId,itemId,'download');return {status:result.job.status,urls};});}
+async function linkedCanva(req:Request,projectId:string,itemId:string,action='read'){
+ const item=await readStudio(req,projectId,itemId,action);
+ const link=await handoffs().findOne({_id:`design-handoff:${itemId}:canva`,projectId,itemId});
+ if(!link?.designId)throw AppError.conflict('Link a Canva /design/ URL or create a design first.');
+ remoteId.parse(link.designId);return {item,link};
+}
+async function assertLinkedCanva(req:Request,projectId:string,itemId:string,link:Handoff,sourceRevision:number,action='read'){
+ const current=await linkedCanva(req,projectId,itemId,action);
+ if(current.item.revision!==sourceRevision||current.link.version!==link.version||current.link.designId!==link.designId)throw AppError.conflict('The creative or linked design changed. Reload first.');
+}
+export async function inspectCanvaDesign(req:Request,projectId:string,itemId:string){
+ const {item,link}=await linkedCanva(req,projectId,itemId);
+ const raw=await canva(req,'/designs/'+encodeURIComponent(link.designId!),undefined,()=>assertLinkedCanva(req,projectId,itemId,link,item.revision));
+ await assertLinkedCanva(req,projectId,itemId,link,item.revision);
+ const design=z.object({design:z.object({id:remoteId,title:z.string().max(1000).optional(),updated_at:z.number().int().nonnegative().max(253402300799).optional(),page_count:z.number().int().nonnegative().max(10000).optional()})}).parse(raw).design;
+ if(design.id!==link.designId)throw AppError.unavailable('Canva returned a different design. Retry.');
+ // Only the caller sees this response; no titles, thumbnails, owners or provider URLs are persisted.
+ return {designId:design.id,...(design.title?{title:design.title}:{}),...(design.updated_at!==undefined?{updatedAt:design.updated_at}:{}),...(design.page_count!==undefined?{pageCount:design.page_count}:{})};
+}
+export async function startCanvaExport(req:Request,projectId:string,itemId:string,value:unknown){
+ const input=z.object({format:z.enum(['png','mp4','pdf']),revision,linkVersion:revision}).strict().parse(value);
+ return withWrite(async()=>{
+  const {item,link}=await linkedCanva(req,projectId,itemId,'download');
+  if(item.revision!==input.revision||link.version!==input.linkVersion)throw AppError.conflict('The creative or linked design changed. Reload before exporting.');
+  const guard=()=>assertLinkedCanva(req,projectId,itemId,link,item.revision,'download');
+  const options=z.object({formats:z.record(z.object({page_numbers:z.array(z.number().int().positive()).max(10000).optional()}))}).parse(await canva(req,'/designs/'+encodeURIComponent(link.designId!)+'/export-formats',undefined,guard));
+  const selected=options.formats[input.format];
+  if(!selected||selected.page_numbers)throw AppError.conflict('This format is not available for all pages. Choose another format or export selected pages in Canva.');
+  const result=z.object({job:z.object({id:remoteId})}).parse(await canva(req,'/exports',{design_id:link.designId,format:{type:input.format,export_quality:'regular',...(input.format==='mp4'?{quality:'vertical_1080p'}:{})}},guard));
+  await guard();
+  await exports().insertOne({_id:`canva-export:${req.admin!.id}:${result.job.id}`,actor:req.admin!.id,projectId,itemId,designId:link.designId!,jobId:result.job.id,format:input.format,sourceRevision:item.revision,linkVersion:link.version,createdAt:new Date().toISOString()});
+  return {jobId:result.job.id};
+ });
+}
+export async function recentCanvaExport(req:Request,projectId:string,itemId:string){
+ await personalAccess(req);const {item,link}=await linkedCanva(req,projectId,itemId,'download');
+ const row=await exports().findOne({actor:req.admin!.id,projectId,itemId,designId:link.designId,sourceRevision:item.revision,linkVersion:link.version,_id:{$regex:'^canva-export:'},createdAt:{$gt:new Date(Date.now()-exportLifetimeMs).toISOString()}},{sort:{createdAt:-1}});
+ return {job:row?{jobId:row.jobId,format:row.format,createdAt:row.createdAt}:null};
+}
+export async function canvaExportStatus(req:Request,projectId:string,itemId:string,jobId:string){
+ return withWrite(async()=>{
+  remoteId.parse(jobId);await personalAccess(req);await readStudio(req,projectId,itemId,'download');
+  const row=await exports().findOne({_id:`canva-export:${req.admin!.id}:${jobId}`,actor:req.admin!.id,projectId,itemId});
+  if(!row)throw AppError.notFound();
+  if(!Number.isFinite(Date.parse(row.createdAt))||Date.parse(row.createdAt)<=Date.now()-exportLifetimeMs)throw AppError.conflict('This export has expired. Request a new export.');
+  const guard=async()=>{const {item,link}=await linkedCanva(req,projectId,itemId,'download');if(link.designId!==row.designId||link.version!==row.linkVersion||item.revision!==row.sourceRevision)throw AppError.conflict('The creative or linked design changed. Request a new export.');};
+  await guard();
+  const result=z.object({job:z.object({id:remoteId,status:z.enum(['in_progress','success','failed']),urls:z.array(z.string().url().max(16000)).max(100).optional(),error:z.object({code:z.string().max(100)}).optional()})}).parse(await canva(req,'/exports/'+encodeURIComponent(jobId),undefined,guard));
+  if(result.job.id!==jobId)throw AppError.unavailable('Canva returned a different export. Retry.');
+  const urls=(result.job.status==='success'?result.job.urls??[]:[]).map(value=>{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||!(u.hostname.endsWith('.canva.com')||u.hostname.endsWith('.canvausercontent.com')))throw AppError.unavailable('Canva returned an unexpected download host.');return u.href;});
+  await guard();
+  const failures:Record<string,string>={license_required:'Canva requires a license for an element. Replace premium elements in Canva and try again.',approval_required:'This design needs approval in Canva before it can be exported.',internal_failure:'Canva could not finish the export. Try a new export shortly.'};
+  return {status:result.job.status,urls,...(result.job.status==='failed'?{message:failures[result.job.error?.code??'']??'Canva could not export this design. Open it in Canva to check its content, then retry.'}:{})};
+ });
+}

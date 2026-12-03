@@ -31,6 +31,7 @@ export type ActivityType =
   | "note"
   | "assignment"
   | "follow_up"
+  | "conversion"
   | "stage"
   | "email_queued"
   | "email_sent"
@@ -68,6 +69,16 @@ export type Lead = {
   custom: Record<string, string>;
   notes: Note[];
   activities: Activity[];
+  followUps?: {
+    at: string; occurredAt: string; by: string; ownerId: string | null;
+    channel: string; outcome: string; summary: string;
+    nextAction: { at: string; note: string } | null;
+  }[];
+  handoff?: {
+    mode: "new" | "existing"; clientId: string; clientName: string;
+    proposalReference: string; acceptedScope: string; approvalReference: string;
+    requestedAt: string; requestedBy: string; completedAt: string | null;
+  } | null;
   importBatchId?: string;
   createdAt: string;
   updatedAt: string;

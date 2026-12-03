@@ -284,6 +284,7 @@ export default function CarouselStudio({
   const path = `/projects/${projectId}/items/${item.id}/studio`;
   const field = useId();
   const [panel,setPanel]=useState("create");
+  const initialPanelChosen = useRef(false);
   const [studio, setStudio] = useState<Studio | null>(null);
   const [slides, setSlides] = useState<Slide[]>([]);
   const [selected, setSelected] = useState("");
@@ -442,6 +443,10 @@ export default function CarouselStudio({
           return;
         }
         setStudio(next);
+        if (!initialPanelChosen.current) {
+          initialPanelChosen.current = true;
+          if (next.deck.slides.length || !next.capabilities.generate || !canEdit) setPanel("edit");
+        }
         if (!draftRef.current.dirty) {
           setRestoredRevision(null);
           const initial = next.deck.slides.length
@@ -903,17 +908,17 @@ export default function CarouselStudio({
             </div>
           )}
       <Tabs value={panel} onValueChange={setPanel} className="gap-5">
-      <div className="overflow-x-auto"><TabsList aria-label="Carousel workflow"><TabsTrigger value="create">Create</TabsTrigger><TabsTrigger value="edit">Edit slides</TabsTrigger><TabsTrigger value="results">Results{jobs.some(j=>['queued','running','generated'].includes(j.state))?' · New':''}</TabsTrigger><TabsTrigger value="export">Export</TabsTrigger></TabsList></div>
+      <div className="max-w-full overflow-x-auto pb-1"><TabsList className="studio-view-tabs" aria-label="Carousel workflow"><TabsTrigger value="create">Create</TabsTrigger><TabsTrigger value="edit">Edit slides</TabsTrigger><TabsTrigger value="results">Results{jobs.some(j=>['queued','running'].includes(j.state)) ? ' · Running' : jobs.some(j=>j.state==='generated') ? ' · Ready' : ''}</TabsTrigger><TabsTrigger value="export">Export</TabsTrigger></TabsList></div>
       <TabsContent value="create" forceMount className="space-y-4 data-[state=inactive]:hidden">
-      <div className="rounded-xl border bg-card p-4"><p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Your direction</p><h4 className="mt-2 font-semibold">{item.title}</h4><p className="mt-2 line-clamp-4 whitespace-pre-wrap text-sm text-muted-foreground">{item.brief||'Add the audience, objective and references in Brief before generating.'}</p></div>
+      <details className="border-b pb-3"><summary className="cursor-pointer text-sm font-medium">Source brief</summary><p className="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">{item.brief||'Add the audience, objective and references in Brief before generating.'}</p></details>
       {(!studio.capabilities.generate||!canEdit)&&<p className="text-sm text-muted-foreground">Your role can view this carousel. Open Edit slides to inspect the saved design.</p>}
       {studio.capabilities.generate && canEdit && (
-        <section className="space-y-4 rounded-xl border border-primary/20 bg-accent/30 p-4 sm:p-5" aria-labelledby={`${field}-generate-title`}>
+        <section className="space-y-4" aria-labelledby={`${field}-generate-title`}>
           <div className="flex items-start gap-3">
             <Sparkles className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
             <div>
               <h4 id={`${field}-generate-title`} className="font-semibold">Generate a complete carousel</h4>
-              <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">Turn this item’s topic and references into an editable, designed draft. We write every slide, create your illustrations and compose the layouts in one run.</p>
+              <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">Choose a style and slide count, then review the cost before generating.</p>
             </div>
           </div>
           <fieldset disabled={defaultsLoading || !!busy || !!pending || hasRunningJob} className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
@@ -942,7 +947,7 @@ export default function CarouselStudio({
             </div>
           </fieldset>
           {stylesError && <p role="alert" className="text-xs text-destructive">Styles could not load: {stylesError} Reload to try again.</p>}
-          <p className="text-xs leading-5 text-muted-foreground">Protected and video slides stay in the deck. Results are saved only when you apply them; channel review and publishing remain separate.</p>
+          <p className="text-xs leading-5 text-muted-foreground">Protected and video slides stay in the deck. Apply a result when you are ready; approval is separate.</p>
           {!generationClean && <p className="text-sm text-muted-foreground">Save your edits before generating a complete carousel.</p>}
           <Button variant="outline" size="sm" disabled={defaultsLoading || !generationClean || !!busy || !!pending || hasRunningJob || !!stylesError || !styles.length} onClick={() => void getEstimate("carousel")}>
             {busy === "estimate" ? "Estimating…" : "Estimate full carousel"}
@@ -1517,9 +1522,9 @@ export default function CarouselStudio({
             {jobsError}
           </p>
         )}
-        {!jobs.length && (
+        {!jobs.length && !jobsError && (
           <p className="text-xs text-muted-foreground">
-            No generation requests for this item from your account.
+            No generation requests yet. Start in Create, then preview and apply your results here.
           </p>
         )}
         <div className="divide-y">

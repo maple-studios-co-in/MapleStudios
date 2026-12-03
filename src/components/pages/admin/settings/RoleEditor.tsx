@@ -1,5 +1,6 @@
 "use client";
 import {useState} from 'react';
+import {prepareSalesRolePreset,salesRolePresets} from './role-presets';
 import {Btn,Card,Field,Input,Select} from '../cms/ui';
 export type Grant={resource:string;action:string;scope:'all'|'project'|'own'};
 export type Role={id:string;name:string;description:string;status:'active'|'disabled'|'archived';revision:number;grants:Grant[];assignedAccounts:{id:string;name:string}[]};
@@ -9,6 +10,17 @@ export default function RoleEditor({role,catalog,busy,onSave,onCancel}:{role:Rol
  const changed=grants.filter(g=>!role?.grants.some(p=>p.resource===g.resource&&p.action===g.action&&p.scope===g.scope)).length+(role?.grants.filter(g=>!grants.some(p=>p.resource===g.resource&&p.action===g.action&&p.scope===g.scope)).length||0);
  const setGrant=(resource:string,action:string,scope:string)=>setGrants(current=>[...current.filter(g=>g.resource!==resource||g.action!==action),...(scope?[{resource,action,scope:scope as Grant['scope']}]:[])]);
  return <Card className="mt-5"><h3 className="mb-4 text-xl">{role?'Edit role':'Create role'}</h3><form onSubmit={e=>{e.preventDefault();void onSave({name,description,status,grants,...(role?{revision:role.revision}:{})});}}>
+ {!role && <section className="mb-5 space-y-3 border-b border-border pb-5" aria-label="Sales role starting points">
+   <div><h4 className="font-medium">Start with a sales role</h4><p className="mt-1 text-sm text-muted-foreground">Fills this draft’s name, description and permissions. Review or customize them before creating the role.</p></div>
+   <div className="space-y-3">{salesRolePresets.map(preset=>{
+     const draft=prepareSalesRolePreset(preset.id,catalog);
+     return <div key={preset.id} className="flex flex-wrap items-center justify-between gap-3">
+       <div className="min-w-0"><p className="text-sm font-medium">{preset.name}</p><p className="text-sm text-muted-foreground">{preset.description}</p>{!draft&&<p className="text-xs text-muted-foreground">Unavailable with the current permission catalog.</p>}</div>
+       <Btn type="button" disabled={busy||!draft} onClick={()=>{if(!draft)return;setName(draft.name);setDescription(draft.description);setGrants(draft.grants);setSearch('');}}>Use {preset.name}</Btn>
+     </div>;
+   })}</div>
+   <p className="text-xs text-muted-foreground">Neither preset grants client conversion, client records, commercial details, consent changes, campaign sending, import, export or deletion. Creating a role does not assign it to anyone.</p>
+ </section>}
  <div className="grid gap-4 md:grid-cols-3"><Field label="Role name"><Input required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></Field><Field label="Description"><Input maxLength={1000} value={description} onChange={e=>setDescription(e.target.value)}/></Field><Field label="Status"><Select value={status} onChange={e=>setStatus(e.target.value)}><option value="active">Active</option><option value="disabled">Disabled</option></Select></Field></div>
  <p className="my-4 text-sm text-muted-foreground">All: all permitted records. Project: current project membership. Own: stored owner or assignee. A named project assignment caps every grant. Roles never add project membership. For Leads, assigned access uses the employee account selected on the lead; a legacy owner name does not grant access.</p>
  <Field label="Filter modules"><Input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Content, payroll, website…"/></Field>

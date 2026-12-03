@@ -1,4 +1,4 @@
-import { requirePermission, assertPermission } from "../access/policy.js";
+import { requirePermission, assertPermission, can } from "../access/policy.js";
 import { Router } from "express";
 import { validate, body, params, query } from "../../middleware/validate.js";
 import { writeLimiter } from "../../middleware/rateLimit.js";
@@ -13,6 +13,7 @@ import {
   patchInquirySchema,
 } from "./inquiry.schema.js";
 import * as inquiries from "./inquiry.service.js";
+import { linkInquiryToLead } from './inquiry-lead.js';
 
 /** Public: the contact form. */
 export const publicInquiryRoutes = Router();
@@ -36,6 +37,18 @@ publicInquiryRoutes.post(
 /** Admin: the inbox. */
 export const adminInquiryRoutes = Router();
 adminInquiryRoutes.use(authenticate);
+
+adminInquiryRoutes.get('/inquiries/link-capabilities', requirePermission('inquiries', 'read'), async (req, res) => {
+  const grants = [['inquiries', 'update'], ['leads', 'read'], ['leads', 'update'], ['leads', 'create']];
+  res.json({ canLink: (await Promise.all(grants.map(([resource, action]) => can(req, resource, action)))).every(Boolean) });
+});
+
+adminInquiryRoutes.post('/inquiries/:id/lead',
+  requirePermission('inquiries', 'read'), requirePermission('inquiries', 'update'),
+  requirePermission('leads', 'read'), requirePermission('leads', 'update'), requirePermission('leads', 'create'),
+  validate({ params: inquiryIdParam }), async (req, res) => {
+    res.json(await linkInquiryToLead(params(req, inquiryIdParam).id));
+  });
 
 adminInquiryRoutes.get(
   "/inquiries", requirePermission("inquiries", "read"),

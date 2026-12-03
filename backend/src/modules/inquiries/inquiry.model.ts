@@ -12,6 +12,8 @@ export interface IInquiry {
   budget: string;
   message: string;
   status: InquiryStatus;
+  leadId?: string;
+  leadLinkedAt?: Date;
   /** Kept for abuse triage only; never returned to the public API. */
   ip?: string;
   userAgent?: string;
@@ -31,6 +33,8 @@ export function inquiryWire(i: IInquiry & { _id: unknown }) {
     budget: i.budget,
     message: i.message,
     status: i.status,
+    leadId: i.leadId ?? null,
+    leadLinkedAt: i.leadLinkedAt?.toISOString() ?? null,
   };
 }
 
@@ -44,6 +48,8 @@ const InquirySchema = new Schema<IInquiry>(
     budget: { type: String, required: true, trim: true, maxlength: 120 },
     message: { type: String, required: true, trim: true, maxlength: 5000 },
     status: { type: String, enum: INQUIRY_STATUSES, default: "new", index: true },
+    leadId: { type: String },
+    leadLinkedAt: { type: Date },
     ip: { type: String, select: false },
     userAgent: { type: String, select: false, maxlength: 400 },
   },

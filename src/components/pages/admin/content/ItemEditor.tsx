@@ -1,7 +1,7 @@
 "use client";
 
 import CreativeFlow, {creativeStages} from "./CreativeFlow";
-import {creativeStageFacts, type CreativeStage} from "./creative-flow";
+import {creativeStageFacts, initialCreativeStage, type CreativeStage} from "./creative-flow";
 import ReviewFeedback from "./ReviewFeedback";
 import ScriptAssistant from "./ScriptAssistant";
 import {ReelStudio} from "./ReelStudio";
@@ -442,7 +442,7 @@ function VariantPanel({
       }} className="space-y-4">
         <div hidden={section!=="script"}><details className="rounded-lg border p-3" open><summary className="cursor-pointer text-sm font-medium">Script & caption <span className="ml-2 text-xs font-normal text-muted-foreground">{variant?.script?"Draft saved":"Add production copy"}</span></summary><div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(300px,.85fr)]"><div className="min-w-0 space-y-4"><Field id={`${field}-channel-script`} label="Script / slide copy">
           <Textarea id={`${field}-channel-script`} className="min-h-48" name="script" maxLength={20000} readOnly={!canEdit} value={script} onChange={event=>setScript(event.target.value)} placeholder="Reel: hook, narration and scene directions. Carousel: copy for each slide. Story: copy and directions for each frame." />
-          <p className="text-xs text-muted-foreground">Production copy for this channel, separate from the published caption. Included when you submit for review.</p>
+          <p className="text-xs text-muted-foreground">Included with the caption when you submit for review.</p>
         </Field>
         <Field id={`${field}-channel-caption`} label="Caption">
           <Textarea id={`${field}-channel-caption`} className="min-h-28" name="caption" maxLength={6000} readOnly={!canEdit} defaultValue={variant?.caption} />
@@ -547,11 +547,12 @@ type UploadView=UploadProgress & {name:string;state:'running'|'paused'|'failed'|
 const uploadSize=(bytes:number)=>bytes>=1024**3?(bytes/1024**3).toFixed(1)+' GiB':(bytes/1024**2).toFixed(1)+' MiB';
 
 export default function ItemEditor({ project, people, uploadsEnabled, currentUser, initial, onSave, onClose, onAccessLost, restoreFocus }: EditorProps) {
+  const openingChannel = useRef(initial?.variant?.channel ?? initial?.item.variants[0]?.channel ?? "instagram");
   const [item, setItem] = useState<Item | null>(null);
   const [initialLoading, setInitialLoading] = useState(!!initial);
   const [initialAttempt, setInitialAttempt] = useState(0);
   const [tab, setTab] = useState<string>(initial?.variant?.channel ?? "brief");
-  const [stage,setStage]=useState<CreativeStage>(initial?.variant?'script':'brief');
+  const [stage,setStage]=useState<CreativeStage>(initialCreativeStage(initial?.variant?.status));
   const [selectedChannel,setSelectedChannel]=useState<Channel>(initial?.variant?.channel??initial?.item.variants[0]?.channel??'instagram');
   const [working, setWorking] = useState(false);
   const [studioOpened, setStudioOpened] = useState(false);
@@ -586,7 +587,16 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
     if (!initialId) return;
     let active = true;
     void contentApi<{ item: Item }>(`${collection}/${initialId}`)
-      .then(({ item }) => { if (active) setItem(item); })
+      .then(({ item }) => {
+        if (!active) return;
+        setItem(item);
+        const variant = item.variants.find(entry => entry.channel === openingChannel.current);
+        const next = initialCreativeStage(variant?.status, variant, item.format);
+        const nextTab = next === 'brief' ? 'brief' : next === 'design' && item.format === 'carousel' ? 'studio' : openingChannel.current;
+        setStage(next);
+        setTab(nextTab);
+        if (nextTab === 'studio') setStudioOpened(true);
+      })
       .catch((error) => {
         if (!active) return;
         if (isAccessDenied(error)) onAccessLost(error);
@@ -665,12 +675,14 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
     const nextTab=next==='brief'?'brief':next==='design'&&item?.format==='carousel'?'studio':channel;
     setTab(nextTab);if(nextTab==='studio')setStudioOpened(true);
   }
+  const currentStage = creativeStages.find(entry => entry.id === stage)!;
+  const nextStage = creativeStages[creativeStages.findIndex(entry => entry.id === stage) + 1];
   const briefKey = item ? JSON.stringify([item.briefRevision, item.deadline, item.ownerId, item.contributorIds]) : "new";
   return (
     <ItemDirty.Provider value={{report:reportDirty,any:hasUnsaved}}><ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && (!working || canLeaveUpload) && (!hasUnsaved || window.confirm("Discard your unsaved edits? Saved drafts and uploaded files will be retained."))) onClose(); }}>
       <SheetContent
         overlayClassName="bg-black/20"
-        className={`maple-studio w-full gap-0 overflow-hidden ${tab === "studio" ? "sm:max-w-[1200px]" : "sm:max-w-[960px]"}`}
+        className={`maple-workspace maple-studio w-full gap-0 overflow-hidden ${tab === "studio" ? "sm:max-w-[1200px]" : "sm:max-w-[960px]"}`}
         onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
         onEscapeKeyDown={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
         onInteractOutside={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
@@ -681,7 +693,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6" aria-busy={working}>
           {failure && <ErrorMessage>{failure}</ErrorMessage>}
-          {hasUnsaved&&<p role="status" className="text-xs text-amber-700 dark:text-amber-300">You have unsaved changes. Save each edited section before changing delivery or handing off work.</p>}
+          {hasUnsaved&&<p role="status" className="text-xs text-amber-700 dark:text-amber-300">Unsaved changes · Save each edited section before handing off.</p>}
           {stale && <Button variant="outline" disabled={working} onClick={() => void mutate(() => contentApi(path), "Latest item loaded.", { reload: true })}>Reload item and discard local changes</Button>}
           <p role="status" className="text-sm text-muted-foreground" hidden={!notice}>{notice}</p>
           {item?.archived && <><Badge variant="outline">Archived</Badge>{permissions.restore && <Button disabled={working} onClick={()=>void mutate(()=>contentApi(`${path}/restore`,"POST",{revision:item.revision}),"Item restored.")}>Restore item</Button>}</>}
@@ -718,7 +730,10 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                   </div>
                   <CreativeFlow value={tab==='activity'?null:stage} facts={creativeStageFacts(item,item.variants.find(v=>v.channel===selectedChannel))} onChange={next=>navigateStage(next)}/>
                   {stage==='design'&&item.format==='carousel'&&tab!=='activity'&&<div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant={tab==='studio'?'secondary':'outline'} onClick={()=>{setTab('studio');setStudioOpened(true);}}>Carousel designer</Button><Button type="button" size="sm" variant={tab===selectedChannel?'secondary':'outline'} onClick={()=>setTab(selectedChannel)}>Upload finished assets</Button></div>}
-                  {tab!=='activity'&&<div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold">{creativeStages.find(s=>s.id===stage)?.label}</h3><p className="text-sm text-muted-foreground">{creativeStages.find(s=>s.id===stage)?.description}</p></div>{stage!=='publish'&&<Button type="button" size="sm" variant="outline" onClick={()=>navigateStage(creativeStages[creativeStages.findIndex(s=>s.id===stage)+1].id)}>Next: {creativeStages[creativeStages.findIndex(s=>s.id===stage)+1].label} →</Button>}</div>}
+                  {tab !== 'activity' && <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
+                    <div className="min-w-0"><h3 className="text-lg font-semibold">{currentStage.label}</h3><p className="mt-1 text-sm text-muted-foreground">{currentStage.description}</p></div>
+                    {nextStage && <Button type="button" size="sm" variant="ghost" onClick={() => navigateStage(nextStage.id)}>{nextStage.action} →</Button>}
+                  </div>}
                 </div>
                 <TabsContent value="brief" forceMount className="space-y-5 data-[state=inactive]:hidden">
                   <BriefForm projectId={project.id}
