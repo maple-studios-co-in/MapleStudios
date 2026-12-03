@@ -313,3 +313,13 @@ Recording side effects, all on synthetic or company test assets:
 - Figma: the synthetic file was renamed to "Maple connector review - renamed in Figma" and back to its original name; the item's link is unchanged.
 - The reviewer account was disconnected from both providers afterwards and holds no connection.
 - As expected from the single-grant finding, authorizing Figma from the reviewer account invalidated the owner's Figma token again; the owner must reconnect.
+
+## Walkthrough videos hosted and linked — 4 December
+
+The owner approved both drafts. They are public at `https://maplestudios.ai/walkthroughs/canva-connection.mp4` and `https://maplestudios.ai/walkthroughs/figma-connection.mp4` (release `0b37e8d`; see `releases/2026-12-04-walkthrough-videos.md`). This supersedes "not hosted" above.
+
+- **Canva:** the link is saved under Testing instructions. App status now lists **5 required actions**: reviewer login details; the Security requirements confirmations; developer details; and the two owner attestation checkboxes.
+- **Figma:** the link is saved as the Testing video URL and persisted after reload. Still empty: testing credentials. Audience (Public) and Review and submit are untouched.
+- The owner's Figma connection was reconnected again after the recording and verified; the reviewer account holds no provider connection.
+
+Everything left on both listings is the owner's to enter or attest: the reviewer password, the confirmations, and the submit action.
