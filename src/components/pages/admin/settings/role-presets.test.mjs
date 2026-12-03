@@ -5,9 +5,9 @@ import ts from 'typescript';
 
 function compile(url, requireModule = () => { throw Error('Unexpected runtime import'); }) {
   const code = ts.transpileModule(readFileSync(url, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
-  const module = { exports: {} };
-  new Function('module', 'exports', 'require', code)(module, module.exports, requireModule);
-  return module.exports;
+  const compiled = { exports: {} };
+  new Function('module', 'exports', 'require', code)(compiled, compiled.exports, requireModule);
+  return compiled.exports;
 }
 const { salesRolePresets, prepareSalesRolePreset } = compile(new URL('./role-presets.ts', import.meta.url));
 const { catalog, validateGrant } = compile(new URL('../../../../../backend/src/modules/access/catalog.ts', import.meta.url), () => ({ AppError: { badRequest: message => Error(message) } }));
