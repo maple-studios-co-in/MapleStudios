@@ -3,6 +3,9 @@
 import CreativeFlow, {creativeStages} from "./CreativeFlow";
 import {creativeStageFacts, type CreativeStage} from "./creative-flow";
 import ReviewFeedback from "./ReviewFeedback";
+import ScriptAssistant from "./ScriptAssistant";
+import {ReelStudio} from "./ReelStudio";
+import CreativeHandoff from "./CreativeHandoff";
 import CarouselStudio from "./CarouselStudio";
 import PublishingPanel from "./PublishingPanel";
 import DeliveryControls, { formatOptions } from "./DeliveryControls";
@@ -382,25 +385,29 @@ function VariantPanel({
   const field = useId();
   const [assets, setAssets] = useState(variant?.assets ?? []);
   const [assetNames, setAssetNames] = useState<Record<string, string>>({});
+  const [script, setScript] = useState(variant?.script ?? "");
+  const [assistantPending,setAssistantPending]=useState(false);
   const [workingStatus, setWorkingStatus] = useState<Variant["status"]>();
   const state = workingStatus ?? variant?.status ?? "idea";
   const [dirty, setDirty] = useState(false);
   const {report,any:hasUnsaved}=useContext(ItemDirty);
+  const reportAssistant=useCallback((pending:boolean)=>{setAssistantPending(pending);report(`${channel}-assistant`,pending);},[report,channel]);
   useEffect(()=>{report(channel,dirty);return()=>report(channel,false);},[report,channel,dirty]);
   const isEditableStatus = editableStatuses.some(({ value }) => value === state);
   const ownSubmission = variant?.snapshot?.submittedBy === currentUser.id;
   const actions: ReviewAction[] = [];
   const readiness=item.reviewReadiness?.[channel];
   const canSubmit=permissions.submit && !item.archived && !["in_review", "approved", "published"].includes(variant?.status??"");
-  if (variant && !dirty && canSubmit && readiness?.ready!==false) actions.push("submit");
-  if (variant && !dirty && canReview && variant.status === "in_review") {
+  if (variant && !dirty && !assistantPending && canSubmit && readiness?.ready!==false) actions.push("submit");
+  if (variant && !dirty && !assistantPending && canReview && variant.status === "in_review") {
     if (!ownSubmission || currentUser.role === "owner") actions.push("approve");
     actions.push("changes");
   }
-  if (variant && !dirty && permissions.publish && variant.status === "approved") actions.push("publish");
+  if (variant && !dirty && !assistantPending && permissions.publish && variant.status === "approved") actions.push("publish");
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if(assistantPending)return;
     const data = new FormData(event.currentTarget);
     const submit=(event.nativeEvent as SubmitEvent).submitter?.getAttribute("value")==="review";
     const schedule = text(data, "intendedAt");
@@ -433,14 +440,14 @@ function VariantPanel({
       <form onSubmit={save} onChange={(event) => {
         if (!(event.target instanceof HTMLInputElement && event.target.type === "file")) setDirty(true);
       }} className="space-y-4">
-        <div hidden={section!=="script"}><details className="rounded-lg border p-3" open><summary className="cursor-pointer text-sm font-medium">Script & caption <span className="ml-2 text-xs font-normal text-muted-foreground">{variant?.script?"Draft saved":"Add production copy"}</span></summary><div className="mt-4 space-y-4"><Field id={`${field}-channel-script`} label="Script / slide copy">
-          <Textarea id={`${field}-channel-script`} className="min-h-48" name="script" maxLength={20000} readOnly={!canEdit} defaultValue={variant?.script ?? ""} placeholder="Reel: hook, narration and scene directions. Carousel: copy for each slide. Story: copy and directions for each frame." />
+        <div hidden={section!=="script"}><details className="rounded-lg border p-3" open><summary className="cursor-pointer text-sm font-medium">Script & caption <span className="ml-2 text-xs font-normal text-muted-foreground">{variant?.script?"Draft saved":"Add production copy"}</span></summary><div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(300px,.85fr)]"><div className="min-w-0 space-y-4"><Field id={`${field}-channel-script`} label="Script / slide copy">
+          <Textarea id={`${field}-channel-script`} className="min-h-48" name="script" maxLength={20000} readOnly={!canEdit} value={script} onChange={event=>setScript(event.target.value)} placeholder="Reel: hook, narration and scene directions. Carousel: copy for each slide. Story: copy and directions for each frame." />
           <p className="text-xs text-muted-foreground">Production copy for this channel, separate from the published caption. Included when you submit for review.</p>
         </Field>
         <Field id={`${field}-channel-caption`} label="Caption">
           <Textarea id={`${field}-channel-caption`} className="min-h-28" name="caption" maxLength={6000} readOnly={!canEdit} defaultValue={variant?.caption} />
         </Field>
-        </div></details></div>
+        </div>{variant&&<ScriptAssistant projectId={projectId} itemId={item.id} title={item.title} revision={item.revision} variantRevision={variant.revision} channel={channel} currentScript={script} canEdit={canEdit&&!item.archived} onApply={value=>{setScript(value);setDirty(true);}} onPending={reportAssistant}/>}</div></details></div>
         <div hidden={section!=="script" && section!=="publish"}><div className="grid gap-4 sm:grid-cols-2">
           <Field id={`${field}-channel-intended`} label="Planned publishing time (IST)">
             <Input id={`${field}-channel-intended`} name="intendedAt" type="datetime-local" readOnly={!canEdit} defaultValue={localInput(variant?.intendedAt)} />
@@ -497,7 +504,8 @@ function VariantPanel({
           <div className="space-y-2">
             {dirty && variant && ["in_review", "approved", "published"].includes(variant.status) &&
               <p className="text-sm text-muted-foreground">{variant.status === "published" ? "These edits start a new working version and preserve publication history." : "Saving changes returns this channel to production unless you select a different working status."}</p>}
-            <div className="flex flex-wrap gap-2"><Button type="submit" variant="outline" disabled={!dirty}>{variant ? "Save draft" : "Add channel"}</Button>{section==="review"&&dirty&&canSubmit&&<Button type="submit" name="intent" value="review">Save & submit for review</Button>}</div>
+            <div className="flex flex-wrap gap-2"><Button type="submit" variant="outline" disabled={!dirty||assistantPending}>{variant ? "Save draft" : "Add channel"}</Button>{section==="review"&&dirty&&canSubmit&&<Button type="submit" name="intent" value="review" disabled={assistantPending}>Save & submit for review</Button>}</div>
+            {assistantPending&&<p role="status" className="text-xs text-muted-foreground">Finish the assistant request, apply or discard its proposal, and clear any unsent prompt before saving this channel.</p>}
             {dirty&&<p className="text-xs text-muted-foreground">Unsaved changes — completed uploads will be attached when you save.</p>}
           </div>
         )}
@@ -652,6 +660,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
 
   const canLeaveUpload=!!uploadView&&['paused','failed','checking','cancel_failed'].includes(uploadView.state);
   function navigateStage(next:CreativeStage, channel=selectedChannel){
+    if(channel!==selectedChannel&&dirtySections.reel){setNotice("Save or discard your storyboard changes before switching platforms.");return;}
     setStage(next);setSelectedChannel(channel);
     const nextTab=next==='brief'?'brief':next==='design'&&item?.format==='carousel'?'studio':channel;
     setTab(nextTab);if(nextTab==='studio')setStudioOpened(true);
@@ -782,6 +791,8 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                     </TabsContent>
                   );
                 })}
+                {item.format==='reel'&&<div hidden={stage!=='design'||tab==='activity'}><ReelStudio key={`${item.id}:${selectedChannel}:${reloadKey}`} item={item} projectId={project.id} channel={selectedChannel} active={stage==='design'&&tab!=='activity'} canEdit={canEdit} otherDirty={Object.entries(dirtySections).some(([section,dirty])=>section!=='reel'&&dirty)} reportDirty={reportDirty} onBusy={setWorking} onSaved={async channel=>{accept(await contentApi<{item:Item}>(path));if(channel)setSavedChannels(current=>({...current,[channel]:(current[channel]??0)+1}));}}/></div>}
+                <div hidden={stage!=='design'||tab==='activity'}><CreativeHandoff projectId={project.id} itemId={item.id} revision={item.revision} channel={selectedChannel} disabled={working||stale||Object.entries(dirtySections).some(([section,dirty])=>section!=='handoff'&&dirty)} reportDirty={reportDirty} onSaved={async()=>{accept(await contentApi<{item:Item}>(path));}}/></div>
                 <TabsContent value="studio" forceMount className="data-[state=inactive]:hidden">
                   {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={setWorking} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
                 </TabsContent>

@@ -3,9 +3,16 @@ import { connectDb, disconnectDb } from "./config/db.js";
 import { env } from "./config/env.js";
 import { logger } from "./lib/logger.js";
 import { startScheduler, stopScheduler } from "./lib/scheduler.js";
+import { recoverCopywritingRequestsOnStartup } from "./modules/content/copywriting.js";
 
 async function main() {
   await connectDb();
+  // This deployment is a single API process. Recover orphaned synchronous calls
+  // before accepting requests; never run this sweep beside live generation.
+  if (process.env.CONTENT_WORKSPACE_ENABLED === "true") {
+    const recovery = await recoverCopywritingRequestsOnStartup();
+    if (recovery.recovered) logger.info(recovery, "copywriting startup recovery completed");
+  }
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {

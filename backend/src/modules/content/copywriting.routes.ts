@@ -1,0 +1,12 @@
+import {Router} from 'express';
+import {rateLimit} from 'express-rate-limit';
+import {listCopywritingSkills,saveCopywritingSkill,decideCopywritingSkill,copywritingEstimate,proposeCopywriting} from './copywriting.js';
+export const copywritingRoutes=Router();
+const skills='/projects/:projectId/copywriting/skills',assistant='/projects/:projectId/items/:itemId/copywriting';
+const limit=rateLimit({windowMs:15*60*1000,limit:20,keyGenerator:req=>req.admin!.id,standardHeaders:true,legacyHeaders:false,message:{error:{message:'Too many copywriting requests. Please retry shortly.'}}});
+copywritingRoutes.get(skills,async(req,res)=>res.json(await listCopywritingSkills(req,String(req.params.projectId))));
+copywritingRoutes.post(skills,async(req,res)=>res.status(201).json(await saveCopywritingSkill(req,String(req.params.projectId),req.body)));
+copywritingRoutes.put(skills+'/:skillId',async(req,res)=>res.json(await saveCopywritingSkill(req,String(req.params.projectId),req.body,String(req.params.skillId))));
+copywritingRoutes.post(skills+'/:skillId/decision',async(req,res)=>res.json(await decideCopywritingSkill(req,String(req.params.projectId),String(req.params.skillId),req.body)));
+copywritingRoutes.post(assistant+'/estimate',async(req,res)=>res.json(await copywritingEstimate(req,String(req.params.projectId),String(req.params.itemId),req.body)));
+copywritingRoutes.post(assistant,limit,async(req,res)=>res.json(await proposeCopywriting(req,String(req.params.projectId),String(req.params.itemId),req.body)));

@@ -1,0 +1,14 @@
+import {Router} from 'express';
+import {connectorStatus,saveConnectorConfig,beginCanva,completeCanva,disconnectCanva,readHandoffs,saveHandoff,createCanvaDesign,startCanvaExport,canvaExportStatus} from './creative-connectors.js';
+export const creativeConnectorRoutes=Router();
+creativeConnectorRoutes.get('/projects/:projectId/connectors',async(req,res)=>res.json(await connectorStatus(req,String(req.params.projectId))));
+creativeConnectorRoutes.put('/studio/connectors',async(req,res)=>res.json(await saveConnectorConfig(req,req.body)));
+creativeConnectorRoutes.post('/projects/:projectId/connectors/canva/authorize',async(req,res)=>res.json(await beginCanva(req,String(req.params.projectId))));
+creativeConnectorRoutes.post('/studio/connectors/canva/complete',async(req,res)=>res.json(await completeCanva(req,req.body)));
+creativeConnectorRoutes.delete('/studio/connectors/canva',async(req,res)=>res.json(await disconnectCanva(req)));
+const item='/projects/:projectId/items/:itemId';
+creativeConnectorRoutes.get(item+'/handoffs',async(req,res)=>res.json(await readHandoffs(req,String(req.params.projectId),String(req.params.itemId))));
+creativeConnectorRoutes.put(item+'/handoffs',async(req,res)=>res.json(await saveHandoff(req,String(req.params.projectId),String(req.params.itemId),req.body)));
+creativeConnectorRoutes.post(item+'/canva/designs',async(req,res)=>res.json(await createCanvaDesign(req,String(req.params.projectId),String(req.params.itemId),req.body)));
+creativeConnectorRoutes.post(item+'/canva/exports',async(req,res)=>res.json(await startCanvaExport(req,String(req.params.projectId),String(req.params.itemId),req.body)));
+creativeConnectorRoutes.get(item+'/canva/exports/:jobId',async(req,res)=>res.json(await canvaExportStatus(req,String(req.params.projectId),String(req.params.itemId),String(req.params.jobId))));

@@ -1,0 +1,14 @@
+import {Router} from 'express';
+import {z} from 'zod';
+import {AppError} from '../../lib/AppError.js';
+import {revision,channel} from './workflow.js';
+import {params} from './studio.js';
+import {readReel,reelWire,saveReel} from './reel.js';
+import {draftReel,reelScenesSchema,reelProductionPackage} from './reel-schema.js';
+export const reelRoutes=Router();
+const path='/projects/:projectId/items/:itemId/reel/:channel';
+reelRoutes.get(path,async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.set('Cache-Control','private, no-store').json(await reelWire(req,await readReel(req,p.projectId,p.itemId,c),c));});
+reelRoutes.put(path,async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,scenes:reelScenesSchema}).strict().parse(req.body);res.json(await saveReel(req,p.projectId,p.itemId,c,input.revision,input.scenes));});
+reelRoutes.post(path+'/restore',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,restoreRevision:revision}).strict().parse(req.body);res.json(await saveReel(req,p.projectId,p.itemId,c,input.revision,undefined,input.restoreRevision));});
+reelRoutes.post(path+'/draft',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision}).strict().parse(req.body),item=await readReel(req,p.projectId,p.itemId,c,'update');if(item.revision!==input.revision)throw AppError.conflict('This script changed. Reload before creating scenes.');res.json({revision:item.revision,scenes:draftReel(item.variants.find(v=>v.channel===c)!.script)});});
+reelRoutes.get(path+'/export',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),item=await readReel(req,p.projectId,p.itemId,c,'download');res.set('Cache-Control','private, no-store').json(reelProductionPackage({itemId:p.itemId,channel:c,title:item.title,revision:item.revision,scenes:item.reels?.[c]?.scenes??[]}));});

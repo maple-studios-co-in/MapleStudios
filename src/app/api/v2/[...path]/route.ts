@@ -93,7 +93,8 @@ async function proxy(req: Request, { params }: Context) {
   const maxContentBytes = sourceFile ? 10 * 1024 * 1024 : contentChunk ? 8 * 1024 * 1024 : 25 * 1024 * 1024;
   const sizeError = sourceFile ? "The document exceeds 10 MiB." : contentChunk ? "The chunk exceeds 8 MiB." : "The asset exceeds 25 MiB.";
   const contentAsset = sourceAsset || (content && path.length === 5 && resource === "projects" && normalizedPath[3] === "assets");
-  const timeoutMs = contentAsset && ["GET", "HEAD"].includes(req.method) ? 600000 : streamedUpload || contentComplete ? 120000 : 30000;
+  const copywriting = content && resource === "projects" && path.length === 6 && normalizedPath[3] === "items" && normalizedPath[5] === "copywriting" && req.method === "POST";
+  const timeoutMs = copywriting ? 210000 : contentAsset && ["GET", "HEAD"].includes(req.method) ? 600000 : streamedUpload || contentComplete ? 120000 : 30000;
   const errorHeaders = offers || personal || content ? noStore : undefined;
   const token = sessionToken(req.headers.get("cookie"));
   if (token && !sameOriginMutation(req))

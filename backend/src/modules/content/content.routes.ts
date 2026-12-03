@@ -1,3 +1,6 @@
+import {copywritingRoutes} from './copywriting.routes.js';
+import {creativeConnectorRoutes} from './creative-connectors.routes.js';
+import {reelRoutes} from './reel.routes.js';
 import { sourceImportRoutes } from "./source-import.routes.js";
 import { studioRoutes } from "./studio.routes.js";
 import { publishingRoutes } from "./publishing.routes.js";
@@ -54,6 +57,9 @@ contentRoutes.use((_req, _res, next) => {
   next(enabled === "true" ? undefined : AppError.notFound());
 });
 contentRoutes.use(studioRoutes);
+contentRoutes.use(copywritingRoutes);
+contentRoutes.use(creativeConnectorRoutes);
+contentRoutes.use(reelRoutes);
 contentRoutes.use(sourceImportRoutes);
 contentRoutes.use(publishingRoutes);
 contentRoutes.use(automationRoutes);
