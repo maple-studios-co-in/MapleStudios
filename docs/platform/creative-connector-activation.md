@@ -2,6 +2,14 @@
 
 Provider portals signed in with admin@maplestudios.ai through Google in the in-app browser.
 
+## Current checkpoint
+
+Figma replacement app **Maple Studios Platform**, public client ID `pyHja6SYC8PMqTSg2Hvo5H`, has credentials saved in Maple, the exact Maple callback, and only `file_metadata:read`. User completed authorization; My connections visibly shows Connected. This verifies OAuth completion, not a linked-file API pilot or general employee distribution approval. The earlier app remains intact; no credentials are recorded here.
+
+Canva MFA now visibly enabled. Start integrating succeeded and created REST configuration for the existing app. Client ID `OC-AaI8FR5A4GFf`; configured scopes `design:content:read`, `design:content:write`, `design:meta:read`; callback `https://maplestudios.ai/admin/content/connectors/canva` saved with All changes saved confirmation. Canva secret has not yet been generated/saved. Maple client ID is prefilled in the company settings tab, awaiting user secret entry and Save app settings. Canva OAuth and vendor review remain pending.
+
+The chronological notes below record earlier blockers and are superseded by this checkpoint.
+
 ## Canva
 
 Created public user-authorized app Maple Studios, app ID AAHOGC6tFLc, version 1. Developer Terms accepted with explicit user approval. App remains Draft; no review submission or paid plan purchase.
@@ -19,6 +27,18 @@ Saved callback https://maplestudios.ai/admin/content/connectors/figma and only f
 Maple's Figma app settings were opened and public client ID prefilled, but not saved. The user must enter the secret obtained during creation directly in the password field and save. If unavailable, arrange user-controlled credential replacement; never paste it into chat. No real OAuth connection or linked-file pilot has occurred.
 
 ## Next
+
+### Latest recheck
+
+Restored the Canva developer session with the existing company Google login. Account security now confirms the password was updated on 3 December 2026 and exposes Authenticator app settings, but Start integrating still returns the mandatory MFA setup dialog. Opening Authenticator app requires confirming the existing Canva password. MFA activation remains unverified; password creation itself is now confirmed.
+
+The current Maple settings tab had an empty Figma client ID. Saved the known public client ID successfully. A read-only production database projection returned revision 1, clientIdPresent true, secretStored false; no secret values were read or printed. Thus the reported Figma secret save has not persisted in the active company configuration. Fresh My connections still disables both connections. User must enter the Figma secret in the prepared Maple field and save; do not rotate the provider secret unnecessarily.
+
+### Recheck after reported MFA and secret save
+
+Refreshed Canva's developer page and retried Start integrating: Canva still opens the mandatory MFA dialog. Refreshed Account and security also still says a password must be added before MFA can be enabled. The account menu confirms admin@maplestudios.ai. This is a current provider-side blocker, not just the old dialog.
+
+Opened a fresh Maple My connections page: both Canva and Figma show Setup needed and disabled Connect buttons. Figma settings still contain the prefilled client ID and unsaved-change controls; no usable company configuration or OAuth connection was verified. The user reported saving the Figma secret, but the fresh readiness screen does not yet reflect a complete configuration. Never inspect or print the secret to diagnose this.
 
 1. User completes Canva password and MFA.
 2. Complete Canva REST client configuration and direct secret entry in Maple; user enters Figma secret directly in Maple too.
