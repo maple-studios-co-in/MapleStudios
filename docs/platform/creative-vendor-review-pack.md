@@ -300,3 +300,16 @@ Run on production `1d5afea` with the owner signed in as the reviewer account in 
 **Rough edge.** My workspace is offered to the reviewer but shows "Your employee profile is unavailable" because the account deliberately has no Employee record. It exposes nothing; tell reviewers to ignore it or hide the link for accounts without a profile.
 
 **Owner Figma connection restored (4 December).** The owner signed back in to the in-app browser and reconnected Figma there with the company Figma identity. The owner's Figma check on the synthetic item returns the file name again and the owner's Canva check still succeeds. The reviewer account remains without any provider connection.
+
+## Walkthrough videos drafted — 4 December
+
+Two draft videos exist locally in `artifacts/vendor-walkthroughs/` (untracked): `maple-canva-walkthrough.mp4` (15 steps, about 92 seconds) and `maple-figma-walkthrough.mp4` (10 steps, about 62 seconds), 1280×720 H.264. They are **not hosted and no link has been entered in either portal**; the owner has not yet approved them.
+
+They are assembled from real step-by-step captures of the reviewer account on production `1d5afea`, with a caption panel and click markers added. They are not continuous screen recordings, and the source captures are 800 pixels wide. Passwords, codes and callback addresses do not appear; the Canva and Figma consent screens show the company address `admin@maplestudios.ai`.
+
+Recording side effects, all on synthetic or company test assets:
+
+- Canva: one new design, `DAHcs89FEE4`, titled "Canva connection review — synthetic post", was created in the company Canva account through Maple and given one line of text; a PNG export of it reached a download link. The synthetic item's link was then set back to the original design `DAHcr5koaMs`.
+- Figma: the synthetic file was renamed to "Maple connector review - renamed in Figma" and back to its original name; the item's link is unchanged.
+- The reviewer account was disconnected from both providers afterwards and holds no connection.
+- As expected from the single-grant finding, authorizing Figma from the reviewer account invalidated the owner's Figma token again; the owner must reconnect.
