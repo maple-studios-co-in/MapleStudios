@@ -3,13 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { PanelRight, CalendarDays, ChevronDown } from "lucide-react";
+import { ProjectStatus } from "./ProjectStatus";
 import {
-  Dialog,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogContent,
-} from "@/components/ui/dialog";
+  Sheet,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+  SheetContent,
+} from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
@@ -105,6 +107,8 @@ export default function TaskBoard({
     [milestoneOptions, setMilestoneOptions] = useState<Work[]>([]),
     [reviewers, setReviewers] = useState<Person[]>([]);
   const initialTaskOpened = useRef("");
+  const [confirmClose, setConfirmClose] = useState(false);
+  const returnFocus = useRef<HTMLElement | null>(null);
   const path = "/projects/" + project.id;
   useEffect(() => {
     let live = true;
@@ -157,9 +161,23 @@ export default function TaskBoard({
   const editable =
     writable && (!acceptedTask || (!!draft?.capabilities?.review && draft.status !== "done"));
   const unsavedDetails = !!draft && !!original && (["title","description","dueDate","assigneeId","reviewerId","priority","milestoneId","status","reference","blockedReason"] as const).some(key=>(draft[key] || "") !== (original[key] || ""));
+  const dirty = !!draft && (unsavedDetails || !!comment.trim() || (!draft.id && !!(draft.title.trim() || draft.description.trim() || draft.dueDate)));
+  useEffect(() => {
+    if (!dirty) return;
+    function warn(event: BeforeUnloadEvent) { event.preventDefault(); }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  function closeDrawer() {
+    if (busy) return;
+    if (dirty) setConfirmClose(true);
+    else setDraft(undefined);
+  }
   const open = useCallback(
     async (r: Work) => {
       if (busy) return;
+      returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setConfirmClose(false);
       setBusy(true);
       setError("");
       setFormError("");
@@ -174,10 +192,11 @@ export default function TaskBoard({
             : Promise.resolve(milestones),
           r.kind === "tasks" ? api<{items:Person[]}>(path + "/task-reviewers") : Promise.resolve({items:[]}),
         ]);
-        setOriginal(r.id ? detail.item : undefined);
+        const initial = { ...detail.item, reviewerId: detail.item.reviewerId || "", ...(!r.id && r.kind === "tasks" && !project.capabilities.tasksAssign ? { assigneeId: userId || "" } : {}) };
+        setOriginal(initial);
         setMilestoneOptions(choices);
         setReviewers(reviewChoices.items);
-        setDraft({ ...detail.item, reviewerId:detail.item.reviewerId || "", ...(!r.id && r.kind === "tasks" && !project.capabilities.tasksAssign ? {assigneeId:userId || ""} : {}) });
+        setDraft(initial);
       } catch (e) {
         setError(message(e));
       } finally {
@@ -253,7 +272,7 @@ export default function TaskBoard({
     if (task && draft.id) keys.push("reference", "blockedReason");
     const body = Object.fromEntries(
       keys
-        .filter((k) => !original || original[k] !== draft[k])
+        .filter((k) => !draft.id || !original || original[k] !== draft[k])
         .map((k) => [k, draft[k]]),
     );
     setBusy(true);
@@ -318,7 +337,7 @@ export default function TaskBoard({
       </FormField>
     );
   return (
-    <section className="maple-workspace space-y-5">
+    <section className="maple-workspace maple-projects space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Work board</h2>
@@ -354,15 +373,19 @@ export default function TaskBoard({
         <p role="status">Loading work…</p>
       ) : (
         <>
-          <div className="flex flex-wrap gap-2">
+          <details className="group rounded-xl border bg-card p-4">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium">Milestones <span className="text-muted-foreground">{totals.completed}/{totals.milestones}</span><ChevronDown className="ml-auto size-4 transition-transform group-open:rotate-180" aria-hidden="true"/></summary>
+            <div className="mt-3 flex flex-wrap gap-2">
             {milestones.map((m) => (
               <Button variant="outline" key={m.id} onClick={() => open(m)}>
                 {m.title}
                 <Badge variant="secondary">{m.status}</Badge>
               </Button>
             ))}
+            {!milestones.length && <p className="text-sm text-muted-foreground">No milestones yet.</p>}
           </div>
           {pager("milestones")}
+          </details>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {lanes.map((state) => {
               const cards = tasks.filter((t) => t.status === state);
@@ -370,29 +393,29 @@ export default function TaskBoard({
                 <section
                   key={state}
                   aria-label={state}
-                  className="min-w-0 rounded-xl border bg-muted/40 p-3"
+                  className="project-lane min-w-0 rounded-xl border bg-muted/40 p-3"
+                  data-status={state}
                 >
                   <div className="mb-3 flex items-center justify-between">
-                    <h3 className="text-sm font-semibold capitalize">
-                      {state.replaceAll("-", " ")}
-                    </h3>
+                    <h3 className="text-sm font-semibold"><ProjectStatus status={state}/></h3>
                     <Badge variant="outline">{cards.length}</Badge>
                   </div>
                   <div className="space-y-2">
                     {cards.map((t) => (
-                      <Card key={t.id} className="gap-0 py-0">
+                      <Card key={t.id} className="project-task-card gap-0 py-0 shadow-none">
                         <CardContent className="p-3">
                           <button
-                            className="w-full text-left font-medium hover:underline"
+                            className="w-full rounded-sm text-left text-sm font-medium leading-6 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                            disabled={busy}
                             onClick={() => open(t)}
                           >
                             {t.title}
                           </button>
                           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                            <Badge variant="secondary">{t.priority}</Badge>
+                            {t.priority !== "normal" && <Badge variant="outline" className={t.priority === "urgent" ? "text-destructive" : ""}>{t.priority}</Badge>}
                             {people.find((p) => p.id === t.assigneeId)?.name ||
                               "Unassigned"}
-                            {t.dueDate && <time>{t.dueDate}</time>}
+                            {t.dueDate && <span className="ml-auto flex items-center gap-1"><CalendarDays className="size-3" aria-hidden="true"/><time dateTime={t.dueDate}>{new Intl.DateTimeFormat("en-IN", {day:"numeric", month:"short", timeZone:"UTC"}).format(new Date(t.dueDate+"T00:00:00Z"))}</time></span>}
                           </div>
                           {t.reviewerId && <p className="mt-1 text-xs text-muted-foreground">Reviewer: {people.find(p=>p.id===t.reviewerId)?.name || "Assigned teammate"}</p>}
                           {t.status === "blocked" && (
@@ -415,27 +438,21 @@ export default function TaskBoard({
         </>
       )}
       {draft && (
-        <Dialog
-          open
-          onOpenChange={(v) => {
-            if (!v && !busy) setDraft(undefined);
-          }}
-        >
-          <DialogContent className="max-h-[88dvh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>
+        <Sheet open onOpenChange={(v) => { if (!v) closeDrawer(); }}>
+          <SheetContent side="right" overlayClassName="bg-black/20" className="maple-projects w-full gap-0 sm:w-[min(42rem,90vw)] sm:max-w-none [&>button]:flex [&>button]:size-9 [&>button]:items-center [&>button]:justify-center" onCloseAutoFocus={(event) => { event.preventDefault(); returnFocus.current?.focus(); }}>
+            <SheetHeader className="shrink-0 border-b px-6 py-5 pr-14">
+              <SheetDescription className="flex items-center gap-2"><PanelRight className="size-4 shrink-0" aria-hidden="true"/><span className="truncate">{project.title}</span></SheetDescription>
+              <SheetTitle className="break-words text-xl leading-7">
                 {draft.id
                   ? draft.title
                   : draft.kind === "tasks"
                     ? "New task"
                     : "New milestone"}
-              </DialogTitle>
-              <DialogDescription>
-                {draft.id
-                  ? "Review work details and recorded activity."
-                  : "Record the title, assignment and target date."}
-              </DialogDescription>
-            </DialogHeader>
+              </SheetTitle>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs"><ProjectStatus status={draft.status}/>{draft.archived && <Badge variant="secondary">Archived</Badge>}{dirty && <span className="text-muted-foreground">Unsaved changes</span>}</div>
+            </SheetHeader>
+            <form className="flex min-h-0 flex-1 flex-col" onSubmit={save}>
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-6 py-5">
             {draft.contentItemId && (
               <p className="text-sm">
                 <a
@@ -448,9 +465,10 @@ export default function TaskBoard({
                 submit for review.
               </p>
             )}
-            <form className="space-y-4" onSubmit={save}>
+
               {field("title", "Title", !editable)}
               {field("description", "Description", !editable)}
+              <div className="grid gap-4 sm:grid-cols-2">
               {field("dueDate", "Due date", !editable)}
               {draft.kind === "tasks" && (
                 <>
@@ -503,7 +521,7 @@ export default function TaskBoard({
                     options={labels(priorities)}
                     onChange={(priority) => setDraft({ ...draft, priority })}
                   />
-                  <fieldset className="space-y-3 border-t pt-4">
+                  <fieldset className="space-y-3 border-t pt-4 sm:col-span-2">
                     <legend className="px-1 text-sm font-semibold">Review</legend>
                     <Choice
                       label="Reviewer"
@@ -516,7 +534,7 @@ export default function TaskBoard({
                       ]}
                       onChange={reviewerId=>setDraft({...draft,reviewerId})}
                     />
-                    <p className="text-sm text-muted-foreground">Choose a teammate other than the assignee. Submitted work appears in their Tasks page under To review.</p>
+                    <p className="text-xs text-muted-foreground">A different teammate reviews and accepts the work.</p>
                   </fieldset>
                 </>
               )}
@@ -543,6 +561,7 @@ export default function TaskBoard({
                   onChange={(status) => setDraft({ ...draft, status })}
                 />
               )}
+              </div>
               {draft.kind === "tasks" && draft.id && (
                 <>
                   {draft.status === "blocked" &&
@@ -552,7 +571,20 @@ export default function TaskBoard({
               )}
               {draft.id && (
                 <>
-                  {draft.id && (
+                  {(writable || draft.capabilities?.review) && (
+                    <FormField label="Comment">
+                      <Textarea
+                        value={comment}
+                        onChange={(e) => setComment(e.target.value)}
+                      />
+                    </FormField>
+                  )}
+                  <details className="rounded-lg border p-3"><summary className="cursor-pointer text-sm font-medium">Activity & history</summary><div className="mt-3">
+                  <WorkHistory
+                    key={draft.id}
+                    path={path + "/" + draft.kind + "/" + draft.id + "/history"}
+                  /></div></details>
+                  {(draft.capabilities?.archive || draft.capabilities?.restore || draft.capabilities?.delete) && <details className="rounded-lg border p-3"><summary className="cursor-pointer text-xs text-muted-foreground">Manage record</summary><div className="mt-3">{draft.id && (
                     <RecordLifecycle
                       path={path + "/" + draft.kind + "/" + draft.id}
                       revision={draft.revision}
@@ -563,24 +595,15 @@ export default function TaskBoard({
                         setTick((t) => t + 1);
                       }}
                     />
-                  )}
-                  {(writable || draft.capabilities?.review) && (
-                    <FormField label="Comment">
-                      <Textarea
-                        value={comment}
-                        onChange={(e) => setComment(e.target.value)}
-                      />
-                    </FormField>
-                  )}
-                  <WorkHistory
-                    key={draft.id}
-                    path={path + "/" + draft.kind + "/" + draft.id + "/history"}
-                  />
+                  )}</div></details>}
                 </>
               )}
+            </div>
+            <div className="shrink-0 space-y-3 border-t bg-background px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
               <ErrorBox error={formError} />
+              {confirmClose && <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><p>Discard unsaved changes?</p><div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setConfirmClose(false)}>Keep editing</Button><Button type="button" variant="destructive" disabled={busy} onClick={() => { setConfirmClose(false); setDraft(undefined); }}>Discard changes</Button></div></div>}
               {!closed && !draft.archived && !draft.contentItemId && original?.status === "in-review" && draft.capabilities?.review && (
-                <div className="space-y-2 border-t pt-4">
+                <div className="space-y-2">
                   {unsavedDetails && <p className="text-sm text-muted-foreground">Save your edits before reviewing this task.</p>}
                   <div className="flex flex-wrap gap-2">
                   <Button type="button" disabled={busy || unsavedDetails} onClick={()=>review("done")}>Approve task</Button>
@@ -588,6 +611,8 @@ export default function TaskBoard({
                   </div>
                 </div>
               )}
+              <div className="flex items-center justify-end gap-2">
+              <Button type="button" variant="outline" disabled={busy} onClick={closeDrawer}>Close</Button>
               {writable && (
                 <Button disabled={busy} type="submit">
                   {busy
@@ -600,9 +625,11 @@ export default function TaskBoard({
                       : "Create"}
                 </Button>
               )}
+              </div>
+            </div>
             </form>
-          </DialogContent>
-        </Dialog>
+          </SheetContent>
+        </Sheet>
       )}
     </section>
   );

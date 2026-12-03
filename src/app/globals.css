@@ -328,3 +328,32 @@
     }
   }
 }
+
+/* Projects: scoped Maple accents; other workspaces keep their existing theme. */
+.maple-workspace.maple-projects {
+  --primary: #9f334d;
+  --primary-foreground: #ffffff;
+  --accent: #fbf0f3;
+  --accent-foreground: #842b40;
+  --ring: #a94c62;
+  --muted: #f6f4f5;
+  --muted-foreground: #686068;
+  --border: #e8e2e5;
+  --input: #dcd5d9;
+  scrollbar-color: var(--ring) var(--muted);
+}
+.maple-projects .project-summary {
+  transition: border-color 160ms ease-out;
+}
+.maple-projects .project-summary:hover,
+.maple-projects .project-task-card:focus-within {
+  border-color: var(--ring);
+}
+.maple-projects .project-tabs [data-state="active"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  box-shadow: none;
+}
+.maple-projects .project-lane[data-status="blocked"] { background: #fff7f6; }
+.maple-projects .project-lane[data-status="in-review"] { background: #fffbf3; }
+.maple-projects .project-lane[data-status="done"] { background: #f3faf6; }

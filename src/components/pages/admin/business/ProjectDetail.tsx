@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, CalendarDays, CheckCheck, ClipboardList, FolderGit2, Pencil, Users } from "lucide-react";
+import { ProjectStatus } from "./ProjectStatus";
 import { Progress } from "@/components/ui/progress";
 import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
@@ -301,10 +302,10 @@ export default function ProjectDetail({ id }: { id: string }) {
       </>
     );
   return (
-    <div className="maple-workspace text-foreground">
+    <div className="maple-workspace maple-projects text-foreground">
       <Link
         href="/admin/projects"
-        className="mb-4 inline-block text-sm underline"
+        className="mb-4 inline-block text-sm text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
       >
         ← All projects
       </Link>
@@ -314,7 +315,7 @@ export default function ProjectDetail({ id }: { id: string }) {
         action={manager && <Btn onClick={()=>openProjectEditor()}><Pencil className="size-4"/>Edit project</Btn>}
       />
       {saved && <p role="status" className="mb-4 text-sm text-muted-foreground">Project changes saved.</p>}
-      <div className="mb-5 flex flex-wrap items-center gap-2"><Badge tone={p.status === "active" ? "live" : "neutral"}>{p.status}</Badge><span className="text-xs text-muted-foreground">{p.startDate ? projectDate(p.startDate) : "Start not set"} <span aria-hidden="true">→</span> {p.dueDate ? projectDate(p.dueDate) : "Target not set"}</span></div>
+      <div className="mb-5 flex flex-wrap items-center gap-2"><ProjectStatus status={p.status}/><span className="text-xs text-muted-foreground">{p.startDate ? projectDate(p.startDate) : "Start not set"} <span aria-hidden="true">→</span> {p.dueDate ? projectDate(p.dueDate) : "Target not set"}</span></div>
       {onboardingEnabled && (
         <ProjectReadiness
           project={p}
@@ -325,7 +326,7 @@ export default function ProjectDetail({ id }: { id: string }) {
         />
       )}
       <Tabs value={tab} onValueChange={setTab} className="mb-5">
-        <TabsList className="max-w-full flex-wrap justify-start gap-y-1 group-data-[orientation=horizontal]/tabs:h-auto">
+        <TabsList className="project-tabs max-w-full flex-wrap justify-start gap-y-1 group-data-[orientation=horizontal]/tabs:h-auto">
           {[
             "overview",
             ...(onboardingEnabled &&
