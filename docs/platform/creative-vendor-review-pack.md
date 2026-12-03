@@ -17,13 +17,19 @@ Current product boundaries:
 
 ## Canva listing text
 
-**Proposed display name:** Maple Studios Content. Owner must confirm this matches the registered application's approved brand/name.
+**Current app name:** Maple Studios. Kept unchanged in the vendor draft.
+
+**Portal limits observed:** 50 characters for the short description and 200 for the description. The compact text below was saved in the Canva draft, with **All changes saved** observed. It was not published.
 
 **Short description**
 
-> Create and export Canva designs from your Maple Studios content workspace.
+> Create and export designs from Maple Studios
 
-**Long description**
+**Saved portal description**
+
+> Connect your Canva account to Maple Studios. Create or link a design, edit it in Canva, and export finished artwork for review. Requires an invited Maple Studios account.
+
+**Longer explanation for reviewer instructions**
 
 > Keep your content brief and working design connected in Maple Studios. Connect your own Canva account, create a blank design or link an existing design to a content item, then open Canva to edit it. Check the linked design using your account and request an available PNG, MP4 or PDF export. Download your finished artwork and upload it to Maple for your team's review.
 >
@@ -185,3 +191,7 @@ Before submitting security/compliance attestations, resolve:
 - `integrations/maple-content-figma/README.md` and `manifest.json`: separate development plugin limits and network prohibition.
 
 Source review is not a fresh production configuration audit. Public URL availability, actual reviewer-role behavior, final vendor portal limits and all unresolved owner statements need verification before submission.
+
+## Portal draft update
+
+On 3 December, the short description and 170-character app description above were saved to Canva version 1. No review submission, terms acceptance or access changes occurred. The Media page requires a square PNG app icon of at least 512×512 (5 MB maximum), and a 4:3 featured PNG/JPG of at least 2400×1800 (5 MB maximum). The existing repository PNG mark is 240×156 and is not a compliant ready-to-upload icon. Brand artwork must be prepared to those dimensions without stretching the mark.
