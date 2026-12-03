@@ -47,7 +47,7 @@ export default function IdeaInbox({project,people,onOpen}:{project:Project;peopl
     const current=()=>active&&currentUrl.current===url&&requestSequence.current===sequence;
     contentApi<Data>(url).then(result=>{if(current()){if(page>result.meta.pages)setPage(result.meta.pages);else setData(result);setError("");}})
       .catch(e=>{if(current())setError(message(e));}).finally(()=>{if(current())setLoading(false);});
-    return()=>{active=false;requestSequence.current++;};
+    return()=>{active=false;};
   },[url,page]);
   const hasJobs=data?.deliveries.some(j=>["queued","running","generated","applying"].includes(j.state));
   useEffect(()=>{if(!hasJobs||busy)return;const timer=setInterval(()=>void refresh().catch(e=>setError(message(e))),15000);return()=>clearInterval(timer);},[refresh,hasJobs,busy]);
