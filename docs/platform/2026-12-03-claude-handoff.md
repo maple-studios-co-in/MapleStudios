@@ -4,7 +4,7 @@
 
 - Checkout: `/Users/adityaagrawal/dev/maple-content-production` (ignore the older employee-workspace checkout).
 - Branch: `feature/content-creative-agents`; HEAD before this documentation update: `7cb3dc2`.
-- Last verified deployed application: `804f6612a429f13d726e7d4133f909eb3664bcd0`. Recheck before deployment; local HEAD is not the deployed revision.
+- Last verified deployed application: `1d5afeaadaf6c7702720197d490bd5c0975bb567` (frontend-only release on 4 December IST; previously `804f661`). Recheck before deployment; local HEAD is not the deployed revision.
 - Current local status before this update: untracked `artifacts/` only. Preserve it; do not add or delete it wholesale.
 - Use `feature/`, `bugs/`, or `hotfix/` branches as appropriate. No Codex branding in branches or commits.
 - Node 22: `/Users/adityaagrawal/.nvm/versions/node/v22.21.1/bin`. Disk was low; check free space before large builds.
@@ -85,3 +85,7 @@ Read the "4 December continuation" section of `creative-vendor-review-pack.md` f
 - **Local, uncommitted and not deployed** (typecheck, lint, 48 frontend helper tests and the 12 reviewer/permission backend tests pass): the stage stepper keeps the current stage in view on narrow screens; phone tap targets in the admin header are 40px high; the handoff panel shows the personal Figma connection state and disables the Figma check when that account is known to be disconnected.
 - **Company sessions:** Canva and Figma company accounts are signed in in the Claude in-app browser. Chrome is signed in to a different (non-company) Canva/Figma identity and must not be used for the developer portals. The owner's Maple session is in Chrome.
 - **Still blocked on the owner:** the four legal decisions below were asked on 4 December and not answered. Terms, privacy addendum, acceptance flow and retention handling are unchanged and unpublished. Reviewer accounts, walkthrough videos, non-owner connection tests and the Figma plugin round trip are not started.
+
+### Later on 4 December
+
+The local changes above were committed and released as `1d5afea` together with `/terms` and the Canva/Figma privacy and deletion coverage; see `releases/2026-12-04-policy-pages-content-mobile.md` for the procedure, evidence and rollback. Canva's Terms/Privacy URLs and data-management answers are saved (7 required actions remain). Still open: owner confirmation of the policy defaults, Security requirements confirmations and attestations, reviewer accounts, walkthrough videos, non-owner connection tests, the Figma plugin round trip, and a click-through acceptance flow if the owner wants one.

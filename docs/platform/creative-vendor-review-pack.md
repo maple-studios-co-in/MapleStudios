@@ -261,3 +261,11 @@ The owner asked for the pages without answering the earlier decision prompts, so
 - **Deliberately absent:** governing law, dispute forum, liability cap, indemnity, response-time or deletion deadlines. Signed agreements are stated to prevail.
 
 The effective and updated dates in `src/lib/legal.ts` are set to 4 December 2026; change them if the release goes out on another day.
+
+## After the 4 December release
+
+`/terms`, the updated `/privacy` and `/data-deletion` are live at `1d5afea`; see `releases/2026-12-04-policy-pages-content-mobile.md`. This supersedes "not deployed" in the two sections above.
+
+On the Canva Draft, the Links page had vendor placeholder values (`example.com`) for Terms and Privacy; both now hold `https://maplestudios.ai/terms` and `https://maplestudios.ai/privacy` and the section no longer appears under required actions. The three **Privacy and data management** answers (storage, retention, removal) are saved from the published notice and that section shows Completed; they state no hosting region because it is unverified. **Security requirements** was left untouched: its "I've reviewed" and "I confirm" checkboxes are the owner's attestations, although the four technical points it lists (redirect validation, minimal scopes, state validation, encrypted credentials) match the source evidence above.
+
+Canva now lists **7 required actions**: walkthrough video link, reviewer login details, Security requirements, developer details and the two attestation checkboxes. No app was submitted.
