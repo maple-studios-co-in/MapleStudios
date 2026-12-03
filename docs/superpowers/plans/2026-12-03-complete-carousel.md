@@ -47,6 +47,6 @@ Consumes resolveStudioStyle; produces Slide design fields and existing job endpo
 
 ### Task4: Review, verify and deploy (root + fresh reviewer)
 - [x] Independent review final diff against spec and adversarial failure paths; fix concrete findings.
-- [ ] Full backend suite TZ=UTC, builds/lint/plugin/renderer checks. Bounded desktop/mobile inspection.
-- [ ] Encrypted backup, candidate build, safe deployment, scoped live read-only acceptance. No paid production generation without explicit request.
-- [ ] Final record actual deployment state and explain style adaptation versus model training.
+- [x] Full backend suite TZ=UTC, builds/lint/plugin/renderer checks. Bounded desktop/mobile inspection.
+- [x] Encrypted backup, candidate build, safe deployment, scoped live read-only acceptance. No paid production generation without explicit request.
+- [x] Final record actual deployment state and explain style adaptation versus model training.
