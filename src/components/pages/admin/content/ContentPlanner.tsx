@@ -11,7 +11,7 @@ import { useAdmin } from "../AdminShell";
 import { all, api, message, type Person, type Project } from "../business/api";
 import { contentApi, dayKey, getItems, isAccessDenied, summarizeItem, type ItemSummary } from "./api";
 import CreativeFlow from "./CreativeFlow";
-import {productionStageCounts,type CreativeStage} from "./creative-flow";
+import {productionStageCounts,matchesProductionStage,type CreativeStage} from "./creative-flow";
 import ItemEditor from "./ItemEditor";
 import {canAccess} from "@/lib/admin/permissions";
 import IdeaInbox from "./IdeaInbox";
@@ -145,12 +145,11 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
     || first.item.title.localeCompare(second.item.title);
   const rows = items
     .filter((item) => status === "archived" ? item.archived : !item.archived)
-    .filter((item) => flowFilter!=="brief" || !item.variants.length)
     .filter((item) => !search || item.title.toLowerCase().includes(search.toLowerCase()))
     .filter((item) => !mine || assignedTo(item, account.id))
     .filter((item) => assignee === "all" || (assignee === "unassigned" ? !item.ownerId && !item.contributorIds.length : assignedTo(item, assignee)))
     .flatMap<Row>((item) => item.variants.length ? item.variants.map((variant) => ({ item, variant })) : [{ item }])
-    .filter(({variant})=>!(flowFilter==="script"||flowFilter==="design")||!!variant&&["idea","ready","in_production","changes_requested"].includes(variant.status))
+    .filter(({item,variant})=>matchesProductionStage(workspaceView,flowFilter,item,variant))
     .filter(({ variant }) => workspaceView !== "review" || variant?.status === reviewStatus)
     .filter(({ variant }) => channel === "all" || variant?.channel === channel)
     .filter(({ variant }) => workspaceView === "review" || status === "active" || status === "archived" || variant?.status === status)
@@ -187,7 +186,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
           <div><h2 className="text-xl font-semibold tracking-tight">{workspaceView==="review"?"Review queue":workspaceView==="calendar"?"Content calendar":"Production"}</h2><p className="mt-1 text-sm text-muted-foreground">{workspaceView==="review"?`${pending} waiting for review`:workspaceView==="calendar"?"See what is planned and what still needs a date.":`${items.filter(i=>!i.archived).length} active creatives`}</p></div>
           <div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Refresh planner" disabled={loading} onClick={refresh}><RefreshCw className="size-4"/></Button>{project.capabilities.createContent&&<Button disabled={loading||!!error} onClick={()=>open(null)}><Plus className="size-4"/>New content</Button>}</div>
         </div>
-        {workspaceView==="production"&&<section aria-label="Production flow" className="space-y-2"><CreativeFlow value={flowFilter} facts={{brief:`${stageCounts.brief} without a channel`,script:`${stageCounts.production} in production`,design:'Create or attach visuals',review:`${stageCounts.review} awaiting approval`,publish:`${stageCounts.approved} approved · ${stageCounts.published} published`}} onChange={stage=>{setFlowFilter(stage);setStatus(stage==='review'?'in_review':stage==='publish'?'approved':'active');setView('board');}}/><p className="text-xs text-muted-foreground">Select a stage to focus the board. Open a creative to work through its steps. Counts reflect saved channel versions. {flowFilter&&<button type="button" className="ml-2 font-medium text-primary underline" onClick={()=>{setFlowFilter(null);setStatus("active");}}>Show all</button>}</p></section>}
+        {workspaceView==="production"&&<section aria-label="Production flow" className="space-y-2"><CreativeFlow value={flowFilter} facts={{brief:`${stageCounts.brief} without a channel`,script:`${stageCounts.production} in production`,design:'Create or attach visuals',review:`${stageCounts.review} awaiting approval`,publish:`${stageCounts.approved} approved · ${stageCounts.published} published`}} onChange={stage=>{setFlowFilter(stage);setStatus("active");setView('board');}}/><p className="text-xs text-muted-foreground">Select a stage to focus the board. Open a creative to work through its steps. Counts reflect saved channel versions. {flowFilter&&<button type="button" className="ml-2 font-medium text-primary underline" onClick={()=>{setFlowFilter(null);setStatus("active");}}>Show all</button>}</p></section>}
         <div className="studio-toolbar flex flex-wrap items-end gap-3">
           <div className="relative min-w-48 flex-1"><Search className="absolute bottom-2.5 left-3 size-4 text-muted-foreground"/><Input aria-label="Search creatives" className="pl-9" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search creatives…"/></div>
           <Choice label="Platform" value={channel} onChange={setChannel} className="w-40" options={[option("all","All platforms"),...channelOptions]}/>

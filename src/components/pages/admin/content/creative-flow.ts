@@ -16,3 +16,11 @@ export function productionStageCounts(items:Pick<ItemSummary,'archived'|'variant
   for(const variant of item.variants){if(variant.status==='in_review')counts.review++;else if(variant.status==='approved')counts.approved++;else if(variant.status==='published')counts.published++;else counts.production++;}
  }return counts;
 }
+
+export function matchesProductionStage(view:string,stage:CreativeStage|null,item:Pick<ItemSummary,'variants'>,variant?:Pick<Variant,'status'>){
+ if(view!=='production'||!stage)return true;
+ if(stage==='brief')return !item.variants.length;
+ if(stage==='review')return variant?.status==='in_review';
+ if(stage==='publish')return variant?.status==='approved';
+ return !!variant&&['idea','ready','in_production','changes_requested'].includes(variant.status);
+}

@@ -1,4 +1,5 @@
 "use client";
+import {useCreativeNavigationGuard} from "./useCreativeNavigationGuard";
 import {CreativeEditContext} from './creative-edit-context';
 import {useCallback,useEffect,useId,useState} from 'react';
 import {Palette,SlidersHorizontal,Wallet,ShieldCheck,BookCheck,Save,Plus,Trash2,ArrowUpRight} from 'lucide-react';
@@ -32,7 +33,7 @@ export default function CreativeSettings(){
  const reportChild=useCallback((key:string,value:boolean)=>setChildDirty(current=>current[key]===value?current:{...current,[key]:value}),[]);
  const dirty=!!data&&!!profile&&JSON.stringify(data.profile)!==JSON.stringify(profile);
  const pending=dirty||!!proposal.text||!!proposal.reason||Object.values(childDirty).some(Boolean);
- useEffect(()=>{const warn=(e:BeforeUnloadEvent)=>{if(pending)e.preventDefault();};const leave=(e:MouseEvent)=>{const a=e.target instanceof Element?e.target.closest('a[href]'):null;if(!pending||!a||e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||a.getAttribute('target')==='_blank')return;if(!window.confirm('Leave Creative settings and discard unsaved changes?')){e.preventDefault();e.stopPropagation();}};window.addEventListener('beforeunload',warn);document.addEventListener('click',leave,true);return()=>{window.removeEventListener('beforeunload',warn);document.removeEventListener('click',leave,true);};},[pending]);
+ useCreativeNavigationGuard(pending);
  const accept=useCallback((d:Data)=>{setData(d);setProfile(d.profile);},[]);
  useEffect(()=>{let live=true;void contentApi<{projects:Project[]}>('/studio/creative/projects').then(r=>{if(!live)return;setProjects(r.projects);const requested=new URLSearchParams(window.location.search).get('project');setProjectId(r.projects.some(p=>p.id===requested)?requested!:r.projects.some(p=>p.id===marketing)?marketing:r.projects[0]?.id??'');if(!r.projects.length)setLoading(false);}).catch(e=>{if(live){setError(e.message);setLoading(false);}});return()=>{live=false;};},[]);
  useEffect(()=>{if(!projectId)return;let live=true;setLoading(true);setData(undefined);setProfile(undefined);setError('');setNotice('');void Promise.all([contentApi<Data>(`/projects/${projectId}/creative-settings`),contentApi<{styles:Style[]}>(`/studio/styles?projectId=${projectId}`)]).then(([d,s])=>{if(live){accept(d);setStyles(s.styles.filter(x=>x.active));}}).catch(e=>{if(live)setError(e.message);}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[projectId,accept]);
@@ -44,6 +45,7 @@ export default function CreativeSettings(){
  function defaults<K extends keyof Profile['defaults']>(key:K,value:Profile['defaults'][K]){setProfile(p=>p?{...p,defaults:{...p.defaults,[key]:value}}:p);}
  const save=()=>{if(data&&profile)void action('',{revision:data.revision,profile},'PUT','Creative settings saved. New requests use this revision.');};
  return <CreativeEditContext.Provider value={reportChild}><section id="creative-settings" className="maple-workspace maple-studio studio-canvas my-6 space-y-6" aria-labelledby={`${field}-title`}>
+  <a href={`/admin/content${projectId?`?project=${encodeURIComponent(projectId)}`:""}`} className="inline-flex text-sm font-medium text-primary">← Content</a>
   <header className="flex flex-wrap items-start justify-between gap-4"><div><Badge variant="secondary">Maple Creative</Badge><h2 id={`${field}-title`} className="mt-2 text-2xl font-semibold tracking-tight">Your creative playbook</h2><p className="mt-1 text-sm text-muted-foreground">Brand, defaults and approved guidance, kept separate for every project.</p></div><div className="w-full sm:w-72"><Field label="Project / brand"><select className={selectClass} value={projectId} disabled={busy||pending} onChange={e=>{setProjectId(e.target.value);const url=new URL(window.location.href);url.searchParams.set('project',e.target.value);window.history.replaceState(null,'',url);}}>{projects.map(p=><option key={p.id} value={p.id}>{p.title}{p.generationAvailable?' · Connected':''}</option>)}</select></Field>{pending&&<p className="mt-1 text-xs text-muted-foreground">Save or discard your changes before switching projects.</p>}</div></header>
   {error&&<p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
   {notice&&<p role="status" className="rounded-lg border bg-accent p-3 text-sm">{notice}</p>}
