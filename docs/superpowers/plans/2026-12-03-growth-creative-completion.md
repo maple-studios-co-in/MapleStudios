@@ -42,13 +42,15 @@ Employee-wide vendor distribution is unfinished. Canva/Figma app review needs re
 
 The checked items above record the shipped foundations; they do not close every requirement in the original sales direction. A follow-up audit identified these concrete gaps:
 
-- [ ] Add a Waiting for client queue based on the latest manually logged outcome, preserving assigned-lead restrictions.
-- [ ] Validate new assignments against effective sales permissions and account readiness; leave existing assignments unchanged unless explicitly edited.
-- [ ] Record import purpose in provenance without treating it as consent, and include scoped proposal drafting in sales role starting points without granting those roles to existing users.
-- [ ] Expose the original enquiry brief only through an explicitly linked, authorized lead.
-- [ ] Preserve a client-visible, immutable sales handoff for both new and existing clients, with separate commercial access and backup/restore coverage.
-- [ ] Protect unsaved provider URLs and reel scenes during stage, platform, format and browser-history navigation; require script text before declaring copy ready.
+- [x] Add a Waiting for client queue based on the latest manually logged outcome, preserving assigned-lead restrictions.
+- [x] Validate new assignments against effective sales permissions and account readiness; leave existing assignments unchanged unless explicitly edited.
+- [x] Record import purpose in provenance without treating it as consent, and include scoped proposal drafting in sales role starting points without granting those roles to existing users.
+- [x] Expose the original enquiry brief only through an explicitly linked, authorized lead.
+- [x] Preserve a client-visible, immutable sales handoff for both new and existing clients, with separate commercial access and backup/restore coverage.
+- [x] Protect unsaved provider URLs and reel scenes during stage, platform, format and browser-history navigation; require script text before declaring copy ready.
 - [ ] Resolve sales-manager team visibility. Current scopes are all/own/project, not sales teams. The owner has been asked whether named sales teams are required initially; no broader access is granted while that choice is pending.
-- [ ] Verify and release this follow-up slice independently from `0a795c1`.
+- [x] Verify and release this follow-up slice independently from `0a795c1`.
 
 Figma first-use terms acceptance and vendor distribution remain separate unfinished gates. The owner Canva export pilot is complete; do not include it among untested operations. Automatic provider import, messaging and channel publishing remain outside these shipped capabilities.
+
+Follow-up release `804f661` is live: 890 backend tests passed / 1 skipped, 41 local frontend helper tests, both builds, authenticated encrypted backups and seven-account checks passed. Browser Back cancellation preserved an unsaved link; client context panel and Waiting queue verified. See `docs/platform/releases/2026-12-03-sales-context-content-safety.md`. Goal remains active for the unresolved manager-scope decision and vendor setup/distribution gates.
