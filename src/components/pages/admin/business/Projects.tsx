@@ -1,7 +1,9 @@
 "use client";
 import { useState } from "react";
-import { ArrowUpRight, CalendarDays, FolderKanban, Users } from "lucide-react";
+import { ArrowUpRight, CalendarDays, FolderKanban, Users, LayoutGrid, List, Plus } from "lucide-react";
 import { ProjectStatus } from "./ProjectStatus";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { useRouter } from "next/navigation";
 import ProjectSetup from "./ProjectSetup";
@@ -25,6 +27,7 @@ export default function Projects() {
   const { account } = useAdmin();
   const router = useRouter();
   const manager = canAccess(account, "projects", "create");
+  const [layout, setLayout] = useState<"cards" | "list">("cards");
   const [q, setQ] = useState(""),
     [status, setStatus] = useState(""),
     [page, setPage] = useState(1),
@@ -59,7 +62,7 @@ export default function Projects() {
     }
   }
   return (
-    <div className="maple-workspace maple-projects text-foreground">
+    <div className="maple-workspace maple-projects maple-studio studio-canvas text-foreground">
       <PageHead
         title="Projects"
         sub={
@@ -70,11 +73,12 @@ export default function Projects() {
         action={
           manager && (
             <Btn variant="primary" onClick={create} disabled={loadingSetup}>
-              {loadingSetup ? "Loading setup…" : "New project"}
+              <Plus className="size-4" aria-hidden="true"/>{loadingSetup ? "Loading setup…" : "New project"}
             </Btn>
           )
         }
       />
+      <div className="studio-toolbar mb-5">
       <Filters
         q={q}
         setQ={(v) => {
@@ -88,7 +92,13 @@ export default function Projects() {
         }}
         options={labels(states)}
       />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1" aria-label="Project status views">{[["","All projects"],["active","Active"],["planned","Planned"],["completed","Completed"]].map(([value,label])=><Button key={value} size="sm" variant={status===value?"secondary":"ghost"} className={status===value?"bg-accent text-accent-foreground":""} aria-pressed={status===value} onClick={()=>{setStatus(value);setPage(1);}}>{label}</Button>)}</div>
+        <div className="studio-segments flex gap-1 rounded-lg p-1" aria-label="Project layout"><Button size="sm" variant="ghost" aria-pressed={layout==="cards"} onClick={()=>setLayout("cards")}><LayoutGrid className="size-4"/>Cards</Button><Button size="sm" variant="ghost" aria-pressed={layout==="list"} onClick={()=>setLayout("list")}><List className="size-4"/>List</Button></div>
+      </div></div>
       <ErrorBox error={list.error || (!open ? error : "")} />
+      {!list.data&&!list.error&&<div role="status" aria-label="Loading projects" className="grid gap-4 md:grid-cols-3">{[1,2,3].map(i=><Skeleton key={i} className="h-56"/>)}</div>}
+      {layout==="cards" ? <>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {list.data?.items.map((p) => (
           <article key={p.id} className="project-summary rounded-xl border bg-card p-5">
@@ -101,9 +111,10 @@ export default function Projects() {
           </article>
         ))}
       </div>
+      </> : !!list.data?.items.length && <div className="studio-table overflow-x-auto rounded-xl border bg-card"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th scope="col" className="min-w-52 p-4">Project</th><th scope="col" className="p-4">Status</th><th scope="col" className="min-w-28 p-4">Due date</th><th scope="col" className="p-4">Team</th><th scope="col" className="min-w-36 p-4">Accepted tasks</th></tr></thead><tbody>{list.data.items.map(p=><tr key={p.id} className="border-b last:border-0 hover:bg-accent/40"><td className="max-w-sm p-4"><Link className="font-medium hover:text-primary hover:underline" href={`/admin/projects/${p.id}`}>{p.title}</Link><p className="mt-1 text-xs text-muted-foreground">{p.kind==="internal"?"Internal product":p.clientName||"Client project"}</p></td><td className="p-4"><ProjectStatus status={p.status}/></td><td className="p-4 text-muted-foreground">{p.dueDate?new Intl.DateTimeFormat("en-IN",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(p.dueDate+"T00:00:00Z")):"Not set"}</td><td className="p-4 tabular-nums">{p.assigneeIds.length}</td><td className="p-4 tabular-nums">{onboardingEnabled&&p.summary?`${p.summary.accepted} / ${p.summary.tasks}`:"—"}</td></tr>)}</tbody></table></div>}
       {list.data?.items.length === 0 && (
         <Card>
-          {manager
+          {q||status ? "No projects match these filters. Try another search or choose All projects." : manager
             ? "No projects yet. Create a project to start planning."
             : "No projects assigned to you yet."}
         </Card>

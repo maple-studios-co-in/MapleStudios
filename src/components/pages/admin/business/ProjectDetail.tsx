@@ -302,7 +302,7 @@ export default function ProjectDetail({ id }: { id: string }) {
       </>
     );
   return (
-    <div className="maple-workspace maple-projects text-foreground">
+    <div className="maple-workspace maple-projects maple-studio studio-canvas text-foreground">
       <Link
         href="/admin/projects"
         className="mb-4 inline-block text-sm text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
@@ -326,7 +326,7 @@ export default function ProjectDetail({ id }: { id: string }) {
         />
       )}
       <Tabs value={tab} onValueChange={setTab} className="mb-5">
-        <TabsList className="project-tabs max-w-full flex-wrap justify-start gap-y-1 group-data-[orientation=horizontal]/tabs:h-auto">
+        <TabsList className="project-tabs studio-view-tabs max-w-full flex-wrap justify-start gap-y-1 group-data-[orientation=horizontal]/tabs:h-auto">
           {[
             "overview",
             ...(onboardingEnabled &&
@@ -468,7 +468,7 @@ export default function ProjectDetail({ id }: { id: string }) {
           )}
         </TabsContent>
       </Tabs>
-      {editingProject&&<Modal title="Edit project" onClose={closeProjectEditor}>
+      {editingProject&&<Modal className="maple-studio" title="Edit project" onClose={closeProjectEditor}>
               <form
                 onSubmit={saveProject}
                 className="space-y-4"
@@ -598,6 +598,7 @@ export default function ProjectDetail({ id }: { id: string }) {
       </Modal>}
       {edit !== undefined && (
         <Modal
+          className="maple-studio"
           title={edit ? "Update deliverable" : "New deliverable"}
           onClose={() => {
             if (!busy) setEdit(undefined);
@@ -727,6 +728,7 @@ export default function ProjectDetail({ id }: { id: string }) {
       )}
       {decision && (
         <Modal
+          className="maple-studio"
           title={`Record decision · Submission ${decision.submissionVersion}`}
           onClose={() => {
             if (!busy) setDecision(undefined);
@@ -789,6 +791,7 @@ export default function ProjectDetail({ id }: { id: string }) {
       )}
       {history && (
         <Modal
+          className="maple-studio"
           title="Deliverable history"
           onClose={() => setHistory(undefined)}
         >

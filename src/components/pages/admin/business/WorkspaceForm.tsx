@@ -116,7 +116,9 @@ export function Modal({
   title,
   children,
   onClose,
+  className,
 }: {
+  className?: string;
   title: string;
   children: ReactNode;
   onClose: () => void;
@@ -130,7 +132,7 @@ export function Modal({
     >
       <DialogContent
         aria-describedby={undefined}
-        className="max-h-[85dvh] overflow-y-auto"
+        className={"max-h-[85dvh] overflow-y-auto " + (className || "")}
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

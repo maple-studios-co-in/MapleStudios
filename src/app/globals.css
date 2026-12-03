@@ -330,7 +330,9 @@
 }
 
 /* Projects: scoped Maple accents; other workspaces keep their existing theme. */
-.maple-workspace.maple-projects {
+.maple-workspace.maple-projects,
+.maple-workspace.maple-studio,
+.maple-studio .maple-workspace {
   --primary: #9f334d;
   --primary-foreground: #ffffff;
   --accent: #fbf0f3;
@@ -357,3 +359,70 @@
 .maple-projects .project-lane[data-status="blocked"] { background: #fff7f6; }
 .maple-projects .project-lane[data-status="in-review"] { background: #fffbf3; }
 .maple-projects .project-lane[data-status="done"] { background: #f3faf6; }
+
+/* Shared product surfaces for Projects and Content. */
+.studio-canvas {
+  background: #faf8f9;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: clamp(16px, 2.2vw, 28px);
+  min-width: 0;
+}
+.studio-heading-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.maple-studio .studio-view-tabs {
+  background: transparent;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 0 0 8px;
+  gap: 4px;
+  height: auto;
+}
+.maple-studio .studio-view-tabs [data-slot="tabs-trigger"] {
+  min-height: 38px;
+  padding-inline: 14px;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  box-shadow: none;
+}
+.maple-studio .studio-view-tabs [data-state="active"],
+.maple-studio .studio-segments [aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  box-shadow: none;
+}
+.studio-toolbar {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.studio-segments { background: var(--card); border: 1px solid var(--border); }
+.studio-topic-card, .studio-creative-card { transition: border-color 160ms ease-out; overflow: hidden; }
+.studio-topic-card:hover, .studio-creative-card:hover { border-color: var(--ring); }
+.studio-board-lane { background: #f0edef; border: 1px solid var(--border); }
+.studio-board-lane[data-lane="making"] { background: #eef3f9; }
+.studio-board-lane[data-lane="review"] { background: #fbf5e9; }
+.studio-board-lane[data-lane="ready"] { background: #edf5ef; }
+.studio-lane-items { max-height: 34rem; overflow-y: auto; padding: 3px; scrollbar-width: thin; }
+.studio-table th { background: var(--muted); font-size: 12px; }
+.studio-table td { padding-block: 16px; }
+.studio-drawer-accent { height: 4px; flex-shrink: 0; background: var(--primary); }
+.maple-studio [data-slot="card"] { box-shadow: none; }
+@media (max-width: 639px) {
+  .studio-canvas { padding: 14px; border-radius: 12px; }
+  .maple-studio .studio-view-tabs [data-slot="tabs-trigger"] { padding-inline: 10px; }
+  .studio-lane-items { max-height: 26rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-topic-card, .studio-creative-card { transition: none; }
+}

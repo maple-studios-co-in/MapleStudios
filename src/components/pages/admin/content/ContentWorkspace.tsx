@@ -26,13 +26,13 @@ export default function ContentWorkspace() {
     query.delete("error");
     router.replace(`/admin/content?${query}`, { scroll: false });
   }
-  return <div className="maple-workspace min-w-0 space-y-6 bg-background text-foreground">
-    <header className="space-y-2">
+  return <div className="maple-workspace maple-studio studio-canvas min-w-0 space-y-5 text-foreground">
+    <header className="studio-heading flex items-center gap-3"><span className="studio-heading-icon"><Film className="size-5" aria-hidden="true"/></span><div className="space-y-1">
       <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Content</h1>
-      <p className="max-w-prose text-sm text-muted-foreground">Plan, create, review and publish your team’s content in one place.</p>
-    </header>
+      <p className="max-w-prose text-sm text-muted-foreground">From the first idea to the final post.</p>
+    </div></header>
     <Tabs value={view} onValueChange={changeView} className="min-w-0 gap-5">
-      <div className="max-w-full overflow-x-auto pb-1"><TabsList aria-label="Content workflow">
+      <div className="max-w-full overflow-x-auto pb-1"><TabsList className="studio-view-tabs" aria-label="Content workflow">
         {canReadContent && canReadIdeas && <TabsTrigger value="topics"><Lightbulb aria-hidden="true" />Topics</TabsTrigger>}
         {canReadContent && <TabsTrigger value="production"><Film aria-hidden="true" />Production</TabsTrigger>}
         {canReadContent && <TabsTrigger value="review"><CheckCheck aria-hidden="true" />Review</TabsTrigger>}

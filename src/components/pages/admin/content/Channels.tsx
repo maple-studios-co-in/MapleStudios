@@ -57,7 +57,7 @@ export default function Channels() {
       </CardContent></Card>)}</div>
     </>}
     {canAccess(account, "socialPosts", "read") && <PreviousPosts />}
-    <Dialog open={!!disconnect} onOpenChange={open => { if (!open && !busy) setDisconnect(null); }}><DialogContent><DialogHeader><DialogTitle>Disconnect @{disconnect?.handle.replace(/^@/, "")}?</DialogTitle><DialogDescription>Content stays in the planner. Scheduled posts using this account will not publish until a valid destination is connected. Existing posts on the social platform stay published.</DialogDescription></DialogHeader><Button variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? "Disconnecting…" : "Disconnect account"}</Button></DialogContent></Dialog>
+    <Dialog open={!!disconnect} onOpenChange={open => { if (!open && !busy) setDisconnect(null); }}><DialogContent className="maple-studio"><DialogHeader><DialogTitle>Disconnect @{disconnect?.handle.replace(/^@/, "")}?</DialogTitle><DialogDescription>Content stays in the planner. Scheduled posts using this account will not publish until a valid destination is connected. Existing posts on the social platform stay published.</DialogDescription></DialogHeader><Button variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? "Disconnecting…" : "Disconnect account"}</Button></DialogContent></Dialog>
   </div>;
 }
 

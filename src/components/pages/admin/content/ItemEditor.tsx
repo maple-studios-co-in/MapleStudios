@@ -156,7 +156,7 @@ function AssetList({ assets, projectId, onRemove, onMove, names }: {
                   <DialogTrigger asChild>
                     <Button type="button" size="icon-sm" variant="ghost" aria-label={`Preview ${label}`}><Eye aria-hidden="true" /></Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-2xl">
+                  <DialogContent className="maple-studio sm:max-w-2xl">
                     <DialogHeader>
                       <DialogTitle>{label}</DialogTitle>
                       <DialogDescription>Private review asset</DialogDescription>
@@ -642,12 +642,13 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   return (
     <ItemDirty.Provider value={{report:reportDirty,any:hasUnsaved}}><ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && (!working || canLeaveUpload) && (!hasUnsaved || window.confirm("Discard your unsaved edits? Saved drafts and uploaded files will be retained."))) onClose(); }}>
       <SheetContent
-        className="w-full gap-0 overflow-hidden sm:max-w-2xl"
+        overlayClassName="bg-black/20"
+        className="maple-studio w-full gap-0 overflow-hidden sm:max-w-2xl"
         onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
         onEscapeKeyDown={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
         onInteractOutside={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
       >
-        <SheetHeader className="border-b px-5 pr-12 sm:px-6 sm:pr-12">
+        <SheetHeader className="border-b bg-accent/35 px-5 pr-12 sm:px-6 sm:pr-12">
           <SheetTitle className="wrap-anywhere text-lg">{item?.title ?? initial?.item.title ?? "New content item"}</SheetTitle>
           <SheetDescription>{project.title}{item ? ` · Brief revision ${item.briefRevision}` : initial ? "" : " · Define the brief and channels"}</SheetDescription>
         </SheetHeader>
@@ -701,13 +702,13 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                     canAssign={!!permissions.assign && !item.archived}
                     onSubmit={(fields) => void mutate(() => contentApi(path, "PATCH", { revision: item.revision, ...fields }), "Brief saved.")}
                   />
-                  {permissions.delete && !item.variants.some(v=>v.publications.length||["approved","published","in_review"].includes(v.status)) && <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}><DialogTrigger asChild><Button variant="destructive">Delete draft</Button></DialogTrigger><DialogContent><DialogHeader><DialogTitle>Delete this draft?</DialogTitle><DialogDescription>The draft will leave the planner. Its history remains retained.</DialogDescription></DialogHeader><Button variant="destructive" disabled={working} onClick={()=>{setDeleteOpen(false);void mutate(async()=>{const result=await contentApi<{item:Item}>(path,"DELETE",{revision:item.revision});onClose();return result;},"Draft deleted.");}}>Delete draft</Button></DialogContent></Dialog>}
+                  {permissions.delete && !item.variants.some(v=>v.publications.length||["approved","published","in_review"].includes(v.status)) && <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}><DialogTrigger asChild><Button variant="destructive">Delete draft</Button></DialogTrigger><DialogContent className="maple-studio"><DialogHeader><DialogTitle>Delete this draft?</DialogTitle><DialogDescription>The draft will leave the planner. Its history remains retained.</DialogDescription></DialogHeader><Button variant="destructive" disabled={working} onClick={()=>{setDeleteOpen(false);void mutate(async()=>{const result=await contentApi<{item:Item}>(path,"DELETE",{revision:item.revision});onClose();return result;},"Draft deleted.");}}>Delete draft</Button></DialogContent></Dialog>}
                   {permissions.archive && !item.archived && (
                     <>
                       <Separator />
                       <Dialog open={archiveOpen} onOpenChange={setArchiveOpen}>
                         <DialogTrigger asChild><Button type="button" variant="outline"><Archive aria-hidden="true" />Archive item</Button></DialogTrigger>
-                        <DialogContent>
+                        <DialogContent className="maple-studio">
                           <DialogHeader>
                             <DialogTitle>Archive this item?</DialogTitle>
                             <DialogDescription>It will leave active views and remain available in the archived filter.</DialogDescription>

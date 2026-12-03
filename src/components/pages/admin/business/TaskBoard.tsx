@@ -337,7 +337,7 @@ export default function TaskBoard({
       </FormField>
     );
   return (
-    <section className="maple-workspace maple-projects space-y-5">
+    <section className="maple-workspace maple-projects maple-studio space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Work board</h2>
@@ -400,7 +400,7 @@ export default function TaskBoard({
                     <h3 className="text-sm font-semibold"><ProjectStatus status={state}/></h3>
                     <Badge variant="outline">{cards.length}</Badge>
                   </div>
-                  <div className="space-y-2">
+                  <div className="studio-lane-items space-y-2">
                     {cards.map((t) => (
                       <Card key={t.id} className="project-task-card gap-0 py-0 shadow-none">
                         <CardContent className="p-3">
@@ -439,7 +439,7 @@ export default function TaskBoard({
       )}
       {draft && (
         <Sheet open onOpenChange={(v) => { if (!v) closeDrawer(); }}>
-          <SheetContent side="right" overlayClassName="bg-black/20" className="maple-projects w-full gap-0 sm:w-[min(42rem,90vw)] sm:max-w-none [&>button]:flex [&>button]:size-9 [&>button]:items-center [&>button]:justify-center" onCloseAutoFocus={(event) => { event.preventDefault(); returnFocus.current?.focus(); }}>
+          <SheetContent side="right" overlayClassName="bg-black/20" className="maple-projects maple-studio w-full gap-0 sm:w-[min(42rem,90vw)] sm:max-w-none [&>button]:flex [&>button]:size-9 [&>button]:items-center [&>button]:justify-center" onCloseAutoFocus={(event) => { event.preventDefault(); returnFocus.current?.focus(); }}>
             <SheetHeader className="shrink-0 border-b px-6 py-5 pr-14">
               <SheetDescription className="flex items-center gap-2"><PanelRight className="size-4 shrink-0" aria-hidden="true"/><span className="truncate">{project.title}</span></SheetDescription>
               <SheetTitle className="break-words text-xl leading-7">

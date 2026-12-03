@@ -50,7 +50,7 @@ export default function ContentPlanner({ workspaceView = "production" }: { works
   }, [clearProjects, reload]);
 
   return (
-    <div className="maple-workspace min-w-0 space-y-6 bg-background text-foreground">
+    <div className="maple-workspace maple-studio min-w-0 space-y-5 text-foreground">
       {error ? (
         <Card><CardContent className="space-y-3"><p role="alert" className="text-sm text-destructive">{error}</p><Button variant="outline" onClick={() => { setError(""); setReload((current) => current + 1); }}>Retry</Button></CardContent></Card>
       ) : !projects ? (
@@ -181,14 +181,14 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
           <div><h2 className="text-xl font-semibold tracking-tight">{workspaceView==="review"?"Review queue":workspaceView==="calendar"?"Content calendar":"Production"}</h2><p className="mt-1 text-sm text-muted-foreground">{workspaceView==="review"?`${pending} waiting for review`:workspaceView==="calendar"?"See what is planned and what still needs a date.":`${items.filter(i=>!i.archived).length} active creatives`}</p></div>
           <div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Refresh planner" disabled={loading} onClick={refresh}><RefreshCw className="size-4"/></Button>{project.capabilities.createContent&&<Button disabled={loading||!!error} onClick={()=>open(null)}><Plus className="size-4"/>New content</Button>}</div>
         </div>
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="studio-toolbar flex flex-wrap items-end gap-3">
           <div className="relative min-w-48 flex-1"><Search className="absolute bottom-2.5 left-3 size-4 text-muted-foreground"/><Input aria-label="Search creatives" className="pl-9" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search creatives…"/></div>
           <Choice label="Platform" value={channel} onChange={setChannel} className="w-40" options={[option("all","All platforms"),...channelOptions]}/>
           <Choice label="Maker" value={assignee} onChange={setAssignee} className="w-48" options={[option("all","Everyone"),option("unassigned","Unassigned"),...people.map(p=>option(p.id,person(p.id)))]}/>
           <Button variant={mine?"secondary":"outline"} aria-pressed={mine} onClick={()=>setMine(!mine)}><UserRound className="size-4"/>My work</Button>
         </div>
         {workspaceView==="review"?<div className="flex flex-wrap gap-2">{[["in_review","Awaiting approval"],["changes_requested","Changes requested"],["approved","Approved"]].map(([value,label])=><Button key={value} size="sm" variant={reviewStatus===value?"secondary":"ghost"} aria-pressed={reviewStatus===value} onClick={()=>setReviewStatus(value)}>{label}</Button>)}</div>:<div className="flex flex-wrap items-center justify-between gap-3">
-          {workspaceView==="production"&&<div className="flex gap-1 rounded-lg bg-muted/50 p-1"><Button size="sm" variant={view==="board"?"secondary":"ghost"} aria-pressed={view==="board"} onClick={()=>setView("board")}><Columns3 className="size-4"/>Board</Button><Button size="sm" variant={view==="list"?"secondary":"ghost"} aria-pressed={view==="list"} onClick={()=>setView("list")}><List className="size-4"/>List</Button></div>}
+          {workspaceView==="production"&&<div className="studio-segments flex gap-1 rounded-lg p-1"><Button size="sm" variant={view==="board"?"secondary":"ghost"} aria-pressed={view==="board"} onClick={()=>setView("board")}><Columns3 className="size-4"/>Board</Button><Button size="sm" variant={view==="list"?"secondary":"ghost"} aria-pressed={view==="list"} onClick={()=>setView("list")}><List className="size-4"/>List</Button></div>}
           <details className="max-w-full"><summary className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"><SlidersHorizontal className="size-3.5"/>More filters{status!=="active"||start||end?" · Applied":""}</summary><div className="mt-3 flex flex-wrap items-end gap-3 rounded-lg border p-3"><Choice label="Status" value={status} onChange={setStatus} options={[option("active","All active statuses"),...statusOptions,option("archived","Archived")]}/><div className="space-y-2"><Label htmlFor="content-range-start">Scheduled from (IST)</Label><Input type="date" id="content-range-start" value={start} max={end||undefined} onChange={e=>setStart(e.target.value)}/></div><div className="space-y-2"><Label htmlFor="content-range-end">Scheduled through (IST)</Label><Input type="date" id="content-range-end" value={end} min={start||undefined} onChange={e=>setEnd(e.target.value)}/></div><Button variant="ghost" onClick={()=>{setStatus("active");setStart("");setEnd("");}}>Reset filters</Button></div></details>
         </div>}
         {error&&<p role="alert" className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">{error} Showing last loaded results.</p>}

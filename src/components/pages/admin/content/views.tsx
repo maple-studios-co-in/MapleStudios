@@ -34,7 +34,7 @@ export function Choice({ label, value, onChange, options, disabled, className }:
         <SelectTrigger id={id} className="w-full">
           <SelectValue placeholder={label} />
         </SelectTrigger>
-        <SelectContent position="popper">
+        <SelectContent className="maple-studio" position="popper">
           {options.map(({ value, label, disabled }) => (
             <SelectItem key={value} value={value} disabled={disabled}>{label}</SelectItem>
           ))}
@@ -74,7 +74,7 @@ export function WorkList({ rows, onOpen, person }: Props) {
           </li>
         ))}
       </ul>
-      <div className="hidden rounded-lg border md:block">
+      <div className="studio-table hidden rounded-xl border bg-card md:block">
         <Table>
         <TableHeader>
           <TableRow>
@@ -120,12 +120,12 @@ export function WorkBoard({ rows, onOpen, person }: Props) {
   ];
   return <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">{lanes.map(lane=>{
     const grouped=rows.filter(row=>lane.states.includes(row.item.archived?"archived":row.variant?.status??"unplanned"));
-    return <section key={lane.key} aria-label={lane.title} className="min-w-0 rounded-xl bg-muted/35 p-3">
-      <div className="mb-4 flex items-center gap-2"><span className={cn("size-2 rounded-full",lane.color)}/><h3 className="text-xs font-semibold">{lane.title}</h3><span className="ml-auto text-xs tabular-nums text-muted-foreground">{grouped.length}</span></div>
-      <div className="space-y-3">{grouped.map(row=>{
+    return <section key={lane.key} aria-label={lane.title} className="studio-board-lane min-w-0 rounded-xl p-3" data-lane={lane.key}>
+      <div className="studio-lane-heading mb-4 flex items-center gap-2"><span className={cn("size-2 rounded-full",lane.color)}/><h3 className="text-xs font-semibold">{lane.title}</h3><span className="ml-auto text-xs tabular-nums text-muted-foreground">{grouped.length}</span></div>
+      <div className="studio-lane-items space-y-3">{grouped.map(row=>{
         const Icon=row.item.format==="reel"?Film:row.item.format==="carousel"?Layers:row.item.format==="text"?Type:ImageIcon;
-        return <button key={rowKey(row)} type="button" onClick={()=>onOpen(row)} className="flex w-full cursor-pointer flex-col gap-3 rounded-lg border bg-card p-3.5 text-left shadow-xs transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-ring">
-          <span className="flex w-full items-center justify-between gap-2"><span className="flex size-8 items-center justify-center rounded-md bg-muted"><Icon className="size-4 text-muted-foreground"/></span><span className="text-[11px] text-muted-foreground">{channelText(row)}</span></span>
+        return <button key={rowKey(row)} type="button" onClick={()=>onOpen(row)} className="studio-creative-card flex w-full cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 text-left focus-visible:outline-2 focus-visible:outline-ring">
+          <span className="flex w-full items-center justify-between gap-2"><span className="flex size-8 items-center justify-center rounded-md bg-accent"><Icon className="size-4 text-accent-foreground"/></span><span className="text-[11px] text-muted-foreground">{channelText(row)}</span></span>
           <span className="line-clamp-3 text-sm font-medium leading-5">{row.item.title}</span>
           <span className="flex flex-wrap gap-1"><Badge variant="outline" className="capitalize">{row.item.format||"Draft"}</Badge>{row.variant?.status==="changes_requested"&&<Badge variant="secondary">Changes requested</Badge>}{row.variant?.status==="published"&&<Badge variant="secondary">Published</Badge>}</span>
           <span className="flex w-full items-center gap-1.5 border-t pt-2 text-xs text-muted-foreground"><CircleUserRound className="size-3.5"/><span className="truncate">{person(row.item.ownerId)}</span></span>

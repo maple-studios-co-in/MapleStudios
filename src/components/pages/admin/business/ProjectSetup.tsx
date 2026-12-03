@@ -145,7 +145,7 @@ export default function ProjectSetup({
       }}
     >
       <DialogContent
-        className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-xl"
+        className="maple-studio flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-xl"
         onPointerDownOutside={(event) => event.preventDefault()}
       >
         <DialogHeader className="shrink-0">

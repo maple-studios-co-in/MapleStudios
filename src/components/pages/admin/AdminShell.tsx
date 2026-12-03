@@ -115,7 +115,6 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: "/admin/media", label: "Media", icon: ImageIcon },
       { href: "/admin/audit", label: "Audit", icon: History },
       { href: "/admin/settings", label: "Settings", icon: SettingsIcon },
-      { href: "/admin/components", label: "UI library", icon: LayoutTemplate },
     ],
   },
 ];
