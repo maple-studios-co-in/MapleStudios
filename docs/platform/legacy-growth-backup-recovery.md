@@ -22,4 +22,11 @@ The job does not prune historical archives or change their access. Existing unen
 
 ## Deployment evidence
 
-Pending independent review and live encrypted backup verification. The intended cron schedule remains 02:15 UTC daily. No application release or service restart is required for this operations-only change.
+Activated on 3 December 2026 from operations revision `72693b3`, following independent review and nine passing legacy/R2 backup tests. The cron schedule remains 02:15 UTC daily. The prior wrapper script is retained privately for rollback; its original SHA-256 was checked before atomic replacement. No application release or service restart occurred; the application remains at `804f661`.
+
+- First real encrypted archive: `encrypted-20261203T151539928Z-dFTj9S.backup`. Three authenticated decryptions, two plaintext hashes, gzip integrity, original file-bundle coverage and `mongorestore --dryRun` passed. No database was restored or overwritten. A dry run is not proof of a full isolated application recovery.
+- Installed-wrapper run: `encrypted-20261203T151646124Z-Dwihcj.backup`, succeeded with internal authenticated read-back. No private staging directories remained after either run.
+- Server evidence: `/home/deploy/private/growth-backup-72693b3/activation.json` and `recovery-check.json`; the immutable two-file job and retained old wrapper are in the same private directory.
+- Historical inventory: 57 unencrypted gzip archives, 44,038,845 bytes, all mode 0600. None were deleted or moved. This inventory is specific to `/home/deploy/backups/maple-studios`, not every backup on the VPS.
+
+The independently scheduled Content job runs at 20:45 UTC and transfers encrypted pairs to R2 after read-back verification. Its latest observed R2 receipt was 2 December 2026 at 20:45:07 UTC. Its local helper retains the seven newest matching `daily-*` archives, not necessarily seven days, and does not prune manual/release copies. R2 lifecycle rules and Google Drive scheduling were not verified in this check. Do not describe all historical backups as encrypted or claim universal expiry.

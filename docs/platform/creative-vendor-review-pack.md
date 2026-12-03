@@ -211,3 +211,11 @@ The website, support and outside-Canva destination URLs were also saved in the v
 The portal identifies `integrations-support@canva.com` as its review identity where a Canva connection is needed. This is not authorization to invite it or share account credentials. Use the vendor's protected review process after provisioning is approved; do not disable owner MFA or share recovery codes.
 
 Local reviewer contract: `backend/src/__tests__/vendor-reviewer-access.test.ts` passed all five tests, with zero provider calls. It covers project-bounded listing/editing, saved handoffs, editable export, upload/download, personal connection status and denial of unrelated projects, HR, payroll, sales, access settings, generation, approval and publishing. The legacy project connector-settings endpoint still requires `generation.read`; the current handoff UI uses the personal connector endpoint, so no extra grant is needed. No live reviewer account or role was created by these tests.
+
+## Follow-up preparation and backup correction
+
+A company-account 512×512 icon working copy is prepared at https://www.canva.com/design/DAHcr2ecXg0/R5VH6y2iVIy91nHf7eFK5Q/edit . It still contains the vendor guide and is not a finished listing asset. The company account's Uploads pane is empty; uploading the existing public Maple SVG awaits the specific browser upload approval. The separate Canva plugin could not read the known company pilot design; no listing material was created through that plugin.
+
+`workspace-terms-draft.md` now contains concrete unpublished Terms for owner review, with three remaining decisions. No public Terms route or acceptance flow was activated.
+
+A live backup audit found an older scheduled full-database/configuration job publishing unencrypted gzip files. Operations revision `72693b3` now encrypts and authenticates new backups before atomic publication, with a real archive recovery check and MongoDB restore dry run passed. Older owner-only unencrypted copies remain untouched. Consult `legacy-growth-backup-recovery.md` for coverage, schedule and evidence; this supersedes any inference that all historical backups were encrypted. It does not establish a full retention policy or an isolated full restore.
