@@ -1,4 +1,5 @@
 "use client";
+import { filterContacts } from "@/lib/admin/cms/audience-filter";
 import { useAdmin } from "../AdminShell";
 import { canAccess } from "@/lib/admin/permissions";
 
@@ -34,37 +35,26 @@ const LABEL = new Map(STATUSES.map((s) => [s.value, s.label]));
 /** Briefs, leads, and replies — list on the left, the brief on the right. */
 export default function Contacts() {
   const { account } = useAdmin();
-  return canAccess(account, "audience.contacts", "read") ? (
+  return canAccess(account, "inquiries", "read") ? (
     <ContactsContent />
   ) : (
     <p>You do not have access to this page.</p>
   );
 }
 function ContactsContent() {
-  const { account } = useAdmin();
+  const { account, adminFetch } = useAdmin();
   const permitted = (action: string) =>
-    canAccess(account, "audience.contacts", action);
+    canAccess(account, "inquiries", action);
   const { data, loading, error, update, remove } =
     useCollection<Contact>("contacts");
   const [q, setQ] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [status, setStatus] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Contact | null>(null);
   const { show, node: toast } = useToast();
 
-  const rows = useMemo(() => {
-    const all = data ?? [];
-    const needle = q.trim().toLowerCase();
-    return all.filter((c) => {
-      if (status && c.status !== status) return false;
-      if (!needle) return true;
-      return [c.name, c.email, c.message, c.project].some((v) =>
-        String(v ?? "")
-          .toLowerCase()
-          .includes(needle),
-      );
-    });
-  }, [data, q, status]);
+  const rows = useMemo(() => filterContacts(data ?? [], q, status), [data, q, status]);
 
   const active = rows.find((c) => c.id === selected) ?? null;
 
@@ -77,15 +67,20 @@ function ContactsContent() {
   return (
     <>
       <PageHead
-        title="Contacts"
-        sub="Briefs, leads, and replies."
+        title="Enquiries"
+        sub="Website enquiries. Email replies open your mail app; status updates are recorded manually."
         action={
           permitted("export") ? (
             <Btn
-              onClick={() =>
+              onClick={async () => {
+                setExporting(true);
+                try {
+                const response = await adminFetch(`/api/admin/cms/contacts/export?${new URLSearchParams({ q, status })}`);
+                const body = await response.json();
+                if (!response.ok) { show(body.error || "Export failed"); return; }
                 downloadCsv(
                   `maple-contacts-${new Date().toISOString().slice(0, 10)}.csv`,
-                  (data ?? []).map((c) => ({
+                  (body.rows as Contact[]).map((c) => ({
                     name: c.name,
                     email: c.email,
                     company: c.company,
@@ -96,11 +91,13 @@ function ContactsContent() {
                     message: c.message,
                     received: c.createdAt,
                   })),
-                )
-              }
-              disabled={!data?.length}
+                );
+              } catch (error) { show(error instanceof Error ? error.message : "Export failed"); }
+                finally { setExporting(false); }
+              }}
+              disabled={exporting || !rows.length}
             >
-              <Download size={12} /> Export CSV
+              <Download size={12} /> Export filtered results
             </Btn>
           ) : null
         }
@@ -111,7 +108,7 @@ function ContactsContent() {
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search name, email, message…"
+            placeholder="Search name, email, company, message…"
           />
         </div>
         <div className="w-full max-w-[220px]">
@@ -233,7 +230,7 @@ function ContactsContent() {
                   )}`}
                   className="mt-5 inline-block font-sans-luxury text-[11px] font-bold uppercase tracking-[0.14em] text-[#741a14] underline underline-offset-4 transition-opacity hover:opacity-70"
                 >
-                  Reply by email →
+                  Open email app →
                 </a>
               ) : null}
             </>

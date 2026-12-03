@@ -1,10 +1,13 @@
 import crypto from "node:crypto";
+import { DateTime } from "luxon";
+import { AdminUser } from "../auth/admin.model.js";
 import type { FilterQuery, UpdateQuery } from "mongoose";
 import { AppError } from "../../lib/AppError.js";
 import { parseCsv } from "../../lib/csvParse.js";
 import { normalisePhone } from "../../lib/phone.js";
 import {
   Lead,
+  ENGAGED_STAGES,
   type ActivityType,
   type ILead,
   type LeadActivity,
@@ -59,12 +62,24 @@ const segmentGone = () => AppError.notFound("That segment no longer exists.");
 /* ---- queries ---- */
 
 /** LeadFilter -> Mongo filter. Conditions AND together; `tags` is "has any of". */
-export function buildLeadQuery(filter: LeadFilter): FilterQuery<ILead> {
+export function buildLeadQuery(filter: LeadFilter, now: Date = new Date()): FilterQuery<ILead> {
   const q: FilterQuery<ILead> = {};
   if (filter.stage?.length) q.stage = { $in: filter.stage };
   if (filter.tags?.length) q.tags = { $in: filter.tags };
   if (filter.segment) q.segment = filter.segment;
   if (filter.owner) q.owner = filter.owner;
+  if (filter.ownerId) q.ownerId = filter.ownerId;
+  if (filter.followUp) {
+    // Queue dates match the existing IST date controls, including midnight boundaries.
+    const start = DateTime.fromJSDate(now, { zone: "Asia/Kolkata" }).startOf("day");
+    const end = start.plus({ days: 1 });
+    q.$and = [{ stage: { $nin: ["won", "lost", "unsubscribed"] } }];
+    if (filter.followUp === "unassigned") q.$and.push({ ownerId: null });
+    else q["nextAction.at"] = filter.followUp === "overdue"
+      ? { $lt: start.toJSDate() }
+      : filter.followUp === "today" ? { $gte: start.toJSDate(), $lt: end.toJSDate() }
+      : { $gte: end.toJSDate() };
+  }
   if (filter.industry) q.industry = filter.industry;
   if (filter.city) q.city = filter.city;
   // Absent contact fields are not stored at all; null in $in/$nin matches a missing field too.
@@ -75,12 +90,12 @@ export function buildLeadQuery(filter: LeadFilter): FilterQuery<ILead> {
   return q;
 }
 
-export async function listLeads(opts: ListLeadsQuery) {
+export async function listLeads(opts: ListLeadsQuery, scope: FilterQuery<ILead> = {}) {
   const { page, limit, sort, ...filter } = opts;
-  const query = buildLeadQuery(filter);
+  const query = { $and: [buildLeadQuery(filter), scope] };
   // Stable paging needs a tiebreaker; _id is monotonic enough for that.
   const order: Record<string, 1 | -1> =
-    sort === "company" ? { company: 1, _id: 1 } : { [sort]: -1, _id: -1 };
+    sort === "nextAction" ? { "nextAction.at": 1, _id: 1 } : sort === "company" ? { company: 1, _id: 1 } : { [sort]: -1, _id: -1 };
 
   const [items, total] = await Promise.all([
     Lead.find(query).sort(order).skip((page - 1) * limit).limit(limit).exec(),
@@ -96,19 +111,37 @@ export async function exportLeads(filter: LeadFilter) {
 
 /* ---- single lead ---- */
 
-export async function createLead(input: CreateLeadInput) {
-  return Lead.create(compact(input));
+export async function listLeadAssignees() {
+  const accounts = await AdminUser.find({ active: { $ne: false }, setupPending: { $ne: true } }).select("name email").sort({ name: 1 }).lean();
+  return accounts.map((a) => ({ id: String(a._id), name: a.name, email: a.email }));
 }
 
-export async function getLead(id: string): Promise<LeadDoc> {
-  const lead = await Lead.findById(id).exec();
+async function validateOwnerId(ownerId: string | null | undefined) {
+  if (ownerId && !await AdminUser.exists({ _id: ownerId, active: { $ne: false }, setupPending: { $ne: true } })) {
+    throw AppError.badRequest("Choose an active account that has completed setup.");
+  }
+}
+
+export async function createLead(input: CreateLeadInput) {
+  await validateOwnerId(input.ownerId);
+  return Lead.create(compact({ ...input, ...(ENGAGED_STAGES.includes(input.stage) ? { acquisitionStoppedAt: new Date() } : {}) }));
+}
+
+export async function getLead(id: string, scope: FilterQuery<ILead> = {}): Promise<LeadDoc> {
+  const lead = await Lead.findOne({ $and: [{ _id: id }, scope] }).exec();
   if (!lead) throw leadGone();
   return lead;
 }
 
-export async function patchLead(id: string, patch: PatchLeadInput): Promise<LeadDoc> {
-  const lead = await getLead(id);
+export async function patchLead(id: string, patch: PatchLeadInput, scope: FilterQuery<ILead> = {}): Promise<LeadDoc> {
+  await validateOwnerId(patch.ownerId);
+  const lead = await getLead(id, scope);
+  // Recheck row scope at save time if assignment changes concurrently.
+  lead.$where = scope;
   const from = lead.stage;
+  if (ENGAGED_STAGES.includes(from) || (patch.stage && ENGAGED_STAGES.includes(patch.stage))) lead.acquisitionStoppedAt ??= new Date();
+  const previousOwner = lead.ownerId;
+  const previousAction = lead.nextAction ? { at: new Date(lead.nextAction.at).toISOString(), note: lead.nextAction.note ?? "" } : null;
 
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
@@ -124,6 +157,16 @@ export async function patchLead(id: string, patch: PatchLeadInput): Promise<Lead
     if (patch.stage === "unsubscribed" && !lead.unsubscribedAt) lead.unsubscribedAt = new Date();
   }
 
+  if (patch.ownerId !== undefined && previousOwner !== lead.ownerId) {
+    lead.activities.push(activity("assignment", lead.ownerId ? "Assigned to account" : "Account assignment cleared", lead.ownerId));
+  }
+  if (patch.nextAction !== undefined) {
+    const next = lead.nextAction ? { at: new Date(lead.nextAction.at).toISOString(), note: lead.nextAction.note ?? "" } : null;
+    if (JSON.stringify(previousAction) !== JSON.stringify(next)) {
+      const previous = previousAction ? ` Previous: ${previousAction.at}${previousAction.note ? ` — ${previousAction.note}` : ""}.` : "";
+      lead.activities.push(activity("follow_up", `${next ? `Follow-up scheduled: ${next.at}${next.note ? ` — ${next.note}` : ""}.` : "Follow-up cleared."}${previous}`));
+    }
+  }
   await lead.save();
   return lead;
 }
@@ -133,9 +176,9 @@ export async function deleteLead(id: string): Promise<void> {
   if (!deleted) throw leadGone();
 }
 
-export async function addNote(id: string, text: string, by: string): Promise<LeadDoc> {
-  const lead = await Lead.findByIdAndUpdate(
-    id,
+export async function addNote(id: string, text: string, by: string, scope: FilterQuery<ILead> = {}): Promise<LeadDoc> {
+  const lead = await Lead.findOneAndUpdate(
+    { $and: [{ _id: id }, scope] },
     { $push: { notes: { at: new Date(), by, text }, activities: activity("note", text) } },
     { new: true, runValidators: true }
   ).exec();
@@ -144,13 +187,15 @@ export async function addNote(id: string, text: string, by: string): Promise<Lea
 }
 
 /** Returns how many of the ids exist. Leads already in the requested state are left alone. */
-export async function bulkUpdateLeads({ ids, set, addTags, removeTags }: BulkLeadsInput): Promise<number> {
-  const scope = { _id: { $in: ids } };
+export async function bulkUpdateLeads({ ids, set, addTags, removeTags }: BulkLeadsInput, access: FilterQuery<ILead> = {}): Promise<number> {
+  await validateOwnerId(set?.ownerId);
+  const scope = { $and: [{ _id: { $in: ids } }, access] };
   const matched = await Lead.countDocuments(scope).exec();
   if (!matched) return 0;
 
   if (set?.stage) {
     const stage = set.stage;
+    await Lead.updateMany({ ...scope, acquisitionStoppedAt: null, ...(ENGAGED_STAGES.includes(stage) ? {} : { stage: { $in: ENGAGED_STAGES } }) }, { $set: { acquisitionStoppedAt: new Date() } }).exec();
     if (stage === "unsubscribed") {
       await Lead.updateMany({ ...scope, unsubscribedAt: null }, { $set: { unsubscribedAt: new Date() } }).exec();
     }
@@ -164,6 +209,11 @@ export async function bulkUpdateLeads({ ids, set, addTags, removeTags }: BulkLea
   if (set && set.owner !== undefined) {
     if (set.owner) update.$set = { owner: set.owner };
     else update.$unset = { owner: 1 };
+  }
+  if (set?.ownerId !== undefined) {
+    if (set.ownerId) update.$set = { ...update.$set, ownerId: set.ownerId };
+    else update.$unset = { ...update.$unset, ownerId: 1 };
+    update.$push = { activities: activity("assignment", set.ownerId ? "Assigned to account" : "Account assignment cleared", set.ownerId ?? undefined) };
   }
   if (addTags?.length) update.$addToSet = { tags: { $each: addTags } };
   if (Object.keys(update).length) await Lead.updateMany(scope, update).exec();
@@ -356,6 +406,7 @@ function newLeadDoc(c: Candidate, batchId: string, opts: ImportQuery): Record<st
     tags: tagsOf(c, opts),
     custom: c.custom,
     stage: "new",
+    ownerId: opts.ownerId,
     importBatchId: batchId,
     activities: [activity("import", "Imported from CSV", batchId)],
   });
@@ -391,6 +442,11 @@ function fillPending(doc: Record<string, unknown>, c: Candidate, opts: ImportQue
 /** Fill only the EMPTY fields of an existing lead - an import never overwrites what the operator typed. */
 function fillExisting(fill: Fill, c: Candidate, opts: ImportQuery): boolean {
   let changed = false;
+  if (opts.ownerId && !fill.lead.ownerId && !fill.set.ownerId) {
+    fill.set.ownerId = opts.ownerId;
+    fill.filled.push("ownerId");
+    changed = true;
+  }
   for (const f of SCALAR_FIELDS) {
     if (f === "firstName") continue; // required, so never empty
     const value = f === "source" ? sourceOf(c, opts) : c.fields[f];
@@ -417,6 +473,7 @@ function fillExisting(fill: Fill, c: Candidate, opts: ImportQuery): boolean {
 }
 
 export async function importLeads(text: string, opts: ImportQuery): Promise<ImportResult> {
+  await validateOwnerId(opts.ownerId);
   const { header, rows } = parseCsv(text);
   if (!header.length) throw AppError.badRequest("The CSV has no header row.");
   if (!rows.length) throw AppError.badRequest("The CSV has no data rows.");

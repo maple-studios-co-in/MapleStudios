@@ -9,6 +9,8 @@ export interface ISuppression {
   reason: SuppressionReason;
   note?: string;
   createdAt?: Date;
+  /** Durable opt-out, even when the first reason was a bounce/manual block. */
+  unsubscribedAt?: Date;
 }
 
 export function suppressionWire(s: ISuppression & { _id: unknown }) {
@@ -17,6 +19,7 @@ export function suppressionWire(s: ISuppression & { _id: unknown }) {
     email: s.email,
     reason: s.reason,
     note: s.note ?? "",
+    unsubscribedAt: s.unsubscribedAt?.toISOString() ?? null,
     createdAt: s.createdAt ? new Date(s.createdAt).toISOString() : null,
   };
 }
@@ -26,6 +29,7 @@ const SuppressionSchema = new Schema<ISuppression>(
     email: { type: String, required: true, trim: true, lowercase: true, maxlength: 200 },
     reason: { type: String, enum: SUPPRESSION_REASONS, required: true },
     note: { type: String, trim: true, maxlength: 400 },
+    unsubscribedAt: { type: Date },
   },
   {
     timestamps: { createdAt: true, updatedAt: false },
@@ -42,12 +46,12 @@ export const Suppression: Model<ISuppression> =
 /** Upsert: a second reason for the same address keeps the first record. */
 export async function suppress(email: string, reason: SuppressionReason, note?: string) {
   await Suppression.updateOne(
-    { email: email.toLowerCase() },
-    { $setOnInsert: { email: email.toLowerCase(), reason, ...(note ? { note } : {}) } },
+    { email: email.trim().toLowerCase() },
+    { $setOnInsert: { email: email.trim().toLowerCase(), reason, ...(note ? { note } : {}) }, ...(reason === "unsubscribe" ? { $min: { unsubscribedAt: new Date() } } : {}) },
     { upsert: true }
   ).exec();
 }
 
 export async function isSuppressed(email: string): Promise<boolean> {
-  return Boolean(await Suppression.exists({ email: email.toLowerCase() }).exec());
+  return Boolean(await Suppression.exists({ email: email.trim().toLowerCase() }).exec());
 }

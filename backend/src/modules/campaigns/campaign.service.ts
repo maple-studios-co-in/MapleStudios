@@ -12,7 +12,6 @@ import {
   type CampaignSchedule,
   type CampaignStats,
   type CampaignStatus,
-  type CampaignStep,
 } from "./campaign.model.js";
 import {
   CampaignMessage,
@@ -26,6 +25,7 @@ import {
 import { Suppression, isSuppressed, suppress, type SuppressionReason } from "./suppression.model.js";
 import type { createCampaignSchema, patchCampaignSchema } from "./campaign.schema.js";
 import {
+  acquisitionStopped,
   appendLeadActivities,
   findLeadsForAudience,
   isMailable,
@@ -360,14 +360,16 @@ async function setMessage(id: Types.ObjectId, update: Record<string, unknown>) {
 }
 
 /** The send-time eligibility check: why this lead must not get this step now, or null. */
-function skipReason(lead: LeadDoc | null, step: CampaignStep): string | null {
+function skipReason(lead: LeadDoc | null): string | null {
   if (!lead) return "Lead no longer exists.";
   if (!isMailable(lead)) {
     if (lead.unsubscribedAt || lead.stage === "unsubscribed") return "Lead unsubscribed.";
     if (lead.suppressed) return "Lead is suppressed.";
     return "Lead has no email address.";
   }
-  if (lead.stage === "replied") return step.stopIfReplied ? "Lead replied." : null;
+  // Acquisition does not restart when a conversation advances or is moved back.
+  if (lead.stage === "replied") return "Lead replied.";
+  if (acquisitionStopped(lead)) return "Acquisition stopped after engagement.";
   if (CLOSED_STAGES.includes(lead.stage)) return `Lead stage is ${lead.stage}.`;
   return null;
 }
@@ -407,7 +409,7 @@ async function processMessage(
   }
 
   const lead = await Lead.findById(message.leadId).exec();
-  let reason = skipReason(lead, step);
+  let reason = skipReason(lead);
   // Both lists move between enrolment and now; the suppression list is the
   // one the lead flag can lag behind (a manual add, a bounce elsewhere).
   if (!reason && lead?.email && (await isSuppressed(lead.email))) reason = "Address is on the suppression list.";
@@ -681,8 +683,11 @@ export async function addSuppression(email: string, note?: string) {
 /** Lifting a block also clears the lead flag; an unsubscribe stays honoured
     because the mailable check looks at unsubscribedAt too. */
 export async function removeSuppression(id: string): Promise<void> {
-  const doc = await Suppression.findByIdAndDelete(id).exec();
+  const doc = await Suppression.findById(id).exec();
   if (!doc) throw AppError.notFound("That suppression no longer exists.");
+  if (doc.reason === "unsubscribe" || doc.unsubscribedAt) throw AppError.conflict("An unsubscribe cannot be removed through suppression cleanup.");
+  const removed = await Suppression.deleteOne({ _id: id, reason: { $ne: "unsubscribe" }, unsubscribedAt: { $exists: false } }).exec();
+  if (!removed.deletedCount) throw AppError.conflict("This address was unsubscribed while the block was being removed.");
   await setLeadSuppressedByEmail(doc.email, false);
 }
 

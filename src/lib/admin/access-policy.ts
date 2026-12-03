@@ -40,7 +40,8 @@ export type CmsPermission = {resource:string;action:string};
 const websiteCollections=['portfolio','video','blog','services','categories','testimonials','press','recommendations','careers'];
 export function cmsResource(collection:string):string {
   if(websiteCollections.includes(collection))return 'website.'+collection;
-  if(['contacts','newsletter'].includes(collection))return 'audience.'+collection;
+  if(collection==='contacts')return 'inquiries';
+  if(collection==='newsletter')return 'audience.newsletter';
   if(['seo','redirects','media','homepage','settings','site-copy'].includes(collection))return 'site.'+collection;
   if(['audit','dashboard'].includes(collection))return 'cms.'+collection;
   throw new Error('Unknown CMS resource.');
@@ -66,7 +67,7 @@ export function cmsPermissions(path:string,method:string,body:Record<string,unkn
     if((method==='POST'?body.status==='published'||body.published===true:('status' in body&&['draft','published'].includes(String(body.status)))||'published' in body)||parts[0]==='site-copy')actions.push('publish');
     if(['featured','reelHero','pinned'].some(k=>method==='POST'?body[k]===true:k in body))actions.push('feature');
     if(parts[0]==='video'&&body.reelHero===true)actions.push('update');
-    if(key==='newsletter'&&'status' in body)actions.push('consent');
+    if(key==='newsletter'&&(method==='POST'||'status' in body||'email' in body))actions.push('consent');
   }
   return [...new Set(actions)].map(action=>({resource,action}));
 }

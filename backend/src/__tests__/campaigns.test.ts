@@ -362,6 +362,34 @@ describe("campaigns: the tick", () => {
     expect((await getCampaign(campaign.id)).stats).toMatchObject({ sent: 1, replied: 1, queued: 1 });
   });
 
+  it("blocks a queued recipient after newsletter unsubscribe and later lead reimport", async () => {
+    const { campaign, leads } = await runningCampaign(1, {}, 1);
+    const sent = fakeProvider();
+    const email = leads[0]!.email!;
+    const unsubscribed = await auth(request(app).post("/api/v1/admin/newsletter/unsubscribe")).send({ email: `  ${email.toUpperCase()}  ` });
+    expect(unsubscribed.status).toBe(200);
+    await runCampaignTick(MON_1030);
+    expect(sent).toHaveLength(0);
+    expect((await CampaignMessage.findOne({ campaignId: campaign.id }))?.status).toBe("skipped");
+    await Lead.deleteOne({ _id: leads[0]!._id });
+    await makeLead({ email });
+    const counted = await auth(request(app).post("/api/v1/admin/campaigns/audience/count")).send({ filter: { tags: ["hotel"] } });
+    expect(counted.status).toBe(200);
+    expect(counted.body.recipients).toBe(0);
+  });
+
+  it("keeps acquisition stopped after replied-to-proposal and historical outreach engagement", async () => {
+    const { campaign, leads } = await runningCampaign(3, {}, 1);
+    const sent = fakeProvider();
+    expect((await auth(request(app).patch(`/api/v1/admin/leads/${leads[0]!.id}`)).send({ stage: "replied" })).status).toBe(200);
+    expect((await auth(request(app).patch(`/api/v1/admin/leads/${leads[0]!.id}`)).send({ stage: "proposal" })).status).toBe(200);
+    await Lead.updateOne({ _id: leads[1]!._id }, { $set: { stage: "new" }, $push: { activities: { at: new Date(), type: "stage", summary: "Stage replied → new" } } });
+    await Lead.updateOne({ _id: leads[2]!._id }, { $set: { stage: "new" }, $push: { activities: { at: new Date(), type: "outreach", summary: "Won via LinkedIn outreach" } } });
+    await runCampaignTick(MON_1030);
+    expect(sent).toHaveLength(0);
+    expect(await CampaignMessage.countDocuments({ campaignId: campaign.id, status: "skipped" })).toBe(3);
+  });
+
   it("does not retry an uncertain provider outcome automatically", async () => {
     const {campaign}=await runningCampaign(1,{},1);let attempts=0;
     setMailProvider({name:'resend',async send(){attempts++;throw new Error('Socket closed after request was sent');}});

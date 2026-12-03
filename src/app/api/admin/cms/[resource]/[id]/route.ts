@@ -1,3 +1,4 @@
+import { listSubscribers, updateSubscriber, verifySubscriberDeletion, newsletterError } from "@/lib/admin/cms/newsletter";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 
@@ -7,7 +8,7 @@ import { denyIfUnauthorized, denyForPermissions, readJson } from "@/lib/admin/cm
 import { getContact, removeContact, updateContactStatus } from "@/lib/admin/cms/contacts";
 import { updatePinnedVideo } from "@/lib/admin/cms/reel";
 import { deleteRow, getRow, listRows, removeMediaFile, updateRow } from "@/lib/admin/cms/store";
-import { FIXED_SET, READ_ONLY, isCollection, type Base, type CategoryGroup } from "@/lib/admin/cms/types";
+import { FIXED_SET, READ_ONLY, isCollection, type Base, type CategoryGroup, type Subscriber } from "@/lib/admin/cms/types";
 import { normalisePath } from "@/lib/admin/cms/url";
 import { problemWith } from "@/lib/admin/cms/validate";
 
@@ -24,6 +25,9 @@ export async function GET(req: Request, { params }: Ctx) {
   const { resource, id } = await params;
   if (!isCollection(resource)) return NextResponse.json({ error: "Unknown collection." }, { status: 404 });
 
+  if (resource === "newsletter") {
+    try { const row = (await listSubscribers()).find(item => item.id === id); return NextResponse.json(row ? { row } : { error: "Not found." }, { status: row ? 200 : 404 }); } catch (error) { return newsletterError(error); }
+  }
   const row = resource === "contacts" ? await getContact(id) : await getRow(resource, id);
   if (!row) return NextResponse.json({ error: "Not found." }, { status: 404 });
   return NextResponse.json({ row });
@@ -38,13 +42,18 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
   const patch = await readJson<Record<string, unknown>>(req);
 
+  if (resource === "newsletter") {
+    const revoked = await denyIfUnauthorized(req); if (revoked) return revoked;
+    try { const row = await updateSubscriber(id, patch); if (!row) return NextResponse.json({ error: "Not found." }, { status: 404 }); await audit("update", resource, `Unsubscribed ${row.email}`); return NextResponse.json({ row }); } catch (error) { return newsletterError(error); }
+  }
+
   // Contacts live in the contact-form store; only their status is editable.
   if (resource === "contacts") {
     const status = String(patch.status ?? "");
     if (!["new", "read", "replied", "archived"].includes(status))
       return NextResponse.json({ error: "Only status can be changed." }, { status: 400 });
     const previous=await getContact(id);
-    if(previous?.status==="archived"&&status!=="archived"){const denied=await denyForPermissions(req,[{resource:"audience.contacts",action:"restore"}]);if(denied)return denied;}
+    if(previous?.status==="archived"&&status!=="archived"){const denied=await denyForPermissions(req,[{resource:"inquiries",action:"restore"}]);if(denied)return denied;}
     const revoked=await denyIfUnauthorized(req);if(revoked)return revoked;
     const updated = await updateContactStatus(id, status as never);
     if (!updated) return NextResponse.json({ error: "Not found." }, { status: 404 });
@@ -132,6 +141,10 @@ export async function DELETE(req: Request, { params }: Ctx) {
 
   const existing = await getRow<Row>(resource, id);
   if (!existing) return NextResponse.json({ error: "Not found." }, { status: 404 });
+
+  if (resource === "newsletter") {
+    try { await verifySubscriberDeletion(existing as unknown as Subscriber); } catch (error) { return newsletterError(error); }
+  }
 
   // A media row is only a pointer: /api/admin/cms/file serves the file itself
   // to anyone, so dropping the row alone would leave the asset downloadable

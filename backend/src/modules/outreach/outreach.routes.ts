@@ -69,6 +69,8 @@ adminOutreachRoutes.post(
   async (req, res) => {
     const { id } = params(req, idParam);
     if (req.body.nextActionAt !== undefined) await assertPermission(req, "outreach", "schedule");
+    // Outreach is still a global workspace; linked lead writes require global update.
+    if ((await outreach.getTarget(id)).leadId) await assertPermission(req, "leads", "update");
     res.json({ item: outreachWire(await outreach.advanceTarget(id, body(req, advanceSchema))) });
   }
 );

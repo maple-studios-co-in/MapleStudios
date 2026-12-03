@@ -14,11 +14,15 @@ export const LEAD_STAGES = [
 export type LeadStage = (typeof LEAD_STAGES)[number];
 
 /** Stages after which a campaign must stop writing to the lead. */
+export const ENGAGED_STAGES: readonly LeadStage[] = ["replied", "qualified", "meeting", "proposal", "won", "lost"];
+
 export const CLOSED_STAGES: readonly LeadStage[] = ["replied", "won", "lost", "unsubscribed"];
 
 export const ACTIVITY_TYPES = [
   "import",
   "note",
+  "assignment",
+  "follow_up",
   "stage",
   "email_queued",
   "email_sent",
@@ -58,11 +62,14 @@ export interface ILead {
   source?: string;
   stage: LeadStage;
   owner?: string;
+  /** Stable account assignment. Legacy owner text never grants access. */
+  ownerId?: string;
   nextAction?: { at: Date; note?: string } | null;
   lastContactedAt?: Date | null;
   unsubscribedAt?: Date | null;
   /** bounced/complained/manually suppressed — campaigns skip these */
   suppressed: boolean;
+  acquisitionStoppedAt?: Date | null;
   custom: Map<string, string>;
   notes: LeadNote[];
   activities: LeadActivity[];
@@ -91,10 +98,12 @@ export function leadWire(l: ILead & { _id: unknown }) {
     source: l.source ?? "",
     stage: l.stage,
     owner: l.owner ?? "",
+    ownerId: l.ownerId ?? null,
     nextAction: l.nextAction ? { at: iso(l.nextAction.at), note: l.nextAction.note ?? "" } : null,
     lastContactedAt: iso(l.lastContactedAt),
     unsubscribedAt: iso(l.unsubscribedAt),
     suppressed: Boolean(l.suppressed),
+    acquisitionStoppedAt: iso(l.acquisitionStoppedAt),
     custom: l.custom instanceof Map ? Object.fromEntries(l.custom) : (l.custom ?? {}),
     notes: (l.notes ?? []).map((n) => ({ at: iso(n.at), by: n.by, text: n.text })),
     activities: (l.activities ?? []).map((a) => ({ at: iso(a.at), type: a.type, summary: a.summary, ref: a.ref ?? null })),
@@ -120,10 +129,12 @@ const LeadSchema = new Schema<ILead>(
     source: { type: String, trim: true, maxlength: 120 },
     stage: { type: String, enum: LEAD_STAGES, default: "new" },
     owner: { type: String, trim: true, maxlength: 120 },
+    ownerId: { type: String, ref: "AdminUser", lowercase: true },
     nextAction: { type: { at: Date, note: String }, default: null },
     lastContactedAt: { type: Date, default: null },
     unsubscribedAt: { type: Date, default: null },
     suppressed: { type: Boolean, default: false },
+    acquisitionStoppedAt: { type: Date, default: null },
     custom: { type: Map, of: String, default: () => new Map() },
     notes: { type: [{ at: Date, by: String, text: { type: String, maxlength: 4000 } }], default: [] },
     activities: {
@@ -144,6 +155,7 @@ LeadSchema.index({ phone: 1 }, { unique: true, sparse: true });
 LeadSchema.index({ stage: 1, updatedAt: -1 });
 LeadSchema.index({ tags: 1 });
 LeadSchema.index({ owner: 1 });
+LeadSchema.index({ ownerId: 1, "nextAction.at": 1 });
 LeadSchema.index({ importBatchId: 1 });
 LeadSchema.index({ firstName: "text", lastName: "text", company: "text", email: "text" });
 

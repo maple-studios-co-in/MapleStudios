@@ -57,3 +57,10 @@ test("unauthorized unsubscribe changes are omitted while authorized assignment a
   assert.deepEqual(prepareLeadHandoffInput(input, previous, { canAssign: true, canConsent: true }), input);
   assert.deepEqual(prepareLeadHandoffInput({ stage: "new" }, { stage: "unsubscribed" }, { canAssign: false, canConsent: false }), {});
 });
+
+test("account assignment is omitted for update-only salespeople and unchanged assignments", () => {
+  const previous = { ownerId: "account-a", stage: "new" };
+  assert.deepEqual(prepareLeadHandoffInput({ ownerId: "account-b", company: "Changed" }, previous, { canAssign: false, canConsent: false }), { company: "Changed" });
+  assert.deepEqual(prepareLeadHandoffInput({ ownerId: "account-a", company: "Changed" }, previous, { canAssign: true, canConsent: false }), { company: "Changed" });
+  assert.deepEqual(prepareLeadHandoffInput({ ownerId: null }, previous, { canAssign: true, canConsent: false }), { ownerId: null });
+});

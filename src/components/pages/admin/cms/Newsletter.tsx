@@ -1,4 +1,5 @@
 "use client";
+import { filterSubscribers } from "@/lib/admin/cms/audience-filter";
 import { useAdmin } from "../AdminShell";
 import { canAccess } from "@/lib/admin/permissions";
 
@@ -37,7 +38,7 @@ export default function Newsletter() {
   );
 }
 function NewsletterContent() {
-  const { account } = useAdmin();
+  const { account, adminFetch } = useAdmin();
   const permitted = (action: string) =>
     canAccess(account, "audience.newsletter", action);
   const { data, loading, error, create, update, remove } =
@@ -45,6 +46,7 @@ function NewsletterContent() {
   const canAdd = permitted("create") && permitted("consent");
   const canChangeConsent = permitted("update") && permitted("consent");
   const [q, setQ] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [status, setStatus] = useState("");
   const [adding, setAdding] = useState(false);
   const [confirming, setConfirming] = useState<Subscriber | null>(null);
@@ -52,13 +54,7 @@ function NewsletterContent() {
 
   const all = useMemo(() => data ?? [], [data]);
 
-  const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return all.filter((s) => {
-      if (status && s.status !== status) return false;
-      return !needle || s.email.toLowerCase().includes(needle);
-    });
-  }, [all, q, status]);
+  const rows = useMemo(() => filterSubscribers(all, q, status), [all, q, status]);
 
   const stats = useMemo(() => {
     const active = all.filter((s) => s.status === "active").length;
@@ -81,7 +77,7 @@ function NewsletterContent() {
     <>
       <PageHead
         title="Newsletter"
-        sub="Subscribers and growth signal."
+        sub="Explicit newsletter opt-ins. Unsubscribes also block acquisition campaigns."
         action={
           <>
             {canAdd ? (
@@ -91,20 +87,27 @@ function NewsletterContent() {
             ) : null}
             {permitted("export") ? (
               <Btn
-                onClick={() =>
+                onClick={async () => {
+                  setExporting(true);
+                try {
+                const response = await adminFetch(`/api/admin/cms/newsletter/export?${new URLSearchParams({ q, status })}`);
+                  const body = await response.json();
+                  if (!response.ok) { show(body.error || "Export failed"); return; }
                   downloadCsv(
                     `maple-subscribers-${new Date().toISOString().slice(0, 10)}.csv`,
-                    all.map((s) => ({
+                    (body.rows as Subscriber[]).map((s) => ({
                       email: s.email,
                       source: s.source,
                       status: s.status,
                       joined: s.createdAt,
                     })),
-                  )
-                }
-                disabled={!all.length}
+                  );
+                } catch (error) { show(error instanceof Error ? error.message : "Export failed"); }
+                finally { setExporting(false); }
+              }}
+                disabled={exporting || !rows.length}
               >
-                <Download size={12} /> Export CSV
+                <Download size={12} /> Export filtered results
               </Btn>
             ) : null}
           </>
@@ -113,7 +116,7 @@ function NewsletterContent() {
 
       <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard label="Active subscribers" value={stats.active} />
-        <StatCard label="Total ever signed up" value={stats.total} />
+        <StatCard label="Subscriber records" value={stats.total} />
         <StatCard
           label="Top source"
           value={
@@ -136,7 +139,7 @@ function NewsletterContent() {
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search email…"
+            placeholder="Search email or source…"
           />
         </div>
         <div className="w-full max-w-[220px]">
@@ -147,6 +150,7 @@ function NewsletterContent() {
               { value: "", label: "All statuses" },
               { value: "active", label: "Active" },
               { value: "unsubscribed", label: "Unsubscribed" },
+              { value: "suppressed", label: "Suppressed" },
             ]}
           />
         </div>
@@ -166,20 +170,14 @@ function NewsletterContent() {
             <Td className="text-[#8b8178]">{shortDate(s.createdAt)}</Td>
             <Td className="whitespace-nowrap text-right">
               <div className="flex items-center justify-end gap-1.5">
-                {canChangeConsent ? (
+                {canChangeConsent && s.status === "active" ? (
                   <Btn
                     onClick={async () => {
-                      const next =
-                        s.status === "active" ? "unsubscribed" : "active";
-                      await update(s.id, { status: next });
-                      show(
-                        next === "active"
-                          ? "Resubscribed"
-                          : "Marked unsubscribed",
-                      );
+                      try { await update(s.id, { status: "unsubscribed" }); show("Marked unsubscribed"); }
+                      catch (error) { show(error instanceof Error ? error.message : "Could not unsubscribe"); }
                     }}
                   >
-                    {s.status === "active" ? "Mark unsub" : "Resubscribe"}
+                    Unsubscribe
                   </Btn>
                 ) : null}
                 {permitted("delete") ? (
@@ -200,8 +198,8 @@ function NewsletterContent() {
       {adding && canAdd ? (
         <AddSubscriber
           onCancel={() => setAdding(false)}
-          onSave={async (email, source) => {
-            await create({ email, source, status: "active" });
+          onSave={async (email, source, consentEvidence) => {
+            await create({ email, source, status: "active", consentEvidence });
             show("Subscriber added");
             setAdding(false);
           }}
@@ -211,7 +209,7 @@ function NewsletterContent() {
       {confirming && permitted("delete") ? (
         <Confirm
           title="Delete this subscriber?"
-          body={`${confirming.email} will be removed from the list permanently. To keep the record but stop sending, use "Mark unsub" instead.`}
+          body={`${confirming.email} will be removed from the list permanently. Existing opt-outs remain blocked even after deletion. To stop sending, unsubscribe first.`}
           onCancel={() => setConfirming(null)}
           onConfirm={async () => {
             await remove(confirming.id);
@@ -231,10 +229,11 @@ function AddSubscriber({
   onSave,
 }: {
   onCancel: () => void;
-  onSave: (email: string, source: string) => Promise<void>;
+  onSave: (email: string, source: string, consentEvidence: string) => Promise<void>;
 }) {
   const [email, setEmail] = useState("");
   const [source, setSource] = useState("manual");
+  const [consentEvidence, setConsentEvidence] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
 
   return (
@@ -250,6 +249,9 @@ function AddSubscriber({
         <Field label="Source" hint="where the sign-up came from">
           <Input value={source} onChange={(e) => setSource(e.target.value)} />
         </Field>
+        <Field label="Opt-in evidence" hint="How and when the person explicitly subscribed" required>
+          <Input value={consentEvidence} onChange={e => setConsentEvidence(e.target.value)} placeholder="Requested newsletter by email on…" />
+        </Field>
       </div>
       {problem ? (
         <p
@@ -263,10 +265,12 @@ function AddSubscriber({
         <Btn onClick={onCancel}>Cancel</Btn>
         <Btn
           variant="primary"
-          onClick={() => {
+          onClick={async () => {
             if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()))
               return setProblem("Enter a valid email address.");
-            void onSave(email.trim(), source.trim() || "manual");
+            if (consentEvidence.trim().length < 5) return setProblem("Record how and when this person opted in.");
+            try { await onSave(email.trim(), source.trim() || "manual", consentEvidence.trim()); }
+            catch (error) { setProblem(error instanceof Error ? error.message : "Could not add subscriber."); }
           }}
         >
           Add

@@ -7,9 +7,9 @@ import { ExternalLink, Plus, Trash2 } from "lucide-react";
 import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
 import { Badge, Btn, Confirm, CsvField, Field, Input, Select, Spinner, Textarea } from "../cms/ui";
-import { useAction, useApi, useItem } from "./api";
+import { useAction, useApi, useItem, useList } from "./api";
 import { Drawer, ErrorText, Kv, cap, fmtIst, fullName, growthTone, isoToIstInput, istInputToIso } from "./shared";
-import { LEAD_STAGES, type Lead, type LeadStage, type OutreachTarget } from "./types";
+import { LEAD_STAGES, type Lead, type LeadAssignee, type LeadStage, type OutreachTarget } from "./types";
 import { HANDOFF_KEYS, prepareLeadHandoffInput, toNextActionInput, type LeadHandoffInput } from "./leadHandoff";
 
 /**
@@ -158,6 +158,7 @@ type Draft = {
   segment: string;
   source: string;
   owner: string;
+  ownerId: string;
   stage: LeadStage;
   tags: string[];
   nextAt: string;
@@ -183,6 +184,7 @@ function toDraft(l: Lead | null): Draft {
     segment: l?.segment ?? "",
     source: l?.source ?? "",
     owner: l?.owner ?? "",
+    ownerId: l?.ownerId ?? "",
     stage: l?.stage ?? "new",
     tags: l?.tags ?? [],
     nextAt: isoToIstInput(l?.nextAction?.at),
@@ -222,6 +224,7 @@ function toInput(d: Draft, editing: boolean): LeadHandoffInput {
     segment: opt(d.segment),
     source: opt(d.source),
     owner: opt(d.owner),
+    ownerId: d.ownerId || (editing ? null : undefined),
     stage: d.stage,
     tags: d.tags,
     nextAction: toNextActionInput(istInputToIso(d.nextAt), d.nextNote, editing),
@@ -240,6 +243,7 @@ function LeadForm({
 }) {
   const { account } = useAdmin();
   const canAssign = canAccess(account, "leads", "assign");
+  const assignees = useList<LeadAssignee>(canAssign ? "/leads/assignees" : null);
   const canConsent = canAccess(account, "leads", "consent");
   const canSave = canAccess(account, "leads", lead ? "update" : "create");
   const [d, setD] = useState<Draft>(() => toDraft(lead));
@@ -308,8 +312,13 @@ function LeadForm({
           Give the salesperson a reason to reach out, the evidence behind it, and a clear next step.
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Sales owner" hint={canAssign ? "Use the same name as the owner filter; leave blank until assigned" : "Assignment is managed by an authorized account"}>
-            <Input value={d.owner} disabled={!canSave || !canAssign} maxLength={120} onChange={(e) => set("owner", e.target.value)} placeholder="Unassigned" />
+          <Field label="Responsible account" hint={lead?.owner ? `Legacy owner label: ${lead.owner}. Kept for reference.` : "Choose the account responsible for the next step"}>
+            <Select aria-label="Responsible account" value={d.ownerId} disabled={!canSave || !canAssign || assignees.loading}
+              onChange={(e) => set("ownerId", e.target.value)}
+              options={[{ value: "", label: "Unassigned" },
+                ...(d.ownerId && !assignees.items.some((a) => a.id === d.ownerId) ? [{ value: d.ownerId, label: d.ownerId === account?.id ? "Assigned to you" : "Assigned account (unavailable)" }] : []),
+                ...assignees.items.map((a) => ({ value: a.id, label: `${a.name} · ${a.email}` }))]} />
+            <ErrorText>{assignees.error}</ErrorText>
           </Field>
           <Field label="Potential service" hint="A proposed service, not confirmed interest">
             <Input value={d.serviceInterest} maxLength={1000} onChange={(e) => set("serviceInterest", e.target.value)} placeholder="Website, content production, ads…" />
@@ -412,7 +421,7 @@ function Notes({ lead, busy, onAdd }: { lead: Lead; busy: boolean; onAdd: (text:
   return (
     <section className="mt-6 border-t border-[#d8c3a5]/45 pt-5">
       <p className="mb-3 font-sans-luxury text-[10px] font-bold uppercase tracking-[0.18em] text-[#8b8178]">
-        Notes
+        Discussion notes · manually recorded
       </p>
       <Textarea
         rows={2}

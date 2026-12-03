@@ -68,6 +68,7 @@ const leadFields = {
   segment: optText(120),
   source: optText(120),
   owner: optText(120),
+  ownerId: objectId("account").transform((id) => id.toLowerCase()).nullable().optional(),
   nextAction: z.object({ at: z.coerce.date(), note: optText(400) }).nullable().optional(),
   lastContactedAt: z.coerce.date().nullable().optional(),
   suppressed: z.boolean().optional(),
@@ -110,7 +111,7 @@ export const bulkLeadsSchema = z
       .min(1)
       .max(500)
       .transform((ids) => [...new Set(ids)]),
-    set: z.object({ stage: z.enum(LEAD_STAGES).optional(), owner: optText(120) }).optional(),
+    set: z.object({ stage: z.enum(LEAD_STAGES).optional(), owner: optText(120), ownerId: objectId("account").transform((id) => id.toLowerCase()).nullable().optional() }).optional(),
     addTags: tagsField.optional(),
     removeTags: tagsField.optional(),
   })
@@ -118,6 +119,7 @@ export const bulkLeadsSchema = z
     (v) =>
       v.set?.stage !== undefined ||
       v.set?.owner !== undefined ||
+      v.set?.ownerId !== undefined ||
       Boolean(v.addTags?.length) ||
       Boolean(v.removeTags?.length),
     { message: "Nothing to change.", path: ["set"] }
@@ -148,6 +150,8 @@ export const leadFilterQuery = z.object({
   tags: csvParam,
   segment: text(120).optional(),
   owner: text(120).optional(),
+  ownerId: objectId("account").transform((id) => id.toLowerCase()).optional(),
+  followUp: z.enum(["overdue", "today", "upcoming", "unassigned"]).optional(),
   industry: text(120).optional(),
   city: text(120).optional(),
   hasEmail: boolParam,
@@ -158,7 +162,7 @@ export const leadFilterQuery = z.object({
 export const listLeadsQuery = leadFilterQuery.extend({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
-  sort: z.enum(["updatedAt", "createdAt", "company"]).default("updatedAt"),
+  sort: z.enum(["updatedAt", "createdAt", "company", "nextAction"]).default("updatedAt"),
 });
 export type ListLeadsQuery = z.infer<typeof listLeadsQuery>;
 
@@ -170,6 +174,8 @@ export const leadFilterSchema = z
     tags: tagsField.optional(),
     segment: optText(120),
     owner: optText(120),
+    ownerId: objectId("account").transform((id) => id.toLowerCase()).optional(),
+    followUp: z.enum(["overdue", "today", "upcoming", "unassigned"]).optional(),
     industry: optText(120),
     city: optText(120),
     hasEmail: z.boolean().optional(),
@@ -183,6 +189,8 @@ export const leadFilterSchema = z
     if (f.tags?.length) out.tags = f.tags;
     if (f.segment) out.segment = f.segment;
     if (f.owner) out.owner = f.owner;
+    if (f.ownerId) out.ownerId = f.ownerId;
+    if (f.followUp) out.followUp = f.followUp;
     if (f.industry) out.industry = f.industry;
     if (f.city) out.city = f.city;
     if (f.hasEmail !== undefined) out.hasEmail = f.hasEmail;
@@ -253,6 +261,7 @@ export const importQuery = z.object({
   dedupe: z.enum(["skip", "update"]).default("skip"),
   tags: csvParam,
   source: text(120).optional(),
+  ownerId: objectId("account").transform((id) => id.toLowerCase()).optional(),
 });
 export type ImportQuery = z.infer<typeof importQuery>;
 

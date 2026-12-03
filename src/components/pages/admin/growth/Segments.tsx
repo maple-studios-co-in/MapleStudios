@@ -141,6 +141,8 @@ export function describe(f: LeadFilter): string {
   if (f.stage?.length) parts.push(`stage ${f.stage.map(cap).join(", ")}`);
   if (f.tags?.length) parts.push(`tags ${f.tags.join(", ")}`);
   if (f.segment) parts.push(`segment ${f.segment}`);
+  if (f.ownerId) parts.push(`account ${f.ownerId}`);
+  if (f.followUp) parts.push(`${f.followUp} follow-ups (IST)`);
   if (f.owner) parts.push(`owner ${f.owner}`);
   if (f.industry) parts.push(`industry ${f.industry}`);
   if (f.city) parts.push(`city ${f.city}`);

@@ -7,6 +7,8 @@ export interface LeadFilter {
   tags?: string[];
   segment?: string;
   owner?: string;
+  ownerId?: string;
+  followUp?: "overdue" | "today" | "upcoming" | "unassigned";
   industry?: string;
   city?: string;
   hasEmail?: boolean;

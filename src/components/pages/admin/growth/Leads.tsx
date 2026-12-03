@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { Download, Plus, Upload } from "lucide-react";
+import { Download, Plus, Upload, LayoutGrid, List } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
+import { Card as SalesCard, CardContent } from "@/components/ui/card";
 import { canAccess } from "@/lib/admin/permissions";
-import { EmptyState, relTime, useAdmin } from "../AdminShell";
+import { EmptyState, useAdmin } from "../AdminShell";
 import { Badge, Btn, Card, Check, Input, PageHead, Select, Spinner, Table, Td, Tr, useToast } from "../cms/ui";
 import { useAction, useApi, useList } from "./api";
 import ImportWizard from "./ImportWizard";
@@ -12,7 +14,7 @@ import LeadDrawer from "./LeadDrawer";
 import SegmentsManager from "./Segments";
 import { ErrorText, Muted, Pager, cap, fmtIst, fullName, growthTone, useDebounced } from "./shared";
 import { EMPTY_FILTERS, filterParams, fromLeadFilter, toLeadFilter, type Filters } from "./leadFilter";
-import { LEAD_STAGES, type BulkResult, type Lead, type LeadStage, type Segment } from "./types";
+import { LEAD_STAGES, type BulkResult, type Lead, type LeadAssignee, type LeadFilter, type LeadStage, type Segment } from "./types";
 
 const splitCsv = (s: string) =>
   s
@@ -28,6 +30,7 @@ const STAGE_OPTIONS = [
 ];
 
 const SORTS = [
+  { value: "nextAction", label: "Follow-up date" },
   { value: "updatedAt", label: "Recently updated" },
   { value: "createdAt", label: "Recently added" },
   { value: "company", label: "Company A–Z" },
@@ -40,15 +43,20 @@ export default function Leads() {
   const { busy, run } = useAction(show);
 
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
-  const [sort, setSort] = useState("updatedAt");
+  const [sort, setSort] = useState("nextAction");
+  const [queue, setQueue] = useState<LeadFilter["followUp"] | "">("today");
+  const [ownerId, setOwnerId] = useState("");
+  const [view, setView] = useState<"list" | "cards">("list");
+  const assignees = useList<LeadAssignee>(canAccess(account, "leads", "assign") ? "/leads/assignees" : null);
+  const ownerLabel = (lead: Lead) => !lead.ownerId ? "Unassigned" : lead.ownerId === account?.id ? "You" : assignees.items.find((a) => a.id === lead.ownerId)?.name ?? "Assigned account";
   const [page, setPage] = useState(1);
   const [more, setMore] = useState(false);
   const q = useDebounced(filters.q, 300);
 
-  const leadFilter = useMemo(() => toLeadFilter({ ...filters, q }), [filters, q]);
+  const leadFilter = useMemo(() => ({ ...toLeadFilter({ ...filters, q }), ...(ownerId ? { ownerId } : {}), ...(queue ? { followUp: queue } : {}) }), [filters, q, ownerId, queue]);
   const params = useMemo(
-    () => ({ ...filterParams(leadFilter), page, limit: LIMIT, sort }),
-    [leadFilter, page, sort]
+    () => ({ ...filterParams(leadFilter), ownerId: ownerId || undefined, followUp: queue || undefined, page, limit: LIMIT, sort }),
+    [leadFilter, ownerId, queue, page, sort]
   );
 
   const list = useList<Lead>("/leads", params);
@@ -66,6 +74,9 @@ export default function Leads() {
 
   const applySegment = (s: Segment | null) => {
     setFilters(s ? fromLeadFilter(s.filter) : EMPTY_FILTERS);
+    setOwnerId(s?.filter.ownerId ?? "");
+    setQueue(s?.filter.followUp ?? "");
+    setSelected(new Set());
     setPage(1);
   };
 
@@ -87,7 +98,7 @@ export default function Leads() {
     });
 
   const bulk = async (
-    body: { set?: { stage?: LeadStage; owner?: string }; addTags?: string[]; removeTags?: string[] },
+    body: { set?: { stage?: LeadStage; ownerId?: string | null }; addTags?: string[]; removeTags?: string[] },
     label: string
   ) => {
     const ok = await run("bulk", async () => {
@@ -105,7 +116,7 @@ export default function Leads() {
         api.download(
           "/leads.csv",
           `maple-leads-${new Date().toISOString().slice(0, 10)}.csv`,
-          filterParams(leadFilter)
+          { ...filterParams(leadFilter), ownerId: ownerId || undefined, followUp: queue || undefined }
         ),
       "Export started"
     );
@@ -121,7 +132,7 @@ export default function Leads() {
   return (
     <>
       <PageHead
-        title="Leads"
+        title="Sales follow-ups"
         sub="Research potential customers, assign a sales owner, and keep the next follow-up clear."
         action={
           <>
@@ -138,6 +149,16 @@ export default function Leads() {
         }
       />
 
+      <div className="mb-4 flex flex-wrap items-center gap-2" aria-label="Follow-up queues">
+        {[{ value: "overdue", label: "Overdue" }, { value: "today", label: "Today" }, { value: "upcoming", label: "Upcoming" }, { value: "unassigned", label: "Unassigned" }, { value: "", label: "All leads" }].map((tab) => (
+          <Button key={tab.value} variant={queue === tab.value ? "default" : "outline"} size="sm" aria-pressed={queue === tab.value} onClick={() => { setQueue(tab.value as LeadFilter["followUp"] | ""); setPage(1); setSelected(new Set()); }}>{tab.label}</Button>
+        ))}
+        <div className="ml-auto flex items-center gap-1">
+          <Button size="icon-sm" variant={view === "list" ? "secondary" : "ghost"} aria-label="List view" aria-pressed={view === "list"} onClick={() => setView("list")}><List /></Button>
+          <Button size="icon-sm" variant={view === "cards" ? "secondary" : "ghost"} aria-label="Card view" aria-pressed={view === "cards"} onClick={() => setView("cards")}><LayoutGrid /></Button>
+        </div>
+      </div>
+      <p className="mb-3 text-xs text-[#76695c]">Follow-up dates use IST. Queues exclude won, lost and unsubscribed leads; All leads includes every stage.</p>
       {/* ——— filter bar ——— */}
       <Card className="mb-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr]">
@@ -159,12 +180,11 @@ export default function Leads() {
             placeholder="Tags (any of, comma-separated)"
             aria-label="Tags"
           />
-          <Input
-            value={filters.owner}
-            onChange={(e) => setFilter("owner", e.target.value)}
-            placeholder="Owner"
-            aria-label="Owner"
-          />
+          <Select aria-label="Responsible account filter" value={ownerId} onChange={(e) => { setOwnerId(e.target.value); setPage(1); }} options={[
+            { value: "", label: "All visible accounts" },
+            ...(account ? [{ value: account.id, label: "Assigned to me" }] : []),
+            ...assignees.items.filter((a) => a.id !== account?.id).map((a) => ({ value: a.id, label: a.name })),
+          ]} />
           <Select
             aria-label="Saved segment"
             value=""
@@ -249,7 +269,8 @@ export default function Leads() {
           busy={busy === "bulk"}
           onClear={() => setSelected(new Set())}
           onStage={(stage) => bulk({ set: { stage } }, "Stage set")}
-          onOwner={(owner) => bulk({ set: { owner } }, "Owner set")}
+          onOwner={(ownerId) => bulk({ set: { ownerId } }, "Account assigned")}
+          assignees={assignees.items}
           onAddTags={(tags) => bulk({ addTags: tags }, "Tags added")}
           onRemoveTags={(tags) => bulk({ removeTags: tags }, "Tags removed")}
         />
@@ -261,77 +282,37 @@ export default function Leads() {
         <Spinner />
       ) : list.items.length === 0 ? (
         <EmptyState>
-          {activeFilters
+          {activeFilters || queue || ownerId
             ? "No leads match these filters."
             : "No leads yet — import a CSV or add the first one by hand."}
         </EmptyState>
       ) : (
         <>
-          <Table
-            head={["", "Contact", "Business / potential service", "Email / phone", "Stage", "Sales owner", "Next follow-up (IST)", "Last recorded contact"]}
-            empty="No leads match."
-          >
+          {view === "cards" ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {list.items.map((lead) => (
+                <SalesCard key={lead.id} className="border-[#d8c3a5]/50 bg-[#fff8ed] py-0 shadow-none">
+                  <CardContent className="p-4">
+                    <div className="mb-3 flex items-start justify-between gap-2"><button className="text-left text-sm font-semibold hover:underline" onClick={() => setOpen(lead.id)}>{fullName(lead)}</button><Badge tone={growthTone(lead.stage)}>{cap(lead.stage)}</Badge></div>
+                    <p className="truncate text-xs text-[#76695c]">{lead.company || lead.email || lead.phone}</p>
+                    <p className="mt-3 line-clamp-2 text-sm">{lead.nextAction?.note || "Choose the next step"}</p>
+                    <div className="mt-3 flex items-center justify-between gap-2 text-xs text-[#76695c]"><span>{lead.nextAction?.at ? fmtIst(lead.nextAction.at) : "Not scheduled"}</span><span>{ownerLabel(lead)}</span></div>
+                    <Button className="mt-3 w-full" size="sm" variant="outline" onClick={() => setOpen(lead.id)}>Open lead</Button>
+                  </CardContent>
+                </SalesCard>
+              ))}
+            </div>
+          ) : <Table head={["", "Contact / company", "Stage", "Responsible account", "Next follow-up (IST)"]} empty="No leads match.">
             {list.items.map((l) => (
               <Tr key={l.id}>
-                <Td className="w-[36px]">
-                  <input
-                    type="checkbox"
-                    checked={selected.has(l.id)}
-                    onChange={() => toggle(l.id)}
-                    aria-label={`Select ${fullName(l) || l.email || l.id}`}
-                    className="h-[15px] w-[15px] cursor-pointer accent-[#741a14]"
-                  />
-                </Td>
-                <Td>
-                  <button
-                    onClick={() => setOpen(l.id)}
-                    className="cursor-pointer text-left font-medium text-[#11100e] hover:text-[#741a14]"
-                  >
-                    {fullName(l) || <span className="text-[#a2988b]">(no name)</span>}
-                  </button>
-                  {l.role ? <span className="block text-[11px] text-[#8b8178]">{l.role}</span> : null}
-                  {l.tags.length ? (
-                    <span className="mt-0.5 block truncate text-[10.5px] text-[#a2988b]" title={l.tags.join(", ")}>
-                      {l.tags.join(" · ")}
-                    </span>
-                  ) : null}
-                </Td>
-                <Td className="min-w-[180px] max-w-[260px]">
-                  <span className="block">{l.company || "Company not recorded"}</span>
-                  {l.custom?.service_interest ? <span className="mt-1 block text-[11.5px] text-[#4a443d]">{l.custom.service_interest}</span> : null}
-                  {l.custom?.service_fit ? <p className="mt-1 line-clamp-2 text-[11.5px] text-[#4a443d]" title={l.custom.service_fit}>{l.custom.service_fit}</p> : null}
-                </Td>
-                <Td>
-                  <span className="block truncate">{l.email || <span className="text-[#c3b8a8]">—</span>}</span>
-                  {l.phone ? <span className="block text-[11px] text-[#8b8178]">{l.phone}</span> : null}
-                  {l.suppressed ? (
-                    <span className="mt-0.5 inline-block">
-                      <Badge tone="archived">Suppressed</Badge>
-                    </span>
-                  ) : null}
-                </Td>
-                <Td>
-                  <Badge tone={growthTone(l.stage)}>{cap(l.stage)}</Badge>
-                </Td>
-                <Td>{l.owner || <span className="text-[#4a443d]">Unassigned</span>}</Td>
-                <Td className="min-w-[180px] max-w-[250px]">
-                  {l.nextAction?.at ? (
-                    <>
-                      <span className="block tabular-nums">{fmtIst(l.nextAction.at)}</span>
-                      {l.nextAction.note ? <span className="mt-1 block text-[11.5px] text-[#4a443d]">{l.nextAction.note}</span> : null}
-                    </>
-                  ) : <span className="text-[#4a443d]">Not scheduled</span>}
-                </Td>
-                <Td className="whitespace-nowrap text-[#8b8178]">
-                  {l.lastContactedAt ? (
-                    <span title={fmtIst(l.lastContactedAt)}>{relTime(l.lastContactedAt)}</span>
-                  ) : (
-                    <span className="text-[#4a443d]">Not recorded</span>
-                  )}
-                </Td>
+                <Td className="w-[36px]"><input type="checkbox" checked={selected.has(l.id)} onChange={() => toggle(l.id)} aria-label={`Select ${fullName(l)}`} className="h-[15px] w-[15px] accent-[#741a14]" /></Td>
+                <Td className="max-w-[260px]"><button onClick={() => setOpen(l.id)} className="text-left font-medium text-[#11100e] hover:underline">{fullName(l)}</button><span className="block truncate text-xs text-[#76695c]">{l.company || l.email || l.phone}</span></Td>
+                <Td><Badge tone={growthTone(l.stage)}>{cap(l.stage)}</Badge>{l.suppressed ? <span className="ml-1"><Badge tone="archived">Suppressed</Badge></span> : null}</Td>
+                <Td><span>{ownerLabel(l)}</span>{!l.ownerId && l.owner ? <span className="block text-xs text-[#76695c]">Legacy: {l.owner}</span> : null}</Td>
+                <Td className="max-w-[300px]"><button onClick={() => setOpen(l.id)} className="text-left hover:underline"><span className="block tabular-nums">{l.nextAction?.at ? fmtIst(l.nextAction.at) : "Not scheduled"}</span>{l.nextAction?.note ? <span className="block truncate text-xs text-[#76695c]">{l.nextAction.note}</span> : null}</button></Td>
               </Tr>
             ))}
-          </Table>
+          </Table>}
           <div className="mt-2 flex items-center gap-3">
             <label className="flex cursor-pointer items-center gap-2 font-sans-luxury text-[11.5px] text-[#8b8178]">
               <input
@@ -395,6 +376,7 @@ function BulkBar({
   onClear,
   onStage,
   onOwner,
+  assignees,
   onAddTags,
   onRemoveTags,
 }: {
@@ -402,7 +384,8 @@ function BulkBar({
   busy: boolean;
   onClear: () => void;
   onStage: (s: LeadStage) => void;
-  onOwner: (owner: string) => void;
+  onOwner: (ownerId: string | null) => void;
+  assignees: LeadAssignee[];
   onAddTags: (tags: string[]) => void;
   onRemoveTags: (tags: string[]) => void;
 }) {
@@ -438,9 +421,9 @@ function BulkBar({
 
         <div className="flex items-center gap-1.5">
           <div className="w-[130px]">
-            <Input aria-label="Set owner" disabled={!canAssign} value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Owner" />
+            <Select aria-label="Set responsible account" disabled={!canAssign} value={owner} onChange={(e) => setOwner(e.target.value)} options={[{ value: "", label: "Choose account…" }, { value: "__clear", label: "Unassign" }, ...assignees.map((a) => ({ value: a.id, label: a.name }))]} />
           </div>
-          <Btn disabled={!owner.trim() || busy || !canAssign} onClick={() => onOwner(owner.trim())}>
+          <Btn disabled={!owner.trim() || busy || !canAssign} onClick={() => onOwner(owner === "__clear" ? null : owner)}>
             Set
           </Btn>
         </div>

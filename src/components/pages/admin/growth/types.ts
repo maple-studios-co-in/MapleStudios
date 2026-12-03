@@ -29,6 +29,8 @@ export type LeadStage = (typeof LEAD_STAGES)[number];
 export type ActivityType =
   | "import"
   | "note"
+  | "assignment"
+  | "follow_up"
   | "stage"
   | "email_queued"
   | "email_sent"
@@ -36,6 +38,8 @@ export type ActivityType =
   | "email_complained"
   | "unsubscribed"
   | "outreach";
+
+export type LeadAssignee = { id: string; name: string; email: string };
 
 export type Note = { at: string; by: string; text: string };
 export type Activity = { at: string; type: ActivityType; summary: string; ref?: string };
@@ -56,6 +60,7 @@ export type Lead = {
   source?: string;
   stage: LeadStage;
   owner?: string;
+  ownerId?: string | null;
   nextAction?: { at: string; note: string };
   lastContactedAt?: string;
   unsubscribedAt?: string;
@@ -86,6 +91,7 @@ export type LeadInput = Partial<
     | "source"
     | "stage"
     | "owner"
+    | "ownerId"
     | "nextAction"
     | "custom"
   >
@@ -109,6 +115,8 @@ export const LEAD_IMPORT_FIELDS = [
 ] as const;
 
 export type LeadFilter = {
+  ownerId?: string;
+  followUp?: "overdue" | "today" | "upcoming" | "unassigned";
   stage?: LeadStage[];
   tags?: string[];
   segment?: string;

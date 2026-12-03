@@ -1,6 +1,9 @@
 // Explicit route allowlist. Update inventory and authorization tests when adding endpoints.
 export type RoutePermission = {method:string;path:string;public:boolean;authority:string;permissions:string[];note?:string;conditional?:string};
 export const routeManifest:RoutePermission[] = [
+{method:"GET",path:"/api/v1/admin/leads/assignees",public:false,authority:"permission",permissions:["leads.assign"],note:"Active account options; requires organization-wide assignment permission."},
+{method:"POST",path:"/api/v1/admin/newsletter/preferences",public:false,authority:"permission",permissions:["audience.newsletter.read"]},
+{method:"POST",path:"/api/v1/admin/newsletter/unsubscribe",public:false,authority:"permission",permissions:["audience.newsletter.read","audience.newsletter.update","audience.newsletter.consent"]},
 {"method": "GET", "path": "/api/v1/content/studio/connectors/figma", "public": false, "authority": "session", "permissions": []},
 {"method": "PUT", "path": "/api/v1/content/studio/connectors/figma", "public": false, "authority": "owner", "permissions": []},
 {"method": "POST", "path": "/api/v1/content/studio/connectors/figma/authorize", "public": false, "authority": "session", "permissions": []},

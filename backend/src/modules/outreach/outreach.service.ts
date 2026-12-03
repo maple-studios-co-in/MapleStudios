@@ -146,6 +146,9 @@ export async function advanceTarget(id: string, input: AdvanceInput, now = new D
 
 async function reflectOnLead(target: OutreachTargetDoc, stage: OutreachStage, now: Date) {
   const set: Partial<ILead> = {};
+  if (["replied", "meeting", "won", "lost", "not_interested"].includes(stage)) {
+    await Lead.updateOne({ _id: target.leadId, acquisitionStoppedAt: null }, { $set: { acquisitionStoppedAt: now } }).exec();
+  }
   if (stage === "connection_sent" || stage === "messaged") set.lastContactedAt = now;
   if (stage === "replied") {
     const lead = await Lead.findById(target.leadId).select("stage").exec();

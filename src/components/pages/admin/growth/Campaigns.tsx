@@ -325,7 +325,7 @@ function CampaignDetail({
                   <li key={i}>
                     {templateName(s.templateId)}
                     {i > 0 ? ` — ${s.delayDays} day${s.delayDays === 1 ? "" : "s"} later` : " — at start"}
-                    {s.stopIfReplied ? "" : " · continues after a reply"}
+                    {" · stops after engagement"}
                   </li>
                 ))}
               </ol>

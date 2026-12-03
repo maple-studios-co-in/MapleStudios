@@ -1,5 +1,5 @@
 import type { Types } from "mongoose";
-import { Lead, type ActivityType, type ILead, type LeadDoc } from "../leads/lead.model.js";
+import { Lead, ENGAGED_STAGES, type ActivityType, type ILead, type LeadDoc } from "../leads/lead.model.js";
 import { Segment, type LeadFilter } from "../leads/segment.model.js";
 import { buildLeadQuery, touchContacted } from "../leads/lead.service.js";
 import { Suppression } from "./suppression.model.js";
@@ -42,10 +42,18 @@ export function isMailable<T extends Pick<ILead, "email" | "suppressed" | "unsub
   return Boolean(lead.email) && !lead.suppressed && !lead.unsubscribedAt && lead.stage !== "unsubscribed";
 }
 
+/** New markers and exact legacy event forms survive later pipeline changes. */
+export function acquisitionStopped(lead: Pick<ILead, "stage" | "acquisitionStoppedAt" | "activities">): boolean {
+  return Boolean(lead.acquisitionStoppedAt) || ENGAGED_STAGES.includes(lead.stage) || lead.activities.some(entry =>
+    (entry.type === "stage" && ENGAGED_STAGES.some(stage => entry.summary.endsWith(` → ${stage}`) || entry.summary.startsWith(`Stage ${stage} → `) || entry.summary === `Stage set to ${stage}`)) ||
+    (entry.type === "outreach" && ["Replied on LinkedIn", "Meeting booked via LinkedIn", "Won via LinkedIn outreach", "Lost after LinkedIn outreach", "Not interested (LinkedIn outreach)"].includes(entry.summary))
+  );
+}
+
 /** The audience minus anyone we must not email: suppressed (flag or list),
     unsubscribed, or without an address. */
 export async function findLeadsForAudience(audience: CampaignAudience): Promise<Array<LeadDoc & { email: string }>> {
-  const mailable = (await resolveAudience(audience)).filter((l): l is LeadDoc & { email: string } => isMailable(l));
+  const mailable = (await resolveAudience(audience)).filter((l): l is LeadDoc & { email: string } => isMailable(l) && !acquisitionStopped(l));
   const listed = new Set(await suppressedEmails(mailable.map((l) => l.email)));
   return mailable.filter((l) => !listed.has(l.email));
 }

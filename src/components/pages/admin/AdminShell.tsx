@@ -61,8 +61,7 @@ export function useAdmin() {
 
 type NavItem = { href: string; label: string; icon: typeof Gauge; exact?: boolean };
 
-/** Grouped rail. "Studio" is the original operations console — those four
-    screens and their routes are unchanged; the CMS groups are additive. */
+/** Grouped rail. Enquiries has one entry point; the legacy inbox route remains available. */
 const NAV: { group: string; items: NavItem[] }[] = [
   {group:"Business",items:[{href:"/admin/clients",label:"Clients",icon:Handshake},{href:"/admin/projects",label:"Projects",icon:Briefcase},{href:"/admin/content",label:"Content",icon:CalendarClock},{href:"/admin/drafts",label:"Client drafts",icon:FileText},{href:"/admin/company",label:"Company & templates",icon:SettingsIcon}]},
   {group:"Team",items:[{href:"/admin/my-workspace",label:"My workspace",icon:LayoutDashboard},{href:"/admin/connections",label:"My connections",icon:Link2},{href:"/admin/tasks",label:"Tasks",icon:ListTodo},{href:"/admin/team",label:"Team & attendance",icon:Users},{href:"/admin/offers",label:"Offers & onboarding",icon:FileText},{href:"/admin/payroll",label:"Payroll",icon:FileText}]},
@@ -70,7 +69,6 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: "Studio",
     items: [
       { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
-      { href: "/admin/inquiries", label: "Inquiries", icon: Inbox },
       { href: "/admin/bookings", label: "Calls", icon: CalendarCheck },
       { href: "/admin/slots", label: "Availability", icon: CalendarClock },
     ],
@@ -93,7 +91,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: "Audience",
     items: [
-      { href: "/admin/contacts", label: "Contacts", icon: Users },
+      { href: "/admin/contacts", label: "Enquiries", icon: Inbox },
       { href: "/admin/newsletter", label: "Newsletter", icon: Mail },
     ],
   },
@@ -101,7 +99,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: "Growth",
     items: [
       { href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle },
-      { href: "/admin/leads", label: "Leads", icon: UserSearch },
+      { href: "/admin/leads", label: "Sales workspace", icon: UserSearch },
       { href: "/admin/campaigns", label: "Campaigns", icon: Send },
       { href: "/admin/templates", label: "Templates", icon: LayoutTemplate },
       { href: "/admin/outreach", label: "Outreach", icon: Handshake },

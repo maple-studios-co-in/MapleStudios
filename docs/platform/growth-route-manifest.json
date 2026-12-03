@@ -1,6 +1,24 @@
 [
   {
     "method": "GET",
+    "path": "/api/v1/admin/leads/assignees",
+    "public": false,
+    "permissions": ["leads.assign"]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/newsletter/preferences",
+    "public": false,
+    "permissions": ["audience.newsletter.read"]
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/admin/newsletter/unsubscribe",
+    "public": false,
+    "permissions": ["audience.newsletter.read", "audience.newsletter.update", "audience.newsletter.consent"]
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/unsubscribe/:token",
     "public": true,
     "permissions": []

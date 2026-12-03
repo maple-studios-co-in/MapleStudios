@@ -64,6 +64,8 @@ export function filterParams(lf: LeadFilter) {
     tags: lf.tags,
     q: lf.q,
     owner: lf.owner,
+    ownerId: lf.ownerId,
+    followUp: lf.followUp,
     industry: lf.industry,
     city: lf.city,
     segment: lf.segment,

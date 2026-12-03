@@ -91,7 +91,7 @@ function toInput(d: Draft): CampaignInput {
     steps: d.steps.map((s, i) => ({
       templateId: s.templateId,
       delayDays: i === 0 ? 0 : Math.max(0, Math.round(s.delayDays)),
-      stopIfReplied: s.stopIfReplied,
+      stopIfReplied: true,
     })),
     schedule: {
       startAt: istInputToIso(d.startAt),
@@ -335,15 +335,7 @@ export default function CampaignComposer({
                       }}
                     />
                   </Field>
-                  <Check
-                    label="Stop if replied"
-                    checked={s.stopIfReplied}
-                    onChange={(v) => {
-                      const steps = [...d.steps];
-                      steps[i] = { ...steps[i], stopIfReplied: v };
-                      set("steps", steps);
-                    }}
-                  />
+                  <p className="text-[11px] text-[#8b8178]">Stops after reply or sales engagement</p>
                   <button
                     type="button"
                     aria-label="Remove step"
@@ -689,7 +681,7 @@ function Review({
               <li key={i}>
                 {templateName(s.templateId)}
                 {i > 0 ? ` — ${s.delayDays} day${s.delayDays === 1 ? "" : "s"} later` : " — at start"}
-                {s.stopIfReplied ? "" : " · continues after a reply"}
+                {" · stops after engagement"}
               </li>
             ))}
           </ol>

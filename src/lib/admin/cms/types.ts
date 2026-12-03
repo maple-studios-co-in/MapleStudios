@@ -179,7 +179,10 @@ export type Contact = Base & {
 export type Subscriber = Base & {
   email: string;
   source: string;
-  status: "active" | "unsubscribed";
+  status: "active" | "unsubscribed" | "suppressed";
+  suppressionReason?: string;
+  consentEvidence?: string;
+  consentRecordedAt?: string;
 };
 
 export type SeoEntry = Base & {

@@ -1,4 +1,4 @@
-import { requirePermission, assertPermission } from "../access/policy.js";
+import { requirePermission, requireAnyPermission, scopeFilter, assertPermission } from "../access/policy.js";
 import { Router } from "express";
 import { validate, body, params, query } from "../../middleware/validate.js";
 import { authenticate } from "../../middleware/auth.js";
@@ -31,13 +31,13 @@ export const publicLeadRoutes = Router();
 export const adminLeadRoutes = Router();
 adminLeadRoutes.use(authenticate);
 
-adminLeadRoutes.get("/leads", requirePermission("leads", "read"), validate({ query: listLeadsQuery }), async (req, res) => {
-  const { items, total, page, limit, pages } = await leads.listLeads(query(req, listLeadsQuery));
+adminLeadRoutes.get("/leads", requireAnyPermission("leads", "read"), validate({ query: listLeadsQuery }), async (req, res) => {
+  const { items, total, page, limit, pages } = await leads.listLeads(query(req, listLeadsQuery), await scopeFilter(req, "leads", "read", { owner: "ownerId" }));
   res.json({ items: items.map((d) => leadWire(d)), meta: { total, page, limit, pages } });
 });
 
 const CSV_COLUMNS = [
-  "id", "firstName", "lastName", "email", "phone", "company", "role", "website", "industry",
+  "id", "ownerId", "firstName", "lastName", "email", "phone", "company", "role", "website", "industry",
   "city", "segment", "tags", "source", "stage", "owner", "nextActionAt", "lastContactedAt",
   "unsubscribedAt", "suppressed", "importBatchId", "createdAt", "updatedAt",
 ];
@@ -60,16 +60,16 @@ adminLeadRoutes.get("/leads.csv", requirePermission("leads", "export"), requireP
 
 adminLeadRoutes.post("/leads", requirePermission("leads", "create"), validate({ body: createLeadSchema }), async (req, res) => {
   if (req.body.suppressed !== undefined || req.body.stage === "unsubscribed") await assertPermission(req, "leads", "consent");
-  if (req.body.owner !== undefined) await assertPermission(req, "leads", "assign");
+  if (req.body.owner !== undefined || req.body.ownerId !== undefined) await assertPermission(req, "leads", "assign");
   const created = await leads.createLead(body(req, createLeadSchema));
   res.status(201).json({ item: leadWire(created) });
 });
 
 // Fixed paths before "/leads/:id" so "bulk" and "import" are never read as ids.
-adminLeadRoutes.post("/leads/bulk", requirePermission("leads", "update"), validate({ body: bulkLeadsSchema }), async (req, res) => {
+adminLeadRoutes.post("/leads/bulk", requireAnyPermission("leads", "update"), validate({ body: bulkLeadsSchema }), async (req, res) => {
   if (req.body.set?.stage === "unsubscribed") await assertPermission(req, "leads", "consent");
-  if (req.body.set?.owner !== undefined) await assertPermission(req, "leads", "assign");
-  const updated = await leads.bulkUpdateLeads(body(req, bulkLeadsSchema));
+  if (req.body.set?.owner !== undefined || req.body.set?.ownerId !== undefined) await assertPermission(req, "leads", "assign");
+  const updated = await leads.bulkUpdateLeads(body(req, bulkLeadsSchema), await scopeFilter(req, "leads", "update", { owner: "ownerId" }));
   res.json({ ok: true, updated });
 });
 
@@ -84,25 +84,29 @@ adminLeadRoutes.post(
     await assertPermission(req, "leads", "create");
     if (query(req, importQuery).dedupe === "update") await assertPermission(req, "leads", "update");
     const mapping = query(req, importQuery).mapping ?? leads.previewImport(body(req, csvBody)).mapping;
-    if (Object.values(mapping).includes("owner")) await assertPermission(req, "leads", "assign");
+    if (Object.values(mapping).includes("owner") || query(req, importQuery).ownerId) await assertPermission(req, "leads", "assign");
     const result = await leads.importLeads(body(req, csvBody), query(req, importQuery));
     res.json({ ok: true, ...result });
   }
 );
 
-adminLeadRoutes.get("/leads/:id", requirePermission("leads", "read"), validate({ params: leadIdParam }), async (req, res) => {
+adminLeadRoutes.get("/leads/assignees", requirePermission("leads", "assign"), async (_req, res) => {
+  res.json({ items: await leads.listLeadAssignees() });
+});
+
+adminLeadRoutes.get("/leads/:id", requireAnyPermission("leads", "read"), validate({ params: leadIdParam }), async (req, res) => {
   const { id } = params(req, leadIdParam);
-  res.json({ item: leadWire(await leads.getLead(id)) });
+  res.json({ item: leadWire(await leads.getLead(id, await scopeFilter(req, "leads", "read", { owner: "ownerId" }))) });
 });
 
 adminLeadRoutes.patch(
-  "/leads/:id", requirePermission("leads", "update"),
+  "/leads/:id", requireAnyPermission("leads", "update"),
   validate({ params: leadIdParam, body: patchLeadSchema }),
   async (req, res) => {
     const { id } = params(req, leadIdParam);
     if (req.body.suppressed !== undefined || req.body.unsubscribedAt !== undefined || req.body.stage === "unsubscribed") await assertPermission(req, "leads", "consent");
-    if (req.body.owner !== undefined) await assertPermission(req, "leads", "assign");
-    const updated = await leads.patchLead(id, body(req, patchLeadSchema));
+    if (req.body.owner !== undefined || req.body.ownerId !== undefined) await assertPermission(req, "leads", "assign");
+    const updated = await leads.patchLead(id, body(req, patchLeadSchema), await scopeFilter(req, "leads", "update", { owner: "ownerId" }));
     res.json({ item: leadWire(updated) });
   }
 );
@@ -114,12 +118,12 @@ adminLeadRoutes.delete("/leads/:id", requirePermission("leads", "delete"), valid
 });
 
 adminLeadRoutes.post(
-  "/leads/:id/notes", requirePermission("leads", "update"),
+  "/leads/:id/notes", requireAnyPermission("leads", "update"),
   validate({ params: leadIdParam, body: noteSchema }),
   async (req, res) => {
     const { id } = params(req, leadIdParam);
     const { text } = body(req, noteSchema);
-    const updated = await leads.addNote(id, text, req.admin?.email ?? "admin");
+    const updated = await leads.addNote(id, text, req.admin?.email ?? "admin", await scopeFilter(req, "leads", "update", { owner: "ownerId" }));
     res.json({ item: leadWire(updated) });
   }
 );

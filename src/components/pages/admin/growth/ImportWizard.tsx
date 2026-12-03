@@ -3,11 +3,12 @@
 import { useRef, useState } from "react";
 import { FileUp } from "lucide-react";
 
-import { StatCard } from "../AdminShell";
+import { canAccess } from "@/lib/admin/permissions";
+import { StatCard, useAdmin } from "../AdminShell";
 import { Btn, Field, Input, Modal, Select, Table, Td, Textarea, Tr } from "../cms/ui";
-import { useAction, useApi } from "./api";
+import { useAction, useApi, useList } from "./api";
 import { Chips } from "./shared";
-import { LEAD_IMPORT_FIELDS, type ImportMapping, type ImportPreview, type ImportResult } from "./types";
+import { LEAD_IMPORT_FIELDS, type ImportMapping, type ImportPreview, type ImportResult, type LeadAssignee } from "./types";
 
 /**
  * CSV → leads in three screens: paste or pick a file, confirm how columns map
@@ -31,7 +32,7 @@ const FIELD_LABEL: Record<string, string> = {
   segment: "Segment",
   tags: "Tags",
   source: "Source",
-  owner: "Owner",
+  owner: "Legacy owner label",
 };
 
 const CUSTOM = "__custom";
@@ -52,6 +53,10 @@ export default function ImportWizard({
   show: (text: string, bad?: boolean) => void;
 }) {
   const api = useApi();
+  const { account } = useAdmin();
+  const canAssign = canAccess(account, "leads", "assign");
+  const assignees = useList<LeadAssignee>(canAssign ? "/leads/assignees" : null);
+  const [ownerId, setOwnerId] = useState("");
   const { busy, run } = useAction(show);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -94,6 +99,7 @@ export default function ImportWizard({
           .map((t) => t.trim())
           .filter(Boolean),
         source: source.trim() || undefined,
+        ownerId: ownerId || undefined,
       });
       setResult(r);
       setStep("result");
@@ -246,6 +252,10 @@ export default function ImportWizard({
             </Field>
             <Field label="Tag every imported lead" hint="comma-separated">
               <Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="expo-2026, delhi" />
+            </Field>
+            <Field label="Responsible account" hint="Assigns new leads; fills empty assignments in update mode. Existing assignments are preserved.">
+              <Select aria-label="Import responsible account" disabled={!canAssign || assignees.loading} value={ownerId} onChange={(e) => setOwnerId(e.target.value)} options={[{ value: "", label: "Leave unassigned" }, ...assignees.items.map((a) => ({ value: a.id, label: `${a.name} · ${a.email}` }))]} />
+              {assignees.error ? <p role="alert">{assignees.error}</p> : null}
             </Field>
             <Field label="Source" hint="recorded on each lead">
               <Input value={source} onChange={(e) => setSource(e.target.value)} placeholder="e.g. Hotel expo list" />

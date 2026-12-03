@@ -1,3 +1,4 @@
+import { listSubscribers, createSubscriber, newsletterError } from "@/lib/admin/cms/newsletter";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 
@@ -42,6 +43,9 @@ export async function GET(req: Request, { params }: Ctx) {
   // its own — see lib/admin/cms/contacts.ts.
   if (resource === "contacts") return NextResponse.json({ rows: await listContacts() });
 
+  if (resource === "newsletter") {
+    try { return NextResponse.json({ rows: await listSubscribers() }); } catch (error) { return newsletterError(error); }
+  }
   const rows = await listRows<Row>(resource);
 
   // Orderable collections sort by `order`; everything else newest-first, which
@@ -80,6 +84,9 @@ export async function POST(req: Request, { params }: Ctx) {
   }
 
   const revoked=await denyIfUnauthorized(req);if(revoked)return revoked;
+  if (resource === "newsletter") {
+    try { const row = await createSubscriber(body); await audit("create", resource, `Added subscriber ${row.email}`); return NextResponse.json({ row }, { status: 201 }); } catch (error) { return newsletterError(error); }
+  }
   const row =
     resource === "video" && body.reelHero === true
       ? await createPinnedVideo(body)

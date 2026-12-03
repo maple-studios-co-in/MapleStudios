@@ -5,7 +5,8 @@ import { authenticate } from "../../middleware/auth.js";
 import { AppError } from "../../lib/AppError.js";
 import { env } from "../../config/env.js";
 import { campaignWire } from "./campaign.model.js";
-import { suppressionWire } from "./suppression.model.js";
+import { z } from "zod";
+import { Suppression, suppress, suppressionWire } from "./suppression.model.js";
 import {
   audienceSchema,
   campaignIdParam,
@@ -220,4 +221,19 @@ adminCampaignRoutes.delete("/suppressions/:id", requirePermission("suppressions"
 adminCampaignRoutes.patch('/suppressions/:id', requirePermission('suppressions','update'), validate({params:suppressionIdParam,body:patchSuppressionSchema}), async(req,res)=>{
   const {id}=params(req,suppressionIdParam);
   res.json({item:suppressionWire(await campaigns.updateSuppressionNote(id,body(req,patchSuppressionSchema).note))});
+});
+
+
+// Newsletter membership stays in CMS; address-level blocks are shared with campaigns.
+const preferenceQuery = z.object({ emails: z.array(z.string().trim().email().max(200).transform(v => v.toLowerCase())).max(500) }).strict();
+const unsubscribeInput = z.object({ email: z.string().trim().email().max(200).transform(v => v.toLowerCase()) }).strict();
+adminCampaignRoutes.post("/newsletter/preferences", requirePermission("audience.newsletter", "read"), validate({ body: preferenceQuery }), async (req, res) => {
+  const { emails } = body(req, preferenceQuery);
+  const items = await Suppression.find({ email: { $in: emails } }).select("email reason unsubscribedAt").lean().exec();
+  res.json({ items: items.map(item => ({ email: item.email, reason: item.reason, unsubscribed: item.reason === "unsubscribe" || Boolean(item.unsubscribedAt) })) });
+});
+adminCampaignRoutes.post("/newsletter/unsubscribe", requirePermission("audience.newsletter", "read"), requirePermission("audience.newsletter", "update"), requirePermission("audience.newsletter", "consent"), validate({ body: unsubscribeInput }), async (req, res) => {
+  const { email } = body(req, unsubscribeInput);
+  await suppress(email, "unsubscribe", "Newsletter unsubscribe");
+  res.json({ ok: true });
 });
