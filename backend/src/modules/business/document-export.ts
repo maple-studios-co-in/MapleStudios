@@ -433,3 +433,30 @@ export async function renderDocx(d: ExportDraft) {
   });
   return Packer.toBuffer(document);
 }
+
+/** Reviewed lead text has its own explicit context. It never pretends to be a
+ * project/client draft and does not read company banking or tax settings. */
+export type ReviewedTextDocument = {
+  title: string;
+  reference: string;
+  version: number;
+  recipient: string;
+  issuedAt: string;
+  scope: string;
+  commercialTerms: string;
+};
+export function renderReviewedTextHtml(d: ReviewedTextDocument) {
+  const h = escapeHtml;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>${h(d.title)}</title><style>@page{size:A4;margin:20mm}body{font:11pt Arial,sans-serif;line-height:1.6;color:#171717;max-width:760px;margin:32px auto;padding:24px;overflow-wrap:anywhere}h1{font:26pt Georgia,serif}h2{font-size:14pt;margin-top:28px}p{white-space:pre-wrap}.meta{color:#555;font-size:9pt}.brand{font-weight:bold;letter-spacing:2px;color:#741a14}</style></head><body><div class="brand">MAPLE STUDIOS</div><h1>${h(d.title)}</h1><p>${h(d.recipient)}</p><p class="meta">${h(d.reference)} · Issued version ${d.version}<br>${h(d.issuedAt)}</p><h2>Scope</h2><p>${h(d.scope)}</p><h2>Commercial terms</h2><p>${h(d.commercialTerms)}</p></body></html>`;
+}
+export async function renderReviewedTextDocx(d: ReviewedTextDocument) {
+  const paragraph = (text: string) => new Paragraph({ children: text.split('\n').map((line,index) => new TextRun({ text: line, ...(index ? { break: 1 } : {}) })), spacing: { after: 160 } });
+  const document = new Document({ sections: [{ children: [
+    new Paragraph({ children: [new TextRun({ text: 'MAPLE STUDIOS', bold: true, color: '741A14' })] }),
+    new Paragraph({ text: d.title, heading: HeadingLevel.TITLE }),
+    paragraph(d.recipient), paragraph(`${d.reference} · Issued version ${d.version}\n${d.issuedAt}`),
+    new Paragraph({ text: 'Scope', heading: HeadingLevel.HEADING_1 }), paragraph(d.scope),
+    new Paragraph({ text: 'Commercial terms', heading: HeadingLevel.HEADING_1 }), paragraph(d.commercialTerms),
+  ] }] });
+  return Packer.toBuffer(document);
+}

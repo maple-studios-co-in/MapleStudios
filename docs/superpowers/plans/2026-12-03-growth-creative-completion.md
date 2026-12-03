@@ -5,15 +5,15 @@ Goal authorised 3 December 2026. Work on `feature/content-creative-agents`; pres
 ## Completion checks
 
 - [x] Verify personal Canva and Figma OAuth connections in the live Maple UI. Both show Connected on 3 December.
-- [ ] Ship assigned sales queues and shared newsletter suppression after historical opt-out reconciliation.
-- [ ] Link repeat website enquiries to one email-matched lead without replacing submissions or changing consent.
-- [ ] Log structured manual follow-up outcomes and an explicit next action.
-- [ ] Convert a won lead to an explicitly selected existing/new client, preserving accepted scope and approval evidence; retries must not duplicate clients.
+- [x] Ship assigned sales queues and shared newsletter suppression after historical opt-out reconciliation.
+- [x] Link repeat website enquiries to one email-matched lead without replacing submissions or changing consent.
+- [x] Log structured manual follow-up outcomes and an explicit next action.
+- [x] Convert a won lead to an explicitly selected existing/new client, preserving accepted scope and approval evidence; retries must not duplicate clients.
 - [ ] Connect proposals to sales handoffs. Clearly distinguish an external proposal reference from a generated/versioned proposal.
-- [ ] Prove Owner visibility and restricted-account denials; provide sales access presets without automatically granting staff access.
-- [ ] Improve personal Canva/Figma handoffs: validate explicit design links, private metadata checks, actionable export/retry state, editable Figma plugin workflow.
-- [ ] Simplify Content into a compact guided Brief → Script → Design → Review → Publish path, choosing the next incomplete saved step without discarding edits.
-- [ ] Run relevant tests, builds, independent review, migration checks and live read-only smoke checks; record exactly what shipped.
+- [x] Prove Owner visibility and restricted-account denials; provide sales access presets without automatically granting staff access.
+- [x] Improve personal Canva/Figma handoffs: validate explicit design links, private metadata checks, actionable export/retry state, editable Figma plugin workflow.
+- [x] Simplify Content into a compact guided Brief → Script → Design → Review → Publish path, choosing the next incomplete saved step without discarding edits.
+- [x] Run relevant tests, builds, independent review, migration checks and live read-only smoke checks; record exactly what shipped.
 
 ## Delivery order
 
@@ -27,3 +27,7 @@ Goal authorised 3 December 2026. Work on `feature/content-creative-agents`; pres
 Canva and Figma apps remain development apps until their vendor distribution requirements are met. Each employee connects their own account. Canva Pro does not imply Enterprise autofill access; Figma REST metadata access does not imply arbitrary design editing. No paid upgrades or extra OAuth scopes are included implicitly.
 
 Mailbox/WhatsApp timeline sync, LinkedIn APIs, channel-specific re-subscription, a full proposal editor and automatic return of exported assets require their own reviewed slices. They must not be represented as operational simply because links or manual records exist. Carry unfinished items forward in the goal rather than claiming the entire platform complete.
+
+## 3 December deployment checkpoint
+
+First slice deployed at `d86ec36`, full backend suite 853 passed / 1 skipped, both builds passed, encrypted backups authenticated and seven-account live access checks passed. External proposal references are live; the separate immutable proposal editor remains in implementation/review. Both owner OAuth connections are verified, while vendor publication, reviewer access and real provider export/plugin pilots are unfinished. Mobile viewport emulation was ineffective; do not report mobile visual verification.

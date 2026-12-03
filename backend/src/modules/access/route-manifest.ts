@@ -1,6 +1,13 @@
 // Explicit route allowlist. Update inventory and authorization tests when adding endpoints.
 export type RoutePermission = {method:string;path:string;public:boolean;authority:string;permissions:string[];note?:string;conditional?:string};
 export const routeManifest:RoutePermission[] = [
+{method:"GET",path:"/api/v1/admin/leads/:id/proposals",public:false,authority:"permission",permissions:["salesProposals.read"],note:"Handler additionally requires current lead read scope and proposal read permission."},
+{method:"POST",path:"/api/v1/admin/leads/:id/proposals",public:false,authority:"permission",permissions:["salesProposals.create"],note:"Handler additionally requires current lead read scope and proposal read permission."},
+{method:"GET",path:"/api/v1/admin/leads/:id/proposals/:proposalId",public:false,authority:"permission",permissions:["salesProposals.read"],note:"Handler additionally requires current lead read scope and proposal read permission."},
+{method:"PATCH",path:"/api/v1/admin/leads/:id/proposals/:proposalId",public:false,authority:"permission",permissions:["salesProposals.update"],note:"Handler additionally requires current lead read scope and proposal read permission."},
+{method:"POST",path:"/api/v1/admin/leads/:id/proposals/:proposalId/issue",public:false,authority:"permission",permissions:["salesProposals.issue"],note:"Handler additionally requires current lead read scope and proposal read permission."},
+{method:"POST",path:"/api/v1/admin/leads/:id/proposals/:proposalId/accept",public:false,authority:"permission",permissions:["salesProposals.accept"],note:"Handler additionally requires current lead read scope and proposal read permission."},
+{method:"GET",path:"/api/v1/admin/leads/:id/proposals/:proposalId/versions/:version/export",public:false,authority:"permission",permissions:["salesProposals.export"],note:"Handler additionally requires current lead read scope and proposal read permission."},
 {method:"GET",path:"/api/v1/admin/inquiries/link-capabilities",public:false,authority:"permission",permissions:["inquiries.read"],note:"Reports global lead-link capability without returning lead data."},
 {method:"GET",path:"/api/v1/content/projects/:projectId/items/:itemId/canva/design",public:false,authority:"permission",permissions:["content.read"],note:"Handler applies content project scope."},
 {method:"GET",path:"/api/v1/content/projects/:projectId/items/:itemId/canva/exports",public:false,authority:"permission",permissions:["content.download"],note:"Handler applies content project scope."},

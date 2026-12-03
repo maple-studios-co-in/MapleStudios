@@ -1,8 +1,6 @@
 # Sales workspace first release
 
-Implemented and locally verified, 3 December 2026. Not deployed.
-
-Frontend production build and backend build passed. Growth suites passed 93 tests; Audience/campaign/export/manifest suites passed 33 tests; existing CMS/access regression suites passed 20 tests. These suite groups are reported separately and may overlap with reruns. Independent review additionally ran 21 focused tests and found no unresolved blocking code issues. No production migration or real-account rollout check was run.
+Deployed 3 December 2026 at `d86ec36`. See [release evidence](releases/2026-12-03-growth-creative-handoffs.md) for builds, 853 passing tests, backup/reconciliation and seven-account live checks.
 
 ## Daily use
 
@@ -21,7 +19,7 @@ For a restricted sales account, use Leads read/update with **Assigned leads** sc
 
 The enquiry page now uses `inquiries` permissions throughout, removing the previous paired `audience.contacts` gate. Review legacy role descriptions and retire obsolete `audience.contacts` grants deliberately; they are not converted into new access automatically.
 
-Named Sales Rep/Manager presets and team scopes are not provisioned by this first slice. Mailbox connections, scoped WhatsApp sales conversations, versioned proposals, enquiry-to-lead linking and idempotent lead-to-client conversion remain separate work.
+Sales Rep/Manager starting points now populate a reviewable role form; they grant nothing automatically. Enquiry-to-lead linking, manual follow-up outcomes and idempotent lead-to-client conversion with external proposal references are live. Versioned proposal editing, mailbox synchronization and scoped WhatsApp sales conversations remain separate work.
 
 ## Release gate
 

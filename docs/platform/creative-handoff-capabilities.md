@@ -21,3 +21,9 @@ Figma’s `file_metadata:read` permits metadata checks for the explicitly linked
 Local tests mock vendor APIs and cover encrypted account isolation, OAuth races, private metadata, unsupported/partial export formats, stale revisions and links, actor-bound recovery, expiry, revoked access, failure sanitization and provider host validation. Type checks cover frontend and backend.
 
 These checks do not prove a real design creation/export, plugin rendering or vendor approval for all employees. Figma app publication/team restrictions and Canva integration access rules remain vendor gates. No new scopes, autofill, layer-write API, brand-template entitlement, paid feature, or live synchronization is implied by this change.
+
+## Live Canva pilot — 3 December 2026
+
+At deployed revision `d86ec36`, the Owner created a clearly labeled synthetic Image post in Maple Studios Marketing: **Connector verification — do not publish**. Maple created Canva design `DAHcrgYA3Zg`, privately read its title and one-page count, requested a regular PNG export and returned **Export ready** with a download link. No AI generation, publication, messages, client data, premium elements or paid upgrades were used. The Maple test item was archived and the active board returned to seven creatives. Canva's blank design remains subject to its unedited-design expiry.
+
+This proves the real owner create/metadata/export API round trip. It does not prove artwork quality, automatic import into Maple, Figma plugin rendering, or general employee distribution. Temporary signed download URLs are deliberately not recorded.

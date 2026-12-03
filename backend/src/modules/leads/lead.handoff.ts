@@ -7,6 +7,7 @@ import { Client } from '../business/business.model.js';
 import { checklistKeys, clientInput } from '../business/business.schema.js';
 import { requireOnboarding } from '../business/onboarding.js';
 import { Lead, type LeadHandoff } from './lead.model.js';
+import { acceptedProposal } from './proposal.service.js';
 import { getLead } from './lead.service.js';
 import type { ConvertLeadInput, FollowUpInput } from './lead.schema.js';
 
@@ -46,13 +47,22 @@ export async function convertLead(req: Request, id: string, input: ConvertLeadIn
   ] };
   let lead = await getLead(id, scope);
   const requestKey = crypto.createHash('sha256').update(JSON.stringify(input)).digest('hex');
+  const selected = 'proposalId' in input ? await acceptedProposal(req, id, input.proposalId, input.proposalVersion) : null;
+  const acceptance = selected ? {
+    proposalReference: `Proposal ${'proposalId' in input ? input.proposalId : ''} · v${selected.version.version}`,
+    acceptedScope: selected.version.scope,
+    approvalReference: selected.acceptance.evidence,
+    commercialTerms: selected.version.commercialTerms,
+    proposalContentHash: selected.version.contentHash,
+  } : 'acceptedScope' in input ? { proposalReference: input.proposalReference, acceptedScope: input.acceptedScope, approvalReference: input.approvalReference } : null;
+  if (!acceptance) throw AppError.badRequest('Choose a recorded acceptance.');
   if (!lead.handoff) {
     if (lead.stage !== 'won') throw AppError.conflict('Mark this lead Won after approval before converting it.');
     const existing = input.mode === 'existing'
       ? await Client.findOne({ _id: input.clientId, status: 'active', deleted: { $ne: true }, archived: { $ne: true } }) : null;
     if (input.mode === 'existing' && !existing) throw AppError.badRequest('Choose an active client.');
     const handoff: LeadHandoff = {
-      ...input, clientId: input.mode === 'existing' ? input.clientId : new Types.ObjectId().toHexString(),
+      ...input, ...acceptance, clientId: input.mode === 'existing' ? input.clientId : new Types.ObjectId().toHexString(),
       clientName: input.mode === 'new' ? input.clientName : existing!.name,
       requestedAt: new Date(), requestedBy: req.admin!.email, requestKey,
       contactName: [lead.firstName, lead.lastName].filter(Boolean).join(' ').slice(0, 160),
@@ -68,7 +78,11 @@ export async function convertLead(req: Request, id: string, input: ConvertLeadIn
   // Recheck current row access before the cross-collection write, including retries.
   await getLead(id, scope);
   if (handoff.mode === 'new') {
-    const notes = [
+    const notes = handoff.proposalId ? [
+      `Sales source: /admin/leads?lead=${id}`,
+      `Proposal reference: ${handoff.proposalReference}`, `Accepted scope: ${handoff.acceptedScope}`,
+      `Commercial terms: ${handoff.commercialTerms}`, `Approval evidence: ${handoff.approvalReference}`,
+    ].join('\n') : [
       `Sales source: /admin/leads?lead=${id}`, `Source: ${handoff.source}`, handoff.sourceUrl,
       `Proposal reference: ${handoff.proposalReference}`, `Accepted scope: ${handoff.acceptedScope}`,
       `Approval evidence: ${handoff.approvalReference}`, `Recorded by: ${handoff.requestedBy}`,

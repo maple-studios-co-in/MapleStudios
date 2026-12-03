@@ -22,6 +22,7 @@ import {
   segmentIdParam,
 } from "./lead.schema.js";
 import * as leads from "./lead.service.js";
+import { proposalRoutes } from "./proposal.routes.js";
 import { logFollowUp, convertLead } from "./lead.handoff.js";
 
 /**
@@ -33,6 +34,7 @@ export const publicLeadRoutes = Router();
 /** Admin: the lead book, CSV import/export and saved segments. */
 export const adminLeadRoutes = Router();
 adminLeadRoutes.use(authenticate);
+adminLeadRoutes.use(proposalRoutes);
 
 adminLeadRoutes.get("/leads", requireAnyPermission("leads", "read"), validate({ query: listLeadsQuery }), async (req, res) => {
   const { items, total, page, limit, pages } = await leads.listLeads(query(req, listLeadsQuery), await scopeFilter(req, "leads", "read", { owner: "ownerId" }));

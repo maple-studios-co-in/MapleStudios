@@ -63,6 +63,10 @@ export interface LeadHandoff {
   mode: "new" | "existing";
   clientId: string;
   clientName: string;
+  proposalId?: string;
+  proposalVersion?: number;
+  proposalContentHash?: string;
+  commercialTerms?: string;
   proposalReference: string;
   acceptedScope: string;
   approvalReference: string;
@@ -105,6 +109,8 @@ export interface ILead {
   activities: LeadActivity[];
   followUps: LeadFollowUp[];
   handoff?: LeadHandoff | null;
+  /** Retention is reserved before inserting a proposal to fence parent deletion. */
+  proposalHistoryRetained?: boolean;
   importBatchId?: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -140,7 +146,7 @@ export function leadWire(l: ILead & { _id: unknown }) {
     notes: (l.notes ?? []).map((n) => ({ at: iso(n.at), by: n.by, text: n.text })),
     activities: (l.activities ?? []).map((a) => ({ at: iso(a.at), type: a.type, summary: a.summary, ref: a.ref ?? null })),
     followUps: (l.followUps ?? []).map((f) => ({ at: iso(f.at), occurredAt: iso(f.occurredAt), by: f.by, ownerId: f.ownerId ?? null, channel: f.channel, outcome: f.outcome, summary: f.summary, nextAction: f.nextAction ? { at: iso(f.nextAction.at), note: f.nextAction.note } : null })),
-    handoff: l.handoff ? { mode: l.handoff.mode, clientId: l.handoff.clientId, clientName: l.handoff.clientName, proposalReference: l.handoff.proposalReference, acceptedScope: l.handoff.acceptedScope, approvalReference: l.handoff.approvalReference, requestedAt: iso(l.handoff.requestedAt), requestedBy: l.handoff.requestedBy, completedAt: iso(l.handoff.completedAt) } : null,
+    handoff: l.handoff ? { mode: l.handoff.mode, clientId: l.handoff.clientId, clientName: l.handoff.clientName, proposalReference: l.handoff.proposalReference, proposalId: l.handoff.proposalId ?? null, proposalVersion: l.handoff.proposalVersion ?? null, acceptedScope: l.handoff.acceptedScope, approvalReference: l.handoff.approvalReference, requestedAt: iso(l.handoff.requestedAt), requestedBy: l.handoff.requestedBy, completedAt: iso(l.handoff.completedAt) } : null,
     importBatchId: l.importBatchId ?? null,
     createdAt: iso(l.createdAt),
     updatedAt: iso(l.updatedAt),
@@ -176,7 +182,8 @@ const LeadSchema = new Schema<ILead>(
       default: [],
     },
     followUps: { type: [new Schema({ at: Date, occurredAt: Date, by: String, ownerId: String, channel: { type: String, enum: ["call", "email", "meeting", "whatsapp", "other"] }, outcome: { type: String, enum: ["connected", "no_answer", "waiting", "completed"] }, summary: { type: String, maxlength: 4000 }, nextAction: { type: new Schema({ at: Date, note: String }, { _id: false }), default: null } }, { _id: false })], default: [] },
-    handoff: { type: new Schema({ mode: { type: String, enum: ["new", "existing"] }, clientId: String, clientName: String, proposalReference: String, acceptedScope: String, approvalReference: String, requestedAt: Date, requestedBy: String, completedAt: { type: Date, default: null }, requestKey: String, contactName: String, email: String, phone: String, source: String, sourceUrl: String }, { _id: false }), default: null },
+    handoff: { type: new Schema({ mode: { type: String, enum: ["new", "existing"] }, clientId: String, clientName: String, proposalId: String, proposalVersion: Number, proposalContentHash: String, commercialTerms: String, proposalReference: String, acceptedScope: String, approvalReference: String, requestedAt: Date, requestedBy: String, completedAt: { type: Date, default: null }, requestKey: String, contactName: String, email: String, phone: String, source: String, sourceUrl: String }, { _id: false }), default: null },
+    proposalHistoryRetained: { type: Boolean },
     importBatchId: { type: String },
   },
   {

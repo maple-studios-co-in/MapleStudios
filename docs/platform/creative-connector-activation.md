@@ -6,7 +6,9 @@ Provider portals signed in with admin@maplestudios.ai through Google in the in-a
 
 Figma replacement app **Maple Studios Platform**, public client ID `pyHja6SYC8PMqTSg2Hvo5H`, has credentials saved in Maple, the exact Maple callback, and only `file_metadata:read`. User completed authorization; My connections visibly shows Connected. This verifies OAuth completion, not a linked-file API pilot or general employee distribution approval. The earlier app remains intact; no credentials are recorded here.
 
-Canva MFA now visibly enabled. Start integrating succeeded and created REST configuration for the existing app. Client ID `OC-AaI8FR5A4GFf`; configured scopes `design:content:read`, `design:content:write`, `design:meta:read`; callback `https://maplestudios.ai/admin/content/connectors/canva` saved with All changes saved confirmation. Canva secret has not yet been generated/saved. Maple client ID is prefilled in the company settings tab, awaiting user secret entry and Save app settings. Canva OAuth and vendor review remain pending.
+Canva MFA, app credentials and OAuth are complete for the owner. The live callback confirmed success and My connections showed both providers Connected. Canva app `AAHOGC6tFLc` remains Draft with the three existing design scopes. The handoff enhancements are deployed at `d86ec36`; a real blank-design/metadata/PNG-export pilot now passed; employee distribution remains a separate gate.
+
+Current vendor review check: Canva lists 18 required actions covering listing text/media, links, reviewer access/video, security/data handling and developer details. Figma replacement app is Draft; Public audience is selected but not submitted, Community listing unchecked, testing access incomplete. No reviewer receives an owner account.
 
 The chronological notes below record earlier blockers and are superseded by this checkpoint.
 

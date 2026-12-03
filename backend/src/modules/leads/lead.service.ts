@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { SalesProposal } from "./proposal.model.js";
 import { DateTime } from "luxon";
 import { AdminUser } from "../auth/admin.model.js";
 import type { FilterQuery, UpdateQuery } from "mongoose";
@@ -172,7 +173,9 @@ export async function patchLead(id: string, patch: PatchLeadInput, scope: Filter
 }
 
 export async function deleteLead(id: string): Promise<void> {
-  const deleted = await Lead.findByIdAndDelete(id).exec();
+  if (await SalesProposal.exists({ leadId: id.toLowerCase() })) throw AppError.conflict("Keep this lead while its proposal history is retained.");
+  const deleted = await Lead.findOneAndDelete({ _id: id, proposalHistoryRetained: { $ne: true } }).exec();
+  if (!deleted && await Lead.exists({ _id: id })) throw AppError.conflict("Keep this lead while its proposal history is retained.");
   if (!deleted) throw leadGone();
 }
 

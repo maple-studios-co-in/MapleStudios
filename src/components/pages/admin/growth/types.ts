@@ -76,7 +76,7 @@ export type Lead = {
   }[];
   handoff?: {
     mode: "new" | "existing"; clientId: string; clientName: string;
-    proposalReference: string; acceptedScope: string; approvalReference: string;
+    proposalReference: string; proposalId?: string | null; proposalVersion?: number | null; acceptedScope: string; approvalReference: string;
     requestedAt: string; requestedBy: string; completedAt: string | null;
   } | null;
   importBatchId?: string;

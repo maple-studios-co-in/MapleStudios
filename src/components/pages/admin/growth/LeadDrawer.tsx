@@ -10,6 +10,7 @@ import { Badge, Btn, Confirm, CsvField, Field, Input, Select, Spinner, Textarea 
 import { useAction, useApi, useItem, useList } from "./api";
 import { Drawer, ErrorText, Kv, cap, fmtIst, fullName, growthTone, isoToIstInput, istInputToIso } from "./shared";
 import { LEAD_STAGES, type Lead, type LeadAssignee, type LeadStage, type OutreachTarget } from "./types";
+import ProposalPanel from "./ProposalPanel";
 import { FollowUpLog, ClientHandoff } from "./SalesHandoff";
 import { HANDOFF_KEYS, prepareLeadHandoffInput, toNextActionInput, type LeadHandoffInput } from "./leadHandoff";
 
@@ -35,6 +36,7 @@ export default function LeadDrawer({
   const { busy, run } = useAction(show);
   const [confirming, setConfirming] = useState(false);
   const [outreach, setOutreach] = useState(false);
+  const [proposalRefresh, setProposalRefresh] = useState(0);
 
   const lead = isNew ? null : item;
 
@@ -107,7 +109,8 @@ export default function LeadDrawer({
       {lead ? (
         <>
           <FollowUpLog lead={lead} onSaved={(updated) => { setItem(updated); onChanged(); }} show={show} />
-          <ClientHandoff key={`${lead.id}:${lead.handoff?.requestedAt ?? "none"}`} lead={lead} onSaved={(updated) => { setItem(updated); onChanged(); }} show={show} />
+          <ProposalPanel lead={lead} show={show} onChanged={() => { setProposalRefresh(value => value + 1); onChanged(); }} />
+          <ClientHandoff proposalRefresh={proposalRefresh} key={`${lead.id}:${lead.handoff?.requestedAt ?? "none"}`} lead={lead} onSaved={(updated) => { setItem(updated); onChanged(); }} show={show} />
           <Notes
             lead={lead}
             busy={busy === "note"}

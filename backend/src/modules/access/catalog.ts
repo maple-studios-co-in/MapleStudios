@@ -24,6 +24,7 @@ export const catalog: Record<string,ReturnType<typeof resource>> = {
   payroll: resource('Payroll',['read','create','update','delete','approve','finalize','void'],['all','own']),
   inquiries: resource('Inquiries',['read','update','delete','archive','restore','reply','export']), bookings: resource('Bookings',['read','cancel']),
   availability: resource('Availability',['read','create','update','delete']),
+  salesProposals: resource('Sales proposals',['read','create','update','issue','accept','export'],['all','own']),
   leads: resource('Leads',['read','create','update','delete','import','export','consent','assign','convert'],['all','own']), segments: resource('Segments',['read','create','update','delete']),
   templates: resource('Outreach templates',['read','create','update','delete','test']), campaigns: resource('Campaigns',['read','create','update','delete','send','schedule','pause','cancel']),
   outreach: resource('Outreach',['read','create','update','delete','advance','schedule']), suppressions: resource('Suppressions',['read','create','update','delete']),
@@ -47,6 +48,7 @@ export const catalog: Record<string,ReturnType<typeof resource>> = {
 };
 export function validateGrant(input: Grant): Grant {
   const c = catalog[input.resource];
+  if(input.resource === "salesProposals" && input.scope === "own" && !["read", "create", "update"].includes(input.action)) throw AppError.badRequest("Assigned proposal scope supports read, create and update only.");
   if(input.resource === "leads" && input.scope === "own" && !["read", "update"].includes(input.action)) throw AppError.badRequest("Assigned lead scope supports read and update only.");
   if(!c || !c.actions.includes(input.action) || !c.scopes.includes(input.scope)) throw AppError.badRequest('Unsupported permission or scope.');
   return {resource:input.resource,action:input.action,scope:input.scope};

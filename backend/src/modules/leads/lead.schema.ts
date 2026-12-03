@@ -288,8 +288,16 @@ const acceptance = {
   acceptedScope: text(2000).min(1),
   approvalReference: text(500).min(1),
 };
-export const convertLeadSchema = z.discriminatedUnion("mode", [
+const manualConversion = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("new"), clientName: text(160).min(1), ...acceptance }).strict(),
   z.object({ mode: z.literal("existing"), clientId: objectId("client").transform(v => v.toLowerCase()), ...acceptance }).strict(),
 ]);
+const acceptedProposal = {
+  proposalId: objectId("proposal").transform(v => v.toLowerCase()),
+  proposalVersion: z.number().int().min(1).max(50),
+};
+export const convertLeadSchema = z.union([manualConversion, z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("new"), clientName: text(160).min(1), ...acceptedProposal }).strict(),
+  z.object({ mode: z.literal("existing"), clientId: objectId("client").transform(v => v.toLowerCase()), ...acceptedProposal }).strict(),
+])]);
 export type ConvertLeadInput = z.infer<typeof convertLeadSchema>;

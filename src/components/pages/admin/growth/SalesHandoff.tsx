@@ -6,8 +6,9 @@ import { useAdmin } from "../AdminShell";
 import { canAccess } from "@/lib/admin/permissions";
 import { Btn, Field, Input, Select, Textarea } from "../cms/ui";
 import { api as businessApi, onboardingEnabled } from "../business/api";
-import { useAction, useApi } from "./api";
+import { useAction, useApi, useItem, useList } from "./api";
 import { ErrorText, cap, fmtIst, isoToIstInput, istInputToIso } from "./shared";
+import type { ProposalSummary, SalesProposal } from "./proposalTypes";
 import type { Lead } from "./types";
 
 type Props = { lead: Lead; onSaved: (lead: Lead) => void; show: (text: string, bad?: boolean) => void };
@@ -57,7 +58,7 @@ export function FollowUpLog({ lead, onSaved, show }: Props) {
   </section>;
 }
 
-export function ClientHandoff({ lead, onSaved, show }: Props) {
+export function ClientHandoff({ lead, onSaved, show, proposalRefresh = 0 }: Props & { proposalRefresh?: number }) {
   const { account } = useAdmin();
   const api = useApi();
   const { busy, run } = useAction(show);
@@ -72,6 +73,16 @@ export function ClientHandoff({ lead, onSaved, show }: Props) {
   const [reference, setReference] = useState(saved?.proposalReference ?? "");
   const [scope, setScope] = useState(saved?.acceptedScope ?? "");
   const [approval, setApproval] = useState(saved?.approvalReference ?? "");
+  const [proposalId, setProposalId] = useState(saved?.proposalId ?? "");
+  const proposalList = useList<ProposalSummary>(canAccess(account, "salesProposals", "read") ? `/leads/${lead.id}/proposals` : null);
+  const { reload: reloadProposals } = proposalList;
+  useEffect(() => { void reloadProposals(); }, [proposalRefresh, reloadProposals]);
+  const proposal = useItem<SalesProposal>(proposalId && !saved ? `/leads/${lead.id}/proposals/${proposalId}` : null);
+  const selectedProposal = proposal.item?.id === proposalId && proposal.item.status === "accepted" ? proposal.item : null;
+  const selectedVersion = selectedProposal?.versions.find(version => version.version === selectedProposal.acceptance?.version);
+  const effectiveReference = proposalId ? saved?.proposalReference ?? (selectedVersion ? `${selectedVersion.title} · v${selectedVersion.version}` : "") : reference;
+  const effectiveScope = proposalId ? saved?.acceptedScope ?? selectedVersion?.scope ?? "" : scope;
+  const effectiveApproval = proposalId ? saved?.approvalReference ?? selectedProposal?.acceptance?.evidence ?? "" : approval;
   const [clients, setClients] = useState<{ id: string; name: string }[]>([]);
   const [query, setQuery] = useState("");
   const [clientError, setClientError] = useState("");
@@ -105,14 +116,16 @@ export function ClientHandoff({ lead, onSaved, show }: Props) {
           <ErrorText>{clientError}</ErrorText>
         </>}
       </>}
-      <Field label="Approved proposal reference" hint="Reference to the reviewed document and version"><Input disabled={!!saved} maxLength={300} value={reference} onChange={e => setReference(e.target.value)} /></Field>
-      <Field label="Accepted scope"><Textarea disabled={!!saved} rows={4} maxLength={2000} value={scope} onChange={e => setScope(e.target.value)} /></Field>
-      <Field label="Client approval evidence" hint="For example, the acceptance email date and subject"><Textarea disabled={!!saved} rows={2} maxLength={500} value={approval} onChange={e => setApproval(e.target.value)} /></Field>
+      {!saved && proposalList.items.some(item => item.status === "accepted") && <Field label="Acceptance source"><Select value={proposalId} onChange={event => setProposalId(event.target.value)} options={[{ value: "", label: "Manually recorded external proposal" }, ...proposalList.items.filter(item => item.status === "accepted").map(item => ({ value: item.id, label: `${item.title} · accepted v${item.acceptedVersion}` }))]} /></Field>}
+      <ErrorText>{proposalId ? proposal.error : null}</ErrorText>
+      <Field label="Approved proposal reference" hint="Reference to the reviewed document and version"><Input disabled={!!saved || !!proposalId} maxLength={300} value={effectiveReference} onChange={e => setReference(e.target.value)} /></Field>
+      <Field label="Accepted scope"><Textarea disabled={!!saved || !!proposalId} rows={4} maxLength={2000} value={effectiveScope} onChange={e => setScope(e.target.value)} /></Field>
+      <Field label="Client approval evidence" hint="For example, the acceptance email date and subject"><Textarea disabled={!!saved || !!proposalId} rows={2} maxLength={500} value={effectiveApproval} onChange={e => setApproval(e.target.value)} /></Field>
       {lead.stage !== "won" && !saved && <p className="text-sm">Save this lead as Won after approval to enable the handoff.</p>}
-      <Btn variant="primary" disabled={!!busy || !canConvert || (mode === "new" ? !canCreate || !name.trim() : !canLink || !clientId) || (!saved && lead.stage !== "won") || !reference.trim() || !scope.trim() || !approval.trim()} onClick={() => void run("convert", async () => {
+      <Btn variant="primary" disabled={!!busy || !canConvert || (mode === "new" ? !canCreate || !name.trim() : !canLink || !clientId) || (!saved && lead.stage !== "won") || !effectiveReference.trim() || !effectiveScope.trim() || !effectiveApproval.trim()} onClick={() => void run("convert", async () => {
         const result = await api.request<{ item: Lead }>("POST", `/leads/${lead.id}/convert`, {
           mode, ...(mode === "new" ? { clientName: name } : { clientId }),
-          proposalReference: reference, acceptedScope: scope, approvalReference: approval,
+          ...(proposalId ? { proposalId, proposalVersion: saved?.proposalVersion ?? selectedVersion?.version } : { proposalReference: reference, acceptedScope: scope, approvalReference: approval }),
         });
         onSaved(result.item);
       }, "Client handoff completed")}>{busy ? "Saving handoff…" : saved ? "Resume saved handoff" : mode === "new" ? "Create client and start onboarding" : "Link client"}</Btn>
