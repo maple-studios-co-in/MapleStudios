@@ -1,6 +1,12 @@
 // Explicit route allowlist. Update inventory and authorization tests when adding endpoints.
 export type RoutePermission = {method:string;path:string;public:boolean;authority:string;permissions:string[];note?:string;conditional?:string};
 export const routeManifest:RoutePermission[] = [
+{"method": "GET", "path": "/api/v1/content/studio/creative/projects", "public": false, "authority": "permission", "permissions": ["generation.read"]},
+{"method": "GET", "path": "/api/v1/content/projects/:projectId/creative-settings", "public": false, "authority": "permission", "permissions": ["generation.read"]},
+{"method": "PUT", "path": "/api/v1/content/projects/:projectId/creative-settings", "public": false, "authority": "permission", "permissions": ["generation.update"]},
+{"method": "POST", "path": "/api/v1/content/projects/:projectId/creative-settings/guidance", "public": false, "authority": "permission", "permissions": ["learning.propose"]},
+{"method": "POST", "path": "/api/v1/content/projects/:projectId/creative-settings/guidance/:ruleId/decision", "public": false, "authority": "permission", "permissions": ["learning.activate"]},
+{"method": "GET", "path": "/api/v1/content/projects/:projectId/creative-defaults", "public": false, "authority": "permission", "permissions": ["generation.read", "generation.run"]},
 {method:"POST",path:"/api/v1/content/projects/:projectId/source-imports/file",public:false,authority:"permission",permissions:["ideas.create"]},
 {method:"POST",path:"/api/v1/content/projects/:projectId/source-imports/url",public:false,authority:"permission",permissions:["ideas.create"]},
 {method:"GET",path:"/api/v1/content/projects/:projectId/source-imports/:sourceId",public:false,authority:"permission",permissions:["ideas.read"]},
@@ -18,7 +24,7 @@ export const routeManifest:RoutePermission[] = [
 {method:"POST",path:"/api/v1/content/projects/:projectId/items/:itemId/studio/jobs/:jobId/apply",public:false,authority:"permission",permissions:["content.update"]},
 {method:"POST",path:"/api/v1/content/projects/:projectId/items/:itemId/studio/jobs/:jobId/cancel",public:false,authority:"permission",permissions:["content.update"]},
 {method:"GET",path:"/api/v1/content/projects/:projectId/items/:itemId/studio/estimate",public:false,authority:"permission",permissions:["content.update"]},
-{method:"GET",path:"/api/v1/content/studio/styles",public:false,authority:"permission",permissions:["generation.run","generation.update"],note:"Any current generation-run or settings-update grant; mutations owner-only."},
+{method:"GET",path:"/api/v1/content/studio/styles",public:false,authority:"permission",permissions:["generation.run","generation.update","generation.read"],note:"Any current generation-run or settings-update grant; mutations owner-only."},
 {method:"POST",path:"/api/v1/content/studio/styles/preview",public:false,authority:"owner",permissions:[]},
 {method:"POST",path:"/api/v1/content/studio/styles",public:false,authority:"owner",permissions:[]},
 {method:"PUT",path:"/api/v1/content/studio/styles/:id",public:false,authority:"owner",permissions:[]},

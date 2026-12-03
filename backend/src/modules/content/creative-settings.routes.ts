@@ -1,0 +1,11 @@
+import {can} from '../access/policy.js';
+import {Router} from 'express';
+import {creativeProjects,readCreativeSettings,saveCreativeSettings,proposeCreativeGuidance,decideCreativeGuidance,creativeGenerationContext} from './creative-settings.js';
+export const creativeSettingsRoutes=Router();
+const base='/projects/:projectId/creative-settings';
+creativeSettingsRoutes.get('/studio/creative/projects',async(req,res)=>res.json(await creativeProjects(req)));
+creativeSettingsRoutes.get(base,async(req,res)=>res.json(await readCreativeSettings(req,String(req.params.projectId))));
+creativeSettingsRoutes.put(base,async(req,res)=>res.json(await saveCreativeSettings(req,String(req.params.projectId),req.body)));
+creativeSettingsRoutes.post(base+'/guidance',async(req,res)=>res.status(201).json(await proposeCreativeGuidance(req,String(req.params.projectId),req.body)));
+creativeSettingsRoutes.post(base+'/guidance/:ruleId/decision',async(req,res)=>res.json(await decideCreativeGuidance(req,String(req.params.projectId),String(req.params.ruleId),req.body)));
+creativeSettingsRoutes.get('/projects/:projectId/creative-defaults',async(req,res)=>{const projectId=String(req.params.projectId);const c=await can(req,'generation','read',{projectId})?await readCreativeSettings(req,projectId):await creativeGenerationContext(req,projectId);res.json({revision:c.revision,defaults:c.profile.defaults});});

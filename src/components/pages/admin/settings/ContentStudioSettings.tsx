@@ -1,5 +1,6 @@
 "use client";
 
+import {useCreativeDirty} from './creative-edit-context';
 import { useCallback, useEffect, useId, useState } from "react";
 import { ImagePlus, KeyRound, RefreshCw, Save } from "lucide-react";
 import { useAdmin } from "../AdminShell";
@@ -43,6 +44,7 @@ function OwnerStudioSettings() {
       model !== saved.imageModel ||
       !!key ||
       clearKey);
+  useCreativeDirty("image-settings",dirty);
   const accept = useCallback((value: Settings) => {
     setSaved(value);
     setEnabled(value.imageEnabled);

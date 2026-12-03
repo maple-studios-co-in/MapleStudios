@@ -123,3 +123,26 @@ it('accepts existing scheduled topic identities when retrieving source context',
  await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{ideaId}});
  const estimate=await studioEstimate(req,marketingProject,itemId,'carousel',undefined,options);expect(estimate.slideCount).toBe(6);
 });
+it('uses saved creative defaults, excludes proposals, and invalidates stale estimates',async()=>{
+ const {readCreativeSettings,saveCreativeSettings,proposeCreativeGuidance,decideCreativeGuidance}=await import('../modules/content/creative-settings.js');
+ let c=await readCreativeSettings(req,marketingProject);
+ c=await saveCreativeSettings(req,marketingProject,{revision:c.revision,profile:{...c.profile,brand:{...c.profile.brand,voice:'Measured and practical'}}});
+ const e=await studioEstimate(req,marketingProject,itemId,'carousel');expect(e).toMatchObject({slideCount:5,imageCount:0});expect(e.reservationMicros!).toBeLessThan(2000000);
+ c=await proposeCreativeGuidance(req,marketingProject,{revision:c.revision,text:'Avoid repeating the opening hook.',reason:'Owner review'});
+ await expect(queueStudio(req,marketingProject,itemId,{revision:0,eventId:crypto.randomUUID(),kind:'carousel',contextToken:e.contextToken})).rejects.toThrow(/estimate changed/);
+ c=await decideCreativeGuidance(req,marketingProject,c.guidance[0].id,{revision:c.revision,status:'active'});
+ const current=await studioEstimate(req,marketingProject,itemId,'carousel');
+ const j=await queueStudio(req,marketingProject,itemId,{revision:0,eventId:crypto.randomUUID(),kind:'carousel',contextToken:current.contextToken});
+ let captured='';const img=vi.fn(image);
+ await processStudioJob(j._id,{generate:async(provider,prompt,opts)=>{captured=prompt;return plan(provider,prompt,opts);},generateImage:img});
+ expect(captured).toContain('Avoid repeating the opening hook.');expect(captured).toContain('Measured and practical');expect(img).not.toHaveBeenCalled();
+ expect((await studioJobs().findOne({_id:j._id}))?.state).toBe('generated');
+});
+it('preserves existing image assets in reuse-first composition',async()=>{
+ const {carouselSlots,carouselResult}=await import('../modules/content/studio-carousel.js');const {mapleEditorial}=await import('../modules/content/studio-styles.js');
+ const slide={id:'keep-art',type:'image' as const,assetId:'100000000000000000000088',heading:'Old',body:'Old copy',visualPrompt:'',sourceIds:[],background:'#ffffff',textColor:'#000000',locked:false};
+ const raw={...await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}),studio:{slides:[slide],storyboardApproved:false}} as Parameters<typeof carouselSlots>[0];
+ const slots=carouselSlots(raw,{...options,slideCount:2,imageCount:0},mapleEditorial,true);
+ const out=carouselResult({slides:slots.map(s=>({id:s.id,heading:'New copy',body:'Short body',visualPrompt:'',sourceIds:[],layout:'editorial'}))},slots,new Set(),{...options,slideCount:2,imageCount:0});
+ expect(out.slides[0].assetId).toBe(slide.assetId);expect(out.imageIndices).toEqual([]);
+});

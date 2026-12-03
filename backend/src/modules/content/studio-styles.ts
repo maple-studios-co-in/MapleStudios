@@ -95,6 +95,12 @@ export const mapleEditorial: StyleProfile = {
     },
   ],
 };
+export const referenceStyles: StyleProfile[] = [
+ {id:'maple-retro-editorial',name:'Retro Editorial',revision:1,active:true,markdown:'Cream paper canvas, compact upper-left editorial copy, large outlined retro illustration with maroon and rose accents, intentional cast shadows and generous whitespace. One idea per slide. Preserve factual qualifications. Art direction inspired by supplied Style 1; renderer layouts remain editable standard layouts.',tokens:{background:'#FFF3D3',foreground:'#321F2B',accent:'#741A14',font:'sans',footer:'maplestudios.ai'},examples:[]},
+ {id:'maple-cinematic-caption',name:'Cinematic Big Caption',revision:1,active:true,markdown:'Dark maroon atmospheric imagery, oversized cream headline, maroon secondary label and restrained rose badge accents. Keep the focal subject readable and type separate from generated imagery. Preserve qualifiers. Art direction inspired by supplied Style 2; standard layouts do not reproduce the exact condensed font or badge geometry.',tokens:{background:'#200906',foreground:'#FFF3D3',accent:'#D6847E',font:'sans',footer:'maplestudios.ai'},examples:[]},
+ {id:'maple-minimal-explainer',name:'Minimal Explainer',revision:1,active:true,markdown:'Near-white canvas, centered bold black headings with quiet grey secondary copy, soft 3D hero object, structured UI cards and simple diagrams, restrained maroon accents and generous whitespace. Use supplied assets when possible. Art direction inspired by supplied Style 3; exact custom diagrams remain an editing step.',tokens:{background:'#FAF8F5',foreground:'#231F20',accent:'#741A14',font:'sans',footer:'maplestudios.ai'},examples:[]},
+];
+const builtins = [mapleEditorial, ...referenceStyles];
 type StoredStyle = StyleProfile & { _id: string; versionId: string };
 type StyleVersion = {
   _id: string;
@@ -126,7 +132,7 @@ function plain(value: StyleProfile): StyleProfile {
 async function current(id: string): Promise<StyleProfile | null> {
   const stored = await profiles().findOne({ _id: id });
   if (!stored)
-    return id === mapleEditorial.id ? structuredClone(mapleEditorial) : null;
+    return structuredClone(builtins.find(p=>p.id===id) ?? null);
   const immutable = await versions().findOne({
     _id: stored.versionId,
     styleId: id,
@@ -145,8 +151,9 @@ export async function resolveStudioStyle(
   req: PolicyRequest,
   projectId: string,
   id = "maple-editorial",
+  action = "run",
 ): Promise<StyleProfile> {
-  await assertPermission(req, "generation", "run", { projectId });
+  await assertPermission(req, "generation", action, { projectId });
   const profile = await current(idSchema.parse(id));
   if (!profile || !profile.active)
     throw AppError.conflict(
@@ -156,11 +163,12 @@ export async function resolveStudioStyle(
 }
 export async function listStudioStyles(
   req: PolicyRequest,
+  projectId = marketingProject,
 ) {
   const full = await AdminUser.exists({_id:req.admin!.id,role:'owner',active:{$ne:false}}) && await can(req,'generation','update');
-  if (!full) await assertPermission(req,'generation','run',{projectId:marketingProject});
+  if (!full && !await can(req,'generation','read',{projectId})) await assertPermission(req,'generation','run',{projectId});
   const ids = new Set([
-    mapleEditorial.id,
+    ...builtins.map(p=>p.id),
     ...(
       await profiles().find({}).project<{ _id: string }>({ _id: 1 }).toArray()
     ).map((row) => row._id),
@@ -262,10 +270,10 @@ export async function saveStudioStyle(
     const profile = plain({ ...input, revision: (old?.revision ?? 0) + 1 });
     // Append before activating. Interrupted/losing candidates remain inert audit evidence.
     // The active CAS points to exactly one durable immutable record, including on standalone Mongo.
-    if (old?.id === mapleEditorial.id && old.revision === 1) {
+    if (old && builtins.some(p=>p.id===old.id) && old.revision === 1) {
       try {
         await versions().insertOne({
-          _id: "maple-editorial:1",
+          _id: old.id + ":1",
           styleId: old.id,
           revision: 1,
           profile: old,
@@ -293,7 +301,7 @@ export async function saveStudioStyle(
     await owner(req);
     const stored: StoredStyle = { ...profile, _id: profile.id, versionId };
     try {
-      if (!old || (old.id === mapleEditorial.id && old.revision === 1)) {
+      if (!old || (builtins.some(p=>p.id===old.id) && old.revision === 1)) {
         await profiles().insertOne(stored);
       } else if (
         !(

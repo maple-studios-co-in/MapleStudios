@@ -1,5 +1,6 @@
 "use client";
 
+import {useCreativeDirty} from './creative-edit-context';
 import { useCallback, useEffect, useId, useState } from "react";
 import { useAdmin } from "../AdminShell";
 import { contentApi } from "../content/api";
@@ -59,6 +60,8 @@ function OwnerStyles() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  const original=styles.find(s=>s.id===draft.id)??empty;
+  useCreativeDirty("style-guidance",JSON.stringify(original)!==JSON.stringify(draft));
   const change = (value: Profile) => {
     setDraft(value);
     setPreview(null);

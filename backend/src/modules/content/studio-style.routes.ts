@@ -6,7 +6,7 @@ import {
 } from "./studio-styles.js";
 export const studioStyleRoutes = Router();
 studioStyleRoutes.get("/studio/styles", async (req, res) =>
-  res.json({ styles: await listStudioStyles(req) }),
+  res.json({ styles: await listStudioStyles(req, typeof req.query.projectId === "string" ? req.query.projectId : undefined) }),
 );
 studioStyleRoutes.post("/studio/styles/preview", async (req, res) =>
   res.json(await previewStudioStyle(req, req.body)),

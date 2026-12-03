@@ -1,3 +1,4 @@
+import {creativeSettingsRoutes} from './creative-settings.routes.js';
 import {studioStyleRoutes} from './studio-style.routes.js';
 import {carouselOptionsSchema} from './studio-carousel.js';
 import {Router} from 'express';
@@ -8,6 +9,7 @@ import {ownerSettings,safeSettings,updateStudioSettings} from './studio-settings
 import {queueStudio,listStudioJobs,applyStudioJob,cancelStudioJob,studioEstimate} from './studio-jobs.js';
 export const studioRoutes=Router();
 studioRoutes.use(studioStyleRoutes);
+studioRoutes.use(creativeSettingsRoutes);
 const path='/projects/:projectId/items/:itemId/studio';
 studioRoutes.get('/studio/settings',async(req,res)=>{await ownerSettings(req);res.json(await safeSettings());});
 studioRoutes.put('/studio/settings',async(req,res)=>res.json(await updateStudioSettings(req,req.body)));
@@ -16,7 +18,7 @@ studioRoutes.put(path,async(req,res)=>{const p=params(req),input=z.object({revis
 studioRoutes.get(path+'/export',async(req,res)=>{const p=params(req),item=await readStudio(req,p.projectId,p.itemId,'download');const d=deck(item);res.set('Cache-Control','private, no-store').json({schemaVersion:1,deckId:d.deckId,revision:d.revision,title:d.title,width:d.width,height:d.height,slides:d.slides.map(({sourceIds:_sourceIds,...slide})=>slide)});});
 studioRoutes.post(path+'/figma',async(req,res)=>{const p=params(req),item=await readStudio(req,p.projectId,p.itemId,'update'),input=parseFigma(req.body,item);res.json(await saveDeck(req,p.projectId,p.itemId,item.revision,input.slides,'studio_figma_import',{figma:{fileKey:input.fileKey,nodes:input.nodes,importedAt:new Date().toISOString()}}));});
 studioRoutes.post(path+'/storyboard-approval',async(req,res)=>{const p=params(req),input=z.object({revision}).strict().parse(req.body),item=await readStudio(req,p.projectId,p.itemId,'update');res.json(await saveDeck(req,p.projectId,p.itemId,input.revision,item.studio?.slides??[],'studio_storyboard_approved',{storyboardApproved:true}));});
-studioRoutes.get(path+'/estimate',async(req,res)=>{const p=params(req),q=z.object({kind:z.enum(['storyboard','image','carousel']),slideId:z.string().max(128).optional(),slideCount:z.coerce.number().int().min(2).max(10).optional(),imageCount:z.coerce.number().int().min(0).max(6).optional(),styleId:z.string().max(64).optional()}).strict().parse(req.query);res.json(await studioEstimate(req,p.projectId,p.itemId,q.kind,q.slideId,q.kind==='carousel'?carouselOptionsSchema.parse({slideCount:q.slideCount,imageCount:q.imageCount,styleId:q.styleId}):undefined));});
+studioRoutes.get(path+'/estimate',async(req,res)=>{const p=params(req),q=z.object({kind:z.enum(['storyboard','image','carousel']),slideId:z.string().max(128).optional(),slideCount:z.coerce.number().int().min(2).max(10).optional(),imageCount:z.coerce.number().int().min(0).max(6).optional(),styleId:z.string().max(64).optional()}).strict().parse(req.query);res.json(await studioEstimate(req,p.projectId,p.itemId,q.kind,q.slideId,q.kind==='carousel'?carouselOptionsSchema.partial().parse({slideCount:q.slideCount,imageCount:q.imageCount,styleId:q.styleId}):undefined));});
 studioRoutes.get(path+'/jobs',async(req,res)=>{const p=params(req);res.json({jobs:await listStudioJobs(req,p.projectId,p.itemId)});});
 studioRoutes.post(path+'/jobs',async(req,res)=>{const p=params(req);const job=await queueStudio(req,p.projectId,p.itemId,req.body);res.status(202).json({job:{id:job._id,state:job.state}});});
 studioRoutes.post(path+'/jobs/:jobId/apply',async(req,res)=>{const p=params(req);res.json(await applyStudioJob(req,p.projectId,p.itemId,String(req.params.jobId),req.body));});

@@ -6,10 +6,7 @@ import { Btn, Card, Field, Input, Select, PageHead, Badge } from "./ui";
 import { canAccess } from "@/lib/admin/permissions";
 import Integrations from "../settings/Integrations";
 import AccessAudit from "../settings/AccessAudit";
-import AccessSettings from "../settings/AccessSettings";
-import ContentGenerationSettings from "../settings/ContentGenerationSettings";
-import ContentStudioSettings from "../settings/ContentStudioSettings";
-import CarouselStyleSettings from "../settings/CarouselStyleSettings";
+import CreativeSettings from "../settings/CreativeSettings";
 import EmployeeInvitations from "../team/EmployeeInvitations";
 type Account = {
   id: string;
@@ -78,6 +75,7 @@ export default function Settings() {
           {message}
         </p>
       ) : null}
+      {canAccess(account,"generation","read") ? <CreativeSettings /> : null}
       <Card>
         <h2 className="mb-3 text-xl">Your account</h2>
         <p>
@@ -251,12 +249,8 @@ export default function Settings() {
           </Card>
         </>
       ) : null}
-      {account?.role === "owner" ? <AccessSettings /> : null}
       {canAccess(account,"audit","read") && <AccessAudit />}
       {canAccess(account,"integrations","read") && <Integrations />}
-      {canAccess(account,"generation","read") ? <ContentGenerationSettings /> : null}
-      {account?.role === "owner" ? <ContentStudioSettings /> : null}
-      {account?.role === "owner" ? <CarouselStyleSettings /> : null}
     </>
   );
 }

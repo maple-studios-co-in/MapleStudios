@@ -165,7 +165,7 @@ it("stores immutable revisions, rejects stale updates, and refuses inactive prof
     .sort({ revision: 1 })
     .toArray();
   expect(rows.map((r) => r.profile.active)).toEqual([true, false]);
-  expect(await listStudioStyles(req)).toHaveLength(2);
+  expect(await listStudioStyles(req)).toHaveLength(5);
 });
 it("allows only one simultaneous update of the same revision", async () => {
   await save();
@@ -370,6 +370,6 @@ it('lists only active summaries for generators in the supported project',async()
  await AdminUser.updateOne({_id:actor},{$set:{role:'member',accessRoles:[{roleId:String(role._id),projectIds:['different-project']}]}});
  await expect(listStudioStyles(req)).rejects.toThrow(/permission/i);
  await AdminUser.updateOne({_id:actor},{$set:{accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
- const list=await listStudioStyles(req);expect(list).toHaveLength(2);expect(Object.keys(list[0]!).sort()).toEqual(['active','id','name','revision']);
+ const list=await listStudioStyles(req);expect(list).toHaveLength(5);expect(Object.keys(list[0]!).sort()).toEqual(['active','id','name','revision']);
 });
 it('does not flag ordinary schema token fields as leaked credentials',async()=>{expect((await previewStudioStyle(req,draft())).warnings).toEqual([]);});

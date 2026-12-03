@@ -297,9 +297,11 @@ export default function CarouselStudio({
   const [expandedResultId, setExpandedResultId] = useState<string | null>(null);
   const [jobsError, setJobsError] = useState("");
   const [estimate, setEstimate] = useState<Estimate | null>(null);
-  const [generationOptions, setGenerationOptions] = useState<CarouselOptions>({ slideCount: 6, imageCount: 2, styleId: "maple-editorial" });
+  const [generationOptions, setGenerationOptions] = useState<CarouselOptions>({ slideCount: 5, imageCount: 0, styleId: "maple-retro-editorial" });
   const [styles, setStyles] = useState<StyleOption[]>([]);
   const [stylesError, setStylesError] = useState("");
+  const [defaultsLoading,setDefaultsLoading]=useState(true);
+  const generationTouched=useRef(false);
   const pristineInitial = useRef<Slide[]>([]);
   const [pending, setPending] = useState<GenerationRequest | null>(null);
   const [format, setFormat] = useState<"image/png" | "image/jpeg">("image/png");
@@ -407,16 +409,17 @@ export default function CarouselStudio({
   const clean = generationClean && !!studio?.deck.slides.length;
   useEffect(() => {
     let live = true;
-    void contentApi<{ styles: StyleOption[] }>("/studio/styles").then(result => {
+    setDefaultsLoading(true);
+    void Promise.all([contentApi<{ styles: StyleOption[] }>(`/studio/styles?projectId=${item.projectId}`), contentApi<{defaults:CarouselOptions}>(`/projects/${item.projectId}/creative-defaults`)]).then(([result, saved]) => {
       if (!live) return;
       const activeStyles = result.styles.filter(style => style.active);
       setStyles(activeStyles);
-      setGenerationOptions(current => activeStyles.some(s=>s.id===current.styleId) ? current : {...current,styleId:activeStyles[0]?.id ?? ""});
+      if(!generationTouched.current)setGenerationOptions({slideCount:saved.defaults.slideCount,imageCount:saved.defaults.imageCount,styleId:activeStyles.some(s=>s.id===saved.defaults.styleId)?saved.defaults.styleId:activeStyles[0]?.id??""});
       setEstimate(null);
       setStylesError("");
-    }).catch(e => { if (live) setStylesError(message(e)); });
+    }).catch(e => { if (live) setStylesError(message(e)); }).finally(()=>{if(live)setDefaultsLoading(false);});
     return () => { live = false; };
-  }, [path, attempt]);
+  }, [path, attempt, item.projectId]);
   useEffect(() => {
     reportDirty("studio", dirty || !!pending || !!attachedAssets);
     return () => reportDirty("studio", false);
@@ -879,10 +882,11 @@ export default function CarouselStudio({
               <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">Turn this item’s topic and references into an editable, designed draft. We write every slide, create your illustrations and compose the layouts in one run.</p>
             </div>
           </div>
-          <fieldset disabled={!!busy || !!pending || hasRunningJob} className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
+          <fieldset disabled={defaultsLoading || !!busy || !!pending || hasRunningJob} className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
             <div className="space-y-2">
               <Label htmlFor={`${field}-slide-count`}>Slides</Label>
               <select id={`${field}-slide-count`} className={selectClass} value={generationOptions.slideCount} onChange={e => {
+                generationTouched.current=true;
                 const slideCount = Number(e.target.value);
                 setGenerationOptions(current => ({ ...current, slideCount, imageCount: Math.min(current.imageCount, slideCount) })); setEstimate(null);
               }}>
@@ -891,13 +895,13 @@ export default function CarouselStudio({
             </div>
             <div className="space-y-2">
               <Label htmlFor={`${field}-image-count`}>Generated illustrations</Label>
-              <select id={`${field}-image-count`} className={selectClass} value={generationOptions.imageCount} onChange={e => { setGenerationOptions(current => ({ ...current, imageCount: Number(e.target.value) })); setEstimate(null); }}>
-                {Array.from({ length: Math.min(6, generationOptions.slideCount) + 1 }, (_, n) => n).map(n => <option key={n} value={n}>{n === 0 ? "None · typography only" : `${n} illustration${n === 1 ? "" : "s"}`}</option>)}
+              <select id={`${field}-image-count`} className={selectClass} value={generationOptions.imageCount} onChange={e => { generationTouched.current=true; setGenerationOptions(current => ({ ...current, imageCount: Number(e.target.value) })); setEstimate(null); }}>
+                {Array.from({ length: Math.min(6, generationOptions.slideCount) + 1 }, (_, n) => n).map(n => <option key={n} value={n}>{n === 0 ? "None · reuse / typography" : `${n} illustration${n === 1 ? "" : "s"}`}</option>)}
               </select>
             </div>
             <div className="space-y-2">
               <Label htmlFor={`${field}-style`}>Carousel style</Label>
-              <select id={`${field}-style`} className={selectClass} value={generationOptions.styleId} onChange={e => { setGenerationOptions(current => ({ ...current, styleId: e.target.value })); setEstimate(null); }}>
+              <select id={`${field}-style`} className={selectClass} value={generationOptions.styleId} onChange={e => { generationTouched.current=true; setGenerationOptions(current => ({ ...current, styleId: e.target.value })); setEstimate(null); }}>
                 {!styles.length && <option value="maple-editorial">Maple Editorial</option>}
                 {styles.map(style => <option key={style.id} value={style.id}>{style.name} · v{style.revision}</option>)}
               </select>
@@ -906,7 +910,7 @@ export default function CarouselStudio({
           {stylesError && <p role="alert" className="text-xs text-destructive">Styles could not load: {stylesError} Reload to try again.</p>}
           <p className="text-xs leading-5 text-muted-foreground">Protected and video slides stay in the deck. Results are saved only when you apply them; channel review and publishing remain separate.</p>
           {!generationClean && <p className="text-sm text-muted-foreground">Save your edits before generating a complete carousel.</p>}
-          <Button variant="outline" size="sm" disabled={!generationClean || !!busy || !!pending || hasRunningJob || !!stylesError || !styles.length} onClick={() => void getEstimate("carousel")}>
+          <Button variant="outline" size="sm" disabled={defaultsLoading || !generationClean || !!busy || !!pending || hasRunningJob || !!stylesError || !styles.length} onClick={() => void getEstimate("carousel")}>
             {busy === "estimate" ? "Estimating…" : "Estimate full carousel"}
           </Button>
           {estimate?.kind === "carousel" && !pending && (

@@ -53,13 +53,21 @@ Each item exposes “Edit in Canva”, “Edit in Adobe Express” and the exist
 - Models: retain the current Claude/OpenAI text and image foundation. Add Qwen Image as an optional image/edit adapter after a fixed-brand evaluation, and Kling or another video API for short generated clips after account/API access is verified. No automatic substitution on failure. Pin provider/model version and validate requested format/inputs against capabilities; do not treat all Qwen model families as image models.
 - Chat connectors available to this assistant are distinct from persistent production integrations. The deployed platform needs its own authorized credentials and connection records.
 
-## ComfyUI
+## Budget decision and execution approach — updated 3 December 2026
 
-ComfyUI is a visual workflow engine. Nodes load models, encode prompts/references, generate or edit an image, create masks/depth, upscale and save outputs. Connected nodes form a reusable workflow. A vetted workflow can be submitted to its queue and monitored through HTTP/WebSocket APIs. It is not itself an image model and does not grant free credits to paid APIs.
+User rejects Runpod as too expensive and explicitly excludes ComfyUI. Neither is part of the implementation plan. Do not provision GPU hosting or install a workflow engine. Retain existing Claude/OpenAI API adapters, reusable assets and deterministic editable layouts. Generate only missing visual assets, reuse approved imagery, and offer copy/layout-only runs. CPU/browser rendering handles typography, shapes, logos and composition; future bounded CPU video jobs can assemble supplied clips/stills and narration, subject to existing VPS capacity checks. This reduces new infrastructure costs but does not make model API calls or rendering free.
 
-Proposed example: Maple brief + reference image → Qwen Image → subject mask → optional depth map → upscale → saved private asset → Maple text/logo layout or reel timeline.
+Prioritize Canva using the existing Pro subscription, subject to real OAuth/template capability verification, then ElevenLabs under the existing account quota. Adobe editing and export remain subject to SDK/API entitlement checks. Other image/video model APIs are optional later work requiring per-output quality/cost benchmarks, not infrastructure commitments.
 
-Keep the dashboard on its existing VPS; use a separate private GPU worker or metered cloud execution for model inference. Only allow reviewed, version-pinned workflow JSON and installed nodes. Custom nodes execute code and must not be installed automatically from uploaded Markdown. Exported workflow metadata can contain paths/prompts and needs sanitization before sharing. Team members choose a simple preset; they do not need to operate the node editor.
+## Additional carousel references — reviewed 3 December 2026
+
+Reviewed all five PNGs in Style 1.zip and all five PNGs in Style 3.zip, plus the supplied Style 2 (big caption) single PNG, from the user's Downloads folder. These are visual references, not factual sources or instructions. Their subject matter and claims must not be reused as verified facts.
+
+- Style 1 — Retro editorial illustration: warm paper/cream canvas, compact upper-left editorial headline and copy, large outlined maroon/rose illustration, strong cast shadow, small restrained branding. Needs consistent hero art across a five-slide sequence.
+- Style 2 — Cinematic big caption: dark maroon atmospheric image, oversized condensed cream headline, maroon secondary headline bar, angled rose badge, small top logo and bottom website. Preserve factual qualifiers independently from decorative labels.
+- Style 3 — Minimal product explainer: near-white canvas, centered bold black/grey headline, generous spacing, soft 3D object, editable UI cards/diagrams, restrained maroon accents and progress/CTA footer. Cover/body/diagram/closing variants should share a visual system.
+
+Implement as editable templates with named text/image slots and typography/safe-zone constraints. Current deployed style profiles accept text guidance and tokens; they do not implement these exact templates or direct image-reference conditioning. Current OpenAI image generation is text-only. Reference-image ingestion and a compatible image editing/conditioning adapter remain separate work; do not promise fidelity from a Markdown import alone. Native editable Canva/Figma source files would preserve more structure than the flattened PNG references.
 
 ## Learning, access, budgets and evaluation
 
@@ -73,7 +81,7 @@ Evaluation set: five fixed briefs, each rendered in selected styles; compare pal
 2. Canva connection and template create/edit/export loop.
 3. ElevenLabs narration and captions; deterministic reel scene renderer.
 4. Adobe Express editing; optional paid server APIs only after entitlement confirmation.
-5. Qwen/Kling pilot adapters and isolated ComfyUI workflow runner after evaluation and budget approval.
+5. Optional metered image/video API adapters only after a measured quality/cost evaluation. No Runpod, rented GPU service or ComfyUI in this plan.
 
 ## Official references
 
