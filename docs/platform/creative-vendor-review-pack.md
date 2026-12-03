@@ -195,3 +195,5 @@ Source review is not a fresh production configuration audit. Public URL availabi
 ## Portal draft update
 
 On 3 December, the short description and 170-character app description above were saved to Canva version 1. No review submission, terms acceptance or access changes occurred. The Media page requires a square PNG app icon of at least 512×512 (5 MB maximum), and a 4:3 featured PNG/JPG of at least 2400×1800 (5 MB maximum). The existing repository PNG mark is 240×156 and is not a compliant ready-to-upload icon. Brand artwork must be prepared to those dimensions without stretching the mark.
+
+The three existing Canva scope rationales were subsequently saved, explaining explicit design creation, private linked-design metadata and requested exports. The security contact was set to `aditya@maplestudios.ai`, following the owner's previously designated incident-notice address. All changes saved was observed. Optional claims about SCA, SAST, a bounty/disclosure program or penetration testing were left unselected; compliance/security attestations and retention statements remain unsubmitted.

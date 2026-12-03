@@ -9,7 +9,7 @@ Goal authorised 3 December 2026. Work on `feature/content-creative-agents`; pres
 - [x] Link repeat website enquiries to one email-matched lead without replacing submissions or changing consent.
 - [x] Log structured manual follow-up outcomes and an explicit next action.
 - [x] Convert a won lead to an explicitly selected existing/new client, preserving accepted scope and approval evidence; retries must not duplicate clients.
-- [ ] Connect proposals to sales handoffs. Clearly distinguish an external proposal reference from a generated/versioned proposal.
+- [x] Connect proposals to sales handoffs. Clearly distinguish an external proposal reference from a generated/versioned proposal.
 - [x] Prove Owner visibility and restricted-account denials; provide sales access presets without automatically granting staff access.
 - [x] Improve personal Canva/Figma handoffs: validate explicit design links, private metadata checks, actionable export/retry state, editable Figma plugin workflow.
 - [x] Simplify Content into a compact guided Brief → Script → Design → Review → Publish path, choosing the next incomplete saved step without discarding edits.
@@ -26,8 +26,14 @@ Goal authorised 3 December 2026. Work on `feature/content-creative-agents`; pres
 
 Canva and Figma apps remain development apps until their vendor distribution requirements are met. Each employee connects their own account. Canva Pro does not imply Enterprise autofill access; Figma REST metadata access does not imply arbitrary design editing. No paid upgrades or extra OAuth scopes are included implicitly.
 
-Mailbox/WhatsApp timeline sync, LinkedIn APIs, channel-specific re-subscription, a full proposal editor and automatic return of exported assets require their own reviewed slices. They must not be represented as operational simply because links or manual records exist. Carry unfinished items forward in the goal rather than claiming the entire platform complete.
+Mailbox/WhatsApp timeline sync, LinkedIn APIs, channel-specific re-subscription, automatic return of exported assets require their own reviewed slices. They must not be represented as operational simply because links or manual records exist. Carry unfinished items forward in the goal rather than claiming the entire platform complete.
 
 ## 3 December deployment checkpoint
 
-First slice deployed at `d86ec36`, full backend suite 853 passed / 1 skipped, both builds passed, encrypted backups authenticated and seven-account live access checks passed. External proposal references are live; the separate immutable proposal editor remains in implementation/review. Both owner OAuth connections are verified, while vendor publication, reviewer access and real provider export/plugin pilots are unfinished. Mobile viewport emulation was ineffective; do not report mobile visual verification.
+First slice deployed at `d86ec36`, full backend suite 853 passed / 1 skipped, both builds passed, encrypted backups authenticated and seven-account live access checks passed. External proposal references are live; the immutable proposal editor subsequently deployed at `0a795c1`, with 871 passing tests / 1 skip and seven-account live checks. Both owner OAuth connections are verified, while vendor publication, reviewer access and real provider export/plugin pilots are unfinished. Mobile viewport emulation was ineffective; do not report mobile visual verification.
+
+## Remaining connector gates
+
+The core Growth/Audience/Content release is live. Canva owner design creation, private metadata and PNG export passed with a synthetic creative; that Maple test item was archived. Figma OAuth is connected, but opening the company design workspace shows first-use onboarding with Terms acceptance. The terms confirmation question is pending; no agreement was accepted on the owner's behalf at that step.
+
+Employee-wide vendor distribution is unfinished. Canva/Figma app review needs restricted reviewer access, listing artwork/video, appropriate terms/privacy coverage and truthful security/retention answers. See the vendor review pack and privacy addendum draft. No application was submitted for public review, no new scopes were requested, and no paid plan was purchased. Goal stays active for these external setup gates; do not report all employee connections ready.

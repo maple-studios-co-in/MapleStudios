@@ -51,3 +51,7 @@ Opened a fresh Maple My connections page: both Canva and Figma show Setup needed
 
 The owner completed Canva consent. Maple's callback confirmed success and My connections showed **Canva Connected** and **Figma Connected** in the same live page. This verifies the owner's OAuth setup, not vendor approval for all employees or a real create/export pilot. The new handoff enhancements are locally implemented separately; see creative-handoff-capabilities.md.
 
+
+## Figma design-workspace gate
+
+Opening the company design workspace on 3 December showed first-use onboarding, starting with a name field and Figma Terms acceptance. The name Maple Studios is prepared; marketing subscription remains off. An action-time terms approval is pending. This is separate from the already verified developer-app OAuth connection, and prevents a real file/plugin pilot until completed.

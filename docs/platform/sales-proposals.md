@@ -1,6 +1,6 @@
 # Lead-bound sales proposals
 
-Local implementation following d86ec36; deployment and live-account checks are separate.
+Deployed 3 December 2026 at `0a795c1bc65517bc094921f7cfbd1afdcfb6b639`, following the Growth/Audience release at `d86ec36`.
 
 ## Workflow
 
@@ -40,3 +40,15 @@ The recovery test performs an encrypted archive/manifest round trip using a loss
 Focused suites cover draft authoring without project/company/commercial access, current-assignee restrictions including privileged proposal grants, stale edits, simultaneous issue/accept retries, issued snapshot exports after later changes, missing terms/placeholders, forged actor/scope input, accepted-version conversion, manual handoff compatibility, acquisition stop, parent retention, backup pause and encrypted recovery. Existing business-document and access-manifest suites remain part of the regression gate.
 
 Before staff rollout, verify an Owner and representative assigned author against the deployed revision. A full application build, full backend suite, deployed permissions and an operational recovery drill are separate checks from these local tests.
+
+## Production verification
+
+Both production builds passed. The full isolated backend run passed 89 files, 871 tests and one skip. Independent UI/backend/recovery review findings were fixed and rechecked. A stale Webpack directory-hash cache caused the first frontend attempt to fail; moving only the candidate cache aside allowed an unchanged-source build to pass. The old cache was retained.
+
+The first deployment attempt stopped at the CMS backup destination allowlist before code/build swaps. Rollback restored healthy services with no cleanup errors. The exact backup destination was corrected and staged builds retained before retry. The second attempt authenticated encrypted CMS and database/media backups, created the non-dropping proposal index, deployed the verified revision, passed readiness and permission checks, and cleared the release write pause.
+
+Live read-only checks covered seven accounts: Owner proposal reads succeeded; six other accounts without proposal grants were denied; unauthenticated access was denied. Browser verification opened the new proposal form without saving or changing a real lead. Actual proposal lifecycle and assigned-author cases were exercised in isolated automated tests, not by fabricating client approvals in production.
+
+Evidence is retained at `/home/deploy/private/content-studio-0a795c1b/`; build/test and reconciliation logs are under `/home/deploy/private/proposals-release/`. The pre-release encrypted archive is `pre-carousel-0a795c1b`. No employee grants, outreach messages or client approvals were created.
+
+After proposal records exist, retain schema 7 recovery tooling when planning any future application rollback. Earlier schema tooling does not authenticate the new namespace. The pre-release archive predates proposal records; routine new backups use the deployed schema 7 code. This release did not perform a new production restore drill.
