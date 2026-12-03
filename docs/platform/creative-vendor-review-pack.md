@@ -298,3 +298,5 @@ Run on production `1d5afea` with the owner signed in as the reviewer account in 
 **End state.** Both of the reviewer's connections were disconnected in Maple, so the login that will be shared with vendors holds no connection to the company Canva or Figma accounts; both checks return 409 for it. The fixture links are the original synthetic files (link versions increased). The provider-side authorizations for the company account remain and are the same ones the owner uses.
 
 **Rough edge.** My workspace is offered to the reviewer but shows "Your employee profile is unavailable" because the account deliberately has no Employee record. It exposes nothing; tell reviewers to ignore it or hide the link for accounts without a profile.
+
+**Owner Figma connection restored (4 December).** The owner signed back in to the in-app browser and reconnected Figma there with the company Figma identity. The owner's Figma check on the synthetic item returns the file name again and the owner's Canva check still succeeds. The reviewer account remains without any provider connection.
