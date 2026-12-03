@@ -60,7 +60,8 @@ export async function setStatus(id: string, status: InquiryStatus) {
 }
 
 export async function deleteInquiry(id: string): Promise<void> {
-  const deleted = await Inquiry.findByIdAndDelete(id).exec();
+  const deleted = await Inquiry.findOneAndDelete({_id:id,leadId:null}).exec();
+  if(!deleted&&await Inquiry.exists({_id:id}))throw AppError.conflict("Keep this original enquiry while it is linked to sales.");
   if (!deleted) throw AppError.notFound("That inquiry no longer exists.");
 }
 

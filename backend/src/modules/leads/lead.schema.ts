@@ -151,7 +151,7 @@ export const leadFilterQuery = z.object({
   segment: text(120).optional(),
   owner: text(120).optional(),
   ownerId: objectId("account").transform((id) => id.toLowerCase()).optional(),
-  followUp: z.enum(["overdue", "today", "upcoming", "unassigned"]).optional(),
+  followUp: z.enum(["overdue", "today", "upcoming", "waiting", "unassigned"]).optional(),
   industry: text(120).optional(),
   city: text(120).optional(),
   hasEmail: boolParam,
@@ -175,7 +175,7 @@ export const leadFilterSchema = z
     segment: optText(120),
     owner: optText(120),
     ownerId: objectId("account").transform((id) => id.toLowerCase()).optional(),
-    followUp: z.enum(["overdue", "today", "upcoming", "unassigned"]).optional(),
+    followUp: z.enum(["overdue", "today", "upcoming", "waiting", "unassigned"]).optional(),
     industry: optText(120),
     city: optText(120),
     hasEmail: z.boolean().optional(),
@@ -261,6 +261,8 @@ export const importQuery = z.object({
   dedupe: z.enum(["skip", "update"]).default("skip"),
   tags: csvParam,
   source: text(120).optional(),
+  /** Optional for older API clients. Purpose is provenance, never consent. */
+  purpose: z.string().trim().min(1).max(1000).optional(),
   ownerId: objectId("account").transform((id) => id.toLowerCase()).optional(),
 });
 export type ImportQuery = z.infer<typeof importQuery>;

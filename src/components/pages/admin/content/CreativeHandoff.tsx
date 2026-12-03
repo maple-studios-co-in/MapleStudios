@@ -13,16 +13,22 @@ async function adobe(clientId:string,appName:string){
  const identity=clientId+':'+appName;if(adobePromise&&adobeIdentity!==identity)throw Error('Adobe settings changed. Reload this page before opening the editor.');
  if(!adobePromise){adobeIdentity=identity;adobePromise=new Promise<void>((resolve,reject)=>{const script=document.createElement('script');script.src='https://cc-embed.adobe.com/sdk/v4/CCEverywhere.js';script.onload=()=>resolve();script.onerror=()=>{script.remove();reject(Error('Adobe could not load. Check your connection.'));};document.head.append(script);}).then(async()=>{const sdk=(window as unknown as {CCEverywhere?:{initialize:(host:unknown,config:unknown)=>Promise<AdobeEditor>}}).CCEverywhere;if(!sdk)throw Error('Adobe editor is unavailable.');return sdk.initialize({clientId,appName},{loginMode:'delayed'});}).catch(e=>{adobePromise=undefined;throw e;});}return adobePromise;
 }
-type Props={projectId:string;itemId:string;revision:number;channel:Channel;onSaved?:()=>void;disabled?:boolean;reportDirty?:(section:string,dirty:boolean)=>void};
+type Props={projectId:string;itemId:string;revision:number;channel:Channel;resetKey?:number;onSaved?:()=>void;disabled?:boolean;reportDirty?:(section:string,dirty:boolean)=>void;onBusy?:(busy:boolean)=>void};
 type PrivateDesign={name?:string;title?:string;lastModified?:string;updatedAt?:number;editorType?:string;pageCount?:number};
 type ExportJob={jobId:string;format?:string;createdAt?:string};
-// Remount transient private results when a different item/revision is selected.
-export default function CreativeHandoff(props:Props){return <Handoff key={`${props.projectId}:${props.itemId}:${props.revision}:${props.channel}`} {...props}/>;}
-function Handoff({projectId,itemId,revision,channel,disabled=false,reportDirty}:Props){
+// Typed links survive unrelated saves. Private provider results still reset on every revision.
+export default function CreativeHandoff(props:Props){return <HandoffDraft key={`${props.projectId}:${props.itemId}:${props.channel}:${props.resetKey??0}`} {...props}/>;}
+function HandoffDraft(props:Props){
+ const [provider,setProvider]=useState<Link['provider']>('canva'),[url,setUrl]=useState('');
+ const {reportDirty}=props;
+ useEffect(()=>{reportDirty?.('handoff',!!url);},[url,reportDirty]);
+ useEffect(()=>()=>reportDirty?.('handoff',false),[reportDirty]);
+ return <Handoff key={props.revision} {...props} provider={provider} setProvider={setProvider} url={url} setUrl={setUrl}/>;
+}
+function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,provider,setProvider,url,setUrl}:Props&{provider:Link['provider'];setProvider:(value:Link['provider'])=>void;url:string;setUrl:(value:string)=>void}){
  const base=`/projects/${projectId}/items/${itemId}`;
  const createRequest=useRef<string|null>(null),epoch=useRef({active:true});
  const [data,setData]=useState<Links>(),[config,setConfig]=useState<ConnectorStatus>();
- const [provider,setProvider]=useState<Link['provider']>('canva'),[url,setUrl]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [privateDesign,setPrivateDesign]=useState<{provider:'canva'|'figma';value:PrivateDesign}>();
  const [job,setJob]=useState<ExportJob>(),[jobStatus,setJobStatus]=useState(''),[downloads,setDownloads]=useState<string[]>([]),[format,setFormat]=useState('png');
@@ -36,8 +42,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,reportDirty}:
   if(canvaLink?.url&&data?.canDownload)void contentApi<{job:ExportJob|null}>(base+'/canva/exports').then(result=>{if(live&&result.job){setJob(result.job);setJobStatus('saved');}}).catch(e=>{if(live)setError(e.message);});
   return()=>{live=false;};
  },[base,canvaLink?.version,canvaLink?.url,data?.canDownload]);
- useEffect(()=>{reportDirty?.('handoff',!!url||busy);return()=>reportDirty?.('handoff',false);},[url,busy,reportDirty]);
- async function action(work:(current:()=>boolean)=>Promise<void>){const active=epoch.current;setBusy(true);setError('');setNotice('');try{await work(()=>active.active);}catch(e){if(active.active)setError(e instanceof Error?e.message:'Could not complete this action.');}finally{if(active.active)setBusy(false);}}
+ async function action(work:(current:()=>boolean)=>Promise<void>){if(busy||disabled)return;const active=epoch.current;setBusy(true);onBusy?.(true);setError('');setNotice('');try{await work(()=>active.active);}catch(e){if(active.active)setError(e instanceof Error?e.message:'Could not complete this action.');}finally{if(active.active){setBusy(false);onBusy?.(false);}}}
  async function refresh(){await action(async current=>{const [links,settings]=await Promise.all([contentApi<Links>(base+'/handoffs'),contentApi<ConnectorStatus>('/studio/connectors')]);if(current()){setData(links);setConfig(settings);setPrivateDesign(undefined);setNotice('Connections and saved design links refreshed.');}});}
  async function inspect(tool:'canva'|'figma'){await action(async current=>{setPrivateDesign(undefined);const result=await contentApi<PrivateDesign>(base+(tool==='canva'?'/canva/design':'/figma/file'));if(current())setPrivateDesign({provider:tool,value:result});});}
  async function checkExport(){if(!job)return;await action(async current=>{setDownloads([]);const result=await contentApi<{status:string;urls:string[];message?:string}>(base+'/canva/exports/'+encodeURIComponent(job.jobId));if(current()){setDownloads(result.urls);setJobStatus(result.status);setNotice(result.status==='success'?'Export ready. Download it, then upload it to this draft.':result.status==='failed'?result.message??'Canva could not export this design. Open it in Canva, then request a new export.':'Canva is still exporting. Check again shortly.');}});}
@@ -50,7 +55,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,reportDirty}:
    {notice&&<p role="status" className="text-sm">{notice}</p>}
    <div className="flex flex-wrap items-center gap-2">
     <a className="text-xs text-primary underline" href="/admin/connections" target="_blank" rel="noopener noreferrer">My connections (new tab)</a>
-    <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>void refresh()}>Refresh connections and links</Button>
+    <Button type="button" size="sm" variant="ghost" disabled={disabled||busy} onClick={()=>void refresh()}>Refresh connections and links</Button>
     <span className="text-xs text-muted-foreground">Canva: {config?config.canva.connected?'connected':config.canva.configured?'connect your account':'app setup required':'checking connection'}</span>
    </div>
    <fieldset disabled={disabled||busy||!data?.canEdit} className="grid gap-2 sm:grid-cols-[100px_1fr_auto]">

@@ -43,7 +43,7 @@ export type ActivityType =
 export type LeadAssignee = { id: string; name: string; email: string };
 
 export type Note = { at: string; by: string; text: string };
-export type Activity = { at: string; type: ActivityType; summary: string; ref?: string };
+export type Activity = { at: string; type: ActivityType; summary: string; ref?: string; importPurpose?: string };
 
 export type Lead = {
   id: string;
@@ -127,7 +127,7 @@ export const LEAD_IMPORT_FIELDS = [
 
 export type LeadFilter = {
   ownerId?: string;
-  followUp?: "overdue" | "today" | "upcoming" | "unassigned";
+  followUp?: "overdue" | "today" | "waiting" | "upcoming" | "unassigned";
   stage?: LeadStage[];
   tags?: string[];
   segment?: string;

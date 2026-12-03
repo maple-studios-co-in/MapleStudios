@@ -3,11 +3,11 @@ import { Inquiry } from './inquiry.model.js';
 import { AppError } from '../../lib/AppError.js';
 
 /** Explicit intake action, never newsletter enrollment. Original submissions stay intact. */
-export async function linkInquiryToLead(id: string) {
+export async function linkInquiryToLead(id: string, actor?: {id:string;email:string}) {
   const inquiry = await Inquiry.findById(id);
   if (!inquiry) throw AppError.notFound('That enquiry no longer exists.');
   if (inquiry.leadId) {
-    if (!await Lead.exists({ _id: inquiry.leadId })) throw AppError.conflict('The linked lead is unavailable. Review this enquiry before creating another lead.');
+    if (!(await Lead.updateOne({ _id: inquiry.leadId },{$set:{inquiryHistoryRetained:true}})).matchedCount) throw AppError.conflict('The linked lead is unavailable. Review this enquiry before creating another lead.');
     return { leadId: inquiry.leadId, alreadyLinked: true };
   }
   const email = inquiry.email.trim().toLowerCase();
@@ -28,6 +28,10 @@ export async function linkInquiryToLead(id: string) {
   }
   if (!lead) throw AppError.conflict('The lead could not be linked. Retry this enquiry.');
   const leadId = String(lead._id);
+  // Atomic with normal deletion's retention predicate: if deletion won, never
+  // publish the enquiry link; if this wins, the original parent stays available.
+  const retained=await Lead.updateOne({_id:lead._id},{$set:{inquiryHistoryRetained:true}});
+  if(!retained.matchedCount)throw AppError.conflict('The lead was removed while linking. Reload before retrying.');
   // Only one timeline entry per submission, even after partial failure/retry.
   const ref = `inquiry:${String(inquiry._id)}`;
   await Lead.updateOne({ _id: lead._id, 'activities.ref': { $ne: ref } }, {
@@ -37,7 +41,7 @@ export async function linkInquiryToLead(id: string) {
   await Lead.updateOne({ _id: lead._id, acquisitionStoppedAt: null }, { $set: { acquisitionStoppedAt: now } });
   if (!await Lead.exists({ _id: lead._id })) throw AppError.conflict('The lead was removed while linking. Reload before retrying.');
   const linked = await Inquiry.findOneAndUpdate({ _id: id, leadId: null }, {
-    $set: { leadId, leadLinkedAt: now },
+    $set: { leadId, leadLinkedAt: now, ...(actor?{leadLinkedBy:actor.email,leadLinkedById:actor.id}:{}) },
   }, { new: true });
   if (!linked) {
     const current = await Inquiry.findById(id);

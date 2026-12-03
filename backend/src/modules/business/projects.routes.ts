@@ -1,3 +1,4 @@
+import {readClientHandoffs} from './client-sales-handoff.js';
 import { lifecycleRoutes } from "./lifecycle.routes.js";
 import { can, assertPermission, requirePermission, requireAnyPermission, scopeFilter } from "../access/policy.js";
 import { Router } from "express";
@@ -169,6 +170,7 @@ projectRoutes.post("/clients", requirePermission("clients","create"), async (req
     })),
   });
 });
+projectRoutes.get('/clients/:id/sales-handoffs',requirePermission('clients','read'),async(req,res)=>{const clientId=id.parse(req.params.id),page=z.coerce.number().int().min(1).max(100000).default(1).parse(req.query.page);res.set('Cache-Control','private, no-store').json(await readClientHandoffs(req,clientId,page));});
 projectRoutes.get("/clients/:id", requirePermission("clients","read"), async (req, res) => {
   const item = await Client.findOne({_id:id.parse(req.params.id),deleted:{$ne:true}});
   if (!item) throw AppError.notFound();

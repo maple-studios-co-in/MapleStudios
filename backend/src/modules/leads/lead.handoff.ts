@@ -1,3 +1,6 @@
+import {withWrite} from '../content/storage.js';
+import {preserveClientHandoff} from '../business/client-sales-handoff.js';
+import {Inquiry} from '../inquiries/inquiry.model.js';
 import crypto from 'node:crypto';
 import { Types } from 'mongoose';
 import type { Request } from 'express';
@@ -33,18 +36,16 @@ export async function logFollowUp(req: Request, id: string, input: FollowUpInput
 /** Reserve the target on the lead before writing another collection. The target ID
  * is durable, so a crash before/after client insertion can be retried safely on a
  * standalone MongoDB as well as a replica set. No project rights are inferred. */
-export async function convertLead(req: Request, id: string, input: ConvertLeadInput) {
-  await assertPermission(req, 'leads', 'convert');
-  await assertPermission(req, 'clients', 'read');
-  await assertPermission(req, 'clients', input.mode === 'new' ? 'create' : 'update');
-  if (input.mode === 'new') {
-    requireOnboarding();
-    await assertPermission(req, 'commercial', 'update');
-  }
-  const scope = { $and: [
-    await scopeFilter(req, 'leads', 'read', { owner: 'ownerId' }),
-    await scopeFilter(req, 'leads', 'update', { owner: 'ownerId' }),
-  ] };
+export const convertLead=(req:Request,id:string,input:ConvertLeadInput)=>withWrite(()=>convertLeadWithinGate(req,id,input));
+async function convertLeadWithinGate(req: Request, id: string, input: ConvertLeadInput) {
+  const authorize=async()=>{
+    await assertPermission(req,'leads','convert');
+    await assertPermission(req,'clients','read');
+    await assertPermission(req,'clients',input.mode==='new'?'create':'update');
+    if(input.mode==='new'){requireOnboarding();await assertPermission(req,'commercial','update');}
+    return {$and:[await scopeFilter(req,'leads','read',{owner:'ownerId'}),await scopeFilter(req,'leads','update',{owner:'ownerId'})]};
+  };
+  let scope=await authorize();
   let lead = await getLead(id, scope);
   const requestKey = crypto.createHash('sha256').update(JSON.stringify(input)).digest('hex');
   const selected = 'proposalId' in input ? await acceptedProposal(req, id, input.proposalId, input.proposalVersion) : null;
@@ -64,19 +65,21 @@ export async function convertLead(req: Request, id: string, input: ConvertLeadIn
     const handoff: LeadHandoff = {
       ...input, ...acceptance, clientId: input.mode === 'existing' ? input.clientId : new Types.ObjectId().toHexString(),
       clientName: input.mode === 'new' ? input.clientName : existing!.name,
-      requestedAt: new Date(), requestedBy: req.admin!.email, requestKey,
+      requestedAt: new Date(), requestedBy: req.admin!.email, requestedById:req.admin!.id, enquiryIds:(await Inquiry.find({leadId:String(lead._id)}).select("_id").lean()).map(row=>String(row._id)), requestKey,
       contactName: [lead.firstName, lead.lastName].filter(Boolean).join(' ').slice(0, 160),
       email: lead.email ?? '', phone: lead.phone ?? '', source: lead.source ?? '', sourceUrl: lead.custom.get('source_url') ?? '',
     };
-    lead = await Lead.findOneAndUpdate({ $and: [{ _id: id, stage: 'won', handoff: null }, scope] }, { $set: { handoff } }, { new: true }) ?? await getLead(id, scope);
+    lead = await Lead.findOneAndUpdate({ $and: [{ _id: id, stage: 'won', handoff: null }, scope] }, { $set: { handoff,deliveryContextRetained:true } }, { new: true }) ?? await getLead(id, scope);
   }
   const handoff = lead.handoff;
   if (!handoff) throw AppError.conflict('The lead changed. Refresh before converting.');
   if (handoff.requestKey !== requestKey) throw AppError.conflict('This lead already has a different client handoff. Use the saved handoff.');
-  if (handoff.completedAt) return lead;
 
-  // Recheck current row access before the cross-collection write, including retries.
+
+  // Recheck current grants and row access before cross-collection writes.
+  scope=await authorize();
   await getLead(id, scope);
+  if(handoff.completedAt&&!await Client.exists({_id:handoff.clientId,deleted:{$ne:true}}))throw AppError.conflict('The completed handoff client is unavailable. Review it before retrying.');
   if (handoff.mode === 'new') {
     const notes = handoff.proposalId ? [
       `Sales source: /admin/leads?lead=${id}`,
@@ -102,10 +105,15 @@ export async function convertLead(req: Request, id: string, input: ConvertLeadIn
   if (!await Client.exists({ _id: handoff.clientId, status: 'active', deleted: { $ne: true }, archived: { $ne: true } })) {
     throw AppError.conflict('The selected client is no longer active. Restore it before resuming this handoff.');
   }
+  scope=await authorize();
+  const retained=await Lead.updateOne({$and:[{_id:id},scope]},{$set:{deliveryContextRetained:true}});
+  if(!retained.matchedCount)throw AppError.notFound("The lead is no longer available.");
+  await preserveClientHandoff(String(lead._id),handoff);
+  if(handoff.completedAt)return getLead(id,await authorize());
   const at = new Date();
   await Lead.updateOne({ $and: [{ _id: id, 'handoff.requestKey': requestKey, 'handoff.completedAt': null }, scope] }, {
     $set: { 'handoff.completedAt': at },
     $push: { activities: { at, type: 'conversion', summary: `Client handoff completed: ${handoff.clientName}`, ref: handoff.clientId } },
   });
-  return getLead(id, scope);
+  return getLead(id, await authorize());
 }

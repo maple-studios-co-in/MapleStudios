@@ -16,6 +16,7 @@ test('sales starting points grant only the exact intended actions and scopes', (
   assert.deepEqual(prepareSalesRolePreset('sales-rep', catalog).grants, [
     { resource: 'leads', action: 'read', scope: 'own' },
     { resource: 'leads', action: 'update', scope: 'own' },
+    ...['read', 'create', 'update'].map(action => ({ resource: 'salesProposals', action, scope: 'own' })),
   ]);
   assert.deepEqual(prepareSalesRolePreset('sales-manager', catalog).grants, [
     { resource: 'leads', action: 'read', scope: 'all' },
@@ -24,13 +25,14 @@ test('sales starting points grant only the exact intended actions and scopes', (
     { resource: 'leads', action: 'assign', scope: 'all' },
     { resource: 'inquiries', action: 'read', scope: 'all' },
     { resource: 'inquiries', action: 'update', scope: 'all' },
+    ...['read', 'create', 'update'].map(action => ({ resource: 'salesProposals', action, scope: 'all' })),
   ]);
 });
 
 test('every preset grant is supported by the real catalog and excludes privileged sales actions', () => {
   for (const preset of salesRolePresets) for (const grant of preset.grants) {
     assert.deepEqual(validateGrant(grant), grant);
-    assert.ok(!['convert', 'consent', 'send', 'schedule', 'import', 'export', 'delete'].includes(grant.action));
+    assert.ok(!['issue', 'accept', 'convert', 'consent', 'send', 'schedule', 'import', 'export', 'delete'].includes(grant.action));
     assert.ok(!['clients', 'commercial', 'campaigns'].includes(grant.resource));
   }
 });
@@ -38,6 +40,8 @@ test('every preset grant is supported by the real catalog and excludes privilege
 test('unsupported catalog actions or scopes disable the whole preset rather than broadening access', () => {
   assert.equal(prepareSalesRolePreset('unknown', catalog), null);
   assert.equal(prepareSalesRolePreset('sales-rep', {}), null);
+  assert.equal(prepareSalesRolePreset('sales-rep', { ...catalog, salesProposals: { ...catalog.salesProposals, scopes: ['all'] } }), null);
+  assert.equal(prepareSalesRolePreset('sales-manager', { ...catalog, salesProposals: { ...catalog.salesProposals, actions: ['read'] } }), null);
   assert.equal(prepareSalesRolePreset('sales-rep', { ...catalog, leads: { ...catalog.leads, scopes: ['all'] } }), null);
   assert.equal(prepareSalesRolePreset('sales-manager', { ...catalog, leads: { ...catalog.leads, actions: ['read', 'update'] } }), null);
 });
@@ -48,5 +52,5 @@ test('customizing a draft does not mutate the reusable preset or the next draft'
   first.grants.push({ resource: 'leads', action: 'convert', scope: 'all' });
   const second = prepareSalesRolePreset('sales-rep', catalog);
   assert.equal(second.grants[0].scope, 'own');
-  assert.equal(second.grants.length, 2);
+  assert.equal(second.grants.length, 5);
 });

@@ -1,7 +1,8 @@
 "use client";
 
 import CreativeFlow, {creativeStages} from "./CreativeFlow";
-import {creativeStageFacts, initialCreativeStage, type CreativeStage} from "./creative-flow";
+import {allowCreativeTransition, creativeStageFacts, initialCreativeStage, losesCreativeDraft, type CreativeStage} from "./creative-flow";
+import {protectContentNavigation} from "./content-navigation";
 import ReviewFeedback from "./ReviewFeedback";
 import ScriptAssistant from "./ScriptAssistant";
 import {ReelStudio} from "./ReelStudio";
@@ -229,7 +230,7 @@ function BriefForm({ item, projectId, people, canEdit, canAssign, onSubmit }: {
   people: Person[];
   canEdit: boolean;
   canAssign: boolean;
-  onSubmit: (changes: object) => void;
+  onSubmit: (changes: Record<string,unknown>) => void;
 }) {
   const [preferredFormat,setPreferredFormat]=useState(item?.format??'');
   const formatTouched=useRef(false);
@@ -568,10 +569,13 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   const [dirtySections,setDirtySections]=useState<Record<string,boolean>>({});
   const reportDirty=useCallback((section:string,dirty:boolean)=>setDirtySections(previous=>previous[section]===dirty?previous:{...previous,[section]:dirty}),[]);
   const hasUnsaved=Object.values(dirtySections).some(Boolean);
+  const canLeaveUpload=!!uploadView&&['paused','failed','checking','cancel_failed'].includes(uploadView.state);
+  const navigationGuard=useRef<ReturnType<typeof protectContentNavigation>|null>(null);
   const [savedChannels, setSavedChannels] = useState<Partial<Record<Channel, number>>>({});
 
   useEffect(()=>()=>{const task=activeUpload.current;activeUpload.current=null;task?.controller?.abort();task?.resolve(null);},[]);
-  useEffect(()=>{if(!uploadView&&!hasUnsaved)return;const warn=(event:BeforeUnloadEvent)=>event.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[uploadView,hasUnsaved]);
+  useEffect(()=>{const guard=protectContentNavigation(window,document);navigationGuard.current=guard;return()=>{guard.dispose();navigationGuard.current=null;};},[]);
+  useEffect(()=>{navigationGuard.current?.update({dirty:hasUnsaved||!!uploadView,busy:working&&!canLeaveUpload});},[hasUnsaved,uploadView,working,canLeaveUpload]);
 
   const permissions=item?.capabilities||{};
   const lead = project.capabilities.createContent===true;
@@ -668,9 +672,8 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
     return new Promise(resolve=>{const task:ActiveUpload={path,file,resume:{eventId:crypto.randomUUID()},resolve,running:false,cancelRequested:false,cancelling:false};activeUpload.current=task;void runUpload(task);});
   }
 
-  const canLeaveUpload=!!uploadView&&['paused','failed','checking','cancel_failed'].includes(uploadView.state);
   function navigateStage(next:CreativeStage, channel=selectedChannel){
-    if(channel!==selectedChannel&&dirtySections.reel){setNotice("Save or discard your storyboard changes before switching platforms.");return;}
+    if(!allowCreativeTransition(working,losesCreativeDraft({kind:'platform',from:selectedChannel,to:channel},dirtySections),message=>window.confirm(message),'Switch platforms and discard your unsaved storyboard or design link? Saved drafts will be retained.'))return;
     setStage(next);setSelectedChannel(channel);
     const nextTab=next==='brief'?'brief':next==='design'&&item?.format==='carousel'?'studio':channel;
     setTab(nextTab);if(nextTab==='studio')setStudioOpened(true);
@@ -679,7 +682,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   const nextStage = creativeStages[creativeStages.findIndex(entry => entry.id === stage) + 1];
   const briefKey = item ? JSON.stringify([item.briefRevision, item.deadline, item.ownerId, item.contributorIds]) : "new";
   return (
-    <ItemDirty.Provider value={{report:reportDirty,any:hasUnsaved}}><ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && (!working || canLeaveUpload) && (!hasUnsaved || window.confirm("Discard your unsaved edits? Saved drafts and uploaded files will be retained."))) onClose(); }}>
+    <ItemDirty.Provider value={{report:reportDirty,any:hasUnsaved}}><ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && allowCreativeTransition(working&&!canLeaveUpload,hasUnsaved,message=>window.confirm(message))) onClose(); }}>
       <SheetContent
         overlayClassName="bg-black/20"
         className={`maple-workspace maple-studio w-full gap-0 overflow-hidden ${tab === "studio" ? "sm:max-w-[1200px]" : "sm:max-w-[960px]"}`}
@@ -742,7 +745,11 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                     people={assignable}
                     canEdit={!!canEdit}
                     canAssign={!!permissions.assign && !item.archived}
-                    onSubmit={(fields) => void mutate(() => contentApi(path, "PATCH", { revision: item.revision, ...fields }), "Brief saved.")}
+                    onSubmit={(fields) => {
+                      const losesStoryboard=losesCreativeDraft({kind:'format',from:item.format,to:typeof fields.format==='string'?fields.format:undefined},dirtySections);
+                      if(!allowCreativeTransition(working,losesStoryboard,message=>window.confirm(message),'Change format and discard your unsaved storyboard edits? The saved storyboard will be retained.'))return;
+                      void mutate(() => contentApi(path, "PATCH", { revision: item.revision, ...fields }), "Brief saved.");
+                    }}
                   />
                   {permissions.delete && !item.variants.some(v=>v.publications.length||["approved","published","in_review"].includes(v.status)) && <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}><DialogTrigger asChild><Button variant="destructive">Delete draft</Button></DialogTrigger><DialogContent className="maple-studio"><DialogHeader><DialogTitle>Delete this draft?</DialogTitle><DialogDescription>The draft will leave the planner. Its history remains retained.</DialogDescription></DialogHeader><Button variant="destructive" disabled={working} onClick={()=>{setDeleteOpen(false);void mutate(async()=>{const result=await contentApi<{item:Item}>(path,"DELETE",{revision:item.revision});onClose();return result;},"Draft deleted.");}}>Delete draft</Button></DialogContent></Dialog>}
                   {permissions.archive && !item.archived && (
@@ -807,7 +814,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                   );
                 })}
                 {item.format==='reel'&&<div hidden={stage!=='design'||tab==='activity'}><ReelStudio key={`${item.id}:${selectedChannel}:${reloadKey}`} item={item} projectId={project.id} channel={selectedChannel} active={stage==='design'&&tab!=='activity'} canEdit={canEdit} otherDirty={Object.entries(dirtySections).some(([section,dirty])=>section!=='reel'&&dirty)} reportDirty={reportDirty} onBusy={setWorking} onSaved={async channel=>{accept(await contentApi<{item:Item}>(path));if(channel)setSavedChannels(current=>({...current,[channel]:(current[channel]??0)+1}));}}/></div>}
-                <div hidden={stage!=='design'||tab==='activity'}><CreativeHandoff projectId={project.id} itemId={item.id} revision={item.revision} channel={selectedChannel} disabled={working||stale||Object.entries(dirtySections).some(([section,dirty])=>section!=='handoff'&&dirty)} reportDirty={reportDirty} onSaved={async()=>{accept(await contentApi<{item:Item}>(path));}}/></div>
+                <div hidden={stage!=='design'||tab==='activity'}><CreativeHandoff projectId={project.id} itemId={item.id} revision={item.revision} resetKey={reloadKey} channel={selectedChannel} disabled={working||stale||Object.entries(dirtySections).some(([section,dirty])=>section!=='handoff'&&dirty)} reportDirty={reportDirty} onBusy={setWorking} onSaved={async()=>{accept(await contentApi<{item:Item}>(path));}}/></div>
                 <TabsContent value="studio" forceMount className="data-[state=inactive]:hidden">
                   {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={setWorking} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
                 </TabsContent>

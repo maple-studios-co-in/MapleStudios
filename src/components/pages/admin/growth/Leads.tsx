@@ -154,7 +154,7 @@ export default function Leads() {
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-2" aria-label="Follow-up queues">
-        {[{ value: "overdue", label: "Overdue" }, { value: "today", label: "Today" }, { value: "upcoming", label: "Upcoming" }, { value: "unassigned", label: "Unassigned" }, { value: "", label: "All leads" }].map((tab) => (
+        {[{ value: "overdue", label: "Overdue" }, { value: "today", label: "Today" }, { value: "waiting", label: "Waiting for client" }, { value: "upcoming", label: "Upcoming" }, { value: "unassigned", label: "Unassigned" }, { value: "", label: "All leads" }].map((tab) => (
           <Button key={tab.value} variant={queue === tab.value ? "default" : "outline"} size="sm" aria-pressed={queue === tab.value} onClick={() => { setQueue(tab.value as LeadFilter["followUp"] | ""); setPage(1); setSelected(new Set()); }}>{tab.label}</Button>
         ))}
         <div className="ml-auto flex items-center gap-1">
@@ -163,6 +163,7 @@ export default function Leads() {
         </div>
       </div>
       <p className="mb-3 text-xs text-[#76695c]">Follow-up dates use IST. Queues exclude won, lost and unsubscribed leads; All leads includes every stage.</p>
+      {queue === "waiting" && <p className="mb-3 text-xs text-[#76695c]">The latest manually logged outcome is Waiting. Leads remain here until another outcome is recorded or the lead is closed.</p>}
       {/* ——— filter bar ——— */}
       <Card className="mb-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr]">

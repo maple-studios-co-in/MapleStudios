@@ -12,16 +12,19 @@ export const salesRolePresets: RolePreset[] = [
   {
     id: 'sales-rep',
     name: 'Sales Rep',
-    description: 'Read and update assigned leads only.',
+    description: 'Read and update assigned leads; read, create and edit their proposal drafts.',
     grants: [
       { resource: 'leads', action: 'read', scope: 'own' },
       { resource: 'leads', action: 'update', scope: 'own' },
+      { resource: 'salesProposals', action: 'read', scope: 'own' },
+      { resource: 'salesProposals', action: 'create', scope: 'own' },
+      { resource: 'salesProposals', action: 'update', scope: 'own' },
     ],
   },
   {
     id: 'sales-manager',
     name: 'Sales Manager',
-    description: 'Read, create, update and assign all leads; read and update all enquiries.',
+    description: 'Read, create, update and assign all leads; read and update all enquiries; prepare proposal drafts for all leads.',
     grants: [
       { resource: 'leads', action: 'read', scope: 'all' },
       { resource: 'leads', action: 'create', scope: 'all' },
@@ -29,6 +32,9 @@ export const salesRolePresets: RolePreset[] = [
       { resource: 'leads', action: 'assign', scope: 'all' },
       { resource: 'inquiries', action: 'read', scope: 'all' },
       { resource: 'inquiries', action: 'update', scope: 'all' },
+      { resource: 'salesProposals', action: 'read', scope: 'all' },
+      { resource: 'salesProposals', action: 'create', scope: 'all' },
+      { resource: 'salesProposals', action: 'update', scope: 'all' },
     ],
   },
 ];

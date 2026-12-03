@@ -1,0 +1,11 @@
+"use client";
+import {useEffect,useState} from 'react';
+import {useApi} from './api';
+import {Btn} from '../cms/ui';
+type Entry={id:string;name:string;email:string;company:string;service:string;budget:string;message:string;submittedAt:string|null;linkedAt:string|null;linkedBy:string|null};
+export default function LinkedEnquiries({leadId}:{leadId:string}){
+ const {request}=useApi();const [page,setPage]=useState(1),[retry,setRetry]=useState(0),[data,setData]=useState<{items:Entry[];meta:{pages:number;total:number}}>(),[error,setError]=useState('');
+ useEffect(()=>{let live=true;setData(undefined);setError('');void request<{items:Entry[];meta:{pages:number;total:number}}>('GET',`/leads/${leadId}/enquiries?page=${page}`).then(result=>{if(live)setData(result);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[request,leadId,page,retry]);
+ if(data?.meta.total===0)return null;
+ return <section className="mt-6 space-y-3 border-t pt-5" aria-label="Original enquiries"><h3 className="font-semibold">Original enquiries</h3><p className="text-sm text-muted-foreground">Original submissions explicitly linked to this lead. Other inbox messages remain private.</p>{error&&<div role="alert"><p>{error}</p><Btn onClick={()=>setRetry(value=>value+1)}>Try again</Btn></div>}{!data&&!error&&<p role="status">Loading linked enquiries…</p>}{data?.items.map(entry=><details key={entry.id} className="rounded-lg border p-3"><summary className="cursor-pointer text-sm font-medium">{entry.service} · {entry.name}{entry.submittedAt?` · ${new Date(entry.submittedAt).toLocaleDateString()}`:''}</summary><div className="mt-3 space-y-2 text-sm"><p>{entry.company} · {entry.email}</p><p>Budget supplied by sender: {entry.budget}</p><p className="whitespace-pre-wrap">{entry.message}</p><p className="text-xs text-muted-foreground">Linked by {entry.linkedBy??'an unrecorded legacy actor'}{entry.linkedAt?` · ${new Date(entry.linkedAt).toLocaleString()}`:''}. Original sender: {entry.name}.</p></div></details>)}{data&&data.meta.pages>1&&<div className="flex items-center gap-3"><Btn disabled={page===1} onClick={()=>setPage(value=>value-1)}>Previous</Btn><span className="text-xs">Page {page} of {data.meta.pages}</span><Btn disabled={page>=data.meta.pages} onClick={()=>setPage(value=>value+1)}>Next</Btn></div>}</section>;
+}

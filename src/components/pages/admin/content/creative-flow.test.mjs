@@ -4,9 +4,9 @@ import {test} from 'node:test';
 import ts from 'typescript';
 const compiled=ts.transpileModule(readFileSync(new URL('./creative-flow.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
 const m={exports:{}};new Function('module','exports',compiled)(m,m.exports);
-const {creativeStageFacts,productionStageCounts,matchesProductionStage,initialCreativeStage}=m.exports;
+const {creativeStageFacts,productionStageCounts,matchesProductionStage,initialCreativeStage,losesCreativeDraft,allowCreativeTransition}=m.exports;
 test('unsaved brief cannot imply downstream completion',()=>{const facts=creativeStageFacts(null,undefined);assert.equal(facts.brief,'Save your brief');assert.equal(facts.review,'Not submitted');});
-test('stage facts follow the selected channel, not another approved channel',()=>{const i={brief:'Brief',format:'carousel'};assert.equal(creativeStageFacts(i,{script:'',assets:[],status:'idea',publications:[]}).script,'Add copy');assert.equal(creativeStageFacts(i,{script:'Copy',assets:[],status:'approved',publications:[]}).review,'Approved');});
+test('stage facts follow the selected channel, not another approved channel',()=>{const i={brief:'Brief',format:'carousel'};assert.equal(creativeStageFacts(i,{script:'',assets:[],status:'idea',publications:[]}).script,'Add script');assert.equal(creativeStageFacts(i,{script:'Copy',assets:[],status:'approved',publications:[]}).review,'Approved');});
 test('assets do not imply approval; published history does not imply current publication',()=>{const f=creativeStageFacts({brief:'Brief',format:'reel'},{script:'',caption:'caption',assets:[{id:'x'}],status:'changes_requested',publications:[{}]});assert.equal(f.design,'1 attached asset');assert.equal(f.review,'Changes requested');assert.equal(f.publish,'1 past publication');});
 test('production map counts saved statuses and excludes archived items',()=>{const items=[{archived:false,variants:[]},{archived:false,variants:[{status:'in_production'},{status:'in_review'},{status:'approved'},{status:'published'}]},{archived:true,variants:[{status:'in_review'}]}];assert.deepEqual(productionStageCounts(items),{brief:1,production:1,review:1,approved:1,published:1});});
 
@@ -17,6 +17,45 @@ test('opening a saved channel routes review and delivery work to their actual st
   for (const status of ['idea','ready','in_production']) assert.equal(initialCreativeStage(status), 'script');
   for (const status of ['in_review','changes_requested']) assert.equal(initialCreativeStage(status), 'review');
   for (const status of ['approved','published']) assert.equal(initialCreativeStage(status), 'publish');
+});
+
+test('caption-only drafts still require Script even with assets or a text format',()=>{
+  const draft={script:'  ',caption:'Saved caption',assets:[{id:'asset'}],status:'ready',publications:[]};
+  for(const format of ['reel','carousel','text']){
+    assert.equal(initialCreativeStage(draft.status,draft,format),'script');
+    assert.equal(creativeStageFacts({brief:'Direction',format},draft).script,'Add script');
+  }
+  assert.equal(creativeStageFacts({brief:'Direction',format:'text'},{...draft,script:'Production script'}).script,'Script saved');
+});
+
+test('platform switch cannot discard a typed link or storyboard without confirmation',()=>{
+  for(const dirty of [{handoff:true},{reel:true},{handoff:true,reel:true}]){
+    const change={kind:'platform',from:'instagram',to:'linkedin'};
+    let confirmations=0;
+    const cancelled=allowCreativeTransition(false,losesCreativeDraft(change,dirty),()=>{confirmations++;return false;});
+    assert.equal(cancelled,false);
+    assert.equal(confirmations,1);
+    assert.equal(allowCreativeTransition(false,losesCreativeDraft(change,dirty),()=>true),true);
+  }
+  // These forms stay mounted, and moving between stages of one platform loses nothing.
+  assert.equal(losesCreativeDraft({kind:'platform',from:'instagram',to:'linkedin'},{brief:true,instagram:true,studio:true}),false);
+  assert.equal(losesCreativeDraft({kind:'platform',from:'instagram',to:'instagram'},{handoff:true,reel:true}),false);
+});
+
+test('format-changing save requires consent only when it removes unsaved reel edits',()=>{
+  const dirty={brief:true,reel:true};
+  for(const to of ['carousel','text','']){
+    const loses=losesCreativeDraft({kind:'format',from:'reel',to},dirty);
+    assert.equal(loses,true);
+    assert.equal(allowCreativeTransition(false,loses,()=>false),false);
+    assert.equal(allowCreativeTransition(false,loses,()=>true),true);
+  }
+  for(const to of [undefined,'reel'])assert.equal(losesCreativeDraft({kind:'format',from:'reel',to},dirty),false);
+  assert.equal(losesCreativeDraft({kind:'format',from:'reel',to:'carousel'},{brief:true,reel:false}),false);
+});
+
+test('busy requests never offer discard or permit a destructive transition',()=>{
+  for(const dirty of [true,false])assert.equal(allowCreativeTransition(true,dirty,()=>{assert.fail('Busy work must not be discarded');}),false);
 });
 
 test('saved copy opens design, while attached assets or a text creative open review without granting approval',()=>{

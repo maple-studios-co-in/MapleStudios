@@ -68,6 +68,7 @@ export default function ImportWizard({
   const [dedupe, setDedupe] = useState<"skip" | "update">("skip");
   const [tags, setTags] = useState("");
   const [source, setSource] = useState("");
+  const [purpose, setPurpose] = useState("");
   const [result, setResult] = useState<ImportResult | null>(null);
 
   const readFile = (f: File) => {
@@ -99,6 +100,7 @@ export default function ImportWizard({
           .map((t) => t.trim())
           .filter(Boolean),
         source: source.trim() || undefined,
+        purpose: purpose.trim(),
         ownerId: ownerId || undefined,
       });
       setResult(r);
@@ -253,9 +255,12 @@ export default function ImportWizard({
             <Field label="Tag every imported lead" hint="comma-separated">
               <Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="expo-2026, delhi" />
             </Field>
-            <Field label="Responsible account" hint="Assigns new leads; fills empty assignments in update mode. Existing assignments are preserved.">
+            <Field label="Responsible account" hint="Options can read and update assigned leads. Assigns new leads; fills empty assignments in update mode. Existing assignments are preserved.">
               <Select aria-label="Import responsible account" disabled={!canAssign || assignees.loading} value={ownerId} onChange={(e) => setOwnerId(e.target.value)} options={[{ value: "", label: "Leave unassigned" }, ...assignees.items.map((a) => ({ value: a.id, label: `${a.name} · ${a.email}` }))]} />
               {assignees.error ? <p role="alert">{assignees.error}</p> : null}
+            </Field>
+            <Field label="Import purpose" required hint="Why are you importing this list? This records your purpose, not consent or confirmed buying intent." className="sm:col-span-3">
+              <Textarea rows={2} value={purpose} maxLength={1000} onChange={(e) => setPurpose(e.target.value)} placeholder="e.g. Research public businesses that may need a website review" />
             </Field>
             <Field label="Source" hint="recorded on each lead">
               <Input value={source} onChange={(e) => setSource(e.target.value)} placeholder="e.g. Hotel expo list" />
@@ -270,7 +275,7 @@ export default function ImportWizard({
 
           <div className="mt-5 flex justify-end gap-2 border-t border-[#d8c3a5]/45 pt-4">
             <Btn onClick={() => setStep("source")}>← Back</Btn>
-            <Btn variant="primary" onClick={doImport} disabled={!hasContact || busy === "import"}>
+            <Btn variant="primary" onClick={doImport} disabled={!hasContact || !purpose.trim() || busy === "import"}>
               {busy === "import" ? "Importing…" : `Import ${preview.rows} row${preview.rows === 1 ? "" : "s"}`}
             </Btn>
           </div>
@@ -287,7 +292,7 @@ export default function ImportWizard({
           </div>
           <p className="mt-3 font-sans-luxury text-[11.5px] text-[#8b8178]">
             Batch <code className="rounded bg-[#f3e8d5] px-1">{result.batchId}</code> — every lead it touched
-            carries this id and an import activity.
+            carries this id and an import activity with the stated purpose. Skipped duplicates are unchanged.
           </p>
 
           {result.invalid.length ? (

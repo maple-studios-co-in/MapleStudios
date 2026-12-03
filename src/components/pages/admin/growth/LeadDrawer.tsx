@@ -11,6 +11,7 @@ import { useAction, useApi, useItem, useList } from "./api";
 import { Drawer, ErrorText, Kv, cap, fmtIst, fullName, growthTone, isoToIstInput, istInputToIso } from "./shared";
 import { LEAD_STAGES, type Lead, type LeadAssignee, type LeadStage, type OutreachTarget } from "./types";
 import ProposalPanel from "./ProposalPanel";
+import LinkedEnquiries from "./LinkedEnquiries";
 import { FollowUpLog, ClientHandoff } from "./SalesHandoff";
 import { HANDOFF_KEYS, prepareLeadHandoffInput, toNextActionInput, type LeadHandoffInput } from "./leadHandoff";
 
@@ -108,6 +109,7 @@ export default function LeadDrawer({
 
       {lead ? (
         <>
+          <LinkedEnquiries key={lead.id} leadId={lead.id} />
           <FollowUpLog lead={lead} onSaved={(updated) => { setItem(updated); onChanged(); }} show={show} />
           <ProposalPanel lead={lead} show={show} onChanged={() => { setProposalRefresh(value => value + 1); onChanged(); }} />
           <ClientHandoff proposalRefresh={proposalRefresh} key={`${lead.id}:${lead.handoff?.requestedAt ?? "none"}`} lead={lead} onSaved={(updated) => { setItem(updated); onChanged(); }} show={show} />
@@ -318,11 +320,11 @@ function LeadForm({
           Give the salesperson a reason to reach out, the evidence behind it, and a clear next step.
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Responsible account" hint={lead?.owner ? `Legacy owner label: ${lead.owner}. Kept for reference.` : "Choose the account responsible for the next step"}>
+          <Field label="Responsible account" hint={`Options can read and update their assigned leads.${lead?.owner ? ` Legacy owner label: ${lead.owner}. Kept for reference.` : " Existing assignments are preserved until changed."}`}>
             <Select aria-label="Responsible account" value={d.ownerId} disabled={!canSave || !canAssign || assignees.loading}
               onChange={(e) => set("ownerId", e.target.value)}
               options={[{ value: "", label: "Unassigned" },
-                ...(d.ownerId && !assignees.items.some((a) => a.id === d.ownerId) ? [{ value: d.ownerId, label: d.ownerId === account?.id ? "Assigned to you" : "Assigned account (unavailable)" }] : []),
+                ...(d.ownerId && !assignees.items.some((a) => a.id === d.ownerId) ? [{ value: d.ownerId, label: d.ownerId === account?.id ? "Assigned to you" : "Current assignment (not in available options)" }] : []),
                 ...assignees.items.map((a) => ({ value: a.id, label: `${a.name} · ${a.email}` }))]} />
             <ErrorText>{assignees.error}</ErrorText>
           </Field>
@@ -483,6 +485,7 @@ function Timeline({ lead }: { lead: Lead }) {
               <span className="font-sans-luxury text-[10.5px] text-[#8b8178]">{fmtIst(a.at)}</span>
             </div>
             <p className="mt-1 font-sans-luxury text-[12.5px] leading-[1.5] text-[#11100e]">{a.summary}</p>
+            {a.type === "import" && a.importPurpose ? <p className="mt-1 font-sans-luxury text-[12px] text-[#4a443d]">Import purpose: {a.importPurpose}<span className="block text-[11px] text-[#8b8178]">Batch {a.ref} · Purpose records why the list was imported, not consent or buying intent.</span></p> : null}
           </li>
         ))}
       </ol>

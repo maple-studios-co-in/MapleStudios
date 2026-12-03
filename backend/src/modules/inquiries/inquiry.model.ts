@@ -14,6 +14,8 @@ export interface IInquiry {
   status: InquiryStatus;
   leadId?: string;
   leadLinkedAt?: Date;
+  leadLinkedBy?: string;
+  leadLinkedById?: string;
   /** Kept for abuse triage only; never returned to the public API. */
   ip?: string;
   userAgent?: string;
@@ -50,6 +52,8 @@ const InquirySchema = new Schema<IInquiry>(
     status: { type: String, enum: INQUIRY_STATUSES, default: "new", index: true },
     leadId: { type: String },
     leadLinkedAt: { type: Date },
+    leadLinkedBy: String,
+    leadLinkedById: String,
     ip: { type: String, select: false },
     userAgent: { type: String, select: false, maxlength: 400 },
   },
@@ -64,6 +68,7 @@ const InquirySchema = new Schema<IInquiry>(
 
 // Inbox default view, and the same view filtered by status.
 InquirySchema.index({ createdAt: -1 });
+InquirySchema.index({leadId:1,createdAt:-1,_id:-1});
 InquirySchema.index({ status: 1, createdAt: -1 });
 // Free-text search across the fields the admin actually searches.
 InquirySchema.index({ name: "text", email: "text", company: "text", message: "text" });

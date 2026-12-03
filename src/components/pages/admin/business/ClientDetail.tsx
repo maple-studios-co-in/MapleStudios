@@ -1,4 +1,5 @@
 "use client";
+import ClientSalesContext from "./ClientSalesContext";
 import { useAdmin } from "../AdminShell";
 import { canAccess } from "@/lib/admin/permissions";
 import { useEffect, useState } from "react";
@@ -149,6 +150,7 @@ function ClientDetailContent({ id }: { id: string }) {
           </span>
         )}
       </div>
+      <ClientSalesContext key={id} clientId={id} />
       <form className="space-y-4" onSubmit={save}>
         <fieldset disabled={!canEdit || busy} className="space-y-5">
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(260px,1fr)_minmax(0,1.6fr)]">

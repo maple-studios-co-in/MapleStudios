@@ -37,3 +37,18 @@ First slice deployed at `d86ec36`, full backend suite 853 passed / 1 skipped, bo
 The core Growth/Audience/Content release is live. Canva owner design creation, private metadata and PNG export passed with a synthetic creative; that Maple test item was archived. Figma OAuth is connected, but opening the company design workspace shows first-use onboarding with Terms acceptance. The terms confirmation question is pending; no agreement was accepted on the owner's behalf at that step.
 
 Employee-wide vendor distribution is unfinished. Canva/Figma app review needs restricted reviewer access, listing artwork/video, appropriate terms/privacy coverage and truthful security/retention answers. See the vendor review pack and privacy addendum draft. No application was submitted for public review, no new scopes were requested, and no paid plan was purchased. Goal stays active for these external setup gates; do not report all employee connections ready.
+
+## Completion audit: work still in progress
+
+The checked items above record the shipped foundations; they do not close every requirement in the original sales direction. A follow-up audit identified these concrete gaps:
+
+- [ ] Add a Waiting for client queue based on the latest manually logged outcome, preserving assigned-lead restrictions.
+- [ ] Validate new assignments against effective sales permissions and account readiness; leave existing assignments unchanged unless explicitly edited.
+- [ ] Record import purpose in provenance without treating it as consent, and include scoped proposal drafting in sales role starting points without granting those roles to existing users.
+- [ ] Expose the original enquiry brief only through an explicitly linked, authorized lead.
+- [ ] Preserve a client-visible, immutable sales handoff for both new and existing clients, with separate commercial access and backup/restore coverage.
+- [ ] Protect unsaved provider URLs and reel scenes during stage, platform, format and browser-history navigation; require script text before declaring copy ready.
+- [ ] Resolve sales-manager team visibility. Current scopes are all/own/project, not sales teams. The owner has been asked whether named sales teams are required initially; no broader access is granted while that choice is pending.
+- [ ] Verify and release this follow-up slice independently from `0a795c1`.
+
+Figma first-use terms acceptance and vendor distribution remain separate unfinished gates. The owner Canva export pilot is complete; do not include it among untested operations. Automatic provider import, messaging and channel publishing remain outside these shipped capabilities.

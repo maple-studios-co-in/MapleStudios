@@ -1,6 +1,8 @@
 // Explicit route allowlist. Update inventory and authorization tests when adding endpoints.
 export type RoutePermission = {method:string;path:string;public:boolean;authority:string;permissions:string[];note?:string;conditional?:string};
 export const routeManifest:RoutePermission[] = [
+{method:"GET",path:"/api/v1/admin/leads/:id/enquiries",public:false,authority:"permission",permissions:["leads.read"],note:"Only explicitly linked enquiries under current lead read scope."},
+{method:"GET",path:"/api/v1/business/clients/:id/sales-handoffs",public:false,authority:"permission",permissions:["clients.read"],note:"Immutable completed handoffs; evidence and terms additionally require commercial.read."},
 {method:"GET",path:"/api/v1/admin/leads/:id/proposals",public:false,authority:"permission",permissions:["salesProposals.read"],note:"Handler additionally requires current lead read scope and proposal read permission."},
 {method:"POST",path:"/api/v1/admin/leads/:id/proposals",public:false,authority:"permission",permissions:["salesProposals.create"],note:"Handler additionally requires current lead read scope and proposal read permission."},
 {method:"GET",path:"/api/v1/admin/leads/:id/proposals/:proposalId",public:false,authority:"permission",permissions:["salesProposals.read"],note:"Handler additionally requires current lead read scope and proposal read permission."},

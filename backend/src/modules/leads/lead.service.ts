@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import { SalesProposal } from "./proposal.model.js";
+import { Inquiry } from "../inquiries/inquiry.model.js";
 import { DateTime } from "luxon";
 import { AdminUser } from "../auth/admin.model.js";
+import { can, type PolicyRequest } from "../access/policy.js";
 import type { FilterQuery, UpdateQuery } from "mongoose";
 import { AppError } from "../../lib/AppError.js";
 import { parseCsv } from "../../lib/csvParse.js";
@@ -76,6 +78,16 @@ export function buildLeadQuery(filter: LeadFilter, now: Date = new Date()): Filt
     const end = start.plus({ days: 1 });
     q.$and = [{ stage: { $nin: ["won", "lost", "unsubscribed"] } }];
     if (filter.followUp === "unassigned") q.$and.push({ ownerId: null });
+    else if (filter.followUp === "waiting") {
+      // Manual outcomes are appended atomically. The tail is the latest recorded
+      // decision, even when occurredAt is backdated or logging timestamps tie.
+      // Inspect the last record itself: projecting all outcome values could skip
+      // a legacy record with no outcome and incorrectly revive an older wait.
+      q.$and.push({ $expr: { $let: {
+        vars: { latest: { $arrayElemAt: [{ $ifNull: ["$followUps", []] }, -1] } },
+        in: { $eq: [{ $ifNull: ["$$latest.outcome", null] }, "waiting"] },
+      } } });
+    }
     else q["nextAction.at"] = filter.followUp === "overdue"
       ? { $lt: start.toJSDate() }
       : filter.followUp === "today" ? { $gte: start.toJSDate(), $lt: end.toJSDate() }
@@ -112,14 +124,23 @@ export async function exportLeads(filter: LeadFilter) {
 
 /* ---- single lead ---- */
 
+/** Evaluate the target's actual permission context, never their role label or canAny. */
+async function assignmentReady(accountId: string): Promise<boolean> {
+  const target: PolicyRequest = { admin: { id: accountId, email: "", role: "member" } };
+  const context = { ownerId: accountId };
+  const [read, update] = await Promise.all([can(target, "leads", "read", context), can(target, "leads", "update", context)]);
+  return read && update;
+}
+
 export async function listLeadAssignees() {
   const accounts = await AdminUser.find({ active: { $ne: false }, setupPending: { $ne: true } }).select("name email").sort({ name: 1 }).lean();
-  return accounts.map((a) => ({ id: String(a._id), name: a.name, email: a.email }));
+  const ready = await Promise.all(accounts.map((a) => assignmentReady(String(a._id))));
+  return accounts.filter((_a, index) => ready[index]).map((a) => ({ id: String(a._id), name: a.name, email: a.email }));
 }
 
 async function validateOwnerId(ownerId: string | null | undefined) {
-  if (ownerId && !await AdminUser.exists({ _id: ownerId, active: { $ne: false }, setupPending: { $ne: true } })) {
-    throw AppError.badRequest("Choose an active account that has completed setup.");
+  if (ownerId && !await assignmentReady(ownerId)) {
+    throw AppError.badRequest("Choose an active account with completed setup and permission to read and update its assigned leads.");
   }
 }
 
@@ -135,8 +156,9 @@ export async function getLead(id: string, scope: FilterQuery<ILead> = {}): Promi
 }
 
 export async function patchLead(id: string, patch: PatchLeadInput, scope: FilterQuery<ILead> = {}): Promise<LeadDoc> {
-  await validateOwnerId(patch.ownerId);
   const lead = await getLead(id, scope);
+  // Do not invalidate an existing assignment when only other fields are edited.
+  if (patch.ownerId !== lead.ownerId) await validateOwnerId(patch.ownerId);
   // Recheck row scope at save time if assignment changes concurrently.
   lead.$where = scope;
   const from = lead.stage;
@@ -173,9 +195,9 @@ export async function patchLead(id: string, patch: PatchLeadInput, scope: Filter
 }
 
 export async function deleteLead(id: string): Promise<void> {
-  if (await SalesProposal.exists({ leadId: id.toLowerCase() })) throw AppError.conflict("Keep this lead while its proposal history is retained.");
-  const deleted = await Lead.findOneAndDelete({ _id: id, proposalHistoryRetained: { $ne: true } }).exec();
-  if (!deleted && await Lead.exists({ _id: id })) throw AppError.conflict("Keep this lead while its proposal history is retained.");
+  if (await SalesProposal.exists({ leadId: id.toLowerCase() }) || await Inquiry.exists({ leadId: id.toLowerCase() })) throw AppError.conflict("Keep this lead while its sales history is retained.");
+  const deleted = await Lead.findOneAndDelete({ _id: id, proposalHistoryRetained: { $ne: true }, deliveryContextRetained: { $ne: true }, inquiryHistoryRetained: { $ne: true } }).exec();
+  if (!deleted && await Lead.exists({ _id: id })) throw AppError.conflict("Keep this lead while its sales history is retained.");
   if (!deleted) throw leadGone();
 }
 
@@ -411,7 +433,7 @@ function newLeadDoc(c: Candidate, batchId: string, opts: ImportQuery): Record<st
     stage: "new",
     ownerId: opts.ownerId,
     importBatchId: batchId,
-    activities: [activity("import", "Imported from CSV", batchId)],
+    activities: [{ ...activity("import", "Imported from CSV", batchId), ...(opts.purpose ? { importPurpose: opts.purpose } : {}) }],
   });
 }
 
@@ -556,7 +578,7 @@ export async function importLeads(text: string, opts: ImportQuery): Promise<Impo
   for (const f of fills) {
     const update: UpdateQuery<ILead> = {
       $set: { ...f.set, importBatchId: batchId },
-      $push: { activities: activity("import", `Updated from CSV import: ${f.filled.join(", ")}`, batchId) },
+      $push: { activities: { ...activity("import", `Updated from CSV import: ${f.filled.join(", ")}`, batchId), ...(opts.purpose ? { importPurpose: opts.purpose } : {}) } },
     };
     if (f.tags.length) update.$addToSet = { tags: { $each: f.tags } };
     ops.push({ updateOne: { filter: { _id: f.lead._id }, update } });

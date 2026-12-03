@@ -88,7 +88,8 @@ it('refuses archived existing clients',async()=>{
 });
 it('resumes after client insertion without overwriting subsequent client edits',async()=>{
   const lead=await createLead();
-  const failure=vi.spyOn(Lead,'updateOne').mockImplementationOnce(()=>{throw new Error('Completion acknowledgement failed');});
+  const originalUpdate=Lead.updateOne.bind(Lead);
+  const failure=vi.spyOn(Lead,'updateOne').mockImplementation(((...args:Parameters<typeof Lead.updateOne>)=>{if(JSON.stringify(args[1]).includes('handoff.completedAt'))throw new Error('Completion acknowledgement failed');return originalUpdate(...args);}) as typeof Lead.updateOne);
   const first=await post(lead.id,'convert',ownerToken).send(conversion);failure.mockRestore();
   expect(first.status).toBe(500);expect(await Client.countDocuments()).toBe(1);
   const client=await Client.findOne();await Client.updateOne({_id:client!._id},{$set:{notes:'Delivery staff amended this',name:'Renamed by delivery'}});

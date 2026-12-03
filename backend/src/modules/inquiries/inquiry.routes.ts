@@ -1,4 +1,6 @@
-import { requirePermission, assertPermission, can } from "../access/policy.js";
+import {z} from 'zod';
+import {linkedEnquiries} from './linked-enquiries.js';
+import { requirePermission, requireAnyPermission, assertPermission, can } from "../access/policy.js";
 import { Router } from "express";
 import { validate, body, params, query } from "../../middleware/validate.js";
 import { writeLimiter } from "../../middleware/rateLimit.js";
@@ -37,6 +39,7 @@ publicInquiryRoutes.post(
 /** Admin: the inbox. */
 export const adminInquiryRoutes = Router();
 adminInquiryRoutes.use(authenticate);
+adminInquiryRoutes.get('/leads/:id/enquiries',requireAnyPermission('leads','read'),async(req,res)=>{const id=inquiryIdParam.parse(req.params).id;const page=z.coerce.number().int().min(1).max(100000).default(1).parse(req.query.page);res.set('Cache-Control','private, no-store').json(await linkedEnquiries(req,id,page));});
 
 adminInquiryRoutes.get('/inquiries/link-capabilities', requirePermission('inquiries', 'read'), async (req, res) => {
   const grants = [['inquiries', 'update'], ['leads', 'read'], ['leads', 'update'], ['leads', 'create']] as const;
@@ -47,7 +50,7 @@ adminInquiryRoutes.post('/inquiries/:id/lead',
   requirePermission('inquiries', 'read'), requirePermission('inquiries', 'update'),
   requirePermission('leads', 'read'), requirePermission('leads', 'update'), requirePermission('leads', 'create'),
   validate({ params: inquiryIdParam }), async (req, res) => {
-    res.json(await linkInquiryToLead(params(req, inquiryIdParam).id));
+    res.json(await linkInquiryToLead(params(req, inquiryIdParam).id, req.admin!));
   });
 
 adminInquiryRoutes.get(

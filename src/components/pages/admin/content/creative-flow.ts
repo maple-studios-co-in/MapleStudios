@@ -4,7 +4,7 @@ export function creativeStageFacts(item:Pick<Item,'brief'|'format'>|null, varian
   const count=variant?.assets.length??0, publications=variant?.publications.length??0;
   return {
     brief:item?(item.brief.trim()?'Brief saved':'Add direction'):'Save your brief',
-    script:variant?.script?.trim()||variant?.caption?.trim()?'Copy saved':'Add copy',
+    script:variant?.script?.trim()?'Script saved':'Add script',
     design:count?`${count} attached asset${count===1?'':'s'}`:item?.format==='text'?'Text creative':'No review assets',
     review:variant?.status==='in_review'?'Awaiting approval':variant?.status==='changes_requested'?'Changes requested':['approved','published'].includes(variant?.status??'')?'Approved':'Not submitted',
     publish:variant?.status==='published'?'Published':publications?`${publications} past publication${publications===1?'':'s'}`:variant?.status==='approved'?'Ready to schedule':'Needs approval',
@@ -30,6 +30,18 @@ export function initialCreativeStage(status?: Variant['status'], draft?: Pick<Va
   if (status === 'in_review' || status === 'changes_requested') return 'review';
   if (status === 'approved' || status === 'published') return 'publish';
   if (!status) return 'brief';
-  if (!draft || !(draft.script?.trim() || draft.caption.trim())) return 'script';
+  if (!draft?.script?.trim()) return 'script';
   return draft.assets.length || format === 'text' ? 'review' : 'design';
+}
+
+export const discardCreativeEdits = 'Discard your unsaved edits? Saved drafts and uploaded files will be retained.';
+
+export function losesCreativeDraft(change:{kind:'platform'|'format';from:string;to:string|undefined}, dirty:Record<string,boolean>):boolean {
+  if(change.to===undefined||change.from===change.to)return false;
+  return change.kind==='platform'?!!(dirty.reel||dirty.handoff):change.from==='reel'&&!!dirty.reel;
+}
+
+/** Busy work cannot be discarded; callers identify only the drafts a transition removes. */
+export function allowCreativeTransition(busy:boolean, dirty:boolean, confirm:(message:string)=>boolean, prompt=discardCreativeEdits):boolean {
+  return !busy && (!dirty || confirm(prompt));
 }

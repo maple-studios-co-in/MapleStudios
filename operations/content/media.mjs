@@ -1,3 +1,4 @@
+import { verifyClientHandoffs } from './client-handoff-recovery.mjs';
 import { verifyProposalParents } from './proposal-recovery.mjs';
 import {studioCollections,studioStyleCollections,verifyStudioStyles,sourceExtractionBytes,sourceAssetParent,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
 // Run with the repository's installed backend dependencies.
@@ -301,11 +302,13 @@ async function inventory(
   studioEvidence = true,
   styleEvidence = true,
   proposalEvidence = true,
+  handoffEvidence = true,
 ) {
   const evidence = {};
   for (const name of [
     "content_items",
     ...(proposalEvidence ? ["sales_proposals"] : []),
+    ...(handoffEvidence ? ["client_sales_handoffs"] : []),
     "content_assets",
     "content_media.files",
     ...(studioEvidence ? studioCollections : []),
@@ -354,7 +357,7 @@ export async function verify(
 ) {
   if (
     !manifest ||
-    ![1, 2, 3, 4, 5, 6, 7].includes(manifest.schema) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8].includes(manifest.schema) ||
     !manifest.backupId ||
     !expectedSource ||
     manifest.sourceDatabase !== expectedSource
@@ -384,6 +387,8 @@ export async function verify(
   if(manifest.schema < 6)for(const name of studioStyleCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate studio style records");
   if (manifest.schema < 7 && await db.collection("sales_proposals").countDocuments()) throw Error("Legacy backup does not authenticate proposal records");
   if (manifest.schema >= 7) await verifyProposalParents(db);
+  if (manifest.schema < 8 && await db.collection("client_sales_handoffs").countDocuments()) throw Error("Legacy backup does not authenticate client handoff records");
+  if (manifest.schema >= 8) await verifyClientHandoffs(db);
   const result = await inspect(db, {
     ...options,
     remoteVerification: "metadata",
@@ -399,6 +404,7 @@ export async function verify(
         manifest.schema >= 5,
         manifest.schema >= 6,
         manifest.schema >= 7,
+        manifest.schema >= 8,
       ),
       manifest.evidence,
     )
@@ -494,7 +500,7 @@ export async function backup(
       archive = join(temp, "backup.gz");
     await writeFile(config, JSON.stringify({ uri }), { mode: 0o600 });
     const manifest = {
-      schema: 7,
+      schema: 8,
       backupId: token,
       sourceDatabase: db.databaseName,
       createdAt: new Date().toISOString(),
