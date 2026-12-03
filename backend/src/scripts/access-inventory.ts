@@ -6,9 +6,10 @@ import {contentRoutes} from '../modules/content/content.routes.js';
 import {teamRoutes} from '../modules/team/team.routes.js';
 import {offersRoutes} from '../modules/team/offers.routes.js';
 import {selfRoutes} from '../modules/team/self.routes.js';
+import {ownerTasksRoutes} from '../modules/team/owner-tasks.routes.js';
 export type RouteLayer={route?:{path:string;methods:Record<string,boolean>};handle?:{stack:RouteLayer[]}};
 export function collectRoutes(stack:RouteLayer[],prefix:string):{method:string;path:string}[]{return stack.flatMap(l=>l.route?Object.keys(l.route.methods).filter(k=>l.route!.methods[k]).map(method=>({method:method.toUpperCase(),path:prefix+l.route!.path.replace(/\/$/,'')})):l.handle?.stack?collectRoutes(l.handle.stack,prefix):[]);}
-export const coreRoutes=()=>[[authRoutes,'/auth'],[accessRoutes,'/access'],[projectRoutes,'/business'],[documentRoutes,'/business'],[contentRoutes,'/content'],[teamRoutes,'/team'],[offersRoutes,'/team/offers'],[selfRoutes,'/team/self']].flatMap(([router,prefix])=>collectRoutes((router as unknown as {stack:RouteLayer[]}).stack,'/api/v1'+prefix));
+export const coreRoutes=()=>[[authRoutes,'/auth'],[accessRoutes,'/access'],[projectRoutes,'/business'],[documentRoutes,'/business'],[contentRoutes,'/content'],[teamRoutes,'/team'],[ownerTasksRoutes,'/team'],[offersRoutes,'/team/offers'],[selfRoutes,'/team/self']].flatMap(([router,prefix])=>collectRoutes((router as unknown as {stack:RouteLayer[]}).stack,'/api/v1'+prefix));
 if(process.argv.includes('--print'))process.stdout.write(JSON.stringify(coreRoutes(),null,2)+'\n');
 export async function platformRoutes(){
  const modules=await Promise.all([

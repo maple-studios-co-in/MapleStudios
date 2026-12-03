@@ -1492,6 +1492,14 @@ export const routeManifest:RoutePermission[] = [
   },
   {
     "method": "GET",
+    "path": "/api/v1/team/tasks",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Owner-wide project tasks; persisted Owner authority checked again in handler."
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/team/self",
     "public": false,
     "authority": "session",

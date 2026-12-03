@@ -9,6 +9,8 @@ import { PageHead, Field, Input, Select } from "../business/WorkspaceForm";
 import { ErrorBox } from "../business/shared";
 import { today } from "../business/api";
 import { teamRequest } from "./api";
+import { useAdmin } from "../AdminShell";
+import OwnerTasks from "./OwnerTasks";
 
 type AssignedTask = {
   id: string;
@@ -42,6 +44,12 @@ function dateLabel(date: string) {
 }
 
 export default function MyTasks() {
+  const { account } = useAdmin();
+  if (!account) return null;
+  return account.role === "owner" ? <OwnerTasks /> : <AssignedTasks />;
+}
+
+function AssignedTasks() {
   const [data, setData] = useState<MyWork>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
