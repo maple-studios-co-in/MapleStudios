@@ -117,3 +117,9 @@ it('restores the historical style association along with a saved draft',async()=
  expect(changed.deck.versions[0]?.style?.id).toBe('maple-editorial');
  const restored=await restoreDeckVersion(req,marketingProject,itemId,2,1,applied.deck.slides);expect(restored.deck.style?.id).toBe('maple-editorial');
 });
+it('accepts existing scheduled topic identities when retrieving source context',async()=>{
+ const ideaId=marketingProject+':ideas:2026-12-03:0';
+ await db().collection('content_ideas').insertOne({_id:ideaId as never,projectId:marketingProject,title:'Scheduled topic',angle:'An existing topic',managerId:actor,state:'new',revision:1,sources:[]});
+ await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{ideaId}});
+ const estimate=await studioEstimate(req,marketingProject,itemId,'carousel',undefined,options);expect(estimate.slideCount).toBe(6);
+});

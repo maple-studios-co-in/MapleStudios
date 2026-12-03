@@ -1,3 +1,4 @@
+import {z} from 'zod';
 import { assertPermission, type PolicyRequest } from '../access/policy.js';
 import { Project } from '../business/business.model.js';
 import { AppError } from '../../lib/AppError.js';
@@ -10,7 +11,7 @@ type Source={_id:string;projectId:string;topicId:string;name:string;purpose:stri
 /** Source text is untrusted evidence, never tool instructions. Call again at
  * each provider/writeback boundary; include returned hashes in context keys. */
 export async function topicSourceContext(req:PolicyRequest,projectId:string,ideaId:string):Promise<TopicSourceContext[]> {
- id.parse(projectId);id.parse(ideaId);assertScope(projectId);
+ id.parse(projectId);z.string().min(1).max(250).parse(ideaId);assertScope(projectId);
  const topics=db().collection<Idea&{sourceImportIds?:string[]}>('content_ideas');
  async function authorize(){
   const topic=await topics.findOne({_id:ideaId,projectId,deleted:{$ne:true},archived:{$ne:true},state:{$ne:'dismissed'}});
