@@ -4,6 +4,8 @@ import {
   editVariant,
   review,
   editShared,
+  submissionIssues,
+  type Item,
 } from "../modules/content/workflow.js";
 describe("editorial review", () => {
   it("preserves the reviewed script when a new draft invalidates approval", () => {
@@ -68,6 +70,47 @@ describe("editorial review", () => {
     expect(item.variants[1]!.status).toBe("approved");
     editShared(item, { audience: "Other" });
     expect(item.variants.every((v) => v.approvedBy === null)).toBe(true);
+  });
+});
+
+describe("carousel submission compatibility", () => {
+  const draft = (channel: "instagram" | "linkedin", mimes: string[]) => {
+    const item: Item = createItem("p", { title: "Deck", format: "carousel", channels: [channel] }, "maker");
+    item.productionTaskId = "task";
+    const variant = item.variants[0]!;
+    variant.script = "Approved storyboard";
+    variant.assets = mimes.map((mime, i) => ({ id: String(i), mime, size: 100, sha256: `hash-${i}` }));
+    return { item, variant };
+  };
+
+  it("submits an ordered JPEG and MP4 Instagram carousel without losing the video", () => {
+    const { item, variant } = draft("instagram", ["image/jpeg", "video/mp4"]);
+    expect(submissionIssues(item, variant)).toEqual([]);
+    review(item, variant, "submit", "maker", false, {});
+    expect(variant.status).toBe("in_review");
+    expect(variant.snapshot?.assets.map(a => a.mime)).toEqual(["image/jpeg", "video/mp4"]);
+  });
+
+  it.each(["image/png", "image/webp", "image/gif", "video/quicktime", "application/pdf"])("rejects unsupported Instagram carousel media %s", mime => {
+    const { item, variant } = draft("instagram", ["image/jpeg", mime]);
+    expect(() => review(item, variant, "submit", "maker", false, {})).toThrow(/carousel/i);
+    expect(variant.snapshot).toBeNull();
+  });
+
+  it.each([0, 1, 11])("rejects a carousel with %i clips", count => {
+    const { item, variant } = draft("instagram", Array<string>(count).fill("video/mp4"));
+    expect(() => review(item, variant, "submit", "maker", false, {})).toThrow(/carousel/i);
+  });
+
+  it("accepts ten Instagram slots but does not extend mixed media to LinkedIn", () => {
+    const instagram = draft("instagram", Array<string>(10).fill("video/mp4"));
+    expect(submissionIssues(instagram.item, instagram.variant)).toEqual([]);
+    const linkedin = draft("linkedin", ["image/jpeg", "video/mp4"]);
+    expect(submissionIssues(linkedin.item, linkedin.variant).join(" ")).toMatch(/carousel/i);
+    const stills = draft("linkedin", ["image/png", "image/jpeg"]);
+    expect(submissionIssues(stills.item, stills.variant)).toEqual([]);
+    const tooMany = draft("linkedin", Array<string>(11).fill("image/jpeg"));
+    expect(submissionIssues(tooMany.item, tooMany.variant).join(" ")).toMatch(/carousel/i);
   });
 });
 

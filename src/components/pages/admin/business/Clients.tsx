@@ -6,9 +6,20 @@ import { onboardingEnabled } from "./api";
 import RecordLifecycle from "./RecordLifecycle";
 import { useState } from "react";
 import {
+  ArrowUpRight,
+  Building2,
+  Mail,
+  Phone,
+  Plus,
+  Search,
+  UserRound,
+} from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { WorkspaceEmptyState } from "../WorkspaceEmptyState";
+import {
   PageHead,
   Btn,
-  Card,
   Field,
   Input,
   Textarea,
@@ -17,7 +28,7 @@ import {
   Badge,
 } from "./WorkspaceForm";
 import { api, Client, labels, message } from "./api";
-import { ErrorBox, Filters, Pager, useList } from "./shared";
+import { ErrorBox, Pager, useList } from "./shared";
 const blank = {
   name: "",
   contactName: "",
@@ -106,69 +117,212 @@ function ClientsContent() {
     }
   }
   return (
-    <div className="maple-workspace text-foreground">
+    <div className="maple-workspace maple-studio studio-canvas text-foreground">
       <PageHead
         title="Clients"
         sub="Contacts, billing details and the context behind each relationship."
         action={
           permitted("create") ? (
             <Btn variant="primary" onClick={() => open(null)}>
-              Add client
+              <Plus className="size-4" aria-hidden="true" /> Add client
             </Btn>
           ) : null
         }
       />
-      <Filters
-        q={q}
-        setQ={(s) => {
-          setQ(s);
-          setPage(1);
-        }}
-        status={status}
-        setStatus={(s) => {
-          setStatus(s);
-          setPage(1);
-        }}
-        options={labels(["active", "archived"])}
-      />
+      <div className="studio-toolbar mb-5 space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              aria-label="Search clients"
+              placeholder="Search clients…"
+              className="pl-9"
+              maxLength={120}
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+          <Select
+            aria-label="Client status"
+            className="w-full sm:w-44"
+            value={status}
+            options={[
+              { value: "", label: "All statuses" },
+              ...labels(["active", "archived"]),
+            ]}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(1);
+            }}
+          />
+          {(q || status) && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setQ("");
+                setStatus("");
+                setPage(1);
+              }}
+            >
+              Clear filters
+            </Button>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          {list.data
+            ? `${list.data.items.length} shown · ${list.data.meta.total} ${q || status ? "matching" : "accessible"} clients`
+            : list.error
+              ? "Client list unavailable"
+              : "Loading clients…"}
+        </p>
+      </div>
       <ErrorBox error={list.error} />
-      <div className="grid gap-4 md:grid-cols-2">
+      {list.error && (
+        <Button variant="outline" className="mb-4" onClick={list.reload}>
+          Try again
+        </Button>
+      )}
+      {!list.data && !list.error && (
+        <div
+          role="status"
+          aria-label="Loading clients"
+          className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"
+        >
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-64 rounded-xl" />
+          ))}
+        </div>
+      )}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {list.data?.items.map((c) => (
-          <Card key={c.id}>
-            <RecordLifecycle path={`/clients/${c.id}`} revision={c.revision} archived={c.status==="archived"} capabilities={Object.fromEntries(["delete","archive","restore"].map(a=>[a,canAccess(account,"clients",a)]))} reload={list.reload}/>
-            <div className="flex justify-between gap-3">
-              <h2 className="font-semibold tracking-tight text-xl break-words">
-                {c.name}
-              </h2>
+          <article
+            key={c.id}
+            className="flex min-w-0 flex-col rounded-xl border bg-card p-5"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="flex size-9 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+                <Building2 className="size-4" aria-hidden="true" />
+              </span>
               <Badge>{c.status}</Badge>
             </div>
-            <p className="my-3 text-sm">
-              {c.contactName || "Contact not set"}
-              <br />
-              {c.email || "Email not set"}
-            </p>
-            <div className="flex items-center gap-4">
-              {permitted("update") ? (
-                <Btn onClick={() => open(c)}>Edit details</Btn>
-              ) : null}
+            <h2 className="mt-4 break-words text-lg font-semibold tracking-tight">
+              {onboardingEnabled ? (
+                <Link
+                  href={"/admin/clients/" + c.id}
+                  className="hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  {c.name}
+                </Link>
+              ) : (
+                c.name
+              )}
+            </h2>
+            <div className="my-4 space-y-2 text-sm text-muted-foreground">
+              <p className="flex items-start gap-2">
+                <UserRound
+                  className="mt-0.5 size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="break-words">
+                  {c.contactName || "Contact not set"}
+                </span>
+              </p>
+              <p className="flex items-start gap-2">
+                <Mail className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span className="break-all">{c.email || "Email not set"}</span>
+              </p>
+              <p className="flex items-start gap-2">
+                <Phone className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>{c.phone || "Phone not set"}</span>
+              </p>
+            </div>
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t pt-4">
               {onboardingEnabled && (
                 <Link
                   href={"/admin/clients/" + c.id}
-                  className="text-sm underline"
+                  className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   Open onboarding
+                  <ArrowUpRight className="size-4" aria-hidden="true" />
                 </Link>
               )}
+              {permitted("update") && (
+                <Btn onClick={() => open(c)}>Edit details</Btn>
+              )}
             </div>
-          </Card>
+            {["delete", c.status === "archived" ? "restore" : "archive"].some(
+              (a) => permitted(a),
+            ) && (
+              <details className="mt-3 border-t pt-3">
+                <summary className="w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                  Manage client
+                </summary>
+                <div className="pt-3">
+                  <RecordLifecycle
+                    path={`/clients/${c.id}`}
+                    revision={c.revision}
+                    archived={c.status === "archived"}
+                    capabilities={Object.fromEntries(
+                      ["delete", "archive", "restore"].map((a) => [
+                        a,
+                        permitted(a),
+                      ]),
+                    )}
+                    reload={list.reload}
+                  />
+                </div>
+              </details>
+            )}
+          </article>
         ))}
       </div>
       {list.data?.items.length === 0 && (
-        <Card>
-          No clients found. Add your first client to create a project.
-        </Card>
+        <WorkspaceEmptyState
+          icon={Building2}
+          title={
+            q || status
+              ? "No matching clients"
+              : "Your client relationships start here"
+          }
+          description={
+            q || status
+              ? "Try a different search or clear the filters to see more clients."
+              : permitted("create")
+                ? "Add a client to keep contacts and onboarding in one place."
+                : "Clients you have access to will appear here."
+          }
+          action={
+            q || status ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setQ("");
+                  setStatus("");
+                  setPage(1);
+                }}
+              >
+                Clear filters
+              </Button>
+            ) : permitted("create") ? (
+              <Button onClick={() => open(null)}>
+                <Plus className="size-4" aria-hidden="true" />
+                Add client
+              </Button>
+            ) : undefined
+          }
+        />
       )}
-      <Pager meta={list.data?.meta} page={page} setPage={setPage} />
+      {list.data && (
+        <div className="[&>div]:flex-wrap">
+          <Pager meta={list.data.meta} page={page} setPage={setPage} />
+        </div>
+      )}
       {edit !== undefined && permitted(edit ? "update" : "create") && (
         <Modal
           title={edit ? "Edit client" : "New client"}

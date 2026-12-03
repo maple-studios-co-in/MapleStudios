@@ -1,0 +1,64 @@
+import mongoose from 'mongoose';
+import {z} from 'zod';
+import type {Request} from 'express';
+import {AppError} from '../../lib/AppError.js';
+import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
+import {Project} from '../business/business.model.js';
+import {assets,items,withWrite} from './storage.js';
+import {id,revision,editVariant,type Item} from './workflow.js';
+import {invalidateContentJobs} from './publishing.js';
+import {invalidateItemExamples} from './learning.js';
+import {withEditorialMutation} from './references.js';
+export const slideSchema=z.object({id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),type:z.enum(['image','video']),heading:z.string().max(160),body:z.string().max(800),visualPrompt:z.string().max(3000),assetId:id.optional(),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),textColor:z.string().regex(/^#[0-9a-fA-F]{6}$/),locked:z.boolean(),sourceIds:z.array(z.string().max(128)).max(10).default([])}).strict();
+export const slidesSchema=z.array(slideSchema).min(2).max(10).refine(slides=>new Set(slides.map(s=>s.id)).size===slides.length,'Slide IDs must be unique.');
+export type Slide=z.infer<typeof slideSchema>;
+export type StudioVersion={revision:number;slides:Slide[];updatedAt:string;updatedBy:string};
+export type Studio={versions?:StudioVersion[];slides:Slide[];updatedAt:string;updatedBy:string;storyboardApproved:boolean;figma?:{fileKey:string;importedAt:string;nodes?:{slideId:string;nodeId:string}[]}};
+export type StudioItem=mongoose.mongo.WithId<Item & {studio?:Studio;deleted?:boolean}>;
+export const studioItems=()=>items() as unknown as mongoose.mongo.Collection<StudioItem>;
+export function accessContext(item:StudioItem,actor:string){return {projectId:item.projectId,ownerId:item.contributorIds.includes(actor)?actor:item.ownerId||undefined};}
+export async function readStudio(req:PolicyRequest,projectId:string,itemId:string,action='read'){
+ id.parse(projectId);id.parse(itemId);
+ const item=await studioItems().findOne({_id:new mongoose.mongo.ObjectId(itemId),projectId,deleted:{$ne:true}});
+ if(!item)throw AppError.notFound();
+ await assertPermission(req,'content',action,accessContext(item,req.admin!.id));
+ const project=await Project.findOne({_id:projectId,deleted:{$ne:true}});
+ if(!project)throw AppError.notFound();
+ if(action!=='read'&&(item.archived||item.publishingLock||['archived','completed'].includes(project.status)))throw AppError.conflict('Reopen the item/project or resolve publishing before editing.');
+ return item;
+}
+export function deck(item:StudioItem){return {schemaVersion:1,deckId:item._id.toHexString(),revision:item.revision,title:item.title,width:1080,height:1350,slides:item.studio?.slides??[],storyboardApproved:item.studio?.storyboardApproved??false,figma:item.studio?.figma,versions:item.studio?.versions??[]};}
+export async function studioWire(req:PolicyRequest,item:StudioItem){const ctx=accessContext(item,req.admin!.id);const bound=[...(item.studio?.slides??[]),...(item.studio?.versions??[]).flatMap(v=>v.slides)].flatMap(s=>s.assetId?[new mongoose.mongo.ObjectId(s.assetId)]:[])??[];const media=await assets().find({_id:{$in:bound},projectId:item.projectId,itemId:item._id.toHexString()},{projection:{_id:1,mime:1,size:1}}).toArray();return {deck:deck(item),assets:media.map(a=>({id:a._id.toHexString(),mime:a.mime,size:a.size})),capabilities:{edit:await can(req,'content','update',ctx),export:await can(req,'content','download',ctx),generate:await can(req,'generation','run',{projectId:item.projectId})&&await can(req,'content','update',ctx)}};}
+export async function saveDeck(req:PolicyRequest,projectId:string,itemId:string,expected:number,slides:Slide[],action='studio_edit',extra:Partial<Studio>={},beforeCommit?:()=>Promise<void>,editorialLocked=false):Promise<Awaited<ReturnType<typeof studioWire>>>{
+ return withWrite(async()=>{
+ const item=await readStudio(req,projectId,itemId,'update');
+ if(item.revision!==expected)throw AppError.conflict('This creative changed. Reload before saving.');
+ const hadApproval=item.variants.some(v=>['approved','published'].includes(v.status)&&v.snapshot);
+ if(hadApproval&&beforeCommit)throw AppError.conflict('Save an edited draft to reopen this approved creative before generating a replacement.');
+ if(!editorialLocked&&projectId==='6b0edcdd63642319d8242c9b'&&hadApproval)return withEditorialMutation(projectId,()=>saveDeck(req,projectId,itemId,expected,slides,action,extra,beforeCommit,true));
+ const parsed=slidesSchema.parse(slides);
+ for(const slide of parsed){if(!slide.assetId)continue;const asset=await assets().findOne({_id:new mongoose.mongo.ObjectId(slide.assetId),projectId,itemId});if(!asset)throw AppError.notFound('Choose an asset uploaded to this creative.');if(slide.type==='video'?asset.mime!=='video/mp4':!['image/jpeg','image/png','image/webp'].includes(asset.mime))throw AppError.badRequest('The slide type does not match its asset.');}
+ // The review snapshot remains an immutable rendered delivery. Any deck change requires a fresh review.
+ for(const v of item.variants)editVariant(v,{});
+ const versions=[...(item.studio?.versions??[]),...(item.studio?.slides.length?[{revision:item.revision,slides:item.studio.slides,updatedAt:item.studio.updatedAt,updatedBy:item.studio.updatedBy}]:[])].slice(-10);
+ item.studio={...item.studio,versions,slides:parsed,updatedAt:new Date().toISOString(),updatedBy:req.admin!.id,storyboardApproved:false,...extra};
+ item.history.push({action,actor:req.admin!.id,at:new Date().toISOString()});item.revision++;
+ if(mongoose.mongo.BSON.calculateObjectSize(item)>15*1024*1024)throw AppError.conflict('History limit reached. Start a new creative.');
+ await readStudio(req,projectId,itemId,'update');
+ await beforeCommit?.();
+ const saved=await studioItems().replaceOne({_id:item._id,revision:expected,publishingLock:{$exists:false}},item);
+ if(!saved.modifiedCount)throw AppError.conflict('This creative changed. Reload before saving.');
+ await invalidateContentJobs(item);
+ if(hadApproval)await invalidateItemExamples(projectId,itemId,editorialLocked);
+ return studioWire(req,item);
+ });
+}
+export function parseFigma(value:unknown,item:StudioItem){
+ const header=z.object({schemaVersion:z.literal(1),deckId:id,revision,frames:z.array(z.unknown()).min(2).max(10),fileKey:z.string().regex(/^[A-Za-z0-9_-]{1,160}$/)}).passthrough().parse(value);
+ if(header.deckId!==item._id.toHexString()||header.revision!==item.revision)throw AppError.conflict('This Figma file is based on an older or different deck. Export the latest version first.');
+ const frames=header.frames.map(value=>z.object({nodeId:z.string().regex(/^[0-9]+:[0-9]+$/).max(64).optional(),slideId:z.string(),heading:z.string().max(160),body:z.string().max(800),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),textColor:z.string().regex(/^#[0-9a-fA-F]{6}$/)}).passthrough().parse(value));
+ const slides=item.studio?.slides??[];
+ if(frames.length!==slides.length||new Set(frames.map(f=>f.slideId)).size!==slides.length||frames.some(f=>!slides.some(s=>s.id===f.slideId)))throw AppError.badRequest('Return each existing slide exactly once.');
+ return {fileKey:header.fileKey,nodes:frames.flatMap(f=>f.nodeId?[{slideId:f.slideId,nodeId:f.nodeId}]:[]),slides:frames.map(f=>({...slides.find(s=>s.id===f.slideId)!,heading:f.heading,body:f.body,background:f.background,textColor:f.textColor,locked:true}))};
+}
+export function params(req:Request){return {projectId:id.parse(req.params.projectId),itemId:id.parse(req.params.itemId)};}

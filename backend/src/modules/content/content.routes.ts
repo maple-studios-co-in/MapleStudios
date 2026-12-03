@@ -1,3 +1,5 @@
+import { sourceImportRoutes } from "./source-import.routes.js";
+import { studioRoutes } from "./studio.routes.js";
 import { publishingRoutes } from "./publishing.routes.js";
 import { invalidateContentJobs } from "./publishing.js";
 import { invalidateItemExamples } from "./learning.js";
@@ -51,6 +53,8 @@ contentRoutes.use((_req, _res, next) => {
     String(process.env.NODE_ENV !== "production");
   next(enabled === "true" ? undefined : AppError.notFound());
 });
+contentRoutes.use(studioRoutes);
+contentRoutes.use(sourceImportRoutes);
 contentRoutes.use(publishingRoutes);
 contentRoutes.use(automationRoutes);
 contentRoutes.use(uploadSessionRoutes);

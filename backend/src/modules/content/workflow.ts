@@ -199,10 +199,15 @@ export function submissionIssues(item: Item, v: Variant): string[] {
   const images = v.assets.filter(a => ["image/jpeg", "image/png", "image/webp"].includes(a.mime)).length;
   const videos = v.assets.filter(a => a.mime === "video/mp4").length;
   const count = v.assets.length;
+  // Match the connected Instagram publisher; other channels retain still-image carousels.
+  const carouselMedia = v.channel === "instagram"
+    ? v.assets.every(a => a.mime === "image/jpeg" || a.mime === "video/mp4")
+    : images === count;
+  const carouselDescription = v.channel === "instagram" ? "JPEG images or MP4 videos" : "images";
   const requirements: Record<string, [boolean, string]> = {
     text: [count === 0, "Text posts cannot include media. Remove the attachment or change the format."],
     reel: [videos === 1 && images <= 1 && count === videos + images, "A reel needs one MP4 video and, optionally, one cover image."],
-    carousel: [images >= 2 && images === count, "A carousel needs at least two images. For a single MP4 video, change the format to Reel; your uploaded file will be kept."],
+    carousel: [count >= 2 && count <= 10 && carouselMedia, `A carousel needs 2–10 ${carouselDescription}. For a single MP4 video, change the format to Reel; your uploaded file will be kept.`],
     story: [images + videos > 0 && images + videos === count, "A story needs at least one image or MP4 frame."],
     image: [images === 1 && count === 1, "An image post needs one image. For an MP4 video, change the format to Reel."],
   };

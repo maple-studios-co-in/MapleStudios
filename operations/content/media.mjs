@@ -1,3 +1,4 @@
+import {studioCollections,sourceExtractionBytes,sourceAssetParent,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
 // Run with the repository's installed backend dependencies.
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -32,6 +33,7 @@ const refs = (item) => [
   ...item.history.flatMap((event) => event.snapshot?.assets ?? []),
 ];
 async function verifyReferences(db) {
+  await verifyStudioReferences(db);
   for await (const item of db.collection("content_items").find()) {
     if (
       !(await db
@@ -145,18 +147,18 @@ async function verifyReferences(db) {
 export async function inspect(db, options = {}) {
   await verifyReferences(db);
   const bucket = new GridFSBucket(db, { bucketName: "content_media" });
-  let bytes = 0,
+  let bytes = await sourceExtractionBytes(db),
     count = 0;
   let remoteStore = options.store;
   try {
     for await (const asset of db.collection("content_assets").find()) {
       if (
-        !(await db
+        !(ObjectId.isValid(asset.itemId) && await db
           .collection("content_items")
           .findOne(
             { _id: new ObjectId(asset.itemId), projectId: asset.projectId },
             { projection: { _id: 1 } },
-          ))
+          )) && !(await sourceAssetParent(db,asset))
       )
         throw Error(
           "Missing parent item or conflicting project for asset " + asset._id,
@@ -294,12 +296,14 @@ async function inventory(
   uploadEvidence = true,
   remoteEvidence = true,
   publishingEvidence = true,
+  studioEvidence = true,
 ) {
   const evidence = {};
   for (const name of [
     "content_items",
     "content_assets",
     "content_media.files",
+    ...(studioEvidence ? studioCollections : []),
     ...(publishingEvidence ? ["content_publishing_jobs", "content_publish_destinations"] : []),
     ...(uploadEvidence
       ? ["content_upload_sessions", "content_upload_chunks"]
@@ -344,7 +348,7 @@ export async function verify(
 ) {
   if (
     !manifest ||
-    ![1, 2, 3, 4].includes(manifest.schema) ||
+    ![1, 2, 3, 4, 5].includes(manifest.schema) ||
     !manifest.backupId ||
     !expectedSource ||
     manifest.sourceDatabase !== expectedSource
@@ -370,6 +374,7 @@ export async function verify(
   )
     throw Error("Legacy backup does not authenticate R2-primary media");
   if(manifest.schema < 4 && ((await db.collection("content_publishing_jobs").countDocuments()) || (await db.collection("content_publish_destinations").countDocuments()))) throw Error("Legacy backup does not authenticate publishing records");
+  if(manifest.schema < 5)for(const name of studioCollections.slice(0,4))if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate source and studio records");
   const result = await inspect(db, {
     ...options,
     remoteVerification: "metadata",
@@ -382,6 +387,7 @@ export async function verify(
         manifest.schema >= 2,
         manifest.schema >= 3,
         manifest.schema >= 4,
+        manifest.schema >= 5,
       ),
       manifest.evidence,
     )
@@ -477,7 +483,7 @@ export async function backup(
       archive = join(temp, "backup.gz");
     await writeFile(config, JSON.stringify({ uri }), { mode: 0o600 });
     const manifest = {
-      schema: 4,
+      schema: 5,
       backupId: token,
       sourceDatabase: db.databaseName,
       createdAt: new Date().toISOString(),
@@ -536,7 +542,11 @@ export async function backup(
 export async function reconcileOffline(db, limit = 100, options = {}) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw Error("Choose an offline reconciliation limit between1 and100");
+  const hasStudioRecovery=!!(await db.collection("content_studio_jobs").findOne({state:{$in:["queued","running","generated"]}}))||!!(await db.collection("content_studio_admission").findOne({}));
+  if(hasStudioRecovery&&!options.offlineConfirmed)throw Error("Explicit offline confirmation is required before reconciling studio jobs. Stop every writer first.");
+  if(hasStudioRecovery)await db.collection("content_control").updateOne({_id:"gate"},{$set:{pauseUntil:new Date('9999-12-31T00:00:00Z'),lastBackup:"in_progress"},$setOnInsert:{active:[]}},{upsert:true});
   await verifyReferences(db);
+  const sourceBytes=await sourceExtractionBytes(db);
   const assets = db.collection("content_assets"),
     files = db.collection("content_media.files"),
     chunks = db.collection("content_media.chunks");
@@ -549,8 +559,8 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
     if (removed >= limit) break;
     const item = await db
       .collection("content_items")
-      .findOne({ _id: new ObjectId(a.itemId) });
-    if (item && refs(item).some((r) => r.id === String(a._id))) continue;
+      .findOne({ _id: ObjectId.isValid(a.itemId)?new ObjectId(a.itemId):null });
+    if ((item && refs(item).some((r) => r.id === String(a._id))) || await sourceAssetParent(db,a) || await studioAssetReferenced(db,a,item)) continue;
     await assets.deleteOne({ _id: a._id });
     removed++;
   }
@@ -625,6 +635,10 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
     await db.collection("content_publishing_jobs").updateOne({_id:job._id},{$set:{status:"uncertain",finishedAt:new Date(),error:"Restored or interrupted publication. Check Instagram and record the outcome before continuing."}});
     if(ObjectId.isValid(job.itemId))await db.collection("content_items").updateOne({_id:new ObjectId(job.itemId),publishingLock:{$exists:false}},{$set:{publishingLock:job._id}});
   }
+  if(hasStudioRecovery){
+    await db.collection("content_studio_jobs").updateMany({state:{$in:["queued","running","generated"]}},{$set:{state:"uncertain",finishedAt:new Date().toISOString(),error:"Restored or interrupted generation. Reconcile provider usage before creating a new request."}});
+    await db.collection("content_studio_admission").deleteMany({});
+  }
   await db.collection("content_upload_chunks").deleteMany({});
   const total = await assets
     .aggregate([{ $group: { _id: null, bytes: { $sum: "$size" } } }])
@@ -633,7 +647,7 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
     .collection("content_control")
     .updateOne(
       { _id: "quota" },
-      { $set: { bytes: total?.bytes ?? 0, reservations: {} } },
+      { $set: { bytes: (total?.bytes ?? 0)+sourceBytes, reservations: {} } },
       { upsert: true },
     );
   await db
@@ -663,7 +677,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       const manifest = JSON.parse(await readFile(arg, "utf8"));
       console.log(await verify(db, manifest, sourceDatabase, mediaItemId));
     } else if (command === "reconcile-offline" && arg === name)
-      console.log(await reconcileOffline(db));
+      console.log(await reconcileOffline(db,100,{offlineConfirmed:true}));
     else
       throw Error(
         "Use backup ARCHIVE, verify MANIFEST SOURCE_DATABASE MEDIA_ITEM_ID, verify-planning MANIFEST SOURCE_DATABASE, inspect, or reconcile-offline DATABASE",

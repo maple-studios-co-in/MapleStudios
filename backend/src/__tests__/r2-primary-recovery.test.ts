@@ -236,7 +236,7 @@ it("requires explicit replacement for corrupt originals and never writes unauthe
   ).rejects.toThrow();
   expect(store.put).not.toHaveBeenCalled();
 });
-it("writes a schema4 metadata-only snapshot without reading R2 and rejects metadata tampering before remote verification", async () => {
+it("writes a schema5 metadata-only snapshot without reading R2 and rejects metadata tampering before remote verification", async () => {
   const path = join(directory, "database.gz");
   await backup(db(), "mongodb://127.0.0.1:27017", path, {
     pauseMs: 5000,
@@ -248,7 +248,7 @@ it("writes a schema4 metadata-only snapshot without reading R2 and rejects metad
     },
   });
   const manifest = JSON.parse(await readFile(path + ".manifest.json", "utf8"));
-  expect(manifest.schema).toBe(4);
+  expect(manifest.schema).toBe(5);
   expect(manifest.evidence.r2_media_references.count).toBe(1);
   expect(store.get).not.toHaveBeenCalled();
   await db()
@@ -306,6 +306,7 @@ it("retains schema1 and2 verification for databases without R2-primary media", a
   delete manifest.evidence.r2_media_references;
   delete manifest.evidence.content_publishing_jobs;
   delete manifest.evidence.content_publish_destinations;
+  for(const name of ["content_source_imports","content_studio_jobs","content_studio_settings","content_studio_admission","content_ideas","content_idea_history"])delete manifest.evidence[name];
   manifest.schema = 2;
   expect(await verify(db(), manifest, db().databaseName)).toEqual({
     count: 0,
@@ -333,4 +334,9 @@ it("does not replace an original on a transient read failure even with explicit 
     }),
   ).rejects.toThrow("Network");
   expect(store.put).not.toHaveBeenCalled();
+});
+it('verifies an R2 reference visual using its private source parent',async()=>{
+ const actor='444444444444444444444444';await db().collection('content_items').deleteMany({});await db().collection('adminusers').insertOne({_id:new mongoose.mongo.ObjectId(actor)});
+ await db().collection('content_source_imports').insertOne({_id:itemId as never,projectId,actorId:actor,kind:'visual',name:'Reference',mime:asset.mime,sha256:asset.sha256,referenceOnly:true,storedBytes:0,sections:[],revision:1,asset:{id:assetId,mime:asset.mime,size:asset.size,sha256:asset.sha256}});
+ try{expect(await inspect(db(),{store,key,temporaryRoot:directory})).toEqual({count:1,bytes:asset.size});}finally{await db().collection('content_source_imports').deleteMany({});}
 });

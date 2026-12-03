@@ -1,0 +1,18 @@
+import {z} from 'zod';
+import {AppError} from '../../lib/AppError.js';
+import {boundedText} from './automation-sources.js';
+import {ProviderResultError} from './automation-provider.js';
+import {imageConfig,imageKey} from './studio-settings.js';
+import {validSignature} from './assets.js';
+/** Fixed low-quality, one-image requests. No auto sizes, retries, or silent provider fallback. */
+export async function generateImage(prompt:string,expected?:{model:string;revision:number}){
+ const c=await imageConfig(),key=await imageKey();if(expected&&(c.revision!==expected.revision||c.imageModel!==expected.model))throw new ProviderResultError('Image settings changed before the request was sent.',0,{notSent:true});if(!c.imageEnabled||!key)throw AppError.conflict('Enable image generation in Settings first.');
+ if(Buffer.byteLength(prompt)>16000)throw AppError.badRequest('Image prompt is too large.');
+ const result=await fetch('https://api.openai.com/v1/images/generations',{method:'POST',redirect:'error',signal:AbortSignal.timeout(180000),headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({model:c.imageModel,prompt,n:1,size:'1024x1024',quality:'low',output_format:'png'})});
+ if(!result.ok){if(result.status<500)throw new ProviderResultError('Image request was rejected (HTTP '+result.status+'). Review the prompt or provider account.',0,{httpStatus:result.status});throw AppError.unavailable('Image provider did not confirm a result. The budget hold is retained.');}
+ const data=z.object({data:z.array(z.object({b64_json:z.string().max(20*1024*1024)})).length(1),usage:z.object({input_tokens:z.number().int().nonnegative(),output_tokens:z.number().int().nonnegative()})}).parse(JSON.parse(await boundedText(result,24*1024*1024)));
+ // Text-only inputs, no cached discounts; image2.5 rates verified against official pricing Dec 3 2026.
+ const costMicros=data.usage.input_tokens*5+data.usage.output_tokens*30;
+ const bytes=Buffer.from(data.data[0]!.b64_json,'base64');if(bytes.length>15*1024*1024||!validSignature('image/png',bytes))throw new ProviderResultError('Provider returned an invalid image.',costMicros,data.usage);
+ return {bytes,costMicros,usage:data.usage,model:c.imageModel};
+}

@@ -82,6 +82,7 @@ export function createApp(): Express {
     if (req.method === "POST" && /^\/api\/v1\/content\/projects\/[^/]+\/items\/[^/]+\/assets\/?$/i.test(req.path))
       return next();
     if (req.method === "PUT" && /^\/api\/v1\/content\/projects\/[^/]+\/items\/[^/]+\/uploads\/[^/]+\/chunks\/[^/]+\/?$/i.test(req.path)) return next();
+    if (req.method === "POST" && /^\/api\/v1\/content\/projects\/[^/]+\/(?:source-imports\/file|ideas\/[^/]+\/references)\/?$/i.test(req.path)) return next();
     parseBody(req, res, next);
   });
   app.use(sanitize);

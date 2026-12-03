@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
@@ -33,6 +33,7 @@
     "jsonwebtoken": "^9.0.2",
     "luxon": "^3.5.0",
     "mongoose": "^8.13.0",
+    "pdfjs-dist": "6.5.438",
     "pdfkit": "0.20.2",
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",

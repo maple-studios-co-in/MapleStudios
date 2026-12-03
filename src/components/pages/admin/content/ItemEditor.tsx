@@ -1,6 +1,7 @@
 "use client";
 
 import ReviewFeedback from "./ReviewFeedback";
+import CarouselStudio from "./CarouselStudio";
 import PublishingPanel from "./PublishingPanel";
 import DeliveryControls, { formatOptions } from "./DeliveryControls";
 import Image from "next/image";
@@ -44,6 +45,7 @@ const ItemDirty = createContext<{report:(section:string,dirty:boolean)=>void;any
 const channelKeys = Object.keys(channels) as Channel[];
 const actionLabels = { submit: "Submit for review", approve: "Approve", changes: "Request changes", publish: "Record publication" };
 const historyLabels: Record<string, string> = {
+  studio_edit: "Edited carousel", studio_figma_import: "Imported Figma edits", studio_storyboard_approved: "Approved storyboard", studio_apply_storyboard: "Applied storyboard", studio_apply_image: "Applied generated image",
   create: "Created item", edit: "Edited brief", edit_variant: "Edited channel", submit: "Submitted for review",
   approve: "Approved", changes: "Requested changes", publish: "Recorded publication", archive: "Archived item",
 };
@@ -534,6 +536,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   const [initialAttempt, setInitialAttempt] = useState(0);
   const [tab, setTab] = useState(initial?.variant?.channel ?? "brief");
   const [working, setWorking] = useState(false);
+  const [studioOpened, setStudioOpened] = useState(false);
   const [uploadView,setUploadView]=useState<UploadView|null>(null);
   const [remainingUploadBytes,setRemainingUploadBytes]=useState<number>();
   const activeUpload=useRef<ActiveUpload|null>(null);
@@ -616,7 +619,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
     task.running=true;task.controller=new AbortController();setUploadView(current=>current?{...current,state:'running',error:undefined}:current);
     try{
       const asset=await uploadAsset(task.path,task.file,()=>{},{resume:task.resume,signal:task.controller.signal,scope:currentUser.id,onState:state=>{if(activeUpload.current===task&&!task.cancelRequested){if(state.remainingBytes!==undefined)setRemainingUploadBytes(state.remainingBytes);setUploadView({...state,name:task.file.name,state:'running'});}}});
-      if(!task.cancelRequested)finishUpload(task,asset,'File uploaded. Save the channel to attach it.');
+      if(!task.cancelRequested)finishUpload(task,asset,'File uploaded. Save your edits to attach it.');
     }catch(error){
       if(activeUpload.current!==task||task.cancelRequested)return;
       if(isAccessDenied(error)){finishUpload(task,null,'');onAccessLost(error);}
@@ -626,7 +629,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   async function cancelUpload(){
     const task=activeUpload.current;if(!task||task.cancelling)return;
     task.cancelRequested=true;task.cancelling=true;task.controller?.abort();setUploadView(current=>current?{...current,state:'cancelling',error:undefined}:current);
-    try{const asset=await cancelAssetUpload(task.path,task.file,task.resume,setRemainingUploadBytes);finishUpload(task,asset,asset?'The file finished before cancellation. Save the channel to attach it.':'Upload cancelled.');}
+    try{const asset=await cancelAssetUpload(task.path,task.file,task.resume,setRemainingUploadBytes);finishUpload(task,asset,asset?'The file finished before cancellation. Save your edits to attach it.':'Upload cancelled.');}
     catch(error){if(activeUpload.current!==task)return;if(isAccessDenied(error)){finishUpload(task,null,'');onAccessLost(error);}else setUploadView(current=>current?{...current,state:'cancel_failed',error:message(error)}:current);}
     finally{task.cancelling=false;}
   }
@@ -643,7 +646,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
     <ItemDirty.Provider value={{report:reportDirty,any:hasUnsaved}}><ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && (!working || canLeaveUpload) && (!hasUnsaved || window.confirm("Discard your unsaved edits? Saved drafts and uploaded files will be retained."))) onClose(); }}>
       <SheetContent
         overlayClassName="bg-black/20"
-        className="maple-studio w-full gap-0 overflow-hidden sm:max-w-2xl"
+        className={`maple-studio w-full gap-0 overflow-hidden ${tab === "studio" ? "sm:max-w-[1100px]" : "sm:max-w-2xl"}`}
         onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
         onEscapeKeyDown={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
         onInteractOutside={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
@@ -683,13 +686,14 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
               <BriefForm key={reloadKey} item={null} people={assignable} canEdit={lead} canAssign={project.capabilities.assignContent===true}
                 onSubmit={(fields) => void mutate(() => contentApi(path, "POST", fields), "Content item created.")} />
             ) : (
-              <Tabs value={tab} onValueChange={setTab} className="gap-5">
+              <Tabs value={tab} onValueChange={value => { setTab(value); if (value === "studio") setStudioOpened(true); }} className="gap-5">
                 <div className="max-w-full overflow-x-auto pb-1">
                   <TabsList aria-label="Content item sections">
                     <TabsTrigger value="brief">Brief</TabsTrigger>
                     {channelKeys.map((channel) => (
                       <TabsTrigger key={channel} value={channel} disabled={!canEdit && !item.variants.some((variant) => variant.channel === channel)}>{channels[channel]}</TabsTrigger>
                     ))}
+                    <TabsTrigger value="studio">Carousel studio</TabsTrigger>
                     <TabsTrigger value="activity">Activity</TabsTrigger>
                   </TabsList>
                 </div>
@@ -763,6 +767,9 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                     </TabsContent>
                   );
                 })}
+                <TabsContent value="studio" forceMount className="data-[state=inactive]:hidden">
+                  {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={setWorking} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
+                </TabsContent>
                 <TabsContent value="activity" forceMount className="space-y-6 data-[state=inactive]:hidden">
                   <section className="space-y-3">
                     <h3 className="text-base font-medium">Comments</h3>

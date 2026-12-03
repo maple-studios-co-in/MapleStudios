@@ -8,6 +8,7 @@ import Integrations from "../settings/Integrations";
 import AccessAudit from "../settings/AccessAudit";
 import AccessSettings from "../settings/AccessSettings";
 import ContentGenerationSettings from "../settings/ContentGenerationSettings";
+import ContentStudioSettings from "../settings/ContentStudioSettings";
 import EmployeeInvitations from "../team/EmployeeInvitations";
 type Account = {
   id: string;
@@ -253,6 +254,7 @@ export default function Settings() {
       {canAccess(account,"audit","read") && <AccessAudit />}
       {canAccess(account,"integrations","read") && <Integrations />}
       {canAccess(account,"generation","read") ? <ContentGenerationSettings /> : null}
+      {account?.role === "owner" ? <ContentStudioSettings /> : null}
     </>
   );
 }
