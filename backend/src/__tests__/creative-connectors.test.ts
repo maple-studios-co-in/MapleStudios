@@ -47,3 +47,26 @@ it('does not exchange a stale refresh snapshot or delete the newer connection',a
  fetchMock.mockResolvedValueOnce(Response.json({job:{id:'SHOULD_NOT_SEND'}}));
  try{await expect(startCanvaExport(req,project,itemId,{format:'png'})).rejects.toThrow(/changed|reconnecting/);expect(fetchMock).toHaveBeenCalledTimes(1);const saved=await db().collection('content_studio_settings').findOne({_id:key as never});expect(decrypt(saved!.refreshEnc)).toBe('new-refresh');}finally{spy.mockRestore();}
 });
+it('lets an ordinary member connect privately without generation or project grants',async()=>{
+ await saveConnectorConfig(req,settings);
+ const staff={admin:{id:member,email:'member@test.com',role:'member',tokenVersion:0}} as Request;
+ const status=await connectorStatus(staff);
+ expect(status.manage).toBe(false);expect(status.canva.clientId).toBeUndefined();
+ const start=await beginCanva(staff);
+ fetchMock.mockResolvedValueOnce(Response.json({access_token:'member-access',refresh_token:'member-refresh',expires_in:3600}));
+ await completeCanva(staff,{state:new URL(start.url).searchParams.get('state'),code:'member-code'});
+ expect((await connectorStatus(staff)).canva.connected).toBe(true);
+ expect((await connectorStatus(req)).canva.connected).toBe(false);
+ await expect(saveConnectorConfig(staff,{...settings,revision:1})).rejects.toThrow();
+ await expect(createCanvaDesign(staff,project,itemId,{revision:0,requestId:crypto.randomUUID()})).rejects.toThrow();
+ await disconnectCanva(req);expect((await connectorStatus(staff)).canva.connected).toBe(true);
+ await disconnectCanva(staff);expect((await connectorStatus(staff)).canva.connected).toBe(false);
+});
+it('rejects a callback from another member and an inactive personal account',async()=>{
+ await saveConnectorConfig(req,settings);const start=await beginCanva(req);
+ const staff={admin:{id:member,email:'member@test.com',role:'member',tokenVersion:0}} as Request;
+ await expect(completeCanva(staff,{state:new URL(start.url).searchParams.get('state'),code:'wrong-actor'})).rejects.toThrow();
+ expect(fetchMock).not.toHaveBeenCalled();
+ await AdminUser.updateOne({_id:member},{$set:{active:false}});
+ await expect(connectorStatus(staff)).rejects.toThrow();await expect(beginCanva(staff)).rejects.toThrow();
+});

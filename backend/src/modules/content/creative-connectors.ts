@@ -8,12 +8,13 @@ import {ownerSettings} from './studio-settings.js';
 import {db,withWrite} from './storage.js';
 import {readStudio} from './studio.js';
 import {Project} from '../business/business.model.js';
+import {AdminUser} from '../auth/admin.model.js';
 import {id,revision} from './workflow.js';
 
 // All durable records use the existing encrypted-backup inventory collection.
 type Config={_id:string;revision:number;canvaClientId:string;canvaSecretEnc?:string;adobeClientId:string;adobeAppName:string;adobeEnabled:boolean;updatedBy?:string};
 type Connection={_id:string;actor:string;configRevision:number;accessEnc:string;refreshEnc:string;expiresAt:number;refreshLock?:string;refreshUntil?:number;authorizationId?:string};
-type OAuth={_id:string;actor:string;projectId:string;configRevision:number;verifierEnc:string;expiresAt:number;authorizationId:string};
+type OAuth={_id:string;actor:string;projectId?:string;configRevision:number;verifierEnc:string;expiresAt:number;authorizationId:string};
 type Handoff={_id:string;projectId:string;itemId:string;provider:'canva'|'figma'|'adobe';url:string;designId?:string;actor:string;sourceRevision:number;updatedAt:string;version:number};
 type Export={_id:string;actor:string;projectId:string;itemId:string;designId:string;jobId:string;createdAt:string};
 const configRows=()=>db().collection<Config>('content_studio_settings');
@@ -26,8 +27,14 @@ export const canvaRedirectUri='https://maplestudios.ai/admin/content/connectors/
 const scopes='design:content:read design:content:write design:meta:read';
 const config=async():Promise<Config>=>await configRows().findOne({_id:'creative-connectors'})??{_id:'creative-connectors',revision:0,canvaClientId:'',adobeClientId:'',adobeAppName:'Maple Studios',adobeEnabled:false};
 async function projectAccess(req:Request,projectId:string){id.parse(projectId);await assertPermission(req,'generation','read',{projectId});if(!await Project.exists({_id:projectId,deleted:{$ne:true}}))throw AppError.notFound();}
-export async function connectorStatus(req:Request,projectId:string){
- await projectAccess(req,projectId);const c=await config();const connection=await connections().findOne({_id:'canva-user:'+req.admin!.id,configRevision:c.revision});
+async function personalAccess(req:Request){
+ const a=req.admin;
+ if(!a||a.legacy||!/^[a-f0-9]{24}$/i.test(a.id))throw AppError.unauthorized();
+ const user=await AdminUser.findById(a.id);
+ if(!user||user.active===false||user.setupPending||a.tokenVersion!==user.tokenVersion)throw AppError.unauthorized('Your session changed. Sign in again.');
+}
+export async function connectorStatus(req:Request,projectId?:string){
+ await personalAccess(req);if(projectId)await projectAccess(req,projectId);const c=await config();const connection=await connections().findOne({_id:'canva-user:'+req.admin!.id,configRevision:c.revision});
  let manage=false;try{await ownerSettings(req);manage=true;}catch{/* Credentials are owner-only. */}
  return {revision:c.revision,manage,canva:{configured:!!(c.canvaClientId&&c.canvaSecretEnc),connected:!!(connection?.accessEnc&&connection?.refreshEnc),redirectUri:canvaRedirectUri,...(manage?{clientId:c.canvaClientId}:{})},adobe:{clientId:c.adobeClientId,appName:c.adobeAppName,enabled:c.adobeEnabled},figma:{mode:'plugin-handoff',download:'/downloads/maple-content-figma.zip'}};
 }
@@ -41,8 +48,8 @@ export async function saveConnectorConfig(req:Request,value:unknown){
  await ownerSettings(req);try{if(old.revision===0)await configRows().insertOne(next);else if(!(await configRows().replaceOne({_id:old._id,revision:old.revision},next)).modifiedCount)throw AppError.conflict('Connector settings changed.');}catch(e){if((e as {code?:number}).code===11000)throw AppError.conflict('Connector settings changed.');throw e;}
  return {saved:true,revision:next.revision};});
 }
-export async function beginCanva(req:Request,projectId:string){
- await projectAccess(req,projectId);const c=await config();if(!c.canvaClientId||!c.canvaSecretEnc)throw AppError.conflict('An owner must configure the Canva developer app first.');
+export async function beginCanva(req:Request,projectId?:string){
+ await personalAccess(req);if(projectId)await projectAccess(req,projectId);const c=await config();if(!c.canvaClientId||!c.canvaSecretEnc)throw AppError.conflict('An owner must configure the Canva developer app first.');
  const state=randomBytes(32).toString('base64url'),verifier=randomBytes(48).toString('base64url'),authorizationId=randomUUID();
  await withWrite(async()=>{await states().deleteMany({actor:req.admin!.id,_id:{$regex:'^canva-oauth:'}});await states().insertOne({_id:'canva-oauth:'+createHash('sha256').update(state).digest('hex'),actor:req.admin!.id,projectId,configRevision:c.revision,verifierEnc:encrypt(verifier),expiresAt:Date.now()+600000,authorizationId});await connections().replaceOne({_id:'canva-user:'+req.admin!.id},{actor:req.admin!.id,configRevision:c.revision,accessEnc:'',refreshEnc:'',expiresAt:0,authorizationId},{upsert:true});});
  const url=new URL('https://www.canva.com/api/oauth/authorize');url.search=new URLSearchParams({client_id:c.canvaClientId,response_type:'code',redirect_uri:canvaRedirectUri,scope:scopes,state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'s256'}).toString();return {url:url.href};
@@ -59,19 +66,19 @@ async function tokenRequest(c:Config,body:Record<string,string>){
 }
 export async function completeCanva(req:Request,value:unknown){
  const input=z.object({state:z.string().regex(/^[A-Za-z0-9_-]{43}$/),code:z.string().min(1).max(4000)}).strict().parse(value);
- return withWrite(async()=>{const key='canva-oauth:'+createHash('sha256').update(input.state).digest('hex');const state=await states().findOne({_id:key,actor:req.admin!.id});if(!state||state.expiresAt<Date.now())throw AppError.conflict('This connection request expired. Start again.');await projectAccess(req,state.projectId);const c=await config();if(c.revision!==state.configRevision)throw AppError.conflict('Connector settings changed. Start again.');
+ return withWrite(async()=>{const key='canva-oauth:'+createHash('sha256').update(input.state).digest('hex');const state=await states().findOne({_id:key,actor:req.admin!.id});if(!state||state.expiresAt<Date.now())throw AppError.conflict('This connection request expired. Start again.');await personalAccess(req);if(state.projectId)await projectAccess(req,state.projectId);const c=await config();if(c.revision!==state.configRevision)throw AppError.conflict('Connector settings changed. Start again.');
  if(!(await states().deleteOne({_id:key,actor:req.admin!.id})).deletedCount)throw AppError.conflict('This connection request was already used.');
  const token=await tokenRequest(c,{grant_type:'authorization_code',code:input.code,code_verifier:decrypt(state.verifierEnc),redirect_uri:canvaRedirectUri});
  if(token.scope&&scopes.split(' ').some(s=>!token.scope!.split(' ').includes(s)))throw AppError.conflict('Canva did not grant the required design permissions. Reconnect with all requested scopes.');
- await projectAccess(req,state.projectId);if((await config()).revision!==c.revision)throw AppError.conflict('Connector settings changed. Reconnect.');
+ await personalAccess(req);if(state.projectId)await projectAccess(req,state.projectId);if((await config()).revision!==c.revision)throw AppError.conflict('Connector settings changed. Reconnect.');
  if(!(await connections().updateOne({_id:'canva-user:'+req.admin!.id,authorizationId:state.authorizationId,configRevision:c.revision},{$set:{accessEnc:encrypt(token.access_token),refreshEnc:encrypt(token.refresh_token),expiresAt:Date.now()+token.expires_in*1000},$unset:{authorizationId:''}})).modifiedCount)throw AppError.conflict('The connection was cancelled or replaced. Start again.');return {connected:true,projectId:state.projectId};});
 }
-export async function disconnectCanva(req:Request){return withWrite(async()=>{await connections().deleteOne({_id:'canva-user:'+req.admin!.id});await states().deleteMany({actor:req.admin!.id,_id:{$regex:'^canva-oauth:'}});return {disconnected:true};});}
+export async function disconnectCanva(req:Request){await personalAccess(req);return withWrite(async()=>{await connections().deleteOne({_id:'canva-user:'+req.admin!.id});await states().deleteMany({actor:req.admin!.id,_id:{$regex:'^canva-oauth:'}});return {disconnected:true};});}
 async function accessToken(req:Request){
- return withWrite(async()=>{
+ await personalAccess(req);return withWrite(async()=>{
   const c=await config(),key='canva-user:'+req.admin!.id;
   let row=await connections().findOne({_id:key,configRevision:c.revision});
-  if(!row?.accessEnc||!row.refreshEnc)throw AppError.conflict('Connect your Canva account in Creative Settings first.');
+  if(!row?.accessEnc||!row.refreshEnc)throw AppError.conflict('Connect your own Canva account in My connections first.');
   const current=async(record:Connection)=>{
    if((await config()).revision!==c.revision||!await connections().findOne({_id:key,configRevision:c.revision,accessEnc:record.accessEnc,refreshEnc:record.refreshEnc}))throw AppError.conflict('The connection or connector settings changed. Reconnect Canva.');
    return {token:decrypt(record.accessEnc),configRevision:c.revision,accessEnc:record.accessEnc,refreshEnc:record.refreshEnc};

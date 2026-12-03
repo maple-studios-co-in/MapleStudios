@@ -1,6 +1,14 @@
 // Explicit route allowlist. Update inventory and authorization tests when adding endpoints.
 export type RoutePermission = {method:string;path:string;public:boolean;authority:string;permissions:string[];note?:string;conditional?:string};
 export const routeManifest:RoutePermission[] = [
+{"method": "GET", "path": "/api/v1/content/studio/connectors/figma", "public": false, "authority": "session", "permissions": []},
+{"method": "PUT", "path": "/api/v1/content/studio/connectors/figma", "public": false, "authority": "owner", "permissions": []},
+{"method": "POST", "path": "/api/v1/content/studio/connectors/figma/authorize", "public": false, "authority": "session", "permissions": []},
+{"method": "POST", "path": "/api/v1/content/studio/connectors/figma/complete", "public": false, "authority": "session", "permissions": []},
+{"method": "DELETE", "path": "/api/v1/content/studio/connectors/figma", "public": false, "authority": "session", "permissions": []},
+{"method": "GET", "path": "/api/v1/content/projects/:projectId/items/:itemId/figma/file", "public": false, "authority": "permission", "permissions": ["content.read"]},
+{method:"GET",path:"/api/v1/content/studio/connectors",public:false,authority:"session",permissions:[],note:"Own connection status only; credentials owner-only."},
+{method:"POST",path:"/api/v1/content/studio/connectors/canva/authorize",public:false,authority:"session",permissions:[],note:"Current active individual authorizes their own Canva account; no Maple content permissions granted."},
 {"method": "GET", "path": "/api/v1/content/projects/:projectId/connectors", "public": false, "authority": "permission", "permissions": ["generation.read"]},
 {"method": "PUT", "path": "/api/v1/content/studio/connectors", "public": false, "authority": "owner", "permissions": []},
 {"method": "POST", "path": "/api/v1/content/projects/:projectId/connectors/canva/authorize", "public": false, "authority": "permission", "permissions": ["generation.read"]},

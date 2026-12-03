@@ -10,3 +10,10 @@ it('permits draft creation without publication and checks archive actions',()=>{
  expect(cmsPermissions('/api/admin/cms/blog/1','PATCH',{status:'archived'}).map(p=>p.action)).toContain('archive');
 });
 it('denies new nested CMS endpoints until explicitly registered',()=>{expect(()=>cmsPermissions('/api/admin/cms/blog/1/unregistered','POST',{})).toThrow();});
+it('allows personal connections and OAuth callbacks without granting creative settings access',()=>{
+ const member={role:'member',permissions:{}};
+ for(const path of ['/admin/connections','/admin/content/connectors/canva','/admin/content/connectors/figma'])expect(canVisitAdmin(member,path)).toBe(true);
+ expect(canVisitAdmin(member,'/admin/content/settings')).toBe(false);
+ expect(canVisitAdmin(null,'/admin/connections')).toBe(false);
+ expect(canVisitAdmin(member,'/admin/connections/unknown')).toBe(false);
+});
