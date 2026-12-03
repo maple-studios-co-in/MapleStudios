@@ -306,7 +306,8 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               <button
                 onClick={() => setNavOpen((v) => !v)}
                 aria-label="Toggle navigation"
-                className="cursor-pointer rounded-[6px] border border-border px-2 py-1 font-sans text-[11px] font-bold uppercase tracking-[0.12em] text-foreground lg:hidden"
+                aria-expanded={navOpen}
+                className="inline-flex min-h-10 cursor-pointer items-center rounded-[6px] border border-border px-3 py-1 font-sans text-[11px] font-bold uppercase tracking-[0.12em] text-foreground lg:hidden"
               >
                 Menu
               </button>
@@ -317,13 +318,13 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             <div className="flex items-center gap-2">
               <Link
                 href="/"
-                className="whitespace-nowrap rounded-md border border-border px-3 py-1.5 font-sans text-[12px] font-medium text-foreground transition-colors hover:bg-accent"
+                className="whitespace-nowrap rounded-md border border-border px-3 py-1.5 font-sans text-[12px] font-medium text-foreground transition-colors hover:bg-accent max-lg:inline-flex max-lg:min-h-10 max-lg:items-center"
               >
                 View site
               </Link>
               <button
                 onClick={signOut}
-                className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 font-sans text-[12px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 font-sans text-[12px] font-medium text-primary-foreground transition-opacity hover:opacity-90 max-lg:min-h-10"
               >
                 <LogOut size={12} />
                 Sign out

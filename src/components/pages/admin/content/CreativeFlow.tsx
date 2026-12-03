@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { ArrowRight, CheckCheck, FileText, Image, PenLine, Send } from 'lucide-react';
 import type { CreativeStage } from './creative-flow';
 
@@ -19,6 +19,19 @@ export default function CreativeFlow({ value, facts, onChange, disabled = false 
   disabled?: boolean;
 }) {
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+  const strip = useRef<HTMLElement | null>(null);
+  // On narrow screens the stages scroll sideways; keep the current stage in view
+  // without moving the page itself (scrollIntoView would also scroll vertically).
+  useEffect(() => {
+    const nav = strip.current;
+    const index = creativeStages.findIndex(stage => stage.id === value);
+    const button = index < 0 ? null : buttons.current[index];
+    if (!nav || !button || nav.scrollWidth <= nav.clientWidth) return;
+    const navBox = nav.getBoundingClientRect();
+    const box = button.getBoundingClientRect();
+    const centred = nav.scrollLeft + box.left - navBox.left - (nav.clientWidth - box.width) / 2;
+    nav.scrollLeft = Math.max(0, Math.min(centred, nav.scrollWidth - nav.clientWidth));
+  }, [value]);
   function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const next = event.key === 'ArrowRight' ? (index + 1) % creativeStages.length
       : event.key === 'ArrowLeft' ? (index + creativeStages.length - 1) % creativeStages.length
@@ -28,7 +41,7 @@ export default function CreativeFlow({ value, facts, onChange, disabled = false 
     buttons.current[next]?.focus();
     buttons.current[next]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
-  return <nav aria-label="Creative stages" className="min-w-0 overflow-x-auto rounded-xl border bg-card p-1.5">
+  return <nav ref={strip} aria-label="Creative stages" className="min-w-0 overflow-x-auto rounded-xl border bg-card p-1.5">
     <ol className="flex min-w-[590px] items-stretch gap-1">
       {creativeStages.map(({ id, label, icon: Icon }, index) => <li key={id} className="flex min-w-0 flex-1 items-center gap-1">
         <button ref={node => { buttons.current[index] = node; }} type="button" disabled={disabled}

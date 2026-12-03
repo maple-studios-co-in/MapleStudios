@@ -7,6 +7,7 @@ import {contentApi,type Channel} from './api';
 import type {ConnectorStatus} from '../settings/CreativeConnectors';
 type Link={provider:'canva'|'figma'|'adobe';url:string;sourceRevision:number;stale:boolean;updatedAt:string;version:number};
 type Links={revision:number;links:Link[];canEdit:boolean;canDownload:boolean};
+type FigmaStatus={configured:boolean;connected:boolean};
 type AdobeEditor={editor:{create:(doc:unknown,app:unknown,exports:unknown)=>void}};
 let adobePromise:Promise<AdobeEditor>|undefined;let adobeIdentity='';
 async function adobe(clientId:string,appName:string){
@@ -28,7 +29,7 @@ function HandoffDraft(props:Props){
 function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,provider,setProvider,url,setUrl}:Props&{provider:Link['provider'];setProvider:(value:Link['provider'])=>void;url:string;setUrl:(value:string)=>void}){
  const base=`/projects/${projectId}/items/${itemId}`;
  const createRequest=useRef<string|null>(null),epoch=useRef({active:true});
- const [data,setData]=useState<Links>(),[config,setConfig]=useState<ConnectorStatus>();
+ const [data,setData]=useState<Links>(),[config,setConfig]=useState<ConnectorStatus>(),[figma,setFigma]=useState<FigmaStatus|null>();
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [privateDesign,setPrivateDesign]=useState<{provider:'canva'|'figma';value:PrivateDesign}>();
  const [job,setJob]=useState<ExportJob>(),[jobStatus,setJobStatus]=useState(''),[downloads,setDownloads]=useState<string[]>([]),[format,setFormat]=useState('png');
@@ -36,6 +37,8 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,provid
  useEffect(()=>{const active={active:true};epoch.current=active;
   void contentApi<Links>(base+'/handoffs').then(links=>{if(active.active)setData(links);}).catch(e=>{if(active.active)setError(e.message);});
   void contentApi<ConnectorStatus>('/studio/connectors').then(settings=>{if(active.active)setConfig(settings);}).catch(e=>{if(active.active)setError(e.message);});
+  // The Figma status is advisory here: if it cannot be read, leave the check enabled and let the request explain.
+  void contentApi<FigmaStatus>('/studio/connectors/figma').then(status=>{if(active.active)setFigma(status);}).catch(()=>{if(active.active)setFigma(null);});
   return()=>{active.active=false;};
  },[base]);
  useEffect(()=>{let live=true;setJob(undefined);setDownloads([]);setJobStatus('');
@@ -43,7 +46,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,provid
   return()=>{live=false;};
  },[base,canvaLink?.version,canvaLink?.url,data?.canDownload]);
  async function action(work:(current:()=>boolean)=>Promise<void>){if(busy||disabled)return;const active=epoch.current;setBusy(true);onBusy?.(true);setError('');setNotice('');try{await work(()=>active.active);}catch(e){if(active.active)setError(e instanceof Error?e.message:'Could not complete this action.');}finally{if(active.active){setBusy(false);onBusy?.(false);}}}
- async function refresh(){await action(async current=>{const [links,settings]=await Promise.all([contentApi<Links>(base+'/handoffs'),contentApi<ConnectorStatus>('/studio/connectors')]);if(current()){setData(links);setConfig(settings);setPrivateDesign(undefined);setNotice('Connections and saved design links refreshed.');}});}
+ async function refresh(){await action(async current=>{const [links,settings,figmaStatus]=await Promise.all([contentApi<Links>(base+'/handoffs'),contentApi<ConnectorStatus>('/studio/connectors'),contentApi<FigmaStatus>('/studio/connectors/figma').catch(()=>null)]);if(current()){setData(links);setConfig(settings);setFigma(figmaStatus);setPrivateDesign(undefined);setNotice('Connections and saved design links refreshed.');}});}
  async function inspect(tool:'canva'|'figma'){await action(async current=>{setPrivateDesign(undefined);const result=await contentApi<PrivateDesign>(base+(tool==='canva'?'/canva/design':'/figma/file'));if(current())setPrivateDesign({provider:tool,value:result});});}
  async function checkExport(){if(!job)return;await action(async current=>{setDownloads([]);const result=await contentApi<{status:string;urls:string[];message?:string}>(base+'/canva/exports/'+encodeURIComponent(job.jobId));if(current()){setDownloads(result.urls);setJobStatus(result.status);setNotice(result.status==='success'?'Export ready. Download it, then upload it to this draft.':result.status==='failed'?result.message??'Canva could not export this design. Open it in Canva, then request a new export.':'Canva is still exporting. Check again shortly.');}});}
  async function downloadFigma(){await action(async current=>{const value=await contentApi<{revision:number;slides:unknown[]}>(base+'/studio/export');if(!current())return;if(value.revision!==revision)throw Error('This creative changed. Reload before exporting.');if(value.slides.length<2)throw Error('Create and save at least two carousel slides before exporting an editable Figma deck.');const objectUrl=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));const anchor=document.createElement('a');anchor.href=objectUrl;anchor.download=`maple-${itemId}-figma.json`;anchor.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);setNotice('Editable deck downloaded. Import it with the Maple Content plugin in Figma.');});}
@@ -57,6 +60,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,provid
     <a className="text-xs text-primary underline" href="/admin/connections" target="_blank" rel="noopener noreferrer">My connections (new tab)</a>
     <Button type="button" size="sm" variant="ghost" disabled={disabled||busy} onClick={()=>void refresh()}>Refresh connections and links</Button>
     <span className="text-xs text-muted-foreground">Canva: {config?config.canva.connected?'connected':config.canva.configured?'connect your account':'app setup required':'checking connection'}</span>
+    <span className="text-xs text-muted-foreground">Figma: {figma?figma.connected?'connected':figma.configured?'connect your account':'app setup required':figma===null?'status unavailable':'checking connection'}</span>
    </div>
    <fieldset disabled={disabled||busy||!data?.canEdit} className="grid gap-2 sm:grid-cols-[100px_1fr_auto]">
     <select aria-label="Design tool" className="h-10 rounded-md border bg-background px-2 text-sm" value={provider} onChange={e=>setProvider(e.target.value as Link['provider'])}><option value="canva">Canva</option><option value="figma">Figma</option><option value="adobe">Adobe</option></select>
@@ -65,7 +69,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,provid
    </fieldset>
    {data?.links.map(link=><div key={link.provider} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
     <Badge variant="secondary">{link.provider}</Badge><a href={link.url} target="_blank" rel="noopener noreferrer" className="text-sm text-primary underline">Open design</a>
-    {link.provider!=='adobe'&&<Button type="button" size="sm" variant="outline" disabled={disabled||busy||(link.provider==='canva'&&!config?.canva.connected)} onClick={()=>void inspect(link.provider as 'canva'|'figma')}>Check with my {link.provider==='canva'?'Canva':'Figma'} account</Button>}
+    {link.provider!=='adobe'&&<Button type="button" size="sm" variant="outline" disabled={disabled||busy||(link.provider==='canva'&&!config?.canva.connected)||(link.provider==='figma'&&!!figma&&!figma.connected)} onClick={()=>void inspect(link.provider as 'canva'|'figma')}>Check with my {link.provider==='canva'?'Canva':'Figma'} account</Button>}
     {link.stale&&<span className="text-xs text-muted-foreground">Content has changed since this design was linked. Review the design against the latest draft.</span>}
    </div>)}
    {privateDesign&&<div className="rounded-lg bg-muted/40 p-3 text-sm" role="status">
