@@ -20,7 +20,13 @@ Register `https://maplestudios.ai/admin/content/connectors/canva` as the OAuth r
 
 From a content item's Design stage, create a **blank** 1080×1350 (or 1080×1920 for reel/story) design, or save an existing design link. This does not auto-populate a native Canva template. Ask Canva for a PNG, PDF or vertical 1080p MP4 export and check its status. Download the resulting file and upload it to the channel draft for normal review. No automatic remote-file ingestion, template autofill or lossless conversion is claimed. If creation is uncertain, check Canva before starting a new request; retrying the same request never creates another design.
 
+### Personal connections
+
+`/admin/connections` is available to every active individual account, including staff without generation permissions. Each person can authorize, reconnect or disconnect only their own Canva and Figma account. Company OAuth app configuration stays owner-only. Connections grant no Maple project, approval or publishing permissions. Private provider files are not indexed or automatically shared; explicit attached exports follow the Maple project's permissions.
+
 ### Figma
+
+The personal OAuth connection requests only `file_metadata:read`. An item with a linked Figma file can check its name and update details using the caller's own Figma access. Results are transient and not persisted for other members. Editing remains in the Figma editor/plugin. Configure the company app and exact callback `https://maplestudios.ai/admin/content/connectors/figma` first. A private Figma app is restricted to its associated team/organization; serving arbitrary outside accounts requires the appropriate public-app vendor approval.
 
 The existing Maple Figma plugin is downloadable from settings and the Design panel. Carousel JSON export/import remains the editable handoff. See `integrations/maple-content-figma/README.md` for supported fields and restrictions. Arbitrary composition round trips and live synchronization are not supported. A company-file pilot remains necessary.
 
@@ -30,7 +36,7 @@ Configure an Adobe Express Embed SDK client ID, exact public app name, allowed M
 
 ## Reel workflow
 
-See `reel-workflow.md`. The first release includes per-channel storyboards, JSON/SRT exports and a bounded browser-rendered silent text-template MP4. Narration, generated footage, external editor workflow automation and server rendering are not included. The editor's detailed workflow is still pending.
+See `reel-workflow.md`. The first release includes per-channel storyboards, JSON/SRT exports and a bounded browser-rendered silent text-template MP4. Narration, generated footage, external editor workflow automation and server rendering are not included. The editor supplied a Claude artifact URL on 3 December 2026, but its contents could not be retrieved; workflow text or an accessible export is still needed before automating its steps.
 
 ## Verification and activation boundaries
 
@@ -42,3 +48,9 @@ References checked 3 December 2026:
 - https://www.canva.dev/docs/apps/rest-apis/reference/designs/create-design/
 - https://www.canva.dev/docs/apps/rest-apis/reference/exports/create-design-export-job/
 - https://developer.adobe.com/express/embed-sdk/docs/guides/tutorials/full-editor
+
+Personal Figma references checked 3 December 2026:
+
+- https://developers.figma.com/docs/rest-api/oauth-apps/
+- https://developers.figma.com/docs/rest-api/changelog/#may-16-2025
+- https://developers.figma.com/docs/rest-api/file-endpoints/#get-file-metadata
