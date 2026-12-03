@@ -39,7 +39,7 @@ export const adminInquiryRoutes = Router();
 adminInquiryRoutes.use(authenticate);
 
 adminInquiryRoutes.get('/inquiries/link-capabilities', requirePermission('inquiries', 'read'), async (req, res) => {
-  const grants = [['inquiries', 'update'], ['leads', 'read'], ['leads', 'update'], ['leads', 'create']];
+  const grants = [['inquiries', 'update'], ['leads', 'read'], ['leads', 'update'], ['leads', 'create']] as const;
   res.json({ canLink: (await Promise.all(grants.map(([resource, action]) => can(req, resource, action)))).every(Boolean) });
 });
 
