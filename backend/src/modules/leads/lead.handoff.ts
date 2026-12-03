@@ -79,6 +79,10 @@ async function convertLeadWithinGate(req: Request, id: string, input: ConvertLea
   // Recheck current grants and row access before cross-collection writes.
   scope=await authorize();
   await getLead(id, scope);
+  // Older pending handoffs predate retention. Reserve their parent atomically
+  // against deletion before creating any client or capsule on a retry.
+  const reserved=await Lead.updateOne({$and:[{_id:id,'handoff.requestKey':requestKey},scope]},{$set:{deliveryContextRetained:true}});
+  if(!reserved.matchedCount)throw AppError.notFound('The lead is no longer available.');
   if(handoff.completedAt&&!await Client.exists({_id:handoff.clientId,deleted:{$ne:true}}))throw AppError.conflict('The completed handoff client is unavailable. Review it before retrying.');
   if (handoff.mode === 'new') {
     const notes = handoff.proposalId ? [

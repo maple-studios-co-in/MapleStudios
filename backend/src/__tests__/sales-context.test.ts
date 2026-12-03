@@ -71,3 +71,28 @@ it('does not publish an orphan link if deletion wins before retention',async()=>
  const race=vi.spyOn(Lead,'updateOne').mockImplementation(((...args:Parameters<typeof Lead.updateOne>)=>{if(JSON.stringify(args[1]).includes('inquiryHistoryRetained'))return (async()=>{await Lead.deleteOne({_id:l.id});return await original(...args);})();return original(...args);}) as typeof Lead.updateOne);
  const result=await request(app).post(`/api/v1/admin/inquiries/${e.id}/lead`).auth(ownerToken,{type:'bearer'}).send({});race.mockRestore();expect(result.status).toBe(409);expect((await Inquiry.findById(e.id))?.leadId).toBeUndefined();
 });
+async function legacyPendingHandoff(){
+ const l=await lead();const convert=()=>request(app).post(`/api/v1/admin/leads/${l.id}/convert`).auth(ownerToken,{type:'bearer'}).send({...input,mode:'new',clientName:'Legacy pending client'});
+ const interruption=vi.spyOn(Client,'findOneAndUpdate').mockImplementationOnce(()=>{throw Error('Interrupted before legacy client creation');});
+ try{expect((await convert()).status).toBe(500);}finally{interruption.mockRestore();}
+ await Lead.updateOne({_id:l.id},{$unset:{deliveryContextRetained:''}});
+ expect(await Client.countDocuments()).toBe(0);return {l,convert};
+}
+it('creates no client or capsule when deletion wins legacy retry retention',async()=>{
+ const {l,convert}=await legacyPendingHandoff();const original=Lead.updateOne.bind(Lead);let deletionStatus=0;
+ const race=vi.spyOn(Lead,'updateOne').mockImplementation(((...args:Parameters<typeof Lead.updateOne>)=>{
+  if(JSON.stringify(args[1]).includes('deliveryContextRetained'))return (async()=>{deletionStatus=(await request(app).delete(`/api/v1/admin/leads/${l.id}`).auth(ownerToken,{type:'bearer'})).status;return await original(...args);})();
+  return original(...args);
+ }) as typeof Lead.updateOne);
+ try{expect((await convert()).status).toBe(404);}finally{race.mockRestore();}
+ expect(deletionStatus).toBe(200);expect(await Client.countDocuments()).toBe(0);expect(await db().collection('client_sales_handoffs').countDocuments()).toBe(0);
+});
+it('blocks deletion before any client write when legacy retry retention wins',async()=>{
+ const {l,convert}=await legacyPendingHandoff();const original=Lead.updateOne.bind(Lead);let intercepted=false,deletionStatus=0,clientsBeforeReservation=-1;
+ const race=vi.spyOn(Lead,'updateOne').mockImplementation(((...args:Parameters<typeof Lead.updateOne>)=>{
+  if(!intercepted&&JSON.stringify(args[1]).includes('deliveryContextRetained')){intercepted=true;return (async()=>{clientsBeforeReservation=await Client.countDocuments();const result=await original(...args);deletionStatus=(await request(app).delete(`/api/v1/admin/leads/${l.id}`).auth(ownerToken,{type:'bearer'})).status;return result;})();}
+  return original(...args);
+ }) as typeof Lead.updateOne);
+ try{expect((await convert()).status).toBe(200);}finally{race.mockRestore();}
+ expect(clientsBeforeReservation).toBe(0);expect(deletionStatus).toBe(409);expect(await Client.countDocuments()).toBe(1);expect(await db().collection('client_sales_handoffs').countDocuments()).toBe(1);
+});
