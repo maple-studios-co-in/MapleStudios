@@ -1,5 +1,7 @@
 # Maple Studios Workspace Terms — unpublished draft
 
+**Superseded as working copy on 4 December 2026:** the page text now lives in `src/app/terms/page.tsx` (built locally, not deployed); see "Public policy pages" in `creative-vendor-review-pack.md` for the defaults it uses. The draft below is kept for its source notes.
+
 **Prepared 3 December 2026. Not approved, published, effective or accepted by users.** This file is proposed owner/counsel review copy, not a representation that Maple has completed vendor review or legal compliance. Do not use its repository URL as a public Terms URL. Square-bracketed fields and the three decisions below must be resolved before publication. No account invitation, acceptance flow or public route is created by this draft.
 
 ## Proposed user-facing terms

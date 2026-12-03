@@ -1,0 +1,87 @@
+# Maple Studios continuation handoff — 3 December 2026
+
+## Start here
+
+- Checkout: `/Users/adityaagrawal/dev/maple-content-production` (ignore the older employee-workspace checkout).
+- Branch: `feature/content-creative-agents`; HEAD before this documentation update: `7cb3dc2`.
+- Last verified deployed application: `804f6612a429f13d726e7d4133f909eb3664bcd0`. Recheck before deployment; local HEAD is not the deployed revision.
+- Current local status before this update: untracked `artifacts/` only. Preserve it; do not add or delete it wholesale.
+- Use `feature/`, `bugs/`, or `hotfix/` branches as appropriate. No Codex branding in branches or commits.
+- Node 22: `/Users/adityaagrawal/.nvm/versions/node/v22.21.1/bin`. Disk was low; check free space before large builds.
+- SSH alias `maple`; deployment `/home/deploy/maplestudios-site`; PM2 services `maple-studios-web` (3006), `maple-studios-api` (4006). Never print environment values, tokens or full process configuration.
+
+## Verified progress
+
+### Growth, Audience and Content
+
+Live foundations include lead ownership/queues, follow-up outcomes and next actions, historical opt-out protection, enquiry-to-lead linking, versioned proposals, accepted-proposal client handoffs, and scoped sales context. Sales-role presets do not automatically grant staff access. Content has guided Brief → Script → Design → Review → Publish navigation and unsaved-change guards.
+
+Last release validation: 890 backend tests passed, one skipped; 41 frontend helper tests; both builds; seven-account access checks. These are prior release results, not tests rerun for this handoff. Mobile visual verification remains outstanding. Do not imply mailbox sync, automatic creative import or social publishing was completed by this release.
+
+### Canva — latest browser evidence
+
+- Company account: `admin@maplestudios.ai`; owner OAuth, blank-design creation, metadata and PNG export/download passed live.
+- Developer app **Maple Studios**, ID `AAHOGC6tFLc`, remains **Draft**. Owner connectivity is not general vendor approval.
+- Actual design used for metadata/export: `https://www.canva.com/design/DAHcr5koaMs/mdaVaGHzK-NGwVvk3UsICw/edit`.
+- **New:** both `public/brand/maple-mark.png` and `.svg` uploaded successfully through Canva Home → Upload. Editor uploads had silently failed; library uploads showed named image previews.
+- **New:** square 512×512 icon created from the vector logo, renamed **Maple Studios — app icon**, logo width 384px with locked proportions and centered on white. Saved in Canva:
+  `https://www.canva.com/design/DAHcsrPW5mw/ZH0fqa7l_z1narREX3tYrQ/edit`.
+- Icon is **not yet exported or uploaded to the developer listing**. Verify final appearance, export PNG, upload under App listing details → Media.
+- Featured image still needed (2400×1800 minimum, 4:3, PNG/JPG ≤5MB). Existing walkthrough sample is text-heavy; do not submit it unchanged as final listing artwork.
+- Canva connector/plugin available to the assistant previously used a different account and could not read the company pilot. Use the authenticated company browser unless account access is verified.
+
+### Figma — latest browser evidence
+
+- **New:** user-authorized Figma Terms accepted; company onboarding finished on **free Starter**. No paid plan, invitations or AI generation.
+- Replacement **Maple Studios Platform** app, client ID `pyHja6SYC8PMqTSg2Hvo5H`, remains **Draft**. Owner OAuth connected, scope `file_metadata:read` only. Do not delete the older app or rotate secrets unnecessarily.
+- **New:** created/renamed synthetic file and successfully read its metadata through Maple's “Check with my Figma account” action:
+  `https://www.figma.com/design/UMZ5fy6LKp9JGOxBJs5yQA/Maple-connector-review-synthetic-only`.
+- Canvas is empty. This verifies metadata, **not canvas editing/sync or a plugin round trip**.
+- Separate development plugin: `integrations/maple-content-figma/README.md`. Manual editable JSON transfer still needs an end-to-end test; it is not a published Community plugin.
+
+### Synthetic reviewer workspace
+
+- Project: `6b1184766a3e7a56fe8ace1c` — **Creative Integration Review — synthetic only**.
+- Canva item: `6b1184766a3e7a56fe8ace3b`; Figma item: `6b1184766a3e7a56fe8ace71`.
+- Open: `https://maplestudios.ai/admin/content?project=6b1184766a3e7a56fe8ace1c`.
+- Figma item has a locked two-slide typography deck, revision 2, no media. Both items now link the corresponding real synthetic provider files above.
+- No reviewer account or grant exists. Tested proposed grants: projects.read plus content.read/update/upload/download, bound to this project only. No HR, payroll, sales, settings, generation, review or publish access. Local reviewer-access tests passed (5).
+- Never share owner login/MFA or disable MFA for reviewers. Obtain action-specific approval before granting reviewer access; use vendor-protected credential fields, not repo files.
+
+### Backups
+
+New full database/configuration backups encrypted with authenticated verification; operations revision `72693b3`, separate from application release. Cron unchanged. Decrypt/hash/gzip/tar checks and MongoDB restore dry-run passed; no full isolated restore claim.
+
+57 older owner-only plaintext archives (44,038,845 bytes) remain preserved. Deletion needs exact-target approval. Separate encrypted R2 Content backup observed; complete R2 lifecycle, Drive scheduling and recovery custody still need verification. See `legacy-growth-backup-recovery.md`.
+
+## Remaining plan, in order
+
+1. Export/upload saved Canva icon; finish accurate featured artwork and walkthrough/reviewer instructions.
+2. Resolve owner legal decisions below; finalize Maple terms/privacy/deletion wording and implement versioned acceptance and actual retention handling.
+3. Prepare and verify restricted reviewer accounts with approval; complete vendor review submissions only when accurate policies and required access are ready. Both apps remain Draft until vendor evidence says otherwise.
+4. Test a real non-owner's individual connection, inaccessible-file behavior, disconnect/reconnect and Figma plugin import/edit/export/reimport. Provider exports still require explicit download/upload to Maple.
+5. Verify mobile Content/Growth UX and intentional sales-role assignments; continue enhancements against existing implementation rather than rebuilding shipped foundations.
+
+## Owner decisions still needed
+
+- Confirm exact legal operator/entity and registered notice address. Earlier GST evidence identified a proprietorship under Manisha Agrawal; Aditya is the confirmed authorized signatory. Confirm whether registration changed. Do not substitute the signatory for the legal operator or request Aadhaar/bank details.
+- Confirm `admin@maplestudios.ai` is monitored for support/deletion; `aditya@maplestudios.ai` is already approved for incident notices.
+- Confirm eligible audience (recommended: invited adult staff, contractors, clients and restricted vendor reviewers) and approved terms-acceptance approach.
+- Approve retention/deletion policy and applicable governing-law/dispute/liability wording where no existing signed agreement governs. The client NDA's project-fee liability cap is not automatically the platform's cap.
+
+Technical hosting/subprocessor, backup and deletion evidence is for the next agent to audit, not information to invent or needlessly request from the owner. Terms/privacy drafts are unpublished. Existing OAuth consent does not accept Maple's future terms.
+
+## Evidence and rules
+
+Read `creative-vendor-review-pack.md`, `workspace-terms-draft.md`, `creative-privacy-addendum-draft.md`, `sales-context-handoff.md`, and `legacy-growth-backup-recovery.md` in this directory. Earlier release notes may describe older revisions; this handoff records the later connector browser evidence.
+
+Figma Terms acceptance and Maple logo upload were explicitly authorized and are now done: do not request them again. No paid upgrades or destructive cleanup. Preserve per-user provider credentials and project RBAC. Never commit secrets or real client/employee data. Keep actual deployed, locally tested, vendor-approved and planned work distinct.
+
+## 4 December update
+
+Read the "4 December continuation" section of `creative-vendor-review-pack.md` first; it supersedes the Canva icon/featured-image and Figma listing notes above.
+
+- **Done and verified:** Canva icon and featured image on the Draft listing; Canva testing steps; Figma Draft description, scope explanation and testing steps; live owner metadata checks for both providers; inaccessible-file behaviour for Figma; phone-width (388px) check of Content, the item drawer and handoff panel, Sales workspace, Enquiries, Campaigns, Templates, Newsletter, My connections and My workspace with no page-level horizontal overflow.
+- **Local, uncommitted and not deployed** (typecheck, lint, 48 frontend helper tests and the 12 reviewer/permission backend tests pass): the stage stepper keeps the current stage in view on narrow screens; phone tap targets in the admin header are 40px high; the handoff panel shows the personal Figma connection state and disables the Figma check when that account is known to be disconnected.
+- **Company sessions:** Canva and Figma company accounts are signed in in the Claude in-app browser. Chrome is signed in to a different (non-company) Canva/Figma identity and must not be used for the developer portals. The owner's Maple session is in Chrome.
+- **Still blocked on the owner:** the four legal decisions below were asked on 4 December and not answered. Terms, privacy addendum, acceptance flow and retention handling are unchanged and unpublished. Reviewer accounts, walkthrough videos, non-owner connection tests and the Figma plugin round trip are not started.

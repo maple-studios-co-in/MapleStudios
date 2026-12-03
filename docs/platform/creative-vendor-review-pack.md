@@ -6,7 +6,7 @@ Prepared 3 December 2026. This document prepares submission material; it does no
 
 The release operator reported both owner OAuth connections working and, during this session, a successful live Canva test using synthetic content: blank-design creation, private design metadata and PNG export. The Maple test item was subsequently archived. Archiving the Maple item does not delete the Canva design, OAuth grant or recovery copies. No paid generation was used. This pack's author verified source behavior; it did not independently repeat those live operations.
 
-The replacement Figma OAuth application is reported as **Draft**. That is not approval. Connection success for an owner does not establish availability to reviewers or unrelated accounts. No successful live Figma file-metadata request or full plugin round trip is claimed here.
+The replacement Figma OAuth application remains **Draft**. That is not approval. Connection success for an owner does not establish availability to reviewers or unrelated accounts. Later on 3 December, the operator accepted the explicitly authorized Figma Terms, completed free Starter onboarding, and successfully fetched metadata for the synthetic file `UMZ5fy6LKp9JGOxBJs5yQA` through Maple. No full plugin round trip is claimed. See [latest continuation handoff](2026-12-03-claude-handoff.md) for the file and fixture links.
 
 Current product boundaries:
 
@@ -47,15 +47,15 @@ Do not describe blank-design creation as automatic brief-to-design composition, 
 | --- | --- | --- |
 | 1 | Short description | Use the short description above; check portal character limit. |
 | 2 | Long description | Use the long description above; adapt only for field length. |
-| 3 | App icon | Existing brand source: `public/brand/maple-mark.svg` / `.png`. Prepare a square PNG of at least 512×512, at most 5 MB, using the company mark without stretching it. No submission-ready export created here. |
-| 4 | Featured image | Create a restrained Maple cream/rose image showing the synthetic brief, Canva link and export step. Use authentic synthetic screenshots; no client names, owner account details, OAuth URLs or provider marks implying endorsement. Observed requirement: at least 2400×1800, 4:3, PNG/JPG at most 5 MB. |
+| 3 | App icon | **Done 4 December.** The 512×512 PNG exported from design `DAHcsrPW5mw` (SHA-256 `e50fabd5…3b0a50`, mark centered on white) is uploaded on the Draft listing's Media page; **All changes saved** observed. |
+| 4 | Featured image | **Done 4 December.** A 2400×1800 PNG (SHA-256 `7e7797ca…9c557`) composed from authentic crops of the synthetic Canva item's handoff panel (create, linked-design check, export) is uploaded as the App featured image; saved on the Draft. It names no other provider and shows no account identifiers. Local copy: `artifacts/canva-listing/` (untracked). Additional featured images are optional and not added. |
 | 5 | Outside destination | Saved `https://maplestudios.ai/admin/content` with Outside Canva selected. Requires sign-in and reviewer provisioning. |
 | 6 | Website URL | Saved `https://maplestudios.ai/` in the vendor draft. |
-| 7 | Terms URL | **Missing.** No dedicated Terms route was found in the source. Owner must approve actual service terms and a public URL. Do not substitute the privacy notice. |
-| 8 | Privacy URL | Existing route: `https://maplestudios.ai/privacy`. Source currently focuses on Meta/WhatsApp and does not explain Canva/Figma OAuth data. Update and approve the notice before relying on it for this submission. |
+| 7 | Terms URL | **Built locally 4 December, not deployed.** `src/app/terms/page.tsx` serves `/terms` (version 1.0). Enter `https://maplestudios.ai/terms` in the portal only after the release is live and the owner has read the page. |
+| 8 | Privacy URL | Existing route `https://maplestudios.ai/privacy`. The local update adds the operator, a Canva/Figma section, Resend and the current AI provider; the live page still lacks these until deployed. |
 | 9 | Support URL | Saved `https://maplestudios.ai/contact` in the vendor draft; route exists. Public notice lists `admin@maplestudios.ai`. Owner must confirm monitored support contact, response process and reviewer assistance. No response-time promise is made. |
 | 10 | App/platform overview | Use “Reviewer overview” below. |
-| 11 | Testing instructions | Saved instructions include the real synthetic fixture URL and explicitly state that reviewer access is not yet provisioned. Verify as that reviewer before submission. |
+| 11 | Testing instructions | The overview was saved earlier; the **Testing steps** field was found empty on 4 December and is now saved (990 of 1,000 characters) with the synthetic Canva item URL. Login details stay empty until a reviewer account is approved and provisioned. Verify as that reviewer before submission. |
 | 12 | Walkthrough video | Record the storyboard below using synthetic records and a reviewer-equivalent account. Video and accessible private review URL are still missing. |
 | 13 | Test login | Supply one temporary Maple account per reviewer through the vendor's protected review channel. No account or credentials created; never paste them into this repository, video or public listing. |
 | 14 | Security overview | Use the verified implementation statement below, preserving its limitations. |
@@ -227,3 +227,37 @@ On 3 December, a new company-owned 2400×1800 Canva design was created and manua
 Downloaded API artifact: `/Users/adityaagrawal/Downloads/0001-9087662269697011406.png`, PNG 2400×1800, 245,849 bytes, SHA-256 `ffe17b0afcf90c7ab2c4e05656a7a3f31d6f064b3c2bb36712be5e1c8e3901bd`. The native-editor export is also retained in Downloads under its earlier working title. No export URL or credential is stored in this document. The file was visually inspected; it was not uploaded back to Maple, approved, scheduled or published. This is an Owner handoff test, not a restricted reviewer test or employee-wide availability claim.
 
 The text-led draft is walkthrough material, **not submission-ready featured artwork**. The [current featured-image guidelines](https://www.canva.dev/docs/apps/app-listing-guidelines/featured-image/), checked 3 December, call for minimal copy and an accurate finished design or focused product view. Prepare the final listing with a real synthetic design/handoff view, keep the product recognizable and omit account identifiers and temporary download URLs. The icon/logo upload, final featured composition, restricted-reviewer walkthrough and listing uploads remain pending. No app submission occurred.
+
+## 4 December continuation — verified portal state
+
+Browser evidence from the company accounts (`admin@maplestudios.ai`) in the in-app browser; the owner's Maple session was used separately for live checks. Nothing was submitted and both apps remain **Draft**.
+
+**Canva (`AAHOGC6tFLc`).** Icon and featured image are uploaded and saved (items 3–4 above). Testing steps saved. App status lists **9 required actions**, down from 10, none of which can be completed without owner decisions or approvals: Terms and conditions URL; Privacy policy URL; walkthrough video link; reviewer login details; Privacy and data management fields; Security requirements fields; developer details; and the two owner attestations (authority to sign agreements, compliance with applicable laws). Those attestation checkboxes were deliberately left unticked.
+
+**Figma (`Maple Studios Platform`).** The Publish form autosaves. Saved on the Draft: the application description above, a `file_metadata:read` scope explanation, and six reviewer testing steps pointing at the synthetic Figma item. Audience shows **Public** preselected with Community listing unticked; Figma states the audience cannot be changed after publishing, so confirm it before submission. Testing credentials and the optional video URL are empty. **Review and submit** was not opened. The older `Maple Studios` Figma app is untouched and also Draft.
+
+**Live owner checks on the synthetic fixtures (production `804f661`).**
+
+- Canva item: **Check with my Canva account** returned the linked design's title, page count and update time.
+- Figma item: **Check with my Figma account** returned the synthetic file's name and update time.
+- Inaccessible file: a syntactically valid, non-existent Figma file link was saved on the Figma item and checked. Maple showed "Your Figma account could not access this resource. Check file sharing and reconnect if needed." and no file details. The original synthetic link was then saved back and re-checked successfully. This raises the item's link version; no other fixture content changed.
+- Access roles: 7 accounts, all active, one owner. The **Sales**, **Finance** and **Legacy Admin** roles have zero assignments, and no reviewer role or reviewer account exists. Sales data therefore remains owner-only.
+
+These are owner-account checks. They do not prove a non-owner's individual connection, disconnect/reconnect, or the Figma plugin round trip, all of which still need a non-owner Maple account with its own provider identity.
+
+**Subprocessor and hosting evidence (read-only).** The integrations endpoint reports Resend and Anthropic configured; OpenAI, xAI, X OAuth and LinkedIn OAuth not configured. The production host is an Ubuntu 24.04 KVM virtual server on UTC; the hosting company and region are not identifiable from the machine and need the owner's billing record. The server also hosts unrelated applications with their own backup jobs. The 57 legacy plaintext archives and two encrypted full backups are present as previously recorded; nothing was deleted. R2 lifecycle rules were not inspected.
+
+## Public policy pages — local build, 4 December
+
+`/terms` is new; `/privacy` and `/data-deletion` gain Canva/Figma coverage. Shared facts live in `src/lib/legal.ts`. Typecheck and lint pass and all three pages were viewed on the local dev server at desktop and 375px widths. **None of this is deployed**; production still serves the 2 December privacy text and has no `/terms`.
+
+The owner asked for the pages without answering the earlier decision prompts, so the text uses these defaults, each of which the owner should confirm by reading the pages before release:
+
+- **Operator and address:** taken from the production Company & templates record (legal name and address as saved by the owner), stated as a sole proprietorship trading as Maple Studios. It matches the earlier GST evidence and the WhatsApp notice draft.
+- **Contact:** `admin@maplestudios.ai`, already published on the live privacy and deletion pages. Whether it is monitored is still unconfirmed.
+- **Audience:** invited adults (18+) in a professional capacity; the page says no separate age verification is run.
+- **Acceptance:** notice-based. Version 1.0 applies from its effective date or first access; changes are announced before taking effect. No click-through acceptance is implemented or claimed.
+- **Retention:** current behaviour only — disconnect removes active credentials, other connector records have no fixed automatic deletion period and can be reviewed on request. No purge job was added.
+- **Deliberately absent:** governing law, dispute forum, liability cap, indemnity, response-time or deletion deadlines. Signed agreements are stated to prevail.
+
+The effective and updated dates in `src/lib/legal.ts` are set to 4 December 2026; change them if the release goes out on another day.
