@@ -2,7 +2,7 @@
 
 ## Team workflow
 
-In Content → Topics, **Import reference** accepts a PDF, DOCX, TXT/Markdown file (10 MiB maximum) or a public HTTPS page/PDF. Specify ownership, allowed use and purpose, review the extracted text, then explicitly share it with the project as a topic. Scanned PDFs need a text version; OCR and malware scanning are not included. Original documents are discarded after bounded extraction; extracted sections remain private until confirmation. New topics can hold up to ten private visual references, uploaded before production starts.
+In Content → Topics → **Add topic**, choose **Upload document** or **Paste URL**. The importer accepts a PDF, DOCX, TXT/Markdown file (10 MiB maximum) or a public HTTPS page/PDF. Specify ownership, allowed use and purpose, review the extracted text, then explicitly share it with the project as a topic. Scanned PDFs need a text version; OCR and malware scanning are not included. Original documents are discarded after bounded extraction; extracted sections remain private until confirmation. New topics can hold up to ten private visual references, uploaded before production starts.
 
 Open a production creative and choose **Carousel studio**. Save 2–10 editable image/video slides, reorder them, edit copy and colors, and lock completed slides. The last ten saved versions can be previewed and restored as a draft; Save makes that restoration current. Video is represented by a poster in the slide editor, not edited or transcoded.
 
@@ -14,7 +14,7 @@ Use **Attach to review** for rendered image slides. It uploads JPEG artwork with
 
 ## Owner controls
 
-Settings → Content studio contains the masked OpenAI key field and image enable/model controls. Keys are encrypted at rest and never returned to the browser. Image generation defaults off. An owner must add a valid key and enable the adapter. Existing project generation, per-run, daily and monthly caps still apply. The image reservation is deliberately conservative ($2 per request); settlement records actual reported token usage. Failed or ambiguous provider responses do not automatically retry.
+Settings → Carousel image generation contains the masked OpenAI key field and image enable/model controls. Keys are encrypted at rest and never returned to the browser. Image generation defaults off. An owner must add a valid key and enable the adapter. Existing project generation, per-run, daily and monthly caps still apply. The image reservation is deliberately conservative ($2 per request); settlement records actual reported token usage. Failed or ambiguous provider responses do not automatically retry.
 
 ## Permission and reliability boundaries
 
