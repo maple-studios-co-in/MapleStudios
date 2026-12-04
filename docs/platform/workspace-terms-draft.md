@@ -26,7 +26,7 @@ Report suspected account misuse or access to unintended information through the 
 
 Creative connections are optional. Authorize an account you are entitled to use through the provider’s authorization process. Maple’s project permissions and the provider’s file permissions apply separately: a connection does not expand your Maple access or share your provider credentials with teammates.
 
-The current Canva integration lets you request a blank design, save a design link, inspect available metadata and request a supported export. You edit the design in Canva. An exported file becomes Maple content only when you separately upload it. Available formats and operations depend on the design, provider permissions and provider service.
+The current Canva integration lets you request a blank design, send a saved carousel deck to your Canva account as a new editable design, save a design link, inspect available metadata and request a supported export. You edit the design in Canva. An exported file becomes Maple content only when you choose to attach it to a draft or upload it yourself. (Updated 4 December 2026 to match published version 1.1.) Available formats and operations depend on the design, provider permissions and provider service.
 
 The current Figma connection reads available metadata for a file you explicitly link. It does not edit or synchronize the Figma canvas. The separate Maple Figma development plugin transfers editable carousel JSON through manual import/export; it is not automatically run by OAuth authorization and is not represented as a published Community plugin.
 

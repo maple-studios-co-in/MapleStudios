@@ -10,9 +10,9 @@ The replacement Figma OAuth application remains **Draft**. That is not approval.
 
 Current product boundaries:
 
-> **Pending change, not released (4 December):** the branch adds two explicit Canva actions — sending a saved carousel deck to Canva as an editable design, and attaching a finished export to a draft — plus JPG export. The statements below describe production as it is today. See `canva-deck-import.md` for the behaviour and the wording that must be approved before release.
+> **Updated 4 December:** two explicit Canva actions were added — sending a saved carousel deck to Canva as an editable design, and attaching a finished export to a draft — plus JPG export. The owner approved the matching Terms (version 1.1), privacy and listing wording the same day, and the statements below include it. See `canva-deck-import.md` for the behaviour, what was verified and what was not. Evidence sections further down describe tests run before this change.
 
-- **Canva:** individuals authorize their own accounts; create a blank design from a content item, open it in Canva, save an existing design link, inspect private metadata with their own authorization, and request an available PNG, MP4 or PDF export. An export does not attach itself to a Maple draft; download and explicit upload remain separate. PNG was tested live; MP4/PDF availability depends on the actual design and provider response.
+- **Canva:** individuals authorize their own accounts; create a blank design from a content item, send a saved carousel deck (two to ten slides) to their own Canva account as a new editable design, open it in Canva, save an existing design link, inspect private metadata with their own authorization, and request an available PNG, JPG, MP4 or PDF export. An export does not attach itself to a Maple draft; the person either chooses **Attach** for a finished PNG, JPG or PDF export, or downloads it and uploads it. PNG export was tested live; JPG/MP4/PDF availability depends on the actual design and provider response. The deck send and the attach action are covered by mocked tests and one real Canva import of the generated file, not yet by a live API run.
 - **Figma OAuth:** individuals authorize `file_metadata:read` to inspect a linked file's metadata. It does not read the full canvas, modify a Figma file, synchronize edits, or generate artwork.
 - **Figma plugin pilot:** a separate local development plugin imports/export JSON for editable carousel text, colors and ordering. It has no network access and is not the OAuth application being reviewed. Its manifest uses a development placeholder ID. Do not present it as a published Figma Community plugin or require its installation for the OAuth review.
 - **Maple:** a saved design link is visible to people permitted to read its content item. The link does not grant access to the provider file. Private metadata fetched using one person's OAuth connection is returned to that caller without saving it for other project members.
@@ -33,15 +33,15 @@ Current product boundaries:
 
 **Longer explanation for reviewer instructions**
 
-> Keep your content brief and working design connected in Maple Studios. Connect your own Canva account, create a blank design or link an existing design to a content item, then open Canva to edit it. Check the linked design using your account and request an available PNG, MP4 or PDF export. Download your finished artwork and upload it to Maple for your team's review.
+> Keep your content brief and working design connected in Maple Studios. Connect your own Canva account, create a blank design, send a saved carousel deck as an editable design, or link an existing design to a content item, then open Canva to edit it. Check the linked design using your account and request an available PNG, JPG, MP4 or PDF export. Attach your finished export to the draft, or download it and upload it yourself, for your team's review.
 >
 > Maple Studios is an invitation-only workspace. Your Maple permissions determine which projects and content you can access; your Canva permissions determine which designs you can open or export. Connecting Canva does not share your account with other team members. Exports and approvals are explicit actions, and this integration does not publish to social channels automatically.
 
 **Outside-Canva destination / product explanation**
 
-> The destination is the authenticated Maple Studios content workspace. A design link is associated with a selected content item so authorized teammates can find the working design. The user edits in Canva, requests an export, and separately uploads the finished file to the Maple draft. Review and publishing remain separate, permission-controlled steps.
+> The destination is the authenticated Maple Studios content workspace. A design link is associated with a selected content item so authorized teammates can find the working design. The user edits in Canva, requests an export, and then chooses to attach the finished file to the Maple draft or uploads it. Review and publishing remain separate, permission-controlled steps.
 
-Do not describe blank-design creation as automatic brief-to-design composition, template autofill, AI generation, full Canva editing inside Maple, or automatic delivery of exports.
+Do not describe blank-design creation or the deck send as automatic brief-to-design composition, template autofill, AI generation, full Canva editing inside Maple, or automatic delivery of exports. The deck send copies slides the person already saved in Maple, and only when they choose it.
 
 ## Canva's 18 submission items
 
@@ -103,7 +103,8 @@ Paste after provisioning and validating the reviewer account:
 4. Choose **Create blank Canva design**. Maple creates a blank 1080 × 1350 design for the synthetic image test item and saves its link. Choose **Open design**, add a simple text label such as “Maple integration review” in Canva, and let Canva save. Do not select paid content or use generative features.
 5. Return to Maple and choose **Check with my Canva account** on the saved design. Expect the linked design's title and any available page/update information. These private details are not persisted for other Maple users.
 6. In the Canva export controls choose **PNG**, then request the export. Use **Check export status** until the result is ready. Download the returned file. If the exact button labels differ, follow the current export/status controls in this same panel. Exports may require a fresh request after their tracking window expires.
-7. Optionally upload the downloaded file through the draft's standard upload control and save the draft. The file remains unapproved; do not publish or use any paid generation action.
+7. Optionally upload the downloaded file through the draft's standard upload control and save the draft, or choose **Attach this file to the draft** beside the ready export. The file remains unapproved; do not publish or use any paid generation action.
+   Optional, on a synthetic carousel item with two to ten saved slides: choose **Send saved deck to Canva**, then **Check Canva import** until Maple reports the design is linked. Expect a new editable design in your Canva account holding the slide text and still images. The test item in step 3 is an image post, so this needs a synthetic carousel item prepared for the reviewer first.
 8. Return to **My connections** and choose **Disconnect**. Confirm Maple no longer shows the account as connected and a metadata/export request requires reconnection. Existing design links and uploaded assets remain. Separately revoke the Maple application in Canva account settings if you want to remove the provider authorization itself.
 
 A linked design that the reviewer cannot access should fail with a connection/access message; do not change a real client's sharing settings to make this test pass. Capture this check with a synthetic inaccessible file if needed.
@@ -154,9 +155,9 @@ This is a source-backed implementation description, not evidence of key rotation
 
 | Data / scope | Purpose and observed handling |
 | --- | --- |
-| Canva `design:content:write` | Explicit blank-design creation. Maple sends a truncated content title and custom dimensions; it does not send the entire brief in this request. |
+| Canva `design:content:write` | Explicit blank-design creation, and, on explicit request, importing the user's saved carousel deck as a new editable design. For a blank design Maple sends a truncated content title and custom dimensions. For a deck send it sends one file with the saved slides' text, colours, layout and still images, and the truncated title. Neither request sends the brief. |
 | Canva `design:meta:read` | Read the selected linked design's metadata for the caller. |
-| Canva `design:content:read` | Discover allowed export formats, request an export and retrieve its status/download URLs. Confirm scope wording against the portal before submission. |
+| Canva `design:content:read` | Discover allowed export formats, request an export and retrieve its status/download URLs. When the user chooses Attach, Maple downloads those files without the Canva token and stores them as private review assets. Confirm scope wording against the portal before submission. |
 | Figma `file_metadata:read` | Fetch `/v1/files/{key}/meta` for a user-linked file. No canvas nodes or rendering API requested by this OAuth integration. |
 | Provider credentials | Encrypted access/refresh values and expiration; scoped to the individual Maple actor and app configuration revision. Figma may store the provider account ID returned during authorization. |
 | OAuth request state | Hashed state identifier, actor/config binding, encrypted PKCE verifier, expiry and authorization request ID. Consumed on callback; earlier attempts for that actor/provider are removed when starting again. |

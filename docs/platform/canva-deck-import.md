@@ -1,6 +1,6 @@
 # Canva deck import and export attachment
 
-Status on 4 December 2026: built and tested locally on `feature/content-creative-agents`. **Not released.** Production is still on `591b605`. Release needs the owner's go-ahead and the wording decisions in the last section.
+Status on 4 December 2026: built and tested on `feature/content-creative-agents`. The owner approved the wording in the last section and the release on 4 December. Release state is recorded in `2026-12-03-claude-handoff.md`.
 
 ## What it adds
 
@@ -70,17 +70,14 @@ Known differences from the on-screen slide:
 
 Design `DAHcwRlCjSE`, "maple-import-check-synthetic.pdf", is in the company Canva account. It holds synthetic copy only. It was not deleted.
 
-## Wording to approve before release
+## Wording approved and applied
 
-These statements are live or saved today and stop being accurate once the feature ships. Drafts are below; none has been changed.
+The owner approved the drafted wording on 4 December 2026. It was applied the same day, before release:
 
-1. **Terms, section 3, second paragraph** (`src/app/terms/page.tsx`). Now: "The Canva connection lets you request a blank design, save a design link, check available details of a linked design and request a supported export. You edit the design in Canva. An exported file becomes Maple content only when you separately upload it."
-   Draft: "The Canva connection lets you request a blank design, send a saved carousel deck to your Canva account as a new editable design, save a design link, check available details of a linked design and request a supported export. You edit the design in Canva. An exported file becomes Maple content only when you choose to attach it to a draft or upload it yourself."
-   This changes the Terms text, so the version would go to 1.1 with a new effective date, and account holders are told before it takes effect, as section 9 promises.
-2. **Privacy notice, "Your Canva and Figma connections"** (`src/app/privacy/page.tsx`). Add after the blank-design sentence: "When you send a saved carousel deck to Canva, Maple sends Canva a file containing that deck's slide text, colours and layout and its still images, and the item title. Maple keeps a record of the request: who sent it, the content item, Canva's job identifier, revisions and time."
-   Replace "Exported artwork enters Maple's content storage only if you separately upload it." with "Exported artwork enters Maple's content storage only when you choose to attach an export to a draft or upload it yourself. When you attach an export, Maple downloads the files from Canva and stores them as review assets of that content item."
-3. **Canva listing description** (saved on the Draft app, and in `creative-vendor-review-pack.md`). "create a blank design or link an existing design" becomes "create a blank design, send a saved carousel deck as an editable design, or link an existing design". "Download your finished artwork and upload it" becomes "Attach your finished export to the draft, or download it and upload it yourself". The line "An export does not attach itself to a Maple draft" stays true and can stay.
-4. **Canva scope rationale for `design:content:write`.** Now: explicit blank-design creation. Add: "and, on explicit request, importing the user's saved carousel deck as a new editable design".
-5. **Vendor review pack and testing steps.** Add the two actions to the capability list, the data table and the reviewer steps, and record JPG as an export format. The walkthrough video does not show them; it stays accurate for what it shows.
+1. **Terms, section 3, second paragraph** (`src/app/terms/page.tsx`) now reads: "The Canva connection lets you request a blank design, send a saved carousel deck to your Canva account as a new editable design, save a design link, check available details of a linked design and request a supported export. You edit the design in Canva. An exported file becomes Maple content only when you choose to attach it to a draft or upload it yourself." The Terms version is 1.1 (`src/lib/legal.ts`); the effective date stays 4 December 2026.
+2. **Privacy notice, "Your Canva and Figma connections"** (`src/app/privacy/page.tsx`) now states what a deck send gives Canva and what record Maple keeps, and that exported artwork enters Maple's storage only when the person attaches an export or uploads it.
+3. **Canva listing text, scope rationale and reviewer steps** in `creative-vendor-review-pack.md` include the two actions and JPG. The two descriptions saved on the Draft app in Canva's portal ("Create and export designs from Maple Studios", and the 170-character description) say "Create or link a design … export finished artwork for review" and remain accurate, so the portal was not changed.
 
-Decision for the owner: approve these drafts (or edit them), and decide whether the Terms change is "material" under section 9, which sets how much notice account holders get before release.
+Section 9 of the Terms promises account holders are told, in the workspace or by email, before a material change takes effect. No email was sent. What the workspace shows: the text beside the new button says what is copied to Canva and that nothing is sent until the person chooses it. Whether to also email account holders is the owner's call.
+
+One sentence was left as it is and could be widened later: the privacy notice's disconnect paragraph lists what disconnecting does not delete (saved design links, export records, uploaded artwork, project history). Deck-send records are also kept and are not named there.

@@ -8,7 +8,7 @@ export const LEGAL = {
   noticeAddress:
     "Third and Fourth Floor, Plot No. 56, Block A-2, Ware Housing Scheme, Kirti Nagar, New Delhi, Delhi 110015, India",
   supportEmail: "admin@maplestudios.ai",
-  termsVersion: "1.0",
+  termsVersion: "1.1",
   termsEffective: "4 December 2026",
   privacyUpdated: "4 December 2026",
 } as const;
