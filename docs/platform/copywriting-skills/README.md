@@ -18,7 +18,7 @@ Each skill is under the 16 KB import limit. A project holds up to 24 skills and 
 
 ## Status and limits
 
-- Not imported and not active. Imported files arrive as proposals; an owner activates each one.
+- Imported on 4 December 2026 into the Maple Studios Marketing project as six **proposed** skills (version 1 each), with the owner's go-ahead. None is active: an owner still has to review and activate each one in Content settings. The other projects have no skills.
 - At the time of writing, approved skills feed only the Script-step assistant. Carousel generation does not read them until the carousel-quality change is released.
 - The length limits in these files (60-character headings, about 180-character bodies, 6 to 8 slides) are house rules chosen for phone readability. No reputable source publishes a tested words-per-slide or type-size figure.
 - The Maple voice file lists four open decisions with cautious defaults: tone, spelling, audience and reusable proof points. It also tells the writer not to reuse three unsourced figures from the website.
