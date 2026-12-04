@@ -10,7 +10,7 @@ import {settings,marketingProject} from '../modules/content/automation.js';
 import {ProviderResultError} from '../modules/content/automation-provider.js';
 import {studioEstimate,queueStudio,processStudioJob,studioJobs,listStudioJobs} from '../modules/content/studio-jobs.js';
 import {saveCopywritingSkill,decideCopywritingSkill,listCopywritingSkills} from '../modules/content/copywriting.js';
-import type {Slide} from '../modules/content/studio.js';
+import {saveDeck,type Slide} from '../modules/content/studio.js';
 import {resolveCarouselBrief,briefWire,carouselCheck,carouselRepairPrompt,applyCarouselRepair,carouselStructure,carouselSystemInstructions,carouselImagePrompt,repairPromptLimit,type CarouselOptions} from '../modules/content/studio-carousel.js';
 import {mapleEditorial} from '../modules/content/studio-styles.js';
 import type {PolicyRequest} from '../modules/access/policy.js';
@@ -131,6 +131,18 @@ describe('brand voice: skill selection and permissions',()=>{
   expect(data.project.editorial).toMatchObject({audience:'Neighbourhood cafe owners',tone:'Warm and practical',callToAction:'Ask for the wholesale list'});
   const picture=carouselImagePrompt(slide({visualPrompt:'A loaf on a counter'}),mapleEditorial,{brand:'Northwind Bakery',voice:'Warm',imageTreatment:'illustration',guidance:[]});
   expect(picture.split('STYLE_DATA')[0]).not.toMatch(/Maple/);expect(picture).toContain('Northwind Bakery');
+ });
+
+ it('names no brand in the storyboard instructions either',async()=>{
+  const deck=[0,1].map(i=>({id:'manual'+i,type:'image' as const,heading:'Handmade '+i,body:'Body',visualPrompt:'A desk',sourceIds:[],background:'#ffffff',textColor:'#000000',locked:false}));
+  await saveDeck(req,marketingProject,itemId,0,deck);
+  const e=await studioEstimate(req,marketingProject,itemId,'storyboard');
+  const job=await queueStudio(req,marketingProject,itemId,{revision:e.revision,eventId:randomUUID(),kind:'storyboard'});
+  let seen='';
+  await processStudioJob(job._id,{generate:(async(_p:unknown,prompt:string)=>{seen=prompt;return reply({slides:deck.map(({id,heading,body,visualPrompt})=>({id,heading,body,visualPrompt,sourceIds:[]}))});}) as never,generateImage:image as never});
+  expect((await studioJobs().findOne({_id:job._id}))?.state).toBe('generated');
+  expect(seen.split('INPUT_DATA\n')[0]).not.toMatch(/Maple/);
+  expect(seen).toMatch(/brand named in INPUT_DATA\.creative\.profile\.brand/);
  });
 
  it('still refuses generation for any project other than the one the provider connection is reserved for',async()=>{
@@ -373,6 +385,32 @@ describe('self-check and repair inside the reservation',()=>{
   const stored=(await studioJobs().findOne({_id:job._id}))!;
   expect(stored.state).toBe('failed');expect(generate).toHaveBeenCalledTimes(1);expect(stored.costMicros).toBe(100);
   expect(await receipt(job._id)).toMatchObject({state:'settled',costMicros:100});
+ });
+
+ it('tells a closing slide with a next step from one that only summarises',()=>{
+  const deck=(heading:string,body:string,over:Partial<Slide>={})=>[slide({id:'a',layout:'cover',heading:'A short cover'}),slide({id:'b',heading:'One idea'}),slide({id:'c',layout:'closing',heading,body,...over})];
+  const found=(heading:string,body:string,callToAction?:string)=>carouselCheck(deck(heading,body),[],'',callToAction).findings;
+  expect(found('Automation is a habit','It is not a purchase.')).toEqual([expect.objectContaining({code:'next_step',slideId:'c',message:'The closing slide does not ask the reader to do anything.',fix:expect.stringMatching(/exactly one next step/)})]);
+  expect(found('Automation is a habit','')).toEqual([expect.objectContaining({code:'next_step',message:'The closing slide has no next step for the reader.'})]);
+  // An ask verb, a direct address, a contact detail or the stated call to action in other words all count.
+  expect(found('Automation is a habit','Send this to whoever owns the task.')).toEqual([]);
+  expect(found('Measure before you scale','One number is enough.')).toEqual([]);
+  expect(found('Automation is a habit','More at hello@example.com')).toEqual([]);
+  expect(found('Automation is a habit','Wholesale pricing is available.','Ask for wholesale pricing')).toEqual([]);
+  expect(found('Automation is a habit','Wholesale pricing is available.')).toHaveLength(1);
+  expect(found('Start small','Save this, share it, follow along and book a call.')).toEqual([expect.objectContaining({code:'next_step',message:'The closing slide asks the reader to do several things. One next step works better.'})]);
+  // A closing slide a person wrote is theirs to judge.
+  expect(carouselCheck(deck('Automation is a habit','It is not a purchase.',{locked:true}),[]).findings).toEqual([]);
+ });
+
+ it('repairs a closing slide that ignores the call to action the requester stated',async()=>{
+  const stated={...options,brief:{callToAction:'Ask for the wholesale list'}};
+  const p=provider(s=>{s[3]!.heading='Automation is a habit';s[3]!.body='It is not a purchase.';},data=>({slides:data.problems.map((x:{slideId:string})=>({id:x.slideId,heading:'Automation is a habit',body:'Ask for the wholesale list.'}))}));
+  const job=await run(stated,p);
+  expect(job.state).toBe('generated');expect(p.generate).toHaveBeenCalledTimes(2);
+  expect(repairOf(p.calls[1]!.prompt).resolvedBrief.fields.callToAction).toEqual({value:'Ask for the wholesale list',source:'request'});
+  expect(job.result![3]!.body).toBe('Ask for the wholesale list.');
+  expect(job.quality?.repairs).toEqual(['The closing slide does not ask the reader to do anything.']);expect(job.quality?.warnings).toEqual([]);
  });
 
  it('moves copy to a roomier layout for free, and flags copy that only fits in small type',()=>{

@@ -42,6 +42,8 @@ The estimate works out what the generator knows about six inputs: audience, take
 3. The project's saved editorial settings: audience and call to action (second pass).
 4. A stated assumption: the goal defaults to teaching something useful, the call to action to one low-pressure next step.
 
+References, skills and learned rules are free text, so they are sent to the generator and counted in the estimate, but they are not parsed into brief fields; proof in particular never comes from them.
+
 Anything still open is listed as a gap, with what the generator will do about it. A takeaway is normally left for the generator to derive and report. The one case where it asks instead: a one-word topic with no brief and no topic angle. That estimate is marked not ready, the question is shown, and generation is refused, with nothing reserved, until a takeaway or a fuller brief is supplied (second pass).
 
 The estimate shows the resolved brief next to the cost. Audience, takeaway, goal and call to action are editable there: change a line and choose **Update estimate**, or clear it to go back to the default (second pass). The confirmed brief is stored with the run. A value inherited from project settings is shown only to people who can read generation settings; everyone else sees that it is set, not what it says.
@@ -66,7 +68,8 @@ After the draft comes back the application checks it. The check is deterministic
 | The same, where the figure appears in the item's own title or brief | Kept. Reported with a request for its source. No repair |
 | A quotation attributed to someone, with no cited source | Repair, with the instruction to rewrite without it |
 | Two slides whose headings make the same point | Repair when the headings share three or more significant words; otherwise reported |
-| A closing slide with no next step | Repair |
+| A closing slide with an empty body, or one that only summarises: no request of the reader, no direct address, no contact detail and none of the stated call to action's wording | Repair |
+| A closing slide that asks for four or more different things | Repair, keeping the one closest to the call to action |
 
 Before the second pass these were warnings only, and copy over the hard limits discarded a paid draft.
 
@@ -90,7 +93,7 @@ It also returns the takeaway the generator wrote toward, what the repair pass fi
 
 ### Other brands
 
-The generator already reads everything brand-specific from the project: brand name and voice, approved preferences, skills, editorial settings, references and the default style. The fixed instructions and the illustration prompt name no brand (second pass). A second brand therefore needs no change to the generator to get its own voice.
+The generator already reads everything brand-specific from the project: brand name and voice, approved preferences, skills, editorial settings, references and the default style. The fixed instructions, the illustration prompts and the storyboard prompt name no brand (second pass). A second brand therefore needs no change to the generator to get its own voice.
 
 Generation is nevertheless limited to the Maple Studios Marketing project, and that is deliberate. The limit dates from the first automation work on 1 December (`78b3ac3`), which built topic generation for Maple's own marketing only. It is enforced in three ways:
 
@@ -107,7 +110,7 @@ Turning generation on for another brand would take, at least:
 5. **A style for that brand.** Style profiles are company-wide, not per project: every active style is offered to every project, and a project only stores which one is its default. A client brand needs its own profile, and showing one client's style when working on another is a question to settle.
 6. **A brand voice.** Fill in `copywriting-skills/brand-voice-template.md` for the client, import it with the five craft skills into that project, and have an owner activate them.
 7. **Learning and references.** Decide whether the client project gets its own learned rules and references or runs without them.
-8. **The remaining fixed names.** The single-slide storyboard prompt, the Script assistant's instructions and the topic generator still say Maple.
+8. **The remaining fixed names.** The Script assistant's instructions and the topic generator still say Maple.
 
 That is an owner decision and none of it is done here.
 

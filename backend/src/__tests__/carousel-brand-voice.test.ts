@@ -153,8 +153,8 @@ it('flags unsourced figures, repeated ideas, long headings and an empty close, a
 it('does not flag ordinary counts, sourced figures or protected slides',()=>{
  const slide=(over:Partial<Slide>):Slide=>({id:'s',type:'image',heading:'A heading',body:'Body',visualPrompt:'',sourceIds:[],background:'#fff',textColor:'#000',locked:false,...over} as Slide);
  expect(carouselSelfCheck([slide({id:'a',heading:'3 checks before you redesign'}),slide({id:'b',heading:'Run them in 10 minutes',body:'It takes one afternoon.'})])).toEqual([]);
- expect(carouselSelfCheck([slide({id:'a',heading:'Conversion rose 12%',sourceIds:['src-1']}),slide({id:'b',heading:'What changed'})])).toEqual([]);
- expect(carouselSelfCheck([slide({id:'a',heading:'Costs fell 30%',locked:true}),slide({id:'b',heading:'What changed'})])).toEqual([]);
+ expect(carouselSelfCheck([slide({id:'a',heading:'Conversion rose 12%',sourceIds:['src-1']}),slide({id:'b',heading:'What changed',body:'Send this to your ops lead.'})])).toEqual([]);
+ expect(carouselSelfCheck([slide({id:'a',heading:'Costs fell 30%',locked:true}),slide({id:'b',heading:'What changed',body:'Send this to your ops lead.'})])).toEqual([]);
 });
 
 it('tells the generator that missing facts stay missing and how a carousel is structured',()=>{
