@@ -7,7 +7,8 @@ import {contentApi,type Channel} from './api';
 import type {ConnectorStatus} from '../settings/CreativeConnectors';
 type Link={provider:'canva'|'figma'|'adobe';url:string;sourceRevision:number;stale:boolean;updatedAt:string;version:number};
 type Links={revision:number;links:Link[];canEdit:boolean;canDownload:boolean};
-type FigmaStatus={configured:boolean;connected:boolean};
+// `reconnect`: Figma rejected the stored token. `frameRender` is present only when the deployment has switched frame rendering on.
+type FigmaStatus={configured:boolean;connected:boolean;reconnect?:boolean;frameRender?:{enabled:boolean;granted:boolean}};
 type AdobeEditor={editor:{create:(doc:unknown,app:unknown,exports:unknown)=>void}};
 let adobePromise:Promise<AdobeEditor>|undefined;let adobeIdentity='';
 async function adobe(clientId:string,appName:string){
@@ -36,7 +37,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
  const [privateDesign,setPrivateDesign]=useState<{provider:'canva'|'figma';value:PrivateDesign}>();
  const [job,setJob]=useState<ExportJob>(),[jobStatus,setJobStatus]=useState(''),[downloads,setDownloads]=useState<string[]>([]),[format,setFormat]=useState(channel==='instagram'?'jpg':'png');
  const [importJob,setImportJob]=useState<string>();
- const canvaLink=data?.links.find(link=>link.provider==='canva');
+ const canvaLink=data?.links.find(link=>link.provider==='canva'),figmaLink=data?.links.find(link=>link.provider==='figma');
  useEffect(()=>{const active={active:true};epoch.current=active;
   void contentApi<Links>(base+'/handoffs').then(links=>{if(active.active)setData(links);}).catch(e=>{if(active.active)setError(e.message);});
   void contentApi<ConnectorStatus>('/studio/connectors').then(settings=>{if(active.active)setConfig(settings);}).catch(e=>{if(active.active)setError(e.message);});
@@ -72,6 +73,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
  }
  async function attachExport(){if(!job)return;await action(async current=>{const result=await contentApi<{attached:number}>(base+'/canva-export-attachments','POST',{revision,channel,jobId:job.jobId});if(!current())return;const message=`${result.attached} ${result.attached===1?'file':'files'} from Canva attached to the ${channel} draft. Review them under Review assets.`;setNotice(message);await onSaved?.(message);});}
  async function downloadFigma(){await action(async current=>{const value=await contentApi<{revision:number;slides:unknown[]}>(base+'/studio/export');if(!current())return;if(value.revision!==revision)throw Error('This creative changed. Reload before exporting.');if(value.slides.length<2)throw Error('Create and save at least two carousel slides before exporting an editable Figma deck.');const objectUrl=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));const anchor=document.createElement('a');anchor.href=objectUrl;anchor.download=`maple-${itemId}-figma.json`;anchor.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);setNotice('Editable deck downloaded. Import it with the Maple Content plugin in Figma.');});}
+ async function attachFigmaFrames(){await action(async current=>{const result=await contentApi<{attached:number;skippedVideo:number}>(base+'/figma-frame-attachments','POST',{revision,channel,format:channel==='instagram'?'jpg':'png'});if(!current())return;const message=`${result.attached} ${result.attached===1?'frame':'frames'} from Figma attached to the ${channel} draft. Review them under Review assets.${result.skippedVideo?` ${result.skippedVideo} video ${result.skippedVideo===1?'slide was':'slides were'} left out; attach the original video from Carousel Studio.`:''}`;setNotice(message);await onSaved?.(message);});}
  return <details className="rounded-xl border bg-card p-4">
   <summary className="cursor-pointer font-medium">Edit with Canva, Figma or Adobe</summary>
   <div className="mt-4 space-y-4">
@@ -82,7 +84,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
     <a className="text-xs text-primary underline" href="/admin/connections" target="_blank" rel="noopener noreferrer">My connections (new tab)</a>
     <Button type="button" size="sm" variant="ghost" disabled={disabled||busy} onClick={()=>void refresh()}>Refresh connections and links</Button>
     <span className="text-xs text-muted-foreground">Canva: {config?config.canva.connected?'connected':config.canva.configured?'connect your account':'app setup required':'checking connection'}</span>
-    <span className="text-xs text-muted-foreground">Figma: {figma?figma.connected?'connected':figma.configured?'connect your account':'app setup required':figma===null?'status unavailable':'checking connection'}</span>
+    <span className="text-xs text-muted-foreground">Figma: {figma?figma.connected?'connected':figma.reconnect?'reconnect your account':figma.configured?'connect your account':'app setup required':figma===null?'status unavailable':'checking connection'}</span>
    </div>
    <fieldset disabled={disabled||busy||!data?.canEdit} className="grid gap-2 sm:grid-cols-[100px_1fr_auto]">
     <select aria-label="Design tool" className="h-10 rounded-md border bg-background px-2 text-sm" value={provider} onChange={e=>setProvider(e.target.value as Link['provider'])}><option value="canva">Canva</option><option value="figma">Figma</option><option value="adobe">Adobe</option></select>
@@ -112,6 +114,11 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
     <p className="text-xs text-muted-foreground">Sending the deck copies this draft’s saved carousel text, colours and still images to your own Canva account as a new editable design, and links it here. Nothing is sent until you choose it. Canva may substitute fonts; video slides are left for you to place.</p>
     <p className="text-xs text-muted-foreground">The Figma deck contains saved carousel text, colors and supported layouts as editable layers. Install the plugin from its included README and import the JSON. Return supported edits through Carousel Studio’s Figma import; upload finished frame exports separately. Images and video need manual placement. Connecting Figma enables file checks; it does not write designs.</p>
    </div>
+   {figma?.frameRender?.enabled&&figmaLink&&data?.canEdit&&<div className="space-y-2 border-t pt-3">
+    <p className="text-sm font-medium">Attach finished frames from Figma</p>
+    <p className="text-xs text-muted-foreground">Maple asks Figma to render the slide frames you returned with the Maple Content plugin, using your own Figma connection, and adds them to this draft’s review assets. Frames are requested only when you choose this. Video slides are left out.</p>
+    {figma.frameRender.granted?<div><Button type="button" size="sm" disabled={disabled||busy} onClick={()=>void attachFigmaFrames()}>Attach Figma frames to the {channel} draft</Button></div>:<p className="text-xs text-muted-foreground">Reconnect Figma in My connections to allow this. Your existing connection only reads file names and update times.</p>}
+   </div>}
    {config?.canva.connected&&canvaLink&&data?.canDownload&&<div className="space-y-2 border-t pt-3">
     <p className="text-sm font-medium">Export from Canva</p>
     <p className="text-xs text-muted-foreground">Regular quality, all pages. Canva plan limits and element licenses still apply. Download links expire within 24 hours. Attach a finished PNG, JPG or PDF export to this draft here, or download it and upload it yourself.{channel==='instagram'?' Instagram carousels need JPG.':''}</p>
