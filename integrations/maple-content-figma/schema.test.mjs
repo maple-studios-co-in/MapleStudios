@@ -60,3 +60,66 @@ test("plugin layout boxes match the production renderer geometry", async () => {
     for (const media of [true, false]) assert.deepEqual(JSON.parse(JSON.stringify(api.layoutGeometry(layout, media))), layoutGeometry(layout, media));
   }
 });
+
+// A minimal auto-layout pass over the plugin's own blueprint, with every text layer at its
+// tallest allowed height. It proves the structure, not Figma's renderer.
+function arrange(spec, x, y, width, height, leaves, label) {
+  const inner = { x: x + spec.padding[3], y: y + spec.padding[0], width: width - spec.padding[1] - spec.padding[3], height: height - spec.padding[0] - spec.padding[2] };
+  const vertical = spec.direction === "VERTICAL";
+  const natural = child => {
+    if (child.kind === "text") return { width: child.width === "hug" ? child.estimate : child.width, height: child.maxHeight, fillWidth: child.fill, fillHeight: false };
+    if (child.kind === "stack") { const size = measure(child); return { width: size.width, height: size.height, fillWidth: child.width === "fill", fillHeight: child.height === "fill" }; }
+    return { width: child.width === "fill" ? 0 : child.width, height: child.height === "fill" ? 0 : child.height, fillWidth: child.width === "fill", fillHeight: child.height === "fill" };
+  };
+  const sizes = spec.children.map(natural);
+  const main = size => vertical ? size.height : size.width, grows = size => vertical ? size.fillHeight : size.fillWidth;
+  const used = sizes.reduce((sum, size) => sum + (grows(size) ? 0 : main(size)), 0) + spec.gap * (spec.children.length - 1);
+  const free = (vertical ? inner.height : inner.width) - used, growing = sizes.filter(grows).length;
+  assert.ok(free >= 0, `${label}: ${spec.name} overflows by ${-free}px`);
+  let cursor = (vertical ? inner.y : inner.x) + (growing ? 0 : spec.justify === "CENTER" ? free / 2 : spec.justify === "MAX" ? free : 0);
+  const between = !growing && spec.justify === "SPACE_BETWEEN" && spec.children.length > 1 ? free / (spec.children.length - 1) : 0;
+  spec.children.forEach((child, i) => {
+    const size = sizes[i], along = grows(size) ? free / growing : main(size);
+    const crossFill = vertical ? size.fillWidth : size.fillHeight, crossSpace = vertical ? inner.width : inner.height;
+    const across = crossFill ? crossSpace : vertical ? size.width : size.height;
+    assert.ok(across <= crossSpace, `${label}: ${child.name} is wider than ${spec.name}`);
+    const offset = crossFill || spec.align === "MIN" ? 0 : spec.align === "CENTER" ? (crossSpace - across) / 2 : crossSpace - across;
+    const rect = vertical ? { x: inner.x + offset, y: cursor, width: across, height: along } : { x: cursor, y: inner.y + offset, width: along, height: across };
+    if (child.kind === "stack") arrange(child, rect.x, rect.y, rect.width, rect.height, leaves, label);
+    else leaves.push({ ...rect, spec: child });
+    cursor += along + spec.gap + between;
+  });
+  return leaves;
+}
+function measure(spec) {
+  const vertical = spec.direction === "VERTICAL";
+  const sizes = spec.children.map(child => child.kind === "stack" ? measure(child) : { width: typeof child.width === "number" ? child.width : child.width === "hug" ? child.estimate : 0, height: child.kind === "text" ? child.maxHeight : typeof child.height === "number" ? child.height : 0 });
+  const sum = key => sizes.reduce((total, size) => total + size[key], 0) + spec.gap * (sizes.length - 1), max = key => Math.max(0, ...sizes.map(size => size[key]));
+  return { width: typeof spec.width === "number" ? spec.width : (vertical ? max("width") : sum("width")) + spec.padding[1] + spec.padding[3],
+    height: typeof spec.height === "number" ? spec.height : (vertical ? sum("height") : max("height")) + spec.padding[0] + spec.padding[2] };
+}
+test("every blueprint keeps worst-case copy inside the safe margins and follows Maple's copy boxes", () => {
+  for (const layout of [undefined, "cover", "split", "editorial", "quote", "steps", "closing"]) {
+    for (const media of [false, true]) {
+      const label = `${layout ?? "legacy"} ${media ? "with media" : "typographic"}`, spec = api.blueprint(layout, media);
+      assert.equal(spec.width, 1080); assert.equal(spec.height, 1350);
+      const leaves = arrange(spec, 0, 0, 1080, 1350, [], label);
+      for (const leaf of leaves) {
+        assert.ok(leaf.x >= api.SAFE.x && leaf.x + leaf.width <= 1080 - api.SAFE.x, `${label}: ${leaf.spec.name} leaves the side margins`);
+        assert.ok(leaf.y >= api.SAFE.top && leaf.y + leaf.height <= 1350 - api.SAFE.bottom, `${label}: ${leaf.spec.name} leaves the top or bottom margin`);
+        // A layer that fills its container must be exactly as wide as the box its copy was fitted to.
+        if (leaf.spec.kind === "text" && leaf.spec.fill) assert.equal(leaf.width, leaf.spec.width, `${label}: ${leaf.spec.name} fill width`);
+      }
+      if (!layout) continue;
+      const plan = api.layoutGeometry(layout, media);
+      for (const role of ["heading", "body"]) {
+        const found = leaves.filter(leaf => leaf.spec.role === role);
+        assert.equal(found.length, 1, `${label}: one ${role}`);
+        assert.deepEqual([found[0].spec.width, found[0].spec.maxHeight, found[0].spec.size], [plan[role].width, plan[role].height, plan[role].size], `${label}: ${role}`);
+      }
+      const mediaLeaf = leaves.find(leaf => leaf.spec.kind === "media");
+      assert.equal(!!mediaLeaf, !!plan.media, label);
+      if (mediaLeaf) assert.deepEqual([mediaLeaf.width, mediaLeaf.height], [plan.media.width, plan.media.height], label);
+    }
+  }
+});
