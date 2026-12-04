@@ -1,5 +1,6 @@
 // The Plugin API stand-in verifies our document mutations and manifest contract.
 // It does not claim visual fidelity or substitute for a live company-file pilot.
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runtime } from "./figma-mock.mjs";
@@ -215,4 +216,24 @@ test("frames imported by the earlier plugin version still export", async () => {
   assert.equal(exported.type, "manifest");
   assert.deepEqual(exported.manifest.frames.map(frame => frame.slideId), ["opening", "clip"]);
   assert.equal(exported.manifest.frames[0].texts[0].x, 80);
+});
+
+// Captured from Maple's production export route on 4 December 2026: the synthetic review deck
+// (project "Creative Integration Review — synthetic only"). It contains no client content.
+test("the synthetic review deck exported by production Maple imports and returns unchanged", async () => {
+  const json = readFileSync(new URL("./fixtures/synthetic-review-deck.json", import.meta.url), "utf8"), source = JSON.parse(json);
+  const r = runtime(), result = await r.send({ type: "import", json });
+  assert.equal(result.type, "status", result.text);
+  const frames = r.figma.currentPage.selection;
+  assert.deepEqual(Array.from(frames, frame => frame.name), ["01 · Cover · A clear idea.", "02 · Closing · Make space to create."]);
+  // The two slides invert each other's colors, so each token value has its own style.
+  const paints = [...r.styles.values()].filter(style => style.type === "PAINT").map(style => style.name).sort();
+  assert.deepEqual(paints, ["Maple/Accent", "Maple/Background", "Maple/Background 2", "Maple/Text", "Maple/Text 2"]);
+  const exported = await r.send({ type: "export", fileKey: "https://www.figma.com/design/UMZ5fy6LKp9JGOxBJs5yQA/Maple-connector-review-synthetic-only" });
+  assert.equal(exported.type, "manifest", exported.text);
+  assert.equal(exported.manifest.fileKey, "UMZ5fy6LKp9JGOxBJs5yQA"); assert.equal(exported.manifest.revision, 2);
+  exported.manifest.frames.forEach((frame, i) => {
+    for (const key of ["heading", "body", "background", "textColor", "layout", "accent", "font", "footer", "locked"]) assert.equal(frame[key], source.slides[i][key], `${source.slides[i].id} ${key}`);
+    assert.equal(frame.slideId, source.slides[i].id);
+  });
 });

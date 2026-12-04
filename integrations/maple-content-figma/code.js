@@ -1,6 +1,7 @@
 /* No build step: this file runs directly in the Figma Plugin sandbox.
    Keep the syntax at ES2017 (no object spread, optional chaining, ?? or bare catch): the sandbox
    is not a browser and nothing transpiles this file. syntax.test.mjs enforces it. */
+/* eslint-disable @typescript-eslint/no-unused-vars -- ES2017 requires a binding on every catch clause. */
 const MapleDeck = (() => {
   const MAX_JSON = 12 * 1024 * 1024;
   const MAX_IMAGE = 2 * 1024 * 1024;
