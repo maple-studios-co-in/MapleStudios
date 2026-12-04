@@ -76,7 +76,9 @@ it('reports every gap in a thin topic and assumes nothing factual',()=>{
  expect(thin.fields.goal.source).toBe('assumed');expect(thin.fields.callToAction.source).toBe('assumed');
  expect(thin.fields.platform.source).toBe('missing');
  expect(thin.fields.proof).toEqual({value:'',source:'missing'});
- expect(thin.gaps).toHaveLength(7);expect(thin.gaps.join(' ')).toMatch(/without statistics, named results or quotations/);
+ // A one-word topic cannot be narrowed to one point by inference, so the takeaway is asked for instead of assumed.
+ expect(thin.questions).toEqual([{field:'audience',question:'Who is this carousel for?',required:false},expect.objectContaining({field:'takeaway',required:true})]);
+ expect(thin.gaps).toHaveLength(6);expect(thin.gaps.join(' ')).toMatch(/without statistics, named results or quotations/);
 });
 
 it('prefers what the requester states, then the item, and leaves no gap once the brief is complete',()=>{
@@ -84,14 +86,15 @@ it('prefers what the requester states, then the item, and leaves no gap once the
  expect(full.fields.audience).toEqual({value:'D2C founders',source:'request'});
  expect(full.fields.platform.value).toBe('instagram, linkedin');
  expect(full.fields.proof).toEqual({value:'2 factual sources supplied',source:'item'});
- expect(full.gaps).toEqual([]);
+ expect(full.gaps).toEqual([]);expect(full.questions).toEqual([]);
  expect(resolveCarouselBrief({title:'t',brief:'x'.repeat(60),audience:'Store owners',channels:['instagram'],factualSources:1}).fields.audience).toEqual({value:'Store owners',source:'item'});
 });
 
 it('shows the resolved brief with the estimate and treats an edited assumption as a new request',async()=>{
  const first=await estimate();
  expect(first.brief?.fields.platform).toEqual({value:'instagram',source:'item'});
- expect(first.brief?.fields.audience.source).toBe('missing');
+ // Nothing on the item, so the audience comes from the project's saved editorial settings before anything is assumed.
+ expect(first.brief?.fields.audience).toEqual({value:'Indian founders, creators and technology professionals',source:'project'});
  const edited=await estimate({...options,brief:{audience:'Restaurant owners'}});
  expect(edited.brief?.fields.audience).toEqual({value:'Restaurant owners',source:'request'});
  expect(edited.contextToken).not.toBe(first.contextToken);
@@ -109,7 +112,8 @@ it('keeps the generator\'s assumptions and proof requests for the reviewer, drop
  const stored=await studioJobs().findOne({_id:job._id});
  expect(stored?.state).toBe('generated');
  expect(stored?.notes?.takeaway).toBe('Automate the repeated task first');
- expect(stored?.notes?.assumptions).toEqual(['Assumed the reader runs a small team']);
+ expect(stored?.notes?.assumptions).toContain('Assumed the reader runs a small team');
+ expect(stored?.notes?.assumptions).toContain('Goal assumed: teach the reader something useful about the topic.');
  expect(stored?.notes?.proofWanted).toHaveLength(1);
  expect(stored?.notes?.decisions).toHaveLength(1);
 });
@@ -118,12 +122,17 @@ it('does not discard a paid deck when the reviewer notes are malformed',async()=
  const job=await queue();
  await processStudioJob(job._id,{generate:async(_p:unknown,prompt:string)=>reply({slides:rows(prompt),notes:{assumptions:'not a list',unexpected:true}}),generateImage:image});
  const stored=await studioJobs().findOne({_id:job._id});
- expect(stored?.state).toBe('generated');expect(stored?.result).toHaveLength(4);expect(stored?.notes).toBeUndefined();
+ expect(stored?.state).toBe('generated');expect(stored?.result).toHaveLength(4);
+ // The generator's own notes are dropped; what the brief itself assumed is still reported.
+ expect(stored?.notes?.takeaway).toBeUndefined();expect(stored?.notes?.decisions).toEqual([]);
+ expect(stored?.notes?.assumptions).toContain('Goal assumed: teach the reader something useful about the topic.');
  expect(stored?.quality?.warnings.join(' ')).toMatch(/unexpected format/);
 });
 
-it('flags unsourced figures, repeated ideas, long headings and an empty close without spending again',async()=>{
- const generate=vi.fn(async(_p:unknown,prompt:string)=>{const slides=rows(prompt);
+it('flags unsourced figures, repeated ideas, long headings and an empty close, and asks for one repair only',async()=>{
+ const generate=vi.fn(async(_p:unknown,prompt:string)=>{
+  if(prompt.includes('REPAIR_DATA'))return reply({slides:[]});
+  const slides=rows(prompt);
   slides[1]!.body='Teams that automate save 40% of their week.';
   slides[2]!.heading='Start with the task you repeat most often';
   slides[3]!.body='';
@@ -131,11 +140,13 @@ it('flags unsourced figures, repeated ideas, long headings and an empty close wi
   return reply({slides});});
  const job=await queue();await processStudioJob(job._id,{generate,generateImage:image});
  const stored=await studioJobs().findOne({_id:job._id}),warnings=stored?.quality?.warnings.join(' ')??'';
- expect(stored?.state).toBe('generated');expect(generate).toHaveBeenCalledTimes(1);
+ // One writing call and one repair call. An unusable repair leaves the draft as written, with every problem still reported.
+ expect(stored?.state).toBe('generated');expect(generate).toHaveBeenCalledTimes(2);
  expect(warnings).toMatch(/Slide 2 states a figure without a cited source/);
  expect(warnings).toMatch(/Slides 2 and 3 make a similar point/);
  expect(warnings).toMatch(/Slide 1 heading is \d+ characters/);
  expect(warnings).toMatch(/closing slide has no next step/);
+ expect(warnings).toMatch(/repair pass returned nothing usable/);
  expect(stored?.quality?.checks).toContain('Structure and claims reviewed');
 });
 
