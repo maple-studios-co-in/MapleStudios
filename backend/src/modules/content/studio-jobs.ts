@@ -21,7 +21,7 @@ import {normalizeGeneration} from './generation-settings.js';
 import {reservationMicros} from './model-catalog.js';
 import type {CallReceipt} from './generation-budget.js';
 import {prepareStudioCall,releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
-import {imageConfig,imageKey} from './studio-settings.js';
+import {imageConfig,imageKey,imageReservationMicros} from './studio-settings.js';
 import {references,editorialState} from './references.js';
 import {readStudio,saveDeck,slidesSchema,type Slide} from './studio.js';
 import {db,withWrite,assets} from './storage.js';
@@ -68,11 +68,11 @@ INPUT_DATA\n${JSON.stringify(base)}`;
  let reservation:number,model:string,repairReserve=0;const repairTokens=Math.min(generation.maxOutputTokens,2048);
  if(kind==='image'){
   await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});
-  const selected=slides.find(s=>s.id===slideId);if(!selected||selected.locked||selected.type!=='image')throw AppError.conflict('Choose an unlocked image slide.');if(!item.studio?.storyboardApproved)throw AppError.conflict('Confirm the storyboard before generating visuals.');if(!selected.visualPrompt.trim())throw AppError.badRequest('Add a visual prompt.');if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation=2000000;model=ic.imageModel;if(style)prompt=carouselImagePrompt(selected,style,imagePreferences);
+  const selected=slides.find(s=>s.id===slideId);if(!selected||selected.locked||selected.type!=='image')throw AppError.conflict('Choose an unlocked image slide.');if(!item.studio?.storyboardApproved)throw AppError.conflict('Confirm the storyboard before generating visuals.');if(!selected.visualPrompt.trim())throw AppError.badRequest('Add a visual prompt.');if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation=imageReservationMicros;model=ic.imageModel;if(style)prompt=carouselImagePrompt(selected,style,imagePreferences);
  }else{const measuredPrompt=kind==='carousel'?carouselSystemInstructions+'\n'+prompt:prompt;const m=preflight(config.provider,measuredPrompt,{model:generation.scriptModel,maxOutputTokens:generation.maxOutputTokens,effort:generation.effort});reservation=reservationMicros(m,Buffer.byteLength(measuredPrompt),generation.maxOutputTokens);model=m.id;
   // One repair pass is held inside the same reservation. It is sent only if the self-check finds something to fix.
   if(kind==='carousel'){repairReserve=reservationMicros(m,repairPromptLimit,repairTokens);reservation+=repairReserve;}
-  if(selectedOptions?.imageCount){await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation+=selectedOptions.imageCount*2000000;carouselImagePrompt({...slides[0]!,visualPrompt:'X'.repeat(1000)},style!,imagePreferences);}}
+  if(selectedOptions?.imageCount){await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation+=selectedOptions.imageCount*imageReservationMicros;carouselImagePrompt({...slides[0]!,visualPrompt:'X'.repeat(1000)},style!,imagePreferences);}}
  if(reservation>Math.round(generation.perRunUsd*1000000))throw AppError.conflict('The conservative reservation exceeds the saved per-run cap.');
  return {item,config,generation,imagePreferences,prompt,reservation,model,style,plannedSlides:slides,options:selectedOptions,brief:resolvedBrief,skillUse,repairReserve,repairTokens,brand:{name:creative.profile.brand.name,voice:creative.profile.brand.voice},direction:[item.title,item.brief,...Object.values(selectedOptions?.brief??{})].join('\n'),statedCallToAction:resolvedBrief&&resolvedBrief.fields.callToAction.source!=='assumed'?resolvedBrief.fields.callToAction.value:'',guidance:{brandVoice:!!creative.profile.brand.voice.trim(),preferences:creative.guidance.length,references:brand.length,learnedRules:editorialRules.length,skillsReadable:skillSet?.canRead??false},imageModel:ic.imageModel,imageRevision:ic.revision,hash:digest({actor:req.admin!.id,kind,slideId,base,model}),evidenceIds:new Set([...evidence.flatMap(e=>(e as {sources:{id:string}[]}).sources.map(s=>s.id)),...documentSources.filter(s=>s.purpose==='factual_evidence').flatMap(s=>s.sections.map(section=>s.id+':'+section.id))])};
 }
@@ -185,7 +185,7 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
   if(repair){
    // The repair is paid from the hold taken at the estimate. If what is left cannot cover its bound and the illustrations, it is skipped rather than overspent.
    const spent=(await studioJobs().findOne(activeFilter()))?.pipelineCostMicros??0;
-   if(spent+c.repairReserve+c.options!.imageCount*2000000>c.reservation)notices.push('The self-check found problems but the remaining reservation could not cover a repair pass, so none was sent.');
+   if(spent+c.repairReserve+c.options!.imageCount*imageReservationMicros>c.reservation)notices.push('The self-check found problems but the remaining reservation could not cover a repair pass, so none was sent.');
    else{
     await studioJobs().updateOne(activeFilter(),{$set:{progress:{stage:'Checking the draft',completedImages:0,totalImages:c.options!.imageCount},heartbeatAt:new Date().toISOString()}});
     try{

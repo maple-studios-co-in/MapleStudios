@@ -7,6 +7,7 @@ import {createItem} from '../modules/content/workflow.js';
 import {settings,marketingProject} from '../modules/content/automation.js';
 import {studioEstimate,queueStudio,processStudioJob,studioJobs,applyStudioJob,cancelStudioJob,recoverStudioJobs} from '../modules/content/studio-jobs.js';
 import {saveDeck} from '../modules/content/studio.js';
+import {imageReservationMicros} from '../modules/content/studio-settings.js';
 import type {PolicyRequest} from '../modules/access/policy.js';
 const actor='100000000000000000000001';const req:PolicyRequest={admin:{id:actor,email:'owner@test.com',role:'owner',tokenVersion:0}};
 let itemId:string;
@@ -18,7 +19,10 @@ async function queue(o=options){const e=await studioEstimate(req,marketingProjec
 beforeEach(async()=>{for(const c of await mongoose.connection.db!.collections())await c.deleteMany({});vi.stubEnv('ANTHROPIC_API_KEY','unit-test');vi.stubEnv('OPENAI_API_KEY','unit-test');await AdminUser.create({_id:actor,name:'Owner',email:'owner@test.com',role:'owner',passwordHash:'unused'});await Project.create({_id:marketingProject,title:'Marketing',kind:'internal',status:'draft'});await settings().insertOne({_id:marketingProject,revision:1,enabled:true,provider:'anthropic',time:'09:00',count:1,monthlyUsd:10,managerId:actor,brief:'Maple editorial brief',generation:{perRunUsd:5}});await db().collection('content_studio_settings').insertOne({_id:'company' as never,revision:1,imageEnabled:true,imageModel:'gpt-image-2.5-flare'});const i=await items().insertOne(createItem(marketingProject,{title:'A real topic',format:'carousel',channels:['instagram']},actor));itemId=i.insertedId.toHexString();});
 afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks();});
 it('creates a complete six-slide draft from an empty deck with one explicit request',async()=>{const job=await queue();const img=vi.fn(image);await processStudioJob(job._id,{generate:plan,generateImage:img});const j=await studioJobs().findOne({_id:job._id});expect(j?.state).toBe('generated');expect(j?.result).toHaveLength(6);expect(img).toHaveBeenCalledTimes(2);expect(j?.result?.filter(s=>s.assetId)).toHaveLength(2);expect(j?.costMicros).toBe(500);expect(j?.resultStyle?.id).toBe('maple-editorial');expect((await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))?.revision).toBe(0);const applied=await applyStudioJob(req,marketingProject,itemId,job._id,{revision:0});expect(applied.deck.slides).toHaveLength(6);expect(applied.deck.revision).toBe(1);});
-it('rejects aggregate spending above per-run cap before any provider call',async()=>{await expect(queue({...options,imageCount:3})).rejects.toThrow(/cap|budget/i);expect(await db().collection('content_ai_calls').countDocuments()).toBe(0);});
+it('rejects aggregate spending above per-run cap before any provider call',async()=>{
+ // Three illustrations hold $0.90 on top of the writing request, more than a $0.50 cap; two fit under the default $5.
+ await settings().updateOne({_id:marketingProject},{$set:{'generation.perRunUsd':0.5}});
+ await expect(queue({...options,imageCount:3})).rejects.toThrow(/cap|budget/i);expect(await db().collection('content_ai_calls').countDocuments()).toBe(0);});
 it('requires a fresh estimate when settings change',async()=>{const e=await studioEstimate(req,marketingProject,itemId,'carousel',undefined,options);await settings().updateOne({_id:marketingProject},{$inc:{revision:1}});await expect(queueStudio(req,marketingProject,itemId,{revision:0,eventId:crypto.randomUUID(),kind:'carousel',options,contextToken:e.contextToken})).rejects.toThrow(/estimate|changed/i);});
 it('preserves protected positions and rejects too many requested illustrations',async()=>{const slides=Array.from({length:3},(_,i)=>({id:'manual'+i,type:'image' as const,heading:'Handmade '+i,body:'Protected copy',visualPrompt:'Existing',sourceIds:[],background:'#FBF0F3',textColor:'#48232E',locked:i===2}));await saveDeck(req,marketingProject,itemId,0,slides);await expect(queue({...options,slideCount:2,imageCount:1})).rejects.toThrow(/protected|locked|position/i);await expect(queue({...options,slideCount:3,imageCount:3})).rejects.toThrow(/protected|illustration|available/i);const job=await queue({...options,slideCount:3,imageCount:1});await processStudioJob(job._id,{generate:plan,generateImage:image});const j=await studioJobs().findOne({_id:job._id});expect(j?.state).toBe('generated');expect(j?.result?.[2]).toEqual(slides[2]);});
 it('stops between images on cancellation and settles only known completed cost',async()=>{const job=await queue();const img=vi.fn(async()=>{await cancelStudioJob(req,marketingProject,itemId,job._id);return image();});await processStudioJob(job._id,{generate:plan,generateImage:img});const j=await studioJobs().findOne({_id:job._id});expect(j?.state).toBe('cancelled');expect(img).toHaveBeenCalledTimes(1);expect((await db().collection('content_ai_calls').findOne({jobId:job._id}))?.costMicros).toBe(300);});
@@ -145,4 +149,13 @@ it('preserves existing image assets in reuse-first composition',async()=>{
  const slots=carouselSlots(raw,{...options,slideCount:2,imageCount:0},mapleEditorial,true);
  const out=carouselResult({slides:slots.map(s=>({id:s.id,heading:'New copy',body:'Short body',visualPrompt:'',sourceIds:[],layout:'editorial'}))},slots,new Set(),{...options,slideCount:2,imageCount:0});
  expect(out.slides[0].assetId).toBe(slide.assetId);expect(out.imageIndices).toEqual([]);
+});
+
+it('holds a fixed, documented amount per illustration so six fit under the default per-run cap',async()=>{
+ const none=await studioEstimate(req,marketingProject,itemId,'carousel',undefined,{...options,imageCount:0}),six=await studioEstimate(req,marketingProject,itemId,'carousel',undefined,{...options,imageCount:6});
+ // The largest prompt (16,000 bytes at $5 per million) plus 7,333 image output tokens at $30 per million.
+ expect(imageReservationMicros).toBe(300000);expect(imageReservationMicros).toBeGreaterThanOrEqual(16000*5+7000*30);
+ // The writing request differs by a few bytes between the two (which slots are marked illustrated), so allow for that.
+ expect(Math.abs(six.reservationMicros!-none.reservationMicros!-6*imageReservationMicros)).toBeLessThan(1000);
+ expect(six.reservationMicros!).toBeLessThan(5000000);
 });

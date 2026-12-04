@@ -2,7 +2,7 @@
 
 Open Content → Production → a carousel creative → Carousel studio. Choose the slide count, illustrations and style, then **Estimate full carousel**. Confirm the displayed reservation to generate the complete draft. Review the result gallery and **Apply** it; render/attach the final slides to the intended channel, then submit for normal review. Generation never approves or publishes a post.
 
-The default is six slides and two generated illustrations. Typography-only decks are supported. The current saved per-run, daily and monthly limits remain in force. Increasing illustrations can exceed the per-run cap; the estimate then rejects the request before spending. A reservation is a conservative hold, not a quoted final charge.
+The default is six slides and two generated illustrations. Typography-only decks are supported. The current saved per-run, daily and monthly limits remain in force. Each new illustration holds $0.30, so six illustrations hold $1.80 on top of the writing request. A request whose hold exceeds the per-run cap is rejected by the estimate before spending. A reservation is a conservative hold, not a quoted final charge.
 
 Locked and video slides retain their positions and content. To replace protected slides, explicitly unlock them; videos remain protected. Existing manual edits must be saved before generating. A result based on older sources, settings, style or deck edits cannot be applied. A failed or interrupted provider request is never automatically retried. Known completed usage is recorded; ambiguous calls retain their reservation pending reconciliation.
 

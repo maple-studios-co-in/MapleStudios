@@ -14,7 +14,7 @@ Use **Attach to review** for rendered image slides. It uploads JPEG artwork with
 
 ## Owner controls
 
-Settings → Carousel image generation contains the masked OpenAI key field and image enable/model controls. Keys are encrypted at rest and never returned to the browser. Image generation defaults off. An owner must add a valid key and enable the adapter. Existing project generation, per-run, daily and monthly caps still apply. The image reservation is deliberately conservative ($2 per request); settlement records actual reported token usage. Failed or ambiguous provider responses do not automatically retry.
+Settings → Carousel image generation contains the masked OpenAI key field and image enable/model controls. Keys are encrypted at rest and never returned to the browser. Image generation defaults off. An owner must add a valid key and enable the adapter. Existing project generation, per-run, daily and monthly caps still apply. The image reservation is deliberately conservative: $0.30 per request (lowered from $2 on 4 December 2026). Every request is one 1024x1024 low-quality image; the hold covers the largest allowed prompt ($0.08 at $5 per million text input tokens) plus 7,333 image output tokens at $30 per million, which is more than the previous model's published high-quality price at this size ($0.211). OpenAI publishes no per-image token count for GPT-Image-2.5, so this is a bound chosen from the published rates, not a quoted price. Settlement records actual reported token usage, whatever the hold. Failed or ambiguous provider responses do not automatically retry.
 
 ## Permission and reliability boundaries
 
