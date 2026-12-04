@@ -4,7 +4,7 @@
 
 - Checkout: `/Users/adityaagrawal/dev/maple-content-production` (ignore the older employee-workspace checkout).
 - Branch: `feature/content-creative-agents`; HEAD before this documentation update: `7cb3dc2`.
-- Last verified deployed application: `0b37e8d6351dd5ab7eb7555cb0d73aaa93ee8c79` (second frontend-only release on 4 December IST, adding the walkthrough videos; before that `1d5afea`, and `804f661` on 3 December). Recheck before deployment; local HEAD is not the deployed revision.
+- Last verified deployed application: `591b60583c028313f7b644b5e892bbb321b5b4cc` (full release on 4 December, carousel brand voice and gap-filling; before that `0b37e8d`, `1d5afea`, and `804f661` on 3 December). Recheck before deployment; local HEAD is not the deployed revision.
 - Current local status before this update: untracked `artifacts/` only. Preserve it; do not add or delete it wholesale.
 - Use `feature/`, `bugs/`, or `hotfix/` branches as appropriate. No Codex branding in branches or commits.
 - Node 22: `/Users/adityaagrawal/.nvm/versions/node/v22.21.1/bin`. Disk was low; check free space before large builds.
@@ -95,3 +95,5 @@ The owner then approved a restricted reviewer: role `Vendor Reviewer` and accoun
 Reviewer-session checks and non-owner Canva/Figma connection tests passed on 4 December (see "Reviewer-session verification" in the review pack). The reviewer account is left with no provider connections. The owner's Figma connection, which Figma invalidated when the same Figma identity was authorized from the reviewer account, has since been reconnected and verified; do not connect one Figma identity from two Maple accounts again. The in-app browser is signed in to Maple as the owner. Still not done: the Figma plugin round trip, walkthrough videos, and a test with a provider identity unrelated to the company.
 
 Walkthrough videos were then recorded with the reviewer account, approved by the owner, hosted at `/walkthroughs/` (release `0b37e8d`) and linked in both Draft listings. Remaining on the listings: reviewer login, the owner's confirmations and attestations, and submission. The owner's Figma connection is working; the reviewer account has no provider connection.
+
+Carousel work, 4 December: six copywriting skills were written (`docs/platform/copywriting-skills/`) and imported into Maple Studios Marketing as proposals; carousel generation now uses approved skills, resolves brief gaps before spend and returns reviewer notes (released as `591b605`). Still open: the owner activating the skills and running a first real generation; sending generated decks into Canva as editable designs; the Figma plugin round trip and layout templates. Three attempts to run those in parallel sessions failed to start, so they have not begun.

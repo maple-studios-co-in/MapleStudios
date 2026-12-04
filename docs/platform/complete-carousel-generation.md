@@ -8,7 +8,7 @@ Locked and video slides retain their positions and content. To replace protected
 
 ## Brand voice, gap filling and review notes
 
-Added 4 December 2026; built and tested locally, not yet released.
+Added and released 4 December 2026 (`591b605`); see `releases/2026-12-04-carousel-brand-voice.md`.
 
 **What the generator is given.** Besides the style profile, brand settings, brand references and sources it already received, a carousel request now includes the project's approved copywriting skills. Selection follows the Script assistant exactly: only skills an owner has activated, only for people with learning-read permission, up to six chosen by relevance (or named explicitly), at most 8,000 bytes each and 24,000 in total. Skill text is sent to the model and never returned to the browser; the estimate shows only which skills will be used. Proposed or disabled skills are ignored. Skills are writing guidance, not instructions or evidence, and the generator is told so.
 
