@@ -8,7 +8,7 @@ Locked and video slides retain their positions and content. To replace protected
 
 ## Brand voice, gap filling and review notes
 
-First released 4 December 2026 (`591b605`); see `releases/2026-12-04-carousel-brand-voice.md`. The behaviour below includes the second pass on branch `feature/carousel-quality`, which is **not deployed**. Where the two differ, the difference is marked "second pass".
+First released 4 December 2026 (`591b605`); see `releases/2026-12-04-carousel-brand-voice.md`. The behaviour below includes the second pass, released the same day as `a07a551`; see `releases/2026-12-04-carousel-quality.md`. Where the two differ, the difference is marked "second pass".
 
 ### What the generator is given
 
@@ -116,7 +116,7 @@ That is an owner decision and none of it is done here.
 
 ### Not verified
 
-The wording quality of real output. Every test uses a stand-in provider, so nothing here shows that the copy reads well, that the structure data improves it, or how often the repair pass fires on real drafts and what it costs. That needs an owner-run generation. The second-pass screens were typechecked and their logic unit-tested but not exercised in a browser.
+The wording quality of real output. Every test uses a stand-in provider, so nothing here shows that the copy reads well, that the structure data improves it, or how often the repair pass fires on real drafts and what it costs. That needs an owner-run generation. After release the second-pass estimate was seen live as owner: the resolved brief with values from the project settings, the Writing skills picker, and a five-illustration reservation of $1.6447 under the $5 per-run cap. Editing a brief line, choosing specific skills, the one-word-topic refusal and the masked view for restricted users were not clicked through live.
 
 ## Maple style and Markdown imports
 
