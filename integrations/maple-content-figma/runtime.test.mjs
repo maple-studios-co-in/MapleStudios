@@ -237,3 +237,15 @@ test("the synthetic review deck exported by production Maple imports and returns
     assert.equal(frame.slideId, source.slides[i].id);
   });
 });
+
+// The gallery is the deck the live Figma test imports to look at every layout; keep it importable.
+test("the layout gallery fixture imports with every layout, media variant and font", async () => {
+  const json = readFileSync(new URL("./fixtures/layout-gallery-deck.json", import.meta.url), "utf8"), source = JSON.parse(json);
+  const r = runtime(), result = await r.send({ type: "import", json });
+  assert.equal(result.type, "status", result.text);
+  assert.equal(r.figma.currentPage.selection.length, source.slides.length);
+  assert.deepEqual([...new Set(source.slides.map(slide => slide.layout))].sort(), [...layouts].sort());
+  const long = r.role(r.figma.currentPage.selection[8], "heading")[0];
+  assert.ok(long.fontSize < 100, "the long cover heading steps down the scale");
+  assert.equal((await r.send({ type: "export", fileKey: "Abc123Company" })).type, "manifest");
+});

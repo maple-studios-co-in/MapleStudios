@@ -126,6 +126,8 @@ Run `node --test integrations/maple-content-figma/*.test.mjs` from the repositor
 - `syntax.test.mjs`: `code.js` parses as ES2017 (nothing transpiles it for the plugin sandbox) and neither file can make a network request.
 - `backend/src/__tests__/figma-plugin-roundtrip.test.ts`: Maple’s real export route → this plugin → Maple’s real import route, including stale-revision and incomplete returns.
 
+`fixtures/` holds two synthetic decks: the deck production Maple exported for the synthetic review item, and `layout-gallery-deck.json`, a ten-slide deck covering every layout, media variant and font for looking at the result in Figma.
+
 None of these run Figma. The stand-in does not perform auto layout or font rendering, so the live pilot below is the only proof of how frames actually look and behave. `docs/platform/figma-plugin-live-test.md` is the step-by-step script with the expected result at each step and the record of the runs performed so far.
 
 ## Official API references
