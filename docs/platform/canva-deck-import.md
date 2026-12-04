@@ -1,6 +1,6 @@
 # Canva deck import and export attachment
 
-Status on 4 December 2026: built and tested on `feature/content-creative-agents`. The owner approved the wording in the last section and the release on 4 December. Release state is recorded in `2026-12-03-claude-handoff.md`.
+Status on 4 December 2026: built and tested on `feature/content-creative-agents`. The owner approved the wording in the last section and the release on 4 December. Released to production the same day as `eb6beda`; see `releases/2026-12-04-canva-deck-import.md`.
 
 ## What it adds
 
@@ -58,6 +58,10 @@ Known differences from the on-screen slide:
 
 - Backend: 917 tests. Two consecutive full runs with `TZ=UTC` passed 917 of 917. Two things seen on other runs, neither in code this change touches: on a machine set to India time, `content-research.test.ts` "keeps publication unknown" fails because it compares a local-midnight date (the server runs on UTC); and one earlier UTC run had a single failure in `vendor-reviewer-access.test.ts` that did not recur in three isolated runs or the two full runs after it. Nine new tests in `canva-deck-import.test.ts` cover the PDF, the import lifecycle and the attach route with Canva mocked. Type-check and lint are clean. Frontend 48 and operations 9 tests pass.
 - Real Canva import of the generated file: a six-slide synthetic deck (SHA-256 `bfdeb0e1…4b3a18`, 83 KB) was dropped into the company Canva account's home page on 4 December. Canva created design `DAHcwRlCjSE`, 1080 × 1350 px, six pages. The three-line cover heading arrived as one editable text box in Noto Sans, bold, size 73.5. The slide image, accents, footer and the ₹ sign came through. The body text of the split slide arrived justified, so alignment can change.
+
+## Verified live after release
+
+On 4 December, as owner, on a synthetic two-slide carousel in the synthetic review project: the deck send created Canva design `DAHcwheuWFw` through the Connect API import endpoint and linked it; a JPG export produced two files on `export-download.canva.com`; the attach action stored both as review assets of the Instagram draft and was then no longer offered. This closes the first three items below for that simple case.
 
 ## Not verified
 
