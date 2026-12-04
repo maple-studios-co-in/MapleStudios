@@ -14,9 +14,11 @@ async function adobe(clientId:string,appName:string){
  const identity=clientId+':'+appName;if(adobePromise&&adobeIdentity!==identity)throw Error('Adobe settings changed. Reload this page before opening the editor.');
  if(!adobePromise){adobeIdentity=identity;adobePromise=new Promise<void>((resolve,reject)=>{const script=document.createElement('script');script.src='https://cc-embed.adobe.com/sdk/v4/CCEverywhere.js';script.onload=()=>resolve();script.onerror=()=>{script.remove();reject(Error('Adobe could not load. Check your connection.'));};document.head.append(script);}).then(async()=>{const sdk=(window as unknown as {CCEverywhere?:{initialize:(host:unknown,config:unknown)=>Promise<AdobeEditor>}}).CCEverywhere;if(!sdk)throw Error('Adobe editor is unavailable.');return sdk.initialize({clientId,appName},{loginMode:'delayed'});}).catch(e=>{adobePromise=undefined;throw e;});}return adobePromise;
 }
-type Props={projectId:string;itemId:string;revision:number;channel:Channel;resetKey?:number;onSaved?:()=>void;disabled?:boolean;reportDirty?:(section:string,dirty:boolean)=>void;onBusy?:(busy:boolean)=>void};
+type Props={projectId:string;itemId:string;revision:number;channel:Channel;resetKey?:number;onSaved?:(notice?:string)=>void|Promise<void>;disabled?:boolean;reportDirty?:(section:string,dirty:boolean)=>void;onBusy?:(busy:boolean)=>void};
 type PrivateDesign={name?:string;title?:string;lastModified?:string;updatedAt?:number;editorType?:string;pageCount?:number};
 type ExportJob={jobId:string;format?:string;createdAt?:string};
+type ImportStatus={status:'in_progress'}|{status:'failed';message:string}|({status:'success';notes:string[];designs?:number}&Links);
+const attachableFormats=['png','jpg','pdf'];
 // Typed links survive unrelated saves. Private provider results still reset on every revision.
 export default function CreativeHandoff(props:Props){return <HandoffDraft key={`${props.projectId}:${props.itemId}:${props.channel}:${props.resetKey??0}`} {...props}/>;}
 function HandoffDraft(props:Props){
@@ -26,13 +28,14 @@ function HandoffDraft(props:Props){
  useEffect(()=>()=>reportDirty?.('handoff',false),[reportDirty]);
  return <Handoff key={props.revision} {...props} provider={provider} setProvider={setProvider} url={url} setUrl={setUrl}/>;
 }
-function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,provider,setProvider,url,setUrl}:Props&{provider:Link['provider'];setProvider:(value:Link['provider'])=>void;url:string;setUrl:(value:string)=>void}){
+function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSaved,provider,setProvider,url,setUrl}:Props&{provider:Link['provider'];setProvider:(value:Link['provider'])=>void;url:string;setUrl:(value:string)=>void}){
  const base=`/projects/${projectId}/items/${itemId}`;
  const createRequest=useRef<string|null>(null),epoch=useRef({active:true});
  const [data,setData]=useState<Links>(),[config,setConfig]=useState<ConnectorStatus>(),[figma,setFigma]=useState<FigmaStatus|null>();
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [privateDesign,setPrivateDesign]=useState<{provider:'canva'|'figma';value:PrivateDesign}>();
- const [job,setJob]=useState<ExportJob>(),[jobStatus,setJobStatus]=useState(''),[downloads,setDownloads]=useState<string[]>([]),[format,setFormat]=useState('png');
+ const [job,setJob]=useState<ExportJob>(),[jobStatus,setJobStatus]=useState(''),[downloads,setDownloads]=useState<string[]>([]),[format,setFormat]=useState(channel==='instagram'?'jpg':'png');
+ const [importJob,setImportJob]=useState<string>();
  const canvaLink=data?.links.find(link=>link.provider==='canva');
  useEffect(()=>{const active={active:true};epoch.current=active;
   void contentApi<Links>(base+'/handoffs').then(links=>{if(active.active)setData(links);}).catch(e=>{if(active.active)setError(e.message);});
@@ -45,10 +48,29 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,provid
   if(canvaLink?.url&&data?.canDownload)void contentApi<{job:ExportJob|null}>(base+'/canva/exports').then(result=>{if(live&&result.job){setJob(result.job);setJobStatus('saved');}}).catch(e=>{if(live)setError(e.message);});
   return()=>{live=false;};
  },[base,canvaLink?.version,canvaLink?.url,data?.canDownload]);
+ // A deck import that was still running when this panel last closed can be picked up again.
+ useEffect(()=>{let live=true;
+  if(data?.canEdit&&config?.canva.connected)void contentApi<{job:{jobId:string}|null}>(base+'/canva/imports').then(result=>{if(live&&result.job)setImportJob(current=>current??result.job!.jobId);}).catch(()=>{});
+  return()=>{live=false;};
+ },[base,data?.canEdit,config?.canva.connected]);
  async function action(work:(current:()=>boolean)=>Promise<void>){if(busy||disabled)return;const active=epoch.current;setBusy(true);onBusy?.(true);setError('');setNotice('');try{await work(()=>active.active);}catch(e){if(active.active)setError(e instanceof Error?e.message:'Could not complete this action.');}finally{if(active.active){setBusy(false);onBusy?.(false);}}}
  async function refresh(){await action(async current=>{const [links,settings,figmaStatus]=await Promise.all([contentApi<Links>(base+'/handoffs'),contentApi<ConnectorStatus>('/studio/connectors'),contentApi<FigmaStatus>('/studio/connectors/figma').catch(()=>null)]);if(current()){setData(links);setConfig(settings);setFigma(figmaStatus);setPrivateDesign(undefined);setNotice('Connections and saved design links refreshed.');}});}
  async function inspect(tool:'canva'|'figma'){await action(async current=>{setPrivateDesign(undefined);const result=await contentApi<PrivateDesign>(base+(tool==='canva'?'/canva/design':'/figma/file'));if(current())setPrivateDesign({provider:tool,value:result});});}
- async function checkExport(){if(!job)return;await action(async current=>{setDownloads([]);const result=await contentApi<{status:string;urls:string[];message?:string}>(base+'/canva/exports/'+encodeURIComponent(job.jobId));if(current()){setDownloads(result.urls);setJobStatus(result.status);setNotice(result.status==='success'?'Export ready. Download it, then upload it to this draft.':result.status==='failed'?result.message??'Canva could not export this design. Open it in Canva, then request a new export.':'Canva is still exporting. Check again shortly.');}});}
+ async function checkExport(){if(!job)return;await action(async current=>{setDownloads([]);const result=await contentApi<{status:string;urls:string[];message?:string}>(base+'/canva/exports/'+encodeURIComponent(job.jobId));if(current()){setDownloads(result.urls);setJobStatus(result.status);setNotice(result.status==='success'?(job.format&&attachableFormats.includes(job.format)?'Export ready. Attach it to this draft, or download it.':'Export ready. Download it, then upload it to this draft.'):result.status==='failed'?result.message??'Canva could not export this design. Open it in Canva, then request a new export.':'Canva is still exporting. Check again shortly.');}});}
+ async function followImport(jobId:string,current:()=>boolean){
+  for(let attempt=0;attempt<8;attempt++){
+   await new Promise(resolve=>setTimeout(resolve,3000));if(!current())return;
+   const result=await contentApi<ImportStatus>(base+'/canva/imports/'+encodeURIComponent(jobId),'POST',{});if(!current())return;
+   if(result.status==='failed'){setImportJob(undefined);throw Error(result.message);}
+   if(result.status==='success'){const {status:_status,notes,designs,...links}=result;void _status;setData(links);setImportJob(undefined);setPrivateDesign(undefined);setNotice(['Deck sent to Canva as an editable design and linked here. Open it to refine the layout; Canva may substitute fonts and shift spacing slightly.',...(designs?[`Canva split the deck into ${designs} designs; the first one is linked.`]:[]),...notes].join(' '));return;}
+  }
+  setNotice('Canva is still building the design. Check the import again in a moment.');
+ }
+ async function sendDeck(){
+  if(canvaLink&&!window.confirm('Send the saved deck to Canva as a new design?\n\nIt replaces the Canva link on this draft. The design linked now stays in your Canva account.'))return;
+  await action(async current=>{const started=await contentApi<{jobId:string}>(base+'/canva/imports','POST',{revision,requestId:crypto.randomUUID()});if(!current())return;setImportJob(started.jobId);setNotice('Deck sent. Canva is building the editable design.');await followImport(started.jobId,current);});
+ }
+ async function attachExport(){if(!job)return;await action(async current=>{const result=await contentApi<{attached:number}>(base+'/canva-export-attachments','POST',{revision,channel,jobId:job.jobId});if(!current())return;const message=`${result.attached} ${result.attached===1?'file':'files'} from Canva attached to the ${channel} draft. Review them under Review assets.`;setNotice(message);await onSaved?.(message);});}
  async function downloadFigma(){await action(async current=>{const value=await contentApi<{revision:number;slides:unknown[]}>(base+'/studio/export');if(!current())return;if(value.revision!==revision)throw Error('This creative changed. Reload before exporting.');if(value.slides.length<2)throw Error('Create and save at least two carousel slides before exporting an editable Figma deck.');const objectUrl=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));const anchor=document.createElement('a');anchor.href=objectUrl;anchor.download=`maple-${itemId}-figma.json`;anchor.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);setNotice('Editable deck downloaded. Import it with the Maple Content plugin in Figma.');});}
  return <details className="rounded-xl border bg-card p-4">
   <summary className="cursor-pointer font-medium">Edit with Canva, Figma or Adobe</summary>
@@ -81,21 +103,25 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,provid
     <p className="text-sm font-medium">Start an editable design</p>
     <div className="flex flex-wrap gap-2">
      <Button type="button" size="sm" disabled={disabled||busy||!data?.canEdit||!config?.canva.connected} onClick={()=>void action(async current=>{const links=await contentApi<Links>(base+'/canva/designs','POST',{revision,requestId:createRequest.current??(createRequest.current=crypto.randomUUID())});if(current()){setData(links);setPrivateDesign(undefined);createRequest.current=null;setNotice('Blank Canva design created. Open it to add your content; Canva removes unedited blank designs after seven days.');}})}>Create blank Canva design</Button>
+     <Button type="button" size="sm" disabled={disabled||busy||!data?.canEdit||!config?.canva.connected} onClick={()=>void sendDeck()}>Send saved deck to Canva</Button>
+     {importJob&&<Button type="button" size="sm" variant="outline" disabled={disabled||busy} onClick={()=>void action(current=>followImport(importJob,current))}>Check Canva import</Button>}
      <Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canDownload} onClick={()=>void downloadFigma()}>Download editable Figma deck</Button>
      <a href="/downloads/maple-content-figma.zip" download className="inline-flex items-center px-2 text-xs text-primary underline">Figma plugin</a>
      <Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canEdit||!config?.adobe.enabled} onClick={()=>void action(async current=>{if(!config)return;const sdk=await adobe(config.adobe.clientId,config.adobe.appName);if(current())sdk.editor.create({canvasSize:{width:1080,height:format==='mp4'?1920:1350}},{callbacks:{onError:()=>setError('Adobe could not open this editor. Check app approval and allowed domains.'),onCancel:()=>setNotice('Adobe editor closed.')}},[{id:'download',label:'Download',action:{target:'download'},style:{uiType:'button'}}]);})}>Open Adobe Express</Button>
     </div>
+    <p className="text-xs text-muted-foreground">Sending the deck copies this draft’s saved carousel text, colours and still images to your own Canva account as a new editable design, and links it here. Nothing is sent until you choose it. Canva may substitute fonts; video slides are left for you to place.</p>
     <p className="text-xs text-muted-foreground">The Figma deck contains saved carousel text, colors and supported layouts as editable layers. Install the plugin from its included README and import the JSON. Return supported edits through Carousel Studio’s Figma import; upload finished frame exports separately. Images and video need manual placement. Connecting Figma enables file checks; it does not write designs.</p>
    </div>
    {config?.canva.connected&&canvaLink&&data?.canDownload&&<div className="space-y-2 border-t pt-3">
     <p className="text-sm font-medium">Export from Canva</p>
-    <p className="text-xs text-muted-foreground">Regular quality, all pages. Canva plan limits and element licenses still apply. Download links expire within 24 hours; upload your finished files to this draft.</p>
+    <p className="text-xs text-muted-foreground">Regular quality, all pages. Canva plan limits and element licenses still apply. Download links expire within 24 hours. Attach a finished PNG, JPG or PDF export to this draft here, or download it and upload it yourself.{channel==='instagram'?' Instagram carousels need JPG.':''}</p>
     <div className="flex flex-wrap gap-2">
-     <select aria-label="Canva export format" disabled={disabled||busy} className="rounded-md border bg-background p-2 text-sm" value={format} onChange={e=>setFormat(e.target.value)}><option value="png">PNG</option><option value="mp4">MP4</option><option value="pdf">PDF</option></select>
+     <select aria-label="Canva export format" disabled={disabled||busy} className="rounded-md border bg-background p-2 text-sm" value={format} onChange={e=>setFormat(e.target.value)}><option value="png">PNG</option><option value="jpg">JPG</option><option value="mp4">MP4</option><option value="pdf">PDF</option></select>
      <Button type="button" variant="outline" disabled={disabled||busy} onClick={()=>void action(async current=>{const result=await contentApi<ExportJob>(base+'/canva/exports','POST',{format,revision,linkVersion:canvaLink.version});if(current()){setJob({...result,format});setJobStatus('in_progress');setDownloads([]);setNotice('Export requested. Check its status in a moment.');}})}>Request {job?'new ':''}Canva export</Button>
      {job&&<Button type="button" variant="outline" disabled={disabled||busy} onClick={()=>void checkExport()}>Check {job.format?.toUpperCase()} export</Button>}
     </div>
     {jobStatus==='saved'&&<p className="text-xs text-muted-foreground">Your most recent export for this saved draft is available to check.</p>}
+    {jobStatus==='success'&&downloads.length>0&&data?.canEdit&&job?.format&&attachableFormats.includes(job.format)&&<div><Button type="button" size="sm" disabled={disabled||busy} onClick={()=>void attachExport()}>Attach {downloads.length===1?'this file':`these ${downloads.length} files`} to the {channel} draft</Button></div>}
     {downloads.map((link,i)=><a key={link} href={link} target="_blank" rel="noopener noreferrer" className="mr-3 text-sm text-primary underline">Download {i+1}</a>)}
    </div>}
   </div>

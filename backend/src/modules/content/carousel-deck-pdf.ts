@@ -1,0 +1,183 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import PDFDocument from "pdfkit";
+import { create, type Font } from "fontkit";
+import { AppError } from "../../lib/AppError.js";
+import { checkCarouselFit, layoutGeometry } from "../../../../shared/carousel-layout.mjs";
+import type { Slide } from "./studio.js";
+
+/**
+ * Builds the saved carousel deck as a PDF with real, selectable text so a design
+ * tool can import it as editable layers. It mirrors the browser canvas renderer
+ * (carousel-renderer.ts): same geometry, shrink-to-fit rules and ornaments.
+ * Coordinates below are slide pixels (1080 x 1350); `pt` converts them to PDF points.
+ */
+export const DECK_PDF_MAX_BYTES = 15 * 1024 * 1024;
+export const DECK_IMAGE_BUDGET_BYTES = 12 * 1024 * 1024;
+export type DeckImage = { mime: string; bytes: Buffer };
+export type DeckPdf = { bytes: Buffer; pages: number; notes: string[] };
+
+const WIDTH = 1080, HEIGHT = 1350, UNIT = 1000;
+const pt = (pixels: number) => pixels * 0.75;
+// Noto Sans ships as script subsets. Earlier entries win, so Latin text stays in one face.
+const subsets = ["latin", "latin-ext", "vietnamese", "cyrillic", "cyrillic-ext", "greek", "devanagari"] as const;
+type Face = { name: string; bytes: Buffer; font: Font };
+type Faces = { regular: Face[]; bold: Face[] };
+let cachedFaces: Faces | undefined;
+let cachedLogo: Buffer | undefined;
+function faces(): Faces {
+  if (!cachedFaces) {
+    const local = createRequire(import.meta.url);
+    const load = (weight: 400 | 700) => subsets.map((subset) => {
+      const bytes = readFileSync(local.resolve(`@fontsource/noto-sans/files/noto-sans-${subset}-${weight}-normal.woff`));
+      return { name: `noto-${subset}-${weight}`, bytes, font: create(bytes) as Font };
+    });
+    cachedFaces = { regular: load(400), bold: load(700) };
+  }
+  return cachedFaces;
+}
+function logo() {
+  cachedLogo ??= readFileSync(fileURLToPath(new URL("../../../assets/carousel/maple-mark.png", import.meta.url)));
+  return cachedLogo;
+}
+const invisible = (codePoint: number) => codePoint < 32 || codePoint === 0x7f || /\s/u.test(String.fromCodePoint(codePoint));
+const graphemes = (word: string) => Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(word), (part) => part.segment);
+// Keeps line breaks and tabs; drops other control characters that have no glyph.
+const clean = (value: string) => Array.from(value.replace(/\r\n?/g, "\n")).filter((char) => { const code = char.codePointAt(0)!; return code === 9 || code === 10 || (code >= 32 && code !== 0x7f); }).join("");
+
+/** Characters the embedded fonts cannot draw. The deck is refused rather than sent with missing glyphs. */
+export function unsupportedDeckCharacters(slides: Pick<Slide, "heading" | "body" | "footer">[]) {
+  const chain = faces().regular, missing = new Set<string>();
+  for (const slide of slides) for (const text of [slide.heading, slide.body, slide.footer ?? ""]) for (const part of graphemes(clean(text))) {
+    if (Array.from(part).some((char) => { const code = char.codePointAt(0)!; return !invisible(code) && !chain.some((face) => face.font.hasGlyphForCodePoint(code)); })) missing.add(part);
+  }
+  return [...missing];
+}
+
+export async function carouselDeckPdf(input: { title: string; slides: Slide[]; images: Map<string, DeckImage> }): Promise<DeckPdf> {
+  const { slides } = input;
+  if (slides.length < 2 || slides.length > 10) throw AppError.conflict("Create and save two to ten carousel slides before sending the deck to Canva.");
+  const missing = unsupportedDeckCharacters(slides);
+  if (missing.length) throw AppError.conflict(`The editable deck cannot carry these characters yet: ${missing.slice(0, 8).join(" ")}. Replace them in the carousel designer, or create a blank Canva design instead.`);
+  const all = faces(), notes: string[] = [];
+  const doc = new PDFDocument({ size: [pt(WIDTH), pt(HEIGHT)], margin: 0, autoFirstPage: false, info: { Title: input.title, Creator: "Maple Studios" } });
+  const chunks: Buffer[] = []; let size = 0;
+  doc.on("data", (chunk: Buffer) => { chunks.push(chunk); size += chunk.length; });
+  const finished = new Promise<void>((resolve, reject) => { doc.on("end", resolve); doc.on("error", reject); });
+  for (const face of [...all.regular, ...all.bold]) doc.registerFont(face.name, face.bytes);
+
+  const widths = new Map<string, number>();
+  const runs = (text: string, bold: boolean) => {
+    const chain = bold ? all.bold : all.regular, out: { face: Face; text: string }[] = [];
+    for (const char of text) {
+      const code = char.codePointAt(0)!;
+      const face = invisible(code) ? out.at(-1)?.face ?? chain[0]! : chain.find((candidate) => candidate.font.hasGlyphForCodePoint(code)) ?? chain[0]!;
+      if (out.at(-1)?.face === face) out[out.length - 1]!.text += char; else out.push({ face, text: char });
+    }
+    return out;
+  };
+  // Width at a font size of 1000; widths scale linearly, so each string is measured once.
+  const unitWidth = (text: string, bold: boolean) => {
+    const key = (bold ? "b" : "r") + text;
+    let width = widths.get(key);
+    if (width === undefined) {
+      width = runs(text, bold).reduce((total, run) => total + doc.font(run.face.name).fontSize(UNIT).widthOfString(run.text), 0);
+      widths.set(key, width);
+    }
+    return width;
+  };
+  const wrap = (value: string, width: number, fontSize: number, bold: boolean) => {
+    const measure = (text: string) => unitWidth(text, bold) * fontSize / UNIT, space = measure(" "), lines: string[] = [];
+    for (const paragraph of value.split("\n")) {
+      let line = "", used = 0;
+      for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+        const wordWidth = measure(word);
+        if (wordWidth > width) {
+          if (line) { lines.push(line); line = ""; used = 0; }
+          for (const part of graphemes(word)) {
+            const partWidth = measure(part);
+            if (partWidth > width) throw new Error("A character cannot fit inside this slide. Shorten the copy.");
+            if (line && used + partWidth > width) { lines.push(line); line = ""; used = 0; }
+            line += part; used += partWidth;
+          }
+        } else if (line && used + space + wordWidth > width) { lines.push(line); line = word; used = wordWidth; }
+        else { used = line ? used + space + wordWidth : wordWidth; line = line ? `${line} ${word}` : word; }
+      }
+      lines.push(line);
+    }
+    return lines;
+  };
+  type Box = { x: number; y: number; width: number; height: number; size: number };
+  const fit = (text: string, bounds: Box, minimum: number, bold: boolean) => {
+    for (let fontSize = bounds.size; fontSize >= minimum; fontSize -= 2) {
+      const lines = wrap(text, bounds.width, fontSize, bold);
+      if (lines.length * fontSize * 1.25 <= bounds.height) return { size: fontSize, lines };
+    }
+    throw new Error(`This slide has more text than fits readably. Shorten the ${minimum === 36 ? "heading" : "body"} or choose an editorial layout.`);
+  };
+  const draw = (text: string, x: number, y: number, fontSize: number, bold: boolean, color: string, baseline: "top" | "middle" | "alphabetic", align: "left" | "right" = "left") => {
+    let cursor = align === "right" ? x - unitWidth(text, bold) * fontSize / UNIT : x;
+    for (const run of runs(text, bold)) {
+      doc.font(run.face.name).fontSize(pt(fontSize)).fillColor(color).text(run.text, pt(cursor), pt(y), { lineBreak: false, baseline });
+      cursor += unitWidth(run.text, bold) * fontSize / UNIT;
+    }
+  };
+  const fill = (color: string, x: number, y: number, width: number, height: number) => { doc.rect(pt(x), pt(y), pt(width), pt(height)).fill(color); };
+
+  slides.forEach((raw, index) => {
+    const slide = { ...raw, heading: clean(raw.heading), body: clean(raw.body), footer: raw.footer === undefined ? undefined : clean(raw.footer) };
+    try {
+      const hasMedia = !!slide.assetId;
+      const readable = slide.layout ? checkCarouselFit(slide) : null;
+      if (readable && !readable.valid) throw new Error(`${readable.issues.join(" ")} Shorten the copy before exporting.`);
+      let layout = readable?.layout ?? slide.layout;
+      let plan = layoutGeometry(layout, hasMedia);
+      const fitted = (current: typeof plan) => ({ heading: fit(slide.heading, current.heading, 36, true), body: fit(slide.body, current.body, 24, false) });
+      let text: ReturnType<typeof fitted>;
+      try { text = fitted(plan); }
+      catch (error) {
+        if (!slide.layout) throw error;
+        layout = "editorial"; plan = layoutGeometry(layout, hasMedia); text = fitted(plan);
+      }
+      doc.addPage({ size: [pt(WIDTH), pt(HEIGHT)], margin: 0 });
+      fill(slide.background, 0, 0, WIDTH, HEIGHT);
+      const accent = slide.accent ?? "#B75B77";
+      if (slide.layout) {
+        if (plan.media) fill(accent, 72, plan.heading.y - 24, 72, 8);
+        else if (layout === "closing") { fill(accent, 72, plan.heading.y - 80, 936, 6); fill(accent, 72, plan.body.y + plan.body.height + 24, 936, 6); }
+        else if (layout === "quote") fill(accent, plan.heading.x - 48, plan.heading.y, 8, plan.heading.height);
+        else if (layout === "steps") fill(accent, plan.body.x - 48, plan.body.y, 8, plan.body.height);
+        else fill(accent, 72, 170, layout === "cover" ? 180 : 72, 8);
+        // A white plaque keeps the brand mark legible on custom style colours.
+        fill("#FFFFFF", 72, 56, 64, 64);
+        doc.image(logo(), pt(80), pt(64), { fit: [pt(48), pt(48)], align: "center", valign: "center" });
+        draw("MAPLE STUDIOS", 154, 88, 24, true, slide.textColor, "middle");
+        draw(String(index + 1).padStart(2, "0"), 1008, 88, 22, false, slide.textColor, "middle", "right");
+      }
+      if (hasMedia && plan.media) {
+        const image = input.images.get(slide.assetId!), region = plan.media;
+        if (image && (image.mime === "image/png" || image.mime === "image/jpeg")) {
+          try { doc.image(image.bytes, pt(region.x), pt(region.y), { fit: [pt(region.width), pt(region.height)], align: "center", valign: "center" }); }
+          catch { notes.push(`Slide ${index + 1}: the image could not be embedded. Place it in Canva.`); }
+        } else notes.push(`Slide ${index + 1}: its ${slide.type === "video" ? "video" : "image"} was not carried over. Place it in Canva.`);
+      }
+      for (const role of ["heading", "body"] as const)
+        text[role].lines.forEach((line, n) => { if (line) draw(line, plan[role].x, plan[role].y + n * text[role].size * 1.25, text[role].size, role === "heading", slide.textColor, "top"); });
+      if (slide.layout) {
+        fill(accent, 72, 1248, 936, 2);
+        const foot = fit(slide.footer ?? "Maple Studios", { x: 72, y: 1270, width: 790, height: 60, size: 24 }, 16, false);
+        foot.lines.forEach((line, n) => { if (line) draw(line, 72, 1295 + n * foot.size * 1.25, foot.size, false, slide.textColor, "alphabetic"); });
+        draw(`${index + 1} / ${slides.length}`, 1008, 1310, foot.size, false, slide.textColor, "alphabetic", "right");
+      } else draw(`${index + 1} / ${slides.length}`, 72, 1310, 22, false, slide.textColor, "alphabetic");
+    } catch (error) {
+      doc.end();
+      throw AppError.conflict(`Slide ${index + 1}: ${error instanceof Error ? error.message : "could not be laid out."}`);
+    }
+  });
+  if (slides.some((slide) => slide.font === "serif")) notes.push("Serif slides are set in Noto Sans in the editable deck. Change the typeface in Canva if you need the serif.");
+  doc.end();
+  await finished;
+  if (size > DECK_PDF_MAX_BYTES) throw AppError.conflict("This deck is too large to send as one file. Remove or replace large slide images, then try again.");
+  return { bytes: Buffer.concat(chunks), pages: slides.length, notes };
+}

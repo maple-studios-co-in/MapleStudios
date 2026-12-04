@@ -10,6 +10,8 @@ The replacement Figma OAuth application remains **Draft**. That is not approval.
 
 Current product boundaries:
 
+> **Pending change, not released (4 December):** the branch adds two explicit Canva actions — sending a saved carousel deck to Canva as an editable design, and attaching a finished export to a draft — plus JPG export. The statements below describe production as it is today. See `canva-deck-import.md` for the behaviour and the wording that must be approved before release.
+
 - **Canva:** individuals authorize their own accounts; create a blank design from a content item, open it in Canva, save an existing design link, inspect private metadata with their own authorization, and request an available PNG, MP4 or PDF export. An export does not attach itself to a Maple draft; download and explicit upload remain separate. PNG was tested live; MP4/PDF availability depends on the actual design and provider response.
 - **Figma OAuth:** individuals authorize `file_metadata:read` to inspect a linked file's metadata. It does not read the full canvas, modify a Figma file, synchronize edits, or generate artwork.
 - **Figma plugin pilot:** a separate local development plugin imports/export JSON for editable carousel text, colors and ordering. It has no network access and is not the OAuth application being reviewed. Its manifest uses a development placeholder ID. Do not present it as a published Figma Community plugin or require its installation for the OAuth review.

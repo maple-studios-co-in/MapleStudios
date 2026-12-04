@@ -1,5 +1,6 @@
 import {copywritingRoutes} from './copywriting.routes.js';
 import {creativeConnectorRoutes} from './creative-connectors.routes.js';
+import {uploadCanvaExport,releaseCanvaExport} from './creative-connectors.js';
 import {reelRoutes} from './reel.routes.js';
 import { sourceImportRoutes } from "./source-import.routes.js";
 import { studioRoutes } from "./studio.routes.js";
@@ -358,22 +359,59 @@ contentRoutes.post(path + "/assets", async (req, res) => {
   const asset = await withWrite(async () => {
     const ctx = await read(req);
     await writeAccess(ctx, req, "upload");
-    return upload(req, ctx.projectId, ctx.item._id.toHexString(), async () => {
-      const claims = verifyToken<AccessClaims>(
-        req.get("authorization")!.slice(7).trim(),
-      );
-      const account = await AdminUser.findOne({
-        tokenVersion: claims.ver,
-        _id: actor(req),
-        active: { $ne: false },
-      }).select("role email");
-      if (!account) throw AppError.forbidden();
-      req.admin!.role = account.role;
-      req.admin!.email = account.email;
-      await writeAccess(await read(req), req, "upload");
-    });
+    return upload(req, ctx.projectId, ctx.item._id.toHexString(), uploadRecheck(req, ["upload"]));
   });
   res.status(201).json({ asset });
+});
+/** Re-reads the account and item after bytes are staged, before an upload is recorded. */
+function uploadRecheck(req: Request, actions: string[]) {
+  return async () => {
+    const claims = verifyToken<AccessClaims>(
+      req.get("authorization")!.slice(7).trim(),
+    );
+    const account = await AdminUser.findOne({
+      tokenVersion: claims.ver,
+      _id: actor(req),
+      active: { $ne: false },
+    }).select("role email");
+    if (!account) throw AppError.forbidden();
+    req.admin!.role = account.role;
+    req.admin!.email = account.email;
+    const current = await read(req);
+    for (const action of actions) await writeAccess(current, req, action);
+  };
+}
+// One explicit request brings a finished Canva export into a draft: the files go through the
+// private upload path, then join the draft's review assets like a saved manual upload.
+contentRoutes.post(path + "/canva-export-attachments", async (req, res) => {
+  const input = z
+    .object({ revision, channel, jobId: z.string().regex(/^[A-Za-z0-9_-]{1,160}$/) })
+    .strict()
+    .parse(req.body);
+  const uploaded = await withWrite(async () => {
+    const ctx = await read(req);
+    await writeAccess(ctx, req, "upload");
+    await writeAccess(ctx, req, "update");
+    if (ctx.item.revision !== input.revision) throw AppError.conflict("Reload the latest item.");
+    const held = ctx.item.variants.find((v) => v.channel === input.channel)?.assets.length ?? 0;
+    return uploadCanvaExport(req, ctx.projectId, ctx.item._id.toHexString(), input.jobId, 10 - held, uploadRecheck(req, ["upload", "update"]));
+  });
+  try {
+    const saved = await change(req, input.revision, "update", ({ item }) => {
+      let v = item.variants.find((v) => v.channel === input.channel);
+      if (!v) {
+        v = newVariant(input.channel);
+        item.variants.push(v);
+      }
+      if (v.assets.length + uploaded.length > 10) throw AppError.conflict("A draft holds up to 10 review assets. Remove attachments first.");
+      editVariant(v, { assets: [...v.assets, ...uploaded.map(({ id, size, sha256, mime }) => ({ id, size, sha256, mime }))] });
+      event(item, req, "edit_variant", input.channel);
+    });
+    res.status(201).json({ ...saved, attached: uploaded.length });
+  } catch (error) {
+    await releaseCanvaExport(req, input.jobId);
+    throw error;
+  }
 });
 contentRoutes.get("/projects/:projectId/assets/:assetId", async (req, res) => {
   let projectId:string;

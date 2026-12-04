@@ -309,6 +309,46 @@
   },
   {
     "method": "GET",
+    "path": "/api/v1/content/projects/:projectId/items/:itemId/canva/imports",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.update"
+    ],
+    "note": "Handler applies content project scope; only the caller's own pending import is returned."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/items/:itemId/canva/imports",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.update"
+    ],
+    "note": "Sends the saved deck to the caller's own Canva account on explicit request; handler applies content project scope."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/items/:itemId/canva/imports/:jobId",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.update"
+    ],
+    "note": "Checks the caller's own import and saves the design link when Canva finishes."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/content/projects/:projectId/items/:id/canva-export-attachments",
+    "public": false,
+    "authority": "permission",
+    "permissions": [
+      "content.upload"
+    ],
+    "note": "Handler requires content upload, update and download for the item, and the caller's own export."
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/content/projects/:projectId/copywriting/skills",
     "public": false,
     "authority": "permission",

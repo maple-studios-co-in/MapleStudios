@@ -5,7 +5,7 @@ import type { Readable } from "node:stream";
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { AppError } from "../../lib/AppError.js";
-import { assets, bucket, db, reserve, settle } from "./storage.js";
+import { assets, bucket, db, reserve, settle, type StoredAsset } from "./storage.js";
 import { id, type Asset } from "./workflow.js";
 import { contentR2Store, mediaObjectKey, type StoredObject, type R2Store } from "../../lib/r2.js";
 import {protectMedia,r2Primary,recoveryObjectKey,type RecoveryObject} from "../../lib/r2-recovery.js";
@@ -185,6 +185,17 @@ export async function download(
       extensions[stored.mime] +
       '"',
   };
+  const opened = await openStored(stored, projectId);
+  try {
+    // Storage reads may take time; recheck current account and record access
+    // after staging, before sending headers or any private response bytes.
+    await authorize?.();
+    res.set(headers);
+    await pipeline(opened.source, res);
+  } finally { opened.close(); }
+}
+/** Opens a stored asset after checking that its recorded storage location is still the configured one. */
+async function openStored(stored: mongoose.mongo.WithId<StoredAsset>, projectId: string) {
   let remoteStore: R2Store | null = null;
   let source: Readable | undefined;
   try {
@@ -200,10 +211,30 @@ export async function download(
     if(stored.storage==='r2'&&!source)throw AppError.unavailable("Private R2 primary storage is unavailable.");
     // Legacy local and mirrored assets retain their original recovery behavior.
     source ??= bucket().openDownloadStream(stored._id);
-    // Storage reads may take time; recheck current account and record access
-    // after staging, before sending headers or any private response bytes.
-    await authorize?.();
-    res.set(headers);
-    await pipeline(source, res);
-  } finally { source?.destroy(); remoteStore?.close(); }
+    const stream = source, store = remoteStore;
+    return { source: stream, close: () => { stream.destroy(); store?.close(); } };
+  } catch (error) { source?.destroy(); remoteStore?.close(); throw error; }
+}
+/**
+ * Reads one still image of an item into memory for server-side composition.
+ * Callers must already have authorized reading the item. Returns null when the
+ * asset is missing, is not a still image, or is larger than the given limit.
+ */
+export async function imageBytes(projectId: string, itemId: string, assetId: string, limit: number): Promise<{ mime: string; bytes: Buffer } | null> {
+  const stored = await assets().findOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), projectId, itemId });
+  if (!stored || !["image/png", "image/jpeg", "image/webp"].includes(stored.mime)) return null;
+  if (!Number.isSafeInteger(stored.size) || stored.size <= 0 || stored.size > Math.min(limit, maxBytes)) return null;
+  const opened = await openStored(stored, projectId);
+  try {
+    const chunks: Buffer[] = [], hash = createHash("sha256");
+    let size = 0;
+    for await (const part of opened.source) {
+      const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part);
+      size += chunk.length;
+      if (size > stored.size) throw AppError.unavailable("Private asset size is invalid.");
+      hash.update(chunk); chunks.push(chunk);
+    }
+    if (size !== stored.size || hash.digest("hex") !== stored.sha256) throw AppError.unavailable("Private asset failed its integrity check.");
+    return { mime: stored.mime, bytes: Buffer.concat(chunks) };
+  } finally { opened.close(); }
 }

@@ -1,6 +1,6 @@
 import {figmaStatus,saveFigmaConfig,beginFigma,completeFigma,disconnectFigma,inspectFigmaFile} from './personal-figma.js';
 import {Router} from 'express';
-import {connectorStatus,saveConnectorConfig,beginCanva,completeCanva,disconnectCanva,readHandoffs,saveHandoff,createCanvaDesign,startCanvaExport,canvaExportStatus,inspectCanvaDesign,recentCanvaExport} from './creative-connectors.js';
+import {connectorStatus,saveConnectorConfig,beginCanva,completeCanva,disconnectCanva,readHandoffs,saveHandoff,createCanvaDesign,startCanvaExport,canvaExportStatus,inspectCanvaDesign,recentCanvaExport,startCanvaImport,recentCanvaImport,canvaImportStatus} from './creative-connectors.js';
 export const creativeConnectorRoutes=Router();
 creativeConnectorRoutes.use((_req,res,next)=>{res.setHeader('Cache-Control','private, no-store');next();});
 creativeConnectorRoutes.get('/studio/connectors',async(req,res)=>res.json(await connectorStatus(req)));
@@ -24,3 +24,7 @@ creativeConnectorRoutes.get(item+'/canva/exports',async(req,res)=>res.json(await
 creativeConnectorRoutes.post(item+'/canva/designs',async(req,res)=>res.json(await createCanvaDesign(req,String(req.params.projectId),String(req.params.itemId),req.body)));
 creativeConnectorRoutes.post(item+'/canva/exports',async(req,res)=>res.json(await startCanvaExport(req,String(req.params.projectId),String(req.params.itemId),req.body)));
 creativeConnectorRoutes.get(item+'/canva/exports/:jobId',async(req,res)=>res.json(await canvaExportStatus(req,String(req.params.projectId),String(req.params.itemId),String(req.params.jobId))));
+creativeConnectorRoutes.get(item+'/canva/imports',async(req,res)=>res.json(await recentCanvaImport(req,String(req.params.projectId),String(req.params.itemId))));
+creativeConnectorRoutes.post(item+'/canva/imports',async(req,res)=>res.json(await startCanvaImport(req,String(req.params.projectId),String(req.params.itemId),req.body)));
+// POST, not GET: a finished import saves the item's design link.
+creativeConnectorRoutes.post(item+'/canva/imports/:jobId',async(req,res)=>res.json(await canvaImportStatus(req,String(req.params.projectId),String(req.params.itemId),String(req.params.jobId))));

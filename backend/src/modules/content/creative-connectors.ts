@@ -1,4 +1,6 @@
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {Readable} from 'node:stream';
+import type {ReadableStream as WebStream} from 'node:stream/web';
 import type {Request} from 'express';
 import {z} from 'zod';
 import {AppError} from '../../lib/AppError.js';
@@ -9,20 +11,25 @@ import {db,withWrite} from './storage.js';
 import {readStudio} from './studio.js';
 import {Project} from '../business/business.model.js';
 import {AdminUser} from '../auth/admin.model.js';
-import {id,revision} from './workflow.js';
+import {id,revision,type Asset} from './workflow.js';
+import {imageBytes,upload} from './assets.js';
+import {carouselDeckPdf,DECK_IMAGE_BUDGET_BYTES} from './carousel-deck-pdf.js';
 
 // All durable records use the existing encrypted-backup inventory collection.
 type Config={_id:string;revision:number;canvaClientId:string;canvaSecretEnc?:string;adobeClientId:string;adobeAppName:string;adobeEnabled:boolean;updatedBy?:string};
 type Connection={_id:string;actor:string;configRevision:number;accessEnc:string;refreshEnc:string;expiresAt:number;refreshLock?:string;refreshUntil?:number;authorizationId?:string};
 type OAuth={_id:string;actor:string;projectId?:string;configRevision:number;verifierEnc:string;expiresAt:number;authorizationId:string};
 type Handoff={_id:string;projectId:string;itemId:string;provider:'canva'|'figma'|'adobe';url:string;designId?:string;actor:string;sourceRevision:number;updatedAt:string;version:number};
-type Export={_id:string;actor:string;projectId:string;itemId:string;designId:string;jobId:string;createdAt:string;format?:'png'|'mp4'|'pdf';sourceRevision?:number;linkVersion?:number};
+type Export={_id:string;actor:string;projectId:string;itemId:string;designId:string;jobId:string;createdAt:string;format?:'png'|'jpg'|'mp4'|'pdf';sourceRevision?:number;linkVersion?:number;attachedAt?:string};
+type Import={_id:string;actor:string;projectId:string;itemId:string;jobId:string;sourceRevision:number;linkVersion:number;createdAt:string;state:'pending'|'linked'|'failed';notes:string[];message?:string;designs?:number};
+const importLifetimeMs=60*60*1000;
 const exportLifetimeMs=24*60*60*1000;
 const configRows=()=>db().collection<Config>('content_studio_settings');
 const connections=()=>db().collection<Connection>('content_studio_settings');
 const states=()=>db().collection<OAuth>('content_studio_settings');
 const handoffs=()=>db().collection<Handoff>('content_studio_settings');
 const exports=()=>db().collection<Export>('content_studio_settings');
+const imports=()=>db().collection<Import>('content_studio_settings');
 const remoteId=z.string().regex(/^[A-Za-z0-9_-]{1,160}$/);
 export const canvaRedirectUri='https://maplestudios.ai/admin/content/connectors/canva';
 const scopes='design:content:read design:content:write design:meta:read';
@@ -100,12 +107,13 @@ async function accessToken(req:Request){
   }catch(e){await connections().deleteOne({_id:key,configRevision:c.revision,refreshLock:lock});throw e;}
  });
 }
-async function canva(req:Request,path:string,body?:unknown,beforeSend?:()=>Promise<void>){
+type RawBody={body:Buffer;headers:Record<string,string>};
+async function canva(req:Request,path:string,body?:unknown,beforeSend?:()=>Promise<void>,raw?:RawBody){
  const access=await accessToken(req);
  // Recheck at the external-call boundary, including for unexpired access tokens.
  if((await config()).revision!==access.configRevision||!await connections().findOne({_id:'canva-user:'+req.admin!.id,configRevision:access.configRevision,accessEnc:access.accessEnc,refreshEnc:access.refreshEnc}))throw AppError.conflict('The connection or connector settings changed. Reconnect Canva.');
  await beforeSend?.();
- const result=await boundedJSON(await fetch('https://api.canva.com/rest/v1'+path,{method:body===undefined?'GET':'POST',redirect:'error',signal:AbortSignal.timeout(25000),headers:{Authorization:'Bearer '+access.token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})}));
+ const result=await boundedJSON(await fetch('https://api.canva.com/rest/v1'+path,{method:body===undefined&&!raw?'GET':'POST',redirect:'error',signal:AbortSignal.timeout(raw?60000:25000),headers:{Authorization:'Bearer '+access.token,...(raw?raw.headers:{'Content-Type':'application/json'})},...(raw?{body:raw.body}:body===undefined?{}:{body:JSON.stringify(body)})}));
  await personalAccess(req);
  if((await config()).revision!==access.configRevision||!await connections().findOne({_id:'canva-user:'+req.admin!.id,configRevision:access.configRevision,accessEnc:access.accessEnc,refreshEnc:access.refreshEnc}))throw AppError.conflict('The Canva connection changed. Reconnect.');
  return result;
@@ -142,7 +150,7 @@ export async function inspectCanvaDesign(req:Request,projectId:string,itemId:str
  return {designId:design.id,...(design.title?{title:design.title}:{}),...(design.updated_at!==undefined?{updatedAt:design.updated_at}:{}),...(design.page_count!==undefined?{pageCount:design.page_count}:{})};
 }
 export async function startCanvaExport(req:Request,projectId:string,itemId:string,value:unknown){
- const input=z.object({format:z.enum(['png','mp4','pdf']),revision,linkVersion:revision}).strict().parse(value);
+ const input=z.object({format:z.enum(['png','jpg','mp4','pdf']),revision,linkVersion:revision}).strict().parse(value);
  return withWrite(async()=>{
   const {item,link}=await linkedCanva(req,projectId,itemId,'download');
   if(item.revision!==input.revision||link.version!==input.linkVersion)throw AppError.conflict('The creative or linked design changed. Reload before exporting.');
@@ -150,7 +158,7 @@ export async function startCanvaExport(req:Request,projectId:string,itemId:strin
   const options=z.object({formats:z.record(z.object({page_numbers:z.array(z.number().int().positive()).max(10000).optional()}))}).parse(await canva(req,'/designs/'+encodeURIComponent(link.designId!)+'/export-formats',undefined,guard));
   const selected=options.formats[input.format];
   if(!selected||selected.page_numbers)throw AppError.conflict('This format is not available for all pages. Choose another format or export selected pages in Canva.');
-  const result=z.object({job:z.object({id:remoteId})}).parse(await canva(req,'/exports',{design_id:link.designId,format:{type:input.format,export_quality:'regular',...(input.format==='mp4'?{quality:'vertical_1080p'}:{})}},guard));
+  const result=z.object({job:z.object({id:remoteId})}).parse(await canva(req,'/exports',{design_id:link.designId,format:{type:input.format,export_quality:'regular',...(input.format==='mp4'?{quality:'vertical_1080p'}:input.format==='jpg'?{quality:90}:{})}},guard));
   await guard();
   await exports().insertOne({_id:`canva-export:${req.admin!.id}:${result.job.id}`,actor:req.admin!.id,projectId,itemId,designId:link.designId!,jobId:result.job.id,format:input.format,sourceRevision:item.revision,linkVersion:link.version,createdAt:new Date().toISOString()});
   return {jobId:result.job.id};
@@ -161,6 +169,8 @@ export async function recentCanvaExport(req:Request,projectId:string,itemId:stri
  const row=await exports().findOne({actor:req.admin!.id,projectId,itemId,designId:link.designId,sourceRevision:item.revision,linkVersion:link.version,_id:{$regex:'^canva-export:'},createdAt:{$gt:new Date(Date.now()-exportLifetimeMs).toISOString()}},{sort:{createdAt:-1}});
  return {job:row?{jobId:row.jobId,format:row.format,createdAt:row.createdAt}:null};
 }
+function canvaDownloadUrl(value:string){const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||!(u.hostname.endsWith('.canva.com')||u.hostname.endsWith('.canvausercontent.com')))throw AppError.unavailable('Canva returned an unexpected download host.');return u.href;}
+const exportJob=z.object({job:z.object({id:remoteId,status:z.enum(['in_progress','success','failed']),urls:z.array(z.string().url().max(16000)).max(100).optional(),error:z.object({code:z.string().max(100)}).optional()})});
 export async function canvaExportStatus(req:Request,projectId:string,itemId:string,jobId:string){
  return withWrite(async()=>{
   remoteId.parse(jobId);await personalAccess(req);await readStudio(req,projectId,itemId,'download');
@@ -169,11 +179,120 @@ export async function canvaExportStatus(req:Request,projectId:string,itemId:stri
   if(!Number.isFinite(Date.parse(row.createdAt))||Date.parse(row.createdAt)<=Date.now()-exportLifetimeMs)throw AppError.conflict('This export has expired. Request a new export.');
   const guard=async()=>{const {item,link}=await linkedCanva(req,projectId,itemId,'download');if(link.designId!==row.designId||link.version!==row.linkVersion||item.revision!==row.sourceRevision)throw AppError.conflict('The creative or linked design changed. Request a new export.');};
   await guard();
-  const result=z.object({job:z.object({id:remoteId,status:z.enum(['in_progress','success','failed']),urls:z.array(z.string().url().max(16000)).max(100).optional(),error:z.object({code:z.string().max(100)}).optional()})}).parse(await canva(req,'/exports/'+encodeURIComponent(jobId),undefined,guard));
+  const result=exportJob.parse(await canva(req,'/exports/'+encodeURIComponent(jobId),undefined,guard));
   if(result.job.id!==jobId)throw AppError.unavailable('Canva returned a different export. Retry.');
-  const urls=(result.job.status==='success'?result.job.urls??[]:[]).map(value=>{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||!(u.hostname.endsWith('.canva.com')||u.hostname.endsWith('.canvausercontent.com')))throw AppError.unavailable('Canva returned an unexpected download host.');return u.href;});
+  const urls=(result.job.status==='success'?result.job.urls??[]:[]).map(canvaDownloadUrl);
   await guard();
   const failures:Record<string,string>={license_required:'Canva requires a license for an element. Replace premium elements in Canva and try again.',approval_required:'This design needs approval in Canva before it can be exported.',internal_failure:'Canva could not finish the export. Try a new export shortly.'};
   return {status:result.job.status,urls,...(result.job.status==='failed'?{message:failures[result.job.error?.code??'']??'Canva could not export this design. Open it in Canva to check its content, then retry.'}:{})};
  });
 }
+
+// --- Send the saved deck to Canva as an editable design -------------------------------------
+// The deck leaves Maple only on this explicit request, through the caller's own Canva
+// connection. Canva builds the design asynchronously, so the link is saved by the status call.
+const importFailures:Record<string,string>={invalid_file:'Canva could not read the deck file. Check the slides in the carousel designer, then send the deck again.',duplicate_import:'Canva already received this deck. Check your Canva designs before sending it again.',design_creation_throttled:'Canva is limiting new designs for your account. Wait a few minutes, then send the deck again.',design_import_throttled:'Canva is limiting imports for your account. Wait a few minutes, then send the deck again.',fetch_failed:'Canva could not receive the deck file. Send the deck again.',internal_error:'Canva could not finish the import. Send the deck again shortly.'};
+const importJob=z.object({job:z.object({id:remoteId,status:z.enum(['in_progress','success','failed']),result:z.object({designs:z.array(z.object({id:remoteId})).max(100)}).optional(),error:z.object({code:z.string().max(100)}).optional()})});
+function importTitle(title:string){let out='';for(const char of title.trim()||'Maple carousel'){if(out.length+char.length>50)break;out+=char;}return out;}
+export async function startCanvaImport(req:Request,projectId:string,itemId:string,value:unknown){const input=z.object({revision,requestId:z.string().uuid()}).strict().parse(value);return withWrite(async()=>{
+ const actor=req.admin!.id,item=await readStudio(req,projectId,itemId,'update');if(item.revision!==input.revision)throw AppError.conflict('This creative changed. Reload first.');
+ const slides=item.studio?.slides??[];if(slides.length<2)throw AppError.conflict('Create and save at least two carousel slides before sending the deck to Canva.');
+ await accessToken(req);const previousLink=await handoffs().findOne({_id:`design-handoff:${itemId}:canva`});
+ if(await imports().findOne({actor,projectId,itemId,state:'pending',_id:{$regex:'^canva-import:'},createdAt:{$gt:new Date(Date.now()-2*60*1000).toISOString()}}))throw AppError.conflict('A deck import for this draft is still running. Check it before sending the deck again.');
+ const images=new Map<string,{mime:string;bytes:Buffer}>();let budget=DECK_IMAGE_BUDGET_BYTES;
+ for(const slide of slides){if(!slide.assetId||slide.type!=='image'||images.has(slide.assetId))continue;const image=await imageBytes(projectId,itemId,slide.assetId,budget);if(image){images.set(slide.assetId,image);budget-=image.bytes.length;}}
+ const deck=await carouselDeckPdf({title:item.title,slides,images});
+ const attemptKey=`canva-import-request:${actor}:${input.requestId}`,attempts=db().collection<{_id:string;state:string;projectId:string;itemId:string}>('content_studio_settings');
+ try{await attempts.insertOne({_id:attemptKey,state:'pending',projectId,itemId});}catch(e){if((e as {code?:number}).code===11000)throw AppError.conflict('This request was already sent. Check your Canva designs before sending the deck again.');throw e;}
+ let sent=false;
+ try{
+  const raw=await canva(req,'/imports',undefined,async()=>{if((await readStudio(req,projectId,itemId,'update')).revision!==input.revision)throw AppError.conflict('This creative changed before Canva was called.');sent=true;},{body:deck.bytes,headers:{'Content-Type':'application/octet-stream','Import-Metadata':JSON.stringify({title_base64:Buffer.from(importTitle(item.title)).toString('base64'),mime_type:'application/pdf'})}});
+  const job=importJob.parse(raw).job;
+  if(job.status==='failed'){await attempts.updateOne({_id:attemptKey},{$set:{state:'failed'}});throw AppError.conflict(importFailures[job.error?.code??'']??'Canva could not import this deck. Send the deck again shortly.');}
+  await imports().insertOne({_id:`canva-import:${actor}:${job.id}`,actor,projectId,itemId,jobId:job.id,sourceRevision:item.revision,linkVersion:previousLink?.version??0,createdAt:new Date().toISOString(),state:'pending',notes:deck.notes});
+  await attempts.updateOne({_id:attemptKey},{$set:{state:'complete'}});
+  return {jobId:job.id,pages:deck.pages,notes:deck.notes};
+ }catch(e){
+  // Nothing left Maple: the same request may be retried. After that, a clear answer from Canva is
+  // passed on, and silence is recorded as uncertain so the same request is never sent twice.
+  if(!sent){await attempts.deleteOne({_id:attemptKey});throw e;}
+  if(e instanceof AppError){await attempts.updateOne({_id:attemptKey,state:'pending'},{$set:{state:'failed'}});throw e;}
+  await attempts.updateOne({_id:attemptKey},{$set:{state:'uncertain'}});
+  throw AppError.unavailable('Canva did not confirm the import. Check your Canva designs before sending the deck again.');
+ }
+});}
+export async function recentCanvaImport(req:Request,projectId:string,itemId:string){
+ await personalAccess(req);const item=await readStudio(req,projectId,itemId);
+ if(!await can(req,'content','update',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined}))return {job:null};
+ const row=await imports().findOne({actor:req.admin!.id,projectId,itemId,state:'pending',_id:{$regex:'^canva-import:'},createdAt:{$gt:new Date(Date.now()-importLifetimeMs).toISOString()}},{sort:{createdAt:-1}});
+ return {job:row?{jobId:row.jobId,createdAt:row.createdAt}:null};
+}
+export async function canvaImportStatus(req:Request,projectId:string,itemId:string,jobId:string){return withWrite(async()=>{
+ remoteId.parse(jobId);await personalAccess(req);await readStudio(req,projectId,itemId,'update');
+ const key=`canva-import:${req.admin!.id}:${jobId}`,row=await imports().findOne({_id:key,actor:req.admin!.id,projectId,itemId});
+ if(!row)throw AppError.notFound();
+ const linked=async(current:Import)=>({status:'success' as const,notes:current.notes,...(current.designs&&current.designs>1?{designs:current.designs}:{}),...(await readHandoffs(req,projectId,itemId))});
+ if(row.state==='linked')return linked(row);
+ if(row.state==='failed')return {status:'failed' as const,message:row.message??'Canva could not import this deck. Send the deck again.'};
+ if(!Number.isFinite(Date.parse(row.createdAt))||Date.parse(row.createdAt)<=Date.now()-importLifetimeMs)throw AppError.conflict('This import has expired. Check your Canva designs, then send the deck again if you still need it.');
+ const job=importJob.parse(await canva(req,'/imports/'+encodeURIComponent(jobId),undefined,async()=>{await readStudio(req,projectId,itemId,'update');})).job;
+ if(job.id!==jobId)throw AppError.unavailable('Canva returned a different import. Retry.');
+ if(job.status==='in_progress')return {status:'in_progress' as const};
+ const fail=async(message:string)=>{await imports().updateOne({_id:key,state:'pending'},{$set:{state:'failed',message}});return {status:'failed' as const,message};};
+ if(job.status==='failed')return fail(importFailures[job.error?.code??'']??'Canva could not import this deck. Send the deck again shortly.');
+ const designs=job.result?.designs??[];
+ if(!designs.length)throw AppError.unavailable('Canva reported a finished import without a design. Check your Canva designs.');
+ await readStudio(req,projectId,itemId,'update');
+ const previous=await handoffs().findOne({_id:`design-handoff:${itemId}:canva`});
+ // Never replace a link somebody saved while Canva was working.
+ if((previous?.version??0)!==row.linkVersion)return fail('The linked Canva design changed while this import was running. The imported design is in your Canva account; paste its link here if you want to use it.');
+ const url=designLink('canva',`https://www.canva.com/design/${designs[0]!.id}/edit`);
+ // The link records the revision that was sent, so a draft edited meanwhile shows as changed since linking.
+ await writeHandoff({_id:`design-handoff:${itemId}:canva`,projectId,itemId,provider:'canva',url,designId:designs[0]!.id,actor:req.admin!.id,sourceRevision:row.sourceRevision,updatedAt:new Date().toISOString(),version:row.linkVersion+1},row.linkVersion);
+ await imports().updateOne({_id:key},{$set:{state:'linked',designs:designs.length}});
+ return linked({...row,state:'linked',designs:designs.length});
+});}
+// --- Bring a finished Canva export into Maple as review files --------------------------------
+// Runs only on an explicit request by the person who requested the export. The files pass
+// through the same private upload path, limits and signature checks as a manual upload.
+const attachable:Record<string,string>={png:'image/png',jpg:'image/jpeg',pdf:'application/pdf'};
+async function canvaDownload(url:string){
+ let current=canvaDownloadUrl(url);
+ for(let hop=0;hop<3;hop++){
+  const response=await fetch(current,{redirect:'manual',signal:AbortSignal.timeout(60000)});
+  if(response.status>=300&&response.status<400){const next=response.headers.get('location');await response.body?.cancel();if(!next)break;current=canvaDownloadUrl(new URL(next,current).href);continue;}
+  if(!response.ok||!response.body){await response.body?.cancel();throw AppError.unavailable('Canva no longer serves this export. Request a new export, then attach it.');}
+  return response;
+ }
+ throw AppError.unavailable('Canva redirected this download too many times. Request a new export.');
+}
+export async function uploadCanvaExport(req:Request,projectId:string,itemId:string,jobId:string,room:number,recheck:()=>Promise<void>):Promise<Asset[]>{
+ remoteId.parse(jobId);await personalAccess(req);await readStudio(req,projectId,itemId,'download');
+ const key=`canva-export:${req.admin!.id}:${jobId}`,row=await exports().findOne({_id:key,actor:req.admin!.id,projectId,itemId});
+ if(!row)throw AppError.notFound();
+ if(!Number.isFinite(Date.parse(row.createdAt))||Date.parse(row.createdAt)<=Date.now()-exportLifetimeMs)throw AppError.conflict('This export has expired. Request a new export.');
+ const mime=attachable[row.format??''];
+ if(!mime)throw AppError.conflict(row.format==='mp4'?'Download the MP4 and upload it to the draft; video uses the resumable uploader.':'Request a new PNG, JPG or PDF export before attaching it.');
+ if(row.attachedAt)throw AppError.conflict('This export was already attached. Request a new export to attach the design again.');
+ const guard=async()=>{const {item,link}=await linkedCanva(req,projectId,itemId,'download');if(link.designId!==row.designId||link.version!==row.linkVersion||item.revision!==row.sourceRevision)throw AppError.conflict('The creative or linked design changed. Request a new export.');};
+ await guard();
+ const result=exportJob.parse(await canva(req,'/exports/'+encodeURIComponent(jobId),undefined,guard));
+ if(result.job.id!==jobId)throw AppError.unavailable('Canva returned a different export. Retry.');
+ if(result.job.status!=='success')throw AppError.conflict(result.job.status==='failed'?'Canva could not export this design. Request a new export.':'Canva is still exporting. Check again shortly.');
+ const urls=(result.job.urls??[]).map(canvaDownloadUrl);
+ if(!urls.length)throw AppError.conflict('Canva returned no files for this export. Request a new export.');
+ if(urls.length>room)throw AppError.conflict(`This export has ${urls.length} files, but the draft has room for ${Math.max(room,0)}. Remove attachments or export fewer pages in Canva.`);
+ if(!(await exports().updateOne({_id:key,attachedAt:{$exists:false}},{$set:{attachedAt:new Date().toISOString()}})).modifiedCount)throw AppError.conflict('This export is already being attached.');
+ const uploaded:Asset[]=[];
+ try{
+  for(const url of urls){
+   await guard();
+   const response=await canvaDownload(url),length=response.headers.get('content-encoding')?null:response.headers.get('content-length');
+   const stream=Readable.fromWeb(response.body as unknown as WebStream<Uint8Array>) as unknown as Request;
+   stream.get=((name:string)=>name==='content-type'?mime:name==='content-length'?length??undefined:undefined) as Request['get'];
+   uploaded.push(await upload(stream,projectId,itemId,async()=>{await recheck();await guard();}));
+  }
+  return uploaded;
+ }catch(e){await exports().updateOne({_id:key},{$unset:{attachedAt:''}});throw e;}
+}
+export async function releaseCanvaExport(req:Request,jobId:string){await exports().updateOne({_id:`canva-export:${req.admin!.id}:${remoteId.parse(jobId)}`},{$unset:{attachedAt:''}});}
