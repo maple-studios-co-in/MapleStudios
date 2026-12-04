@@ -49,7 +49,24 @@ import { CarouselResultPreview } from "./CarouselResultPreview";
 import { hasCarouselEdits } from "./carousel-draft";
 import { renderSlide, type CarouselSlide as Slide, type MediaLoader as CarouselMediaLoader } from "./carousel-renderer";
 type MediaLoader = CarouselMediaLoader<Asset>;
-type CarouselOptions = { slideCount: number; imageCount: number; styleId: string };
+type CarouselBrief = { audience?: string; goal?: string; takeaway?: string; callToAction?: string };
+type CarouselOptions = { slideCount: number; imageCount: number; styleId: string; brief?: CarouselBrief };
+type BriefField = { value: string; source: "request" | "item" | "project" | "assumed" | "missing" };
+type ResolvedBrief = { fields: Record<"audience" | "takeaway" | "goal" | "callToAction" | "platform" | "proof", BriefField>; gaps: string[] };
+type CarouselNotes = { takeaway?: string; assumptions: string[]; proofWanted: { slideId: string; need: string }[]; decisions: string[] };
+type SkillUse = { id: string; name: string; version: number };
+const briefLabels: [keyof ResolvedBrief["fields"], string][] = [["audience", "Audience"], ["takeaway", "Takeaway"], ["goal", "Goal"], ["callToAction", "Call to action"], ["platform", "Platform"], ["proof", "Proof"]];
+const briefSourceLabel: Record<BriefField["source"], string> = { request: "you set this", item: "from this item", project: "from the project", assumed: "assumed", missing: "not set" };
+const briefInputs: [keyof CarouselBrief, string, string][] = [
+  ["audience", "Who is it for?", "For example: owners of small D2C stores"],
+  ["takeaway", "The one thing they should take away", "For example: fix the checkout before redesigning the homepage"],
+  ["goal", "What is the post for?", "For example: teach, show finished work, start conversations"],
+  ["callToAction", "Next step for the reader", "For example: book a 30-minute call"],
+];
+const cleanBrief = (brief: CarouselBrief): CarouselBrief | undefined => {
+  const entries = Object.entries(brief).filter(([, value]) => value?.trim());
+  return entries.length ? Object.fromEntries(entries.map(([key, value]) => [key, value!.trim()])) : undefined;
+};
 type StyleOption = { id: string; revision: number; name: string; active: boolean };
 type SavedVersion = {
   revision: number;
@@ -97,8 +114,13 @@ type Job = {
   progress?: { stage: string; completedImages: number; totalImages: number };
   resultStyle?: { id: string; revision: number; name: string };
   quality?: { checks: string[]; warnings: string[] };
+  notes?: CarouselNotes;
+  brief?: ResolvedBrief;
+  skills?: SkillUse[];
 };
 type Estimate = {
+  brief?: ResolvedBrief;
+  skills?: SkillUse[];
   options?: CarouselOptions;
   contextToken?: string;
   slideCount?: number;
@@ -301,6 +323,7 @@ export default function CarouselStudio({
   const [jobsError, setJobsError] = useState("");
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [generationOptions, setGenerationOptions] = useState<CarouselOptions>({ slideCount: 5, imageCount: 0, styleId: "maple-retro-editorial" });
+  const [briefDraft, setBriefDraft] = useState<CarouselBrief>({});
   const [styles, setStyles] = useState<StyleOption[]>([]);
   const [stylesError, setStylesError] = useState("");
   const [defaultsLoading,setDefaultsLoading]=useState(true);
@@ -583,11 +606,12 @@ export default function CarouselStudio({
     await run("estimate", async () => {
       const slideId = kind === "image" ? slide.id : undefined;
       const next = await contentApi<Omit<Estimate, "kind" | "slideId">>(
-        `${path}/estimate?kind=${kind}${slideId ? `&slideId=${encodeURIComponent(slideId)}` : ""}${kind === "carousel" ? `&${new URLSearchParams({ slideCount: String(generationOptions.slideCount), imageCount: String(generationOptions.imageCount), styleId: generationOptions.styleId })}` : ""}`,
+        `${path}/estimate?kind=${kind}${slideId ? `&slideId=${encodeURIComponent(slideId)}` : ""}${kind === "carousel" ? `&${new URLSearchParams({ slideCount: String(generationOptions.slideCount), imageCount: String(generationOptions.imageCount), styleId: generationOptions.styleId, ...(cleanBrief(briefDraft) ?? {}) })}` : ""}`,
       );
       if (next.revision !== studio.deck.revision)
         throw new Error("The deck changed. Reload before starting generation.");
-      setEstimate({ ...next, kind, ...(kind === "carousel" ? { options: { ...generationOptions } } : {}), ...(slideId ? { slideId } : {}) });
+      const brief = cleanBrief(briefDraft);
+      setEstimate({ ...next, kind, ...(kind === "carousel" ? { options: { ...generationOptions, ...(brief ? { brief } : {}) } } : {}), ...(slideId ? { slideId } : {}) });
     });
   }
   async function queue() {
@@ -946,6 +970,18 @@ export default function CarouselStudio({
               </select>
             </div>
           </fieldset>
+          <details className="rounded-lg border bg-background p-3">
+            <summary className="cursor-pointer text-sm font-medium">Tell the generator more (optional)</summary>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">Leave anything blank and the estimate will show what is assumed instead. Facts are never assumed: without a source, the carousel is written without statistics or quotations.</p>
+            <fieldset disabled={defaultsLoading || !!busy || !!pending || hasRunningJob} className="mt-3 grid gap-3 sm:grid-cols-2">
+              {briefInputs.map(([key, label, placeholder]) => (
+                <div key={key} className="space-y-2">
+                  <Label htmlFor={`${field}-brief-${key}`}>{label}</Label>
+                  <Input id={`${field}-brief-${key}`} maxLength={300} placeholder={placeholder} value={briefDraft[key] ?? ""} onChange={e => { setBriefDraft(current => ({ ...current, [key]: e.target.value })); setEstimate(null); }} />
+                </div>
+              ))}
+            </fieldset>
+          </details>
           {stylesError && <p role="alert" className="text-xs text-destructive">Styles could not load: {stylesError} Reload to try again.</p>}
           <p className="text-xs leading-5 text-muted-foreground">Protected and video slides stay in the deck. Apply a result when you are ready; approval is separate.</p>
           {!generationClean && <p className="text-sm text-muted-foreground">Save your edits before generating a complete carousel.</p>}
@@ -956,6 +992,21 @@ export default function CarouselStudio({
             <div className="space-y-3 rounded-lg border bg-background p-4">
               <p className="text-sm font-medium">{estimate.slideCount ?? estimate.options?.slideCount} slides · {estimate.imageCount ?? estimate.options?.imageCount} illustrations · {estimate.model}</p>
               <p className="text-sm leading-6">{estimate.reservationMicros === undefined ? "Your role cannot view cost estimates. Ask an owner to review this request." : <>Full-run reservation: <strong>{usd(estimate.reservationMicros)}</strong>. Includes all slide copy and selected illustrations. Actual charges may differ; unused reservation is released.</>}</p>
+              {estimate.brief && (
+                <div className="space-y-2 rounded-md border p-3">
+                  <p className="text-sm font-medium">What the generator will work from</p>
+                  <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[8rem_1fr]">
+                    {briefLabels.map(([key, label]) => { const entry = estimate.brief!.fields[key]; return (
+                      <div key={key} className="contents">
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd>{entry.value || "—"} <span className="text-muted-foreground">({briefSourceLabel[entry.source]})</span></dd>
+                      </div>
+                    ); })}
+                  </dl>
+                  {!!estimate.brief.gaps.length && <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">{estimate.brief.gaps.map((gap, n) => <li key={n}>{gap}</li>)}</ul>}
+                  <p className="text-xs text-muted-foreground">{estimate.skills?.length ? `Writing guidance: ${estimate.skills.map(skill => skill.name).join(", ")}.` : "No approved writing skills are active for this project, so only the style profile and brand settings guide the copy."} To change an assumption, fill it in above and estimate again.</p>
+                </div>
+              )}
               <p className="text-xs text-muted-foreground">Uses the existing project budget. {(estimate.stages ?? ["Plan and write", "Create illustrations", "Compose layouts"]).join(" → ")}</p>
               <Button size="sm" disabled={!!busy || !generationClean || hasRunningJob || estimate.reservationMicros === undefined || !estimate.contextToken} onClick={() => void queue()}>
                 <Sparkles className="size-4" aria-hidden="true" /> Generate carousel{estimate.reservationMicros !== undefined ? ` · reserve ${usd(estimate.reservationMicros)}` : ""}
@@ -1544,6 +1595,15 @@ export default function CarouselStudio({
               {job.progress && <p role="status" className="text-xs text-muted-foreground">{job.progress.stage.replace(/[_-]/g, " ")} · {job.progress.completedImages} / {job.progress.totalImages} illustrations</p>}
               {job.resultStyle && <p className="text-xs text-muted-foreground">{job.resultStyle.name} · style v{job.resultStyle.revision}</p>}
               {!!job.quality?.warnings.length && <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">{job.quality.warnings.map((warning, n) => <li key={n}>{warning}</li>)}</ul>}
+              {job.notes && (!!job.notes.takeaway || !!job.notes.assumptions.length || !!job.notes.proofWanted.length || !!job.notes.decisions.length) && (
+                <div className="space-y-2 rounded-md border p-3 text-xs">
+                  <p className="text-sm font-medium">For your review</p>
+                  {job.notes.takeaway && <p><span className="text-muted-foreground">Takeaway it wrote toward:</span> {job.notes.takeaway}</p>}
+                  {!!job.notes.assumptions.length && <div><p className="text-muted-foreground">Assumptions made</p><ul className="list-disc space-y-1 pl-4">{job.notes.assumptions.map((note, n) => <li key={n}>{note}</li>)}</ul></div>}
+                  {!!job.notes.proofWanted.length && <div><p className="text-muted-foreground">Proof that would strengthen it</p><ul className="list-disc space-y-1 pl-4">{job.notes.proofWanted.map((note, n) => { const position = job.result?.findIndex(s => s.id === note.slideId) ?? -1; return <li key={n}>{position >= 0 ? `Slide ${position + 1}: ` : ""}{note.need}</li>; })}</ul></div>}
+                  {!!job.notes.decisions.length && <div><p className="text-muted-foreground">Decisions for you</p><ul className="list-disc space-y-1 pl-4">{job.notes.decisions.map((note, n) => <li key={n}>{note}</li>)}</ul></div>}
+                </div>
+              )}
               {job.costMicros !== undefined && (
                 <p className="text-xs text-muted-foreground">
                   Recorded cost: {usd(job.costMicros)}

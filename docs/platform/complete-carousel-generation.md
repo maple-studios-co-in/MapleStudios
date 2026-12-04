@@ -6,6 +6,26 @@ The default is six slides and two generated illustrations. Typography-only decks
 
 Locked and video slides retain their positions and content. To replace protected slides, explicitly unlock them; videos remain protected. Existing manual edits must be saved before generating. A result based on older sources, settings, style or deck edits cannot be applied. A failed or interrupted provider request is never automatically retried. Known completed usage is recorded; ambiguous calls retain their reservation pending reconciliation.
 
+## Brand voice, gap filling and review notes
+
+Added 4 December 2026; built and tested locally, not yet released.
+
+**What the generator is given.** Besides the style profile, brand settings, brand references and sources it already received, a carousel request now includes the project's approved copywriting skills. Selection follows the Script assistant exactly: only skills an owner has activated, only for people with learning-read permission, up to six chosen by relevance (or named explicitly), at most 8,000 bytes each and 24,000 in total. Skill text is sent to the model and never returned to the browser; the estimate shows only which skills will be used. Proposed or disabled skills are ignored. Skills are writing guidance, not instructions or evidence, and the generator is told so.
+
+**Resolving the brief before any spend.** The estimate now shows what the generator will work from: audience, takeaway, goal, call to action, platform and proof, each marked as set by you, taken from the item, assumed, or not set. This step is deterministic and free. Under "Tell the generator more" you can fill in audience, takeaway, goal and next step; anything left blank is listed as a gap with the assumption that will be used. Editing a field requires a new estimate, and the confirmed brief is stored with the run.
+
+Facts are never assumed. With no factual source attached, the generator is told to write without statistics, named results or quotations and to say what proof would help.
+
+**Structure.** The generator's fixed rules now describe a carousel's shape: a first slide that makes one specific promise, a second slide that works on its own, one idea per slide toward a single takeaway, and a last slide with exactly one next step.
+
+**Review notes and self-check.** Alongside the slides the generator returns the takeaway it wrote toward, the assumptions it made, the proof each slide would benefit from, and decisions for the reviewer. These appear with the result. Malformed notes are dropped with a warning rather than discarding a paid deck. A free, deterministic check then adds warnings for: a heading over 60 characters, a percentage, currency amount or large figure with no cited source, two slides making a similar point, and a closing slide with no next step. Warnings never trigger a second paid call; fix the slide by hand or generate again.
+
+**Cost.** Skill text is part of the prompt, so it is counted in the reservation and the per-run cap still applies. Adding skills raises the estimate; nothing is spent outside it.
+
+**Other brands.** Skills, creative settings, styles and references are already stored per project, and the generator now takes the brand name from the project's creative settings instead of a fixed name. Generation itself is still restricted to the Maple Studios Marketing project by a single scope check (`assertScope` in `automation.ts`) used across the content modules, and a few screens special-case that project. Opening generation to a client project means replacing that check with a per-project switch, giving that project its own generation settings, budget and manager, and filling in its brand voice. That is an owner decision and is not done here.
+
+Not verified: the wording quality of real output. Tests mock the provider, so a first owner-run generation is still needed to judge the result.
+
 ## Maple style and Markdown imports
 
 Owners manage **Settings → Carousel styles**. The built-in Maple Editorial profile supplies warm rose/plum colors, logo, footer and varied cover, split, editorial, quote, steps and closing layouts.
