@@ -41,7 +41,37 @@ Every slide is a 1080×1350 auto-layout frame named `01 · Cover · <heading>`. 
 | steps | Heading, then a `Steps` row with an accent bar beside the body |
 | closing | Centred `Closing text` stack between two full-width accent rules |
 | split | With media: `Text column` beside the media. Without media: the editorial stack |
-| any layout with media (except split) | Accent rule, heading, media, body |
+| list | Centred stack: `Title` (accent rule, heading), then a `List` row holding the body. The body uses Figma's own numbered list unless the writer typed markers |
+| stat | Centred stack: accent rule, the figure as the heading in the accent colour, a 180px rule, body |
+| compare | Centred stack: `Title`, then `Columns`: `Column 1`, an accent bar, `Column 2`. Each column has a `Column label` and its text |
+| testimonial | Centred stack: `Quotation mark`, heading, a short rule, body (the speaker) |
+| any of the ten layouts above with media (except split) | Accent rule, heading, media, body |
+
+#### Full-bleed layouts
+
+`panel-left`, `panel-right`, `panel-bottom` and `band-top` put the image behind the copy. The image and the panel shape are the only layers pinned in place (absolute position, stretch constraints); every piece of copy is in an auto-layout column in front of them.
+
+```text
+03 · Panel-left · <heading>   horizontal auto layout, same safe margins
+├─ Media                      pinned, 1080×1350, image fill set to Fill (or a placeholder)
+├─ Panel                      pinned vector in the background colour: curve, straight edge or slant
+└─ Panel column               408 wide, fills the height, at the left (panel-right: at the right)
+   ├─ Header                  Brand · Slide number
+   ├─ Content                 centred: Accent rule, Heading, Body, Spec line?, Button?
+   └─ Footer                  Footer rule, then Footer row
+```
+
+| Layout | Structure |
+| --- | --- |
+| panel-left, panel-right | As drawn above |
+| panel-bottom | `Header` with the brand and slide number on small plaques, then `Lower`: a `Fade` rectangle (transparent to the background colour) above a `Panel` frame holding `Content` and `Footer` |
+| band-top | A `Band` frame in the background colour holding `Header` and `Content`, the image showing below it, and a `Footer strip` frame at the bottom |
+
+- **Body** is the one-line benefit. It uses the `Maple/Accent` style when the accent is readable on the panel (4.5:1), otherwise `Maple/Text`.
+- **Spec line** and **Button** exist only when the slide has them. A filled button is a rounded frame in `Maple/Accent`; an outlined one has a 3px accent stroke and no fill. The label colour is chosen for contrast and has its own `Maple/Button text` style when it is neither the text colour nor the accent.
+- **Media** shows the embedded image when the deck carries one, a grey placeholder when the slide has an image that was not embedded, and the accent colour when the slide has no image yet. Replace its fill with the downloaded image and keep the fill mode on Fill.
+- The `Fade` gradient of `panel-bottom` is its own fill. Editing `Maple/Background` recolours the panel but not the fade; recolour the fade by hand if you change the background.
+- A slide whose style asks for capital headings gets a `… caps` text style. The text itself keeps its case, so it returns to Maple as written.
 
 Decks saved before layouts existed import as a simple stack of heading, body and a media area with a page label.
 
@@ -60,9 +90,10 @@ Text uses Inter Regular/Bold, or Georgia Regular/Bold for serif slides. Georgia 
 
 ### Editing rules
 
-- Edit the `Heading`, `Body` and `Footer text` layers, the style colors, and the frame order (left to right).
+- Edit the `Heading`, `Body` and `Footer text` layers, the `Spec line` and `Button label` of a full-bleed slide, the column labels and texts of a comparison, the style colors, and the frame order (left to right).
 - Keep each slide frame at 1080×1350 and keep exactly one heading and one body text layer per slide. They may be moved, grouped or re-nested; the plugin finds them by role, not by position.
-- Heading and body must share one solid, opaque text color; the background must be one solid, opaque fill.
+- Heading and body must share one solid, opaque text color; the background must be one solid, opaque fill. Two exceptions: the body of a full-bleed slide and the figure of a big-number slide may instead be the accent colour. Any third colour is refused on export with the slide named.
+- Deleting or emptying a `Spec line` or `Button` clears it in Maple. Keep at most one of each per slide.
 - Place downloaded media inside the `Media` area yourself. Images, effects and any layers you add stay in Figma.
 - The Maple `locked` value is preserved as editorial metadata, not a Figma frame lock.
 
@@ -91,7 +122,7 @@ Normal plugins cannot obtain `figma.fileKey`; it is restricted to private plugin
 }
 ```
 
-Only listed fields and optional slide `assetUrl` / `embeddedImage`, `layout`, `accent`, `font`, and `footer` are accepted. Layout is one of cover, split, editorial, quote, steps or closing; accent is six-digit hex; font is sans or serif; footer is at most 60 characters. Existing decks without these fields remain supported. IDs are 1–128 ASCII letters, numbers, `_` or `-`; revision is a nonnegative safe integer; title is at most 240 characters; heading at most 160; body at most 800; visualPrompt at most 3,000. Colors use six-digit hex. There must be 2–10 unique slides. Unknown fields, versions, dimensions, duplicate IDs and arbitrary node/effect/code structures are rejected. These limits match Maple’s deck schema (`backend/src/modules/content/studio.ts`).
+Only listed fields and optional slide `assetUrl` / `embeddedImage`, `layout`, `accent`, `font`, `footer`, `spec`, `button`, `panelShape`, `accentStyle` and `headingCase` are accepted. Layout is one of cover, split, editorial, quote, steps, closing, panel-left, panel-right, panel-bottom, band-top, list, stat, compare or testimonial; accent is six-digit hex; font is sans or serif; footer is at most 60 characters; `spec` is one line of at most 80 characters and `button` one line of at most 32; `panelShape` is curve, straight or slant; `accentStyle` is benefit, button or both; `headingCase` is upper. A deck that names a layout this version does not know is refused before anything is created, with a message to update the plugin: a plugin downloaded before 6 December 2026 must be replaced to open decks that use the newer layouts or fields. Existing decks without these fields remain supported. IDs are 1–128 ASCII letters, numbers, `_` or `-`; revision is a nonnegative safe integer; title is at most 240 characters; heading at most 160; body at most 800; visualPrompt at most 3,000. Colors use six-digit hex. There must be 2–10 unique slides. Unknown fields, versions, dimensions, duplicate IDs and arbitrary node/effect/code structures are rejected. These limits match Maple’s deck schema (`backend/src/modules/content/studio.ts`).
 
 `assetUrl` is optional HTTPS metadata only and is **never fetched**. To include a raster image or video poster, optionally supply `embeddedImage` as a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL, at most 2 MiB decoded and 4096×4096 pixels. The entire JSON file is limited to 12 MiB. Invalid raster bytes fail import. SVG, external fetches, scripts and embedded video are not supported. Without embedded bytes, slides with an attached media identity have a labelled placeholder. Typography-only layouts have no media area. Maple’s export supplies no embedded images; place separately downloaded media manually in Figma.
 
@@ -101,6 +132,7 @@ Only listed fields and optional slide `assetUrl` / `embeddedImage`, `layout`, `a
 { schemaVersion:1, deckId, revision, fileKey, frames:[
   { slideId, nodeId, type, heading, body, assetId?,
     background, textColor, locked, posterOnly, layout?, accent?, font?, footer?,
+    spec?, button?, panelShape?, accentStyle?, headingCase?,
     texts:[{role:'heading'|'body', nodeId, text, x,y,width,height,
             fontSize,fontFamily,fontStyle,color}] }
 ] }
@@ -108,11 +140,14 @@ Only listed fields and optional slide `assetUrl` / `embeddedImage`, `layout`, `a
 
 `revision` is the imported baseline, never a new server revision. Frame order is left to right (then top to bottom for equal x positions). Each returned frame includes the original slide identity and Figma node identity. Text bounds are local to the slide frame, whatever the nesting.
 
-Maple imports **heading, body, background, text color, accent, footer and ordering**, keeps `layout` and `font` as it sent them, and preserves media identities. Imported slides are marked locked in Maple so that AI edits do not overwrite the designer’s copy.
+Maple imports **heading, body, background, text color, accent, footer, spec line, button label and ordering**, keeps `layout`, `font`, `panelShape`, `accentStyle` and `headingCase` as it sent them, and preserves media identities. Imported slides are marked locked in Maple so that AI edits do not overwrite the designer’s copy.
 
 - A color that was not changed returns exactly as Maple sent it, so an untouched deck is not a change.
 - `accent` follows the accent layers (rules, bars and the footer rule) when they share one solid fill. If they differ or use an unsupported fill, Maple keeps its accent and the plugin says so after export.
 - `footer` follows the `Footer text` layer, up to 60 characters.
+- `spec` and `button` follow the `Spec line` and `Button label` layers of a full-bleed slide. A removed or emptied layer returns an empty string, which clears the line in Maple.
+- A comparison returns one `body`: the first column's label and text, a blank line, then the second column's. `texts` still lists the heading and the first column's text layer.
+- `textColor` is read from the heading, or from the body on a big-number slide, where the heading may be the accent.
 - `visualPrompt` is not returned. Maple keeps its own copy, and leaving it out keeps the largest possible deck under Maple’s 100 KB return limit.
 
 Text bounds, fonts and node IDs are provenance, not a promise that arbitrary layouts round-trip. This manifest does not contain image bytes or frame renders. To preserve a finished Figma composition, export the frame as JPEG or PNG with Figma’s Export panel and upload it through Maple’s normal media workflow. Video frames are explicitly `posterOnly:true`; the original MP4 and timing stay in Maple. No playable video timeline, components, arbitrary effects, newly added layers or lossless round-trip is promised.
@@ -122,11 +157,11 @@ Text bounds, fonts and node IDs are provenance, not a promise that arbitrary lay
 Run `node --test integrations/maple-content-figma/*.test.mjs` from the repository root.
 
 - `schema.test.mjs`: deck limits, hostile input, and a layout pass over every blueprint with worst-case copy proving the safe margins and that copy boxes equal Maple’s canvas geometry.
-- `runtime.test.mjs`: the import and export logic against `figma-mock.mjs`, a stand-in for the Plugin API: auto-layout structure and layer names for all six layouts, shared styles, rollback, the page-limit path, nested layers, manifest size, and frames from the earlier plugin version.
+- `runtime.test.mjs`: the import and export logic against `figma-mock.mjs`, a stand-in for the Plugin API: auto-layout structure and layer names for all fourteen layouts, the pinned image and panel of the full-bleed layouts, spec line and button round trips, shared styles, rollback, the page-limit path, nested layers, manifest size, and frames from the earlier plugin version.
 - `syntax.test.mjs`: `code.js` parses as ES2017 (nothing transpiles it for the plugin sandbox) and neither file can make a network request.
 - `backend/src/__tests__/figma-plugin-roundtrip.test.ts`: Maple’s real export route → this plugin → Maple’s real import route, including stale-revision and incomplete returns.
 
-`fixtures/` holds two synthetic decks: the deck production Maple exported for the synthetic review item, and `layout-gallery-deck.json`, a ten-slide deck covering every layout, media variant and font for looking at the result in Figma.
+`fixtures/` holds three synthetic decks: the deck production Maple exported for the synthetic review item; `layout-gallery-deck.json`, a ten-slide deck covering the six original layouts, media variants and fonts; and `studio-layouts-deck.json`, an eight-slide deck with the four full-bleed and four newer typographic layouts in four styles. The last two exist for looking at the result in Figma; do not return their manifests to Maple.
 
 None of these run Figma. The stand-in does not perform auto layout or font rendering, so the live pilot below is the only proof of how frames actually look and behave. `docs/platform/figma-plugin-live-test.md` is the step-by-step script with the expected result at each step and the record of the runs performed so far.
 

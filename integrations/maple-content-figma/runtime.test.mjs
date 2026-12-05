@@ -349,3 +349,13 @@ test("a deck with a layout this plugin does not know is refused before anything 
   assert.equal(result.type, "error"); assert.match(result.text, /Update the Maple Content plugin/);
   assert.equal(r.pages.length, 0); assert.equal(r.styles.size, 0);
 });
+
+test("the studio-layouts fixture imports and returns unchanged, so it can be used to look at the new layouts in Figma", async () => {
+  const json = readFileSync(new URL("./fixtures/studio-layouts-deck.json", import.meta.url), "utf8"), source = JSON.parse(json);
+  assert.deepEqual(source.slides.map(slide => slide.layout), ["panel-left", "panel-right", "panel-bottom", "band-top", "list", "stat", "compare", "testimonial"]);
+  const r = runtime(); assert.equal((await r.send({ type: "import", json })).type, "status");
+  assert.equal(r.figma.currentPage.selection.length, 8);
+  const exported = await exportIt(r);
+  assert.equal(exported.type, "manifest", exported.text); assert.deepEqual(exported.notes, []);
+  exported.manifest.frames.forEach((frame, i) => { for (const key of ["heading", "body", "background", "textColor", "accent", "layout", "spec", "button", "panelShape", "accentStyle", "headingCase"]) assert.equal(frame[key], source.slides[i][key], `${source.slides[i].id}: ${key}`); });
+});
