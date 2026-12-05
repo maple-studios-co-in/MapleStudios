@@ -34,7 +34,8 @@ export const hasFixedText = (plan: object | null | undefined) => !!plan && Objec
 /**
  * The areas of the slide that can be clicked to edit, in slide space, top to bottom. The heading and
  * body are offered only where the layout draws them in fixed boxes. `footerText` is the footer's text
- * box when the shared module exports it; without one the renderer's long-standing position is used.
+ * box when the shared module gives one, `null` when it says the layout draws no footer, and left out
+ * when the module does not say, in which case the renderer's long-standing position is used.
  */
 export function editRegions(plan: { heading?: Box; body?: Box } | null | undefined, styled: boolean, footerText?: Box | null): EditRegion[] {
   const regions: EditRegion[] = [];
@@ -42,7 +43,7 @@ export function editRegions(plan: { heading?: Box; body?: Box } | null | undefin
     const box = plan?.[field];
     if (box && box.width > 0 && box.height > 0) regions.push({ field, x: box.x, y: box.y, width: box.width, height: box.height, size: box.size ?? 0 });
   }
-  if (styled) regions.push(footerText && footerText.width > 0
+  if (styled && footerText !== null) regions.push(footerText && footerText.width > 0
     ? { field: "footer", x: footerText.x, y: footerText.y - 8, width: footerText.width, height: footerBox.height, size: footerText.size ?? footerBox.size }
     : { field: "footer", ...footerBox });
   return regions;

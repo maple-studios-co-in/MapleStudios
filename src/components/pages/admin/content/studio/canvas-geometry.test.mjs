@@ -48,8 +48,9 @@ test("the footer's place comes from the shared module when it gives one", () => 
   const plan = geometry.layoutGeometry("cover", false);
   const [, , footer] = editRegions(plan, true, { x: 96, y: 1270, width: 300, height: 60, size: 22 });
   assert.deepEqual(footer, { field: "footer", x: 96, y: 1262, width: 300, height: footerBox.height, size: 22 });
-  assert.deepEqual(editRegions(plan, true, null)[2], { field: "footer", ...footerBox });
+  assert.deepEqual(editRegions(plan, true, undefined)[2], { field: "footer", ...footerBox }, "a module that does not say");
   assert.deepEqual(editRegions(plan, true, { x: 0, y: 0, width: 0, height: 0 })[2], { field: "footer", ...footerBox });
+  assert.deepEqual(editRegions(plan, true, null).map((region) => region.field), ["heading", "body"], "a layout that draws no footer has no footer area");
 });
 
 test("a layout that places copy from its own height offers no heading or body area on the canvas", () => {

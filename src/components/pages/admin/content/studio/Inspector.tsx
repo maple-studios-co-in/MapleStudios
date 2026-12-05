@@ -15,6 +15,7 @@ import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
 import type { LayoutOption, StyleView } from "./picker-data";
 import { AssistedCreation } from "./AssistedCreation";
+import { footerTextBox } from "./layout-module";
 import { selectClass, type Slide } from "./types";
 import type { StudioController } from "./useCarouselStudio";
 
@@ -107,7 +108,7 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
                 <FieldNotes report={report} field={key} id={`${field}-${key}-notes`} />
               </div>
             ))}
-            {slide.layout && (
+            {slide.layout && footerTextBox(report.drawnLayout ?? slide.layout) !== null && (
               <div className="space-y-1.5">
                 <Label htmlFor={`${field}-footer`}>Footer</Label>
                 <Input id={`${field}-footer`} value={slide.footer ?? "Maple Studios"} maxLength={60} onFocus={() => onHighlight("footer")} onBlur={() => onHighlight(null)} onChange={(event) => s.change({ footer: event.target.value }, "footer")} />

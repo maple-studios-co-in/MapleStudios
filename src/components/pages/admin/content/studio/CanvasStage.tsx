@@ -5,10 +5,10 @@ import { CircleAlert, CircleCheck, Info, Maximize, Minus, Plus, TriangleAlert } 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Asset } from "../api";
-import * as layoutModule from "../../../../../../shared/carousel-layout.mjs";
 import { composition, fitText } from "../carousel-renderer";
 import { SlideCanvas } from "./SlideCanvas";
-import { editRegions, fitZoom, hasFixedText, regionStyle, slideWidth, stepZoom, zoomLabel, type Box, type EditField, type EditRegion } from "./canvas-geometry";
+import { editRegions, fitZoom, hasFixedText, regionStyle, slideWidth, stepZoom, zoomLabel, type EditField, type EditRegion } from "./canvas-geometry";
+import { footerTextBox } from "./layout-module";
 import { fieldLimit, type FitNote, type FitReport } from "./fit-feedback";
 import { layoutLabel } from "./picker-data";
 import type { MediaLoader, Slide } from "./types";
@@ -78,9 +78,8 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
   const { regions, inPlace } = useMemo(() => {
     try {
       const plan = composition(drawnLayout as Slide["layout"], hasMedia);
-      // The footer's place comes from the shared module once it exports one.
-      const footerGeometry = (layoutModule as unknown as { footerGeometry?: (layout: string | undefined) => { text?: Box } }).footerGeometry;
-      return { regions: editRegions(plan, styled, typeof footerGeometry === "function" ? footerGeometry(drawnLayout)?.text : null), inPlace: hasFixedText(plan) };
+      // The footer's place, or its absence, comes from the shared module once it says.
+      return { regions: editRegions(plan, styled, footerTextBox(drawnLayout)), inPlace: hasFixedText(plan) };
     } catch {
       return { regions: [], inPlace: false };
     }
