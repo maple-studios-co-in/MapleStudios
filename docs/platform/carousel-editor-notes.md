@@ -132,33 +132,53 @@ drawn as a sample slide from its first example; one without is a named tile.
 `studio/picker-data.test.mjs` proves both: a module that exports a new layout, and a styles response
 with a new style, each show up with no editor change.
 
-## Needed from the engine stream
+## With the engine branch
 
-None of these block the editor; each makes it better. They are not done here because they are in files
-this stream does not edit.
+The engine stream answered on `refs/heads/dev/carousel-engine-bca5d3` (commit `7c9d0e6`, not merged):
+it exports `carouselLayouts` and `footerGeometry`, sends style `tokens`, `examples` and `pack` to
+non-owners, and adds the slide fields `spec`, `button`, `panelShape`, `accentStyle` and `headingCase`.
+Its contract is `docs/platform/carousel-engine-contract.md` on that branch.
 
-1. **Export a layout list** from `shared/carousel-layout.mjs`, preferably
-   `export const carouselLayouts = [{ id, name, media? }]`. Without it a new layout appears in the
-   picker only after it is used somewhere.
-2. **Widen the layout type.** `CarouselLayout` in `carousel-renderer.ts`, `Layout` in
-   `shared/carousel-layout.d.mts` and the `layout` enum in the style schema are closed lists of six.
-   The editor treats layout ids as strings and casts at the boundary.
-3. **Send style tokens and examples to non-owners.** `listStudioStyles` gives everyone but owners
-   only `id`, `name`, `revision`, `active`, so their style picker has names and no samples, and they
-   cannot apply a style's look to slides in the Design section. `tokens` and `examples` are
-   presentation data; `markdown` should stay private.
-4. **Export the footer box.** The renderer draws the footer at a fixed place (`72, 1270, 790 × 60`)
-   that it does not export, so `studio/canvas-geometry.ts` repeats it for click-to-edit. If a layout
-   moves the footer, the editable area will be in the wrong place until that is exported (for example
-   `footer` in the geometry `layoutGeometry` returns).
-5. **Keep `heading` and `body` boxes in `layoutGeometry`.** Click-to-edit places its text areas from
-   them. A layout with no such box simply offers no in-place editing for that field.
-6. **A light way to get a deck's first slide.** Board thumbnails call the existing
+This branch reads all of that from data and behaves the same as before against today's module and API:
+
+- **Layout picker.** Groups layouts by the `kind` the shared module gives, and marks a layout "Made for
+  an image" (`media: "required"`, slide has none) or "No place for the image" (`media: "none"`, slide
+  has one).
+- **Spec line and button label.** The Content section shows these two inputs when the chosen layout's
+  `slots` include them, with the engine's limits (80 and 32, one line).
+- **Body hints.** A layout whose `body` is `lines` or `two-blocks` says how to write the body.
+- **Styles.** A sample carries the style's optional `panelShape`, `accentStyle` and `headingCase` and
+  its example's spec line and button. Applying a style copies those three and clears any the style
+  does not set. `pack.summary` is the tile's description.
+- **Fit feedback.** Any issue the renderer's check reports is shown, including the spec line, button
+  label and footer, and a slide that is not moved to Editorial because it has a spec line or button
+  says so.
+- **Footer.** Its editable area comes from `footerGeometry` when the shared module exports it.
+- **Editing on the canvas.** Layouts that place copy from its own height (the four full-bleed layouts
+  and list, big number, comparison, testimonial) are edited in the inspector; the canvas says so. The
+  six original layouts and Classic keep click-to-edit.
+
+Checked by merging both branches in a throwaway worktree (nothing committed, worktree removed): the
+merge applied without conflicts, `tsc --noEmit` and `eslint` were clean, and all 110 tests of the
+combined tree passed. Seen there in a browser with fixture data: a `panel-left` slide with its spec
+line and button, the grouped layout picker with all fourteen layouts drawn, and a style sample using
+a slanted panel.
+
+### Still to wire after the merge
+
+These need the engine's API or types, so they were not started here:
+
+1. `imageSize` and `imageQuality` in the generation options, the estimate query and the job options,
+   the illustration limit of 10, and showing `estimate.image`. On this branch the request shapes are
+   the ones production accepts today.
+2. The same two options when regenerating one image.
+3. Two text areas for a comparison instead of one body with a blank line.
+4. Click-to-edit for the flowing layouts, placed from `composeSlide`'s real positions.
+5. `knownLayouts` in `studio/picker-data.ts` (the interim list of six) can be deleted once the shared
+   module's list is on the release branch.
+6. A light way to get a deck's first slide. Board thumbnails call the existing
    `GET …/items/:id/studio` once per carousel card as it scrolls into view, one at a time, cached per
-   item revision. That response includes every saved version. A first-slide field on the item list, or
-   a slim endpoint, would be cheaper.
-7. **Unknown slide fields.** The editor spreads slides when editing, so fields the engine adds survive
-   an edit and are sent back on save. The save endpoint has to accept them.
+   item revision. That response includes every saved version.
 
 ## Not verified in a browser
 
@@ -191,8 +211,8 @@ Not seen, and so unproven:
 - Decks with video slides, and thumbnails for decks whose first slide has a large image (over 6 MB is
   drawn without its image).
 
-Automated checks on this branch: `node --test` (96 tests, 41 of them new), `tsc --noEmit`, `eslint` on
-the changed files and `npm run build` all pass.
+Automated checks on this branch: `node --test` (103 tests, 48 of them new), `tsc --noEmit` and `eslint`
+on the changed files and `npm run build` all pass on the final code.
 
 ## Decisions for the owner
 
@@ -205,8 +225,8 @@ the changed files and `npm run build` all pass.
 4. **The design-tool handoff panel moved into Export** for the carousel designer. If people look for
    it under the studio, it can be shown in both places.
 5. **Board thumbnails cost one studio request per carousel card.** Acceptable for a board of tens; see
-   item 6 above if boards grow.
-6. **Non-owners do not see style samples** until the engine sends them the tokens (item 3 above).
+   "Still to wire after the merge" if boards grow.
+6. **Non-owners do not see style samples** until the engine branch, which sends them the tokens, is merged.
 7. `complete-carousel-generation.md` still describes the Create, Edit slides, Results and Export tabs.
    Its wording needs updating when this is merged; it was left alone because it is not this stream's
    file.

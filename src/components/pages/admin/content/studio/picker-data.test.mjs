@@ -5,8 +5,14 @@ import { loadModule } from "./load-module.mjs";
 const { layoutOptions, layoutSource, layoutLabel, knownLayouts, withLayout, styleViews, styleTokens, applyStyle, optionalStyleTokens } = loadModule("./picker-data.ts", import.meta.url);
 const ids = (options) => options.map((option) => option.id);
 
-test("with today's shared module the picker offers Classic and the layouts the renderer draws", () => {
-  assert.deepEqual(ids(layoutOptions(shared)), ["", ...knownLayouts]);
+const unlisted = { layoutGeometry: shared.layoutGeometry };
+
+test("the picker offers Classic plus what the shared module lists, or the renderer's six until it lists any", () => {
+  // Written to hold on either side of the engine merge: the real module may or may not export a list yet.
+  const listed = Array.isArray(shared.carouselLayouts) ? shared.carouselLayouts.map((entry) => (typeof entry === "string" ? entry : entry.id)) : knownLayouts;
+  assert.deepEqual(ids(layoutOptions(shared)), ["", ...listed]);
+  assert.equal(layoutSource(shared), Array.isArray(shared.carouselLayouts) ? "module" : "fallback");
+  assert.deepEqual(ids(layoutOptions(unlisted)), ["", ...knownLayouts]);
   assert.equal(layoutOptions(shared)[0].name, "Classic");
   // Every offered layout is one the shared geometry can lay out.
   for (const id of ids(layoutOptions(shared))) assert.ok(shared.layoutGeometry(id || undefined, false).heading.width > 0, id);
@@ -15,7 +21,7 @@ test("with today's shared module the picker offers Classic and the layouts the r
 test("a layout list exported by the shared module replaces the fallback without an editor change", () => {
   const withList = { ...shared, carouselLayouts: [{ id: "cover", name: "Cover" }, { id: "full-bleed", description: "Image edge to edge", media: "required" }, { id: "comparison", label: "Compare" }, { id: "secret", hidden: true }, { id: "bad id!" }, 42] };
   assert.equal(layoutSource(withList), "module");
-  assert.equal(layoutSource(shared), "fallback");
+  assert.equal(layoutSource(unlisted), "fallback");
   const options = layoutOptions(withList);
   assert.deepEqual(ids(options), ["", "cover", "full-bleed", "comparison"]);
   assert.deepEqual(options[2], { id: "full-bleed", name: "Full bleed", description: "Image edge to edge", media: "required" });
@@ -30,7 +36,7 @@ test("a list may also be plain ids or an object keyed by id, under any accepted 
 });
 
 test("layouts already used in a deck, result or style example are offered even if unlisted", () => {
-  assert.deepEqual(ids(layoutOptions(shared, ["quote", "full-bleed", undefined, null, "full-bleed", ""])), ["", ...knownLayouts, "full-bleed"]);
+  assert.deepEqual(ids(layoutOptions(unlisted, ["quote", "full-bleed", undefined, null, "full-bleed", ""])), ["", ...knownLayouts, "full-bleed"]);
   assert.equal(layoutLabel("full_bleed-image"), "Full bleed image");
 });
 
