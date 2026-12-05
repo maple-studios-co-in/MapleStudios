@@ -42,7 +42,8 @@
       parent.postMessage({pluginMessage:{type:'export',fileKey:byId('file-key').value.trim()}},'*');
     };
     window.onmessage=event=>{
-      if(event.source!==parent) return;
+      // Figma delivers plugin messages from the top window (origin https://www.figma.com), not from the direct parent frame.
+      if(event.source!==top&&event.source!==parent) return;
       const message=event.data.pluginMessage;
       if(!message||!['status','error','manifest'].includes(message.type)) return;
       busy(false);
