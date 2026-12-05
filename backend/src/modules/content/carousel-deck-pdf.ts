@@ -23,17 +23,18 @@ const pt = (pixels: number) => pixels * 0.75;
 // Noto Sans ships as script subsets. Earlier entries win, so Latin text stays in one face.
 const subsets = ["latin", "latin-ext", "vietnamese", "cyrillic", "cyrillic-ext", "greek", "devanagari"] as const;
 type Face = { name: string; bytes: Buffer; font: Font };
-type Faces = { regular: Face[]; bold: Face[] };
+type Faces = { regular: Face[]; bold: Face[]; black: Face[] };
 let cachedFaces: Faces | undefined;
 let cachedLogo: Buffer | undefined;
 function faces(): Faces {
   if (!cachedFaces) {
     const local = createRequire(import.meta.url);
-    const load = (weight: 400 | 700) => subsets.map((subset) => {
+    const load = (weight: 400 | 700 | 800) => subsets.map((subset) => {
       const bytes = readFileSync(local.resolve(`@fontsource/noto-sans/files/noto-sans-${subset}-${weight}-normal.woff`));
       return { name: `noto-${subset}-${weight}`, bytes, font: create(bytes) as Font };
     });
-    cachedFaces = { regular: load(400), bold: load(700) };
+    // 800 is the display weight of the full-bleed layouts and the big-number slide.
+    cachedFaces = { regular: load(400), bold: load(700), black: load(800) };
   }
   return cachedFaces;
 }
@@ -65,11 +66,13 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
   const chunks: Buffer[] = []; let size = 0;
   doc.on("data", (chunk: Buffer) => { chunks.push(chunk); size += chunk.length; });
   const finished = new Promise<void>((resolve, reject) => { doc.on("end", resolve); doc.on("error", reject); });
-  for (const face of [...all.regular, ...all.bold]) doc.registerFont(face.name, face.bytes);
+  for (const face of [...all.regular, ...all.bold, ...all.black]) doc.registerFont(face.name, face.bytes);
 
   const widths = new Map<string, number>();
-  const runs = (text: string, bold: boolean) => {
-    const chain = bold ? all.bold : all.regular, out: { face: Face; text: string }[] = [];
+  type Weight = boolean | number;
+  const weightOf = (bold: Weight) => typeof bold === "number" ? (bold >= 800 ? 800 : bold >= 700 ? 700 : 400) : bold ? 700 : 400;
+  const runs = (text: string, bold: Weight) => {
+    const weight = weightOf(bold), chain = weight === 800 ? all.black : weight === 700 ? all.bold : all.regular, out: { face: Face; text: string }[] = [];
     for (const char of text) {
       const code = char.codePointAt(0)!;
       const face = invisible(code) ? out.at(-1)?.face ?? chain[0]! : chain.find((candidate) => candidate.font.hasGlyphForCodePoint(code)) ?? chain[0]!;
@@ -78,8 +81,8 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
     return out;
   };
   // Width at a font size of 1000; widths scale linearly, so each string is measured once.
-  const unitWidth = (text: string, bold: boolean) => {
-    const key = (bold ? "b" : "r") + text;
+  const unitWidth = (text: string, bold: Weight) => {
+    const key = weightOf(bold) + ":" + text;
     let width = widths.get(key);
     if (width === undefined) {
       width = runs(text, bold).reduce((total, run) => total + doc.font(run.face.name).fontSize(UNIT).widthOfString(run.text), 0);
@@ -87,7 +90,7 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
     }
     return width;
   };
-  const wrap = (value: string, width: number, fontSize: number, bold: boolean) => {
+  const wrap = (value: string, width: number, fontSize: number, bold: Weight) => {
     const measure = (text: string) => unitWidth(text, bold) * fontSize / UNIT, space = measure(" "), lines: string[] = [];
     for (const paragraph of value.split("\n")) {
       let line = "", used = 0;
@@ -116,7 +119,7 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
     }
     throw new Error(`This slide has more text than fits readably. Shorten the ${minimum === 36 ? "heading" : "body"} or choose an editorial layout.`);
   };
-  const draw = (text: string, x: number, y: number, fontSize: number, bold: boolean, color: string, baseline: "top" | "middle" | "alphabetic", align: "left" | "right" = "left") => {
+  const draw = (text: string, x: number, y: number, fontSize: number, bold: Weight, color: string, baseline: "top" | "middle" | "alphabetic", align: "left" | "right" = "left") => {
     let cursor = align === "right" ? x - unitWidth(text, bold) * fontSize / UNIT : x;
     for (const run of runs(text, bold)) {
       doc.font(run.face.name).fontSize(pt(fontSize)).fillColor(color).text(run.text, pt(cursor), pt(y), { lineBreak: false, baseline });
@@ -124,24 +127,33 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
     }
   };
   const fill = (color: string, x: number, y: number, width: number, height: number) => { doc.rect(pt(x), pt(y), pt(width), pt(height)).fill(color); };
-  const measure: SlideMeasure = { wrap: (text, width, fontSize, bold) => wrap(text, width, fontSize, bold), width: (text, fontSize, bold) => unitWidth(text, bold) * fontSize / UNIT };
+  const measure: SlideMeasure = { wrap: (text, width, fontSize, weight) => wrap(text, width, fontSize, weight), width: (text, fontSize, weight) => unitWidth(text, weight) * fontSize / UNIT };
   /** Executes the shared draw list of the full-bleed and newer typographic layouts, as the browser canvas does. */
   const paint = (ops: DrawOp[], slide: Slide, index: number) => {
     for (const op of ops) {
       if (op.op === "fill") fill(op.color, 0, 0, WIDTH, HEIGHT);
       else if (op.op === "rect") fill(op.color, op.x, op.y, op.width, op.height);
-      else if (op.op === "fade") doc.rect(pt(op.x), pt(op.y), pt(op.width), pt(op.height)).fill(doc.linearGradient(pt(op.x), pt(op.y), pt(op.x), pt(op.y + op.height)).stop(0, op.color, 0).stop(1, op.color, 1));
-      else if (op.op === "path") {
+      else if (op.op === "fade") {
+        // Opaque at the `solid` edge; each stop is [distance from that edge, opacity].
+        const gradient = op.solid === "bottom" ? doc.linearGradient(pt(op.x), pt(op.y + op.height), pt(op.x), pt(op.y)) : op.solid === "left" ? doc.linearGradient(pt(op.x), pt(op.y), pt(op.x + op.width), pt(op.y)) : doc.linearGradient(pt(op.x + op.width), pt(op.y), pt(op.x), pt(op.y));
+        for (const [at, opacity] of op.stops) gradient.stop(at, op.color, opacity);
+        doc.rect(pt(op.x), pt(op.y), pt(op.width), pt(op.height)).fill(gradient);
+      } else if (op.op === "path") {
         for (const command of op.commands) {
           if (command[0] === "M") doc.moveTo(pt(command[1]), pt(command[2]));
           else if (command[0] === "L") doc.lineTo(pt(command[1]), pt(command[2]));
           else if (command[0] === "Q") doc.quadraticCurveTo(pt(command[1]), pt(command[2]), pt(command[3]), pt(command[4]));
+          else if (command[0] === "C") doc.bezierCurveTo(pt(command[1]), pt(command[2]), pt(command[3]), pt(command[4]), pt(command[5]), pt(command[6]));
           else doc.closePath();
         }
         doc.fill(op.color);
       } else if (op.op === "pill") {
-        const inset = op.filled ? 0 : 1.5, shape = doc.roundedRect(pt(op.x + inset), pt(op.y + inset), pt(op.width - inset * 2), pt(op.height - inset * 2), pt(op.height / 2 - inset));
+        const inset = op.filled ? 0 : 1.5, shape = doc.roundedRect(pt(op.x + inset), pt(op.y + inset), pt(op.width - inset * 2), pt(op.height - inset * 2), pt(Math.min(op.radius, op.height / 2)));
         if (op.filled) shape.fill(op.color); else shape.lineWidth(pt(3)).stroke(op.color);
+      } else if (op.op === "arrow") {
+        const head = op.width * 0.36;
+        doc.moveTo(pt(op.x), pt(op.y)).lineTo(pt(op.x + op.width), pt(op.y)).moveTo(pt(op.x + op.width - head), pt(op.y - head)).lineTo(pt(op.x + op.width), pt(op.y)).lineTo(pt(op.x + op.width - head), pt(op.y + head))
+          .lineWidth(pt(op.weight)).lineCap("round").lineJoin("round").stroke(op.color);
       } else if (op.op === "image") {
         const image = input.images.get(slide.assetId!);
         if (image && (image.mime === "image/png" || image.mime === "image/jpeg")) {
@@ -152,7 +164,7 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
       } else if (op.op === "logo") {
         fill("#FFFFFF", op.x, op.y, op.size, op.size);
         doc.image(logo(), pt(op.x + 8), pt(op.y + 8), { fit: [pt(48), pt(48)], align: "center", valign: "center" });
-      } else draw(op.text, op.x, op.y, op.size, op.bold, op.color, op.baseline, op.align);
+      } else draw(op.text, op.x, op.y, op.size, op.weight, op.color, op.baseline, op.align);
     }
   };
 

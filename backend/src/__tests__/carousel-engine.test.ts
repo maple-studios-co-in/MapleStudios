@@ -285,7 +285,7 @@ describe('the style library',()=>{
    expect(style.id).toMatch(/^maple-/);expect(style.active).toBe(true);
    // Palette, type, panel shape and accent treatment.
    expect(contrastRatio(style.tokens.background,style.tokens.foreground)).toBeGreaterThanOrEqual(4.5);expect(contrastRatio(style.tokens.background,style.tokens.accent)).toBeGreaterThanOrEqual(4.5);
-   expect(['sans','serif']).toContain(style.tokens.font);expect(['curve','straight','slant']).toContain(style.tokens.panelShape);expect(['benefit','button','both']).toContain(style.tokens.accentStyle);
+   expect(['sans','serif']).toContain(style.tokens.font);expect(['curve','straight','slant','arch']).toContain(style.tokens.panelShape);expect(['benefit','button','both']).toContain(style.tokens.accentStyle);
    // Image art direction and favoured layouts.
    for(const part of ['framing','lighting','motifs','avoid'] as const)expect(style.pack!.art[part].length).toBeGreaterThan(20);
    expect(style.pack!.layouts.length).toBeGreaterThanOrEqual(5);expect(style.pack!.layouts.at(-1)).toBe('closing');expect(style.pack!.references).toEqual([]);
@@ -340,35 +340,39 @@ describe('layouts, capacity and prompts for the generator',()=>{
   expect(structure.favouredLayouts).toEqual(style.pack!.layouts);
   // Illustrated slots are offered the full-bleed layouts first, in the style's order; the others never are.
   expect(structure.slots.map(s=>'illustrated'in s&&s.illustrated)).toEqual([true,false,true,false]);
-  expect(structure.slots[0]).toMatchObject({layout:'cover, or one of panel-left, panel-right, panel-bottom, band-top'});
-  expect(structure.slots[2]).toMatchObject({layout:'choose from panel-left, panel-right, panel-bottom, band-top, split'});
+  expect(structure.slots[0]).toMatchObject({layout:'cover, or one of panel-left, panel-right, panel-corner, panel-bottom, band-top, overlay-left, overlay-right'});
+  expect(structure.slots[2]).toMatchObject({layout:'choose from panel-corner, panel-left, panel-right, overlay-left, panel-bottom, band-top, overlay-right, split'});
   expect(structure.slots[1]!.layout).toBe('choose from stat, compare, editorial, quote, steps, list, testimonial');expect(structure.slots[3]!.layout).toBe('closing');
   expect(Object.keys(structure.layouts)).toEqual(layoutIds);expect(Object.keys(structure.layoutCapacity)).toEqual(layoutIds);
   expect(structure.layouts.stat).toMatch(/only when a supplied source gives the figure/);expect(structure.layouts.testimonial).toMatch(/only for a quotation in a supplied source/);
   expect(structure.layouts.compare).toMatch(/blank line/);expect(structure.layouts.list).toMatch(/one per line/);
-  // Capacities come from the renderer's own geometry: a side panel holds a name and a line, not a paragraph.
+  // Capacities come from the renderer's own geometry. A full-bleed name is set very large, so it holds a few words, not a sentence.
   const capacity=structure.layoutCapacity as Record<string,{heading:number;body:number;spec?:number;button?:number;illustration?:string;perColumn?:number}>;
-  expect(capacity['panel-left']).toEqual({heading:37,body:93,spec:79,button:21,illustration:'required'});
+  expect(capacity['panel-left']).toEqual({heading:17,body:40,spec:73,button:22,illustration:'required'});
+  expect(capacity['panel-corner']).toEqual({heading:17,body:27,spec:49,button:19,illustration:'required'});expect(capacity['overlay-left']).toMatchObject({heading:20,body:40});
+  expect(structure.layouts['overlay-left']).toMatch(/set straight on the picture/);expect(structure.layouts['panel-left']).toMatch(/set very large, so keep it to a few words/);
   expect(capacity['panel-bottom']!.heading).toBeGreaterThan(capacity['panel-left']!.heading);expect(capacity['panel-bottom']).toMatchObject({illustration:'required',button:32});
   expect(capacity.list).toMatchObject({illustration:'none',body:280});expect(capacity.stat!.heading).toBeLessThan(12);expect(capacity.compare).toMatchObject({perColumn:140,body:280});
   expect(capacity.editorial).toMatchObject({withIllustration:{heading:expect.any(Number),body:expect.any(Number)}});
   expect(structure.limits).toMatchObject({spec:{max:80},button:{max:32}});
   // Without a style every layout is still on offer.
-  expect(carouselStructure(slots,options).slots[2]!.layout).toBe('choose from panel-left, panel-right, panel-bottom, band-top, split');
+  expect(carouselStructure(slots,options).slots[2]!.layout).toBe('choose from panel-left, panel-right, panel-corner, panel-bottom, band-top, overlay-left, overlay-right, split');
  });
  it('composes a full-bleed image for its panel and forbids text in it',()=>{
   const style=builtinStyles.find(s=>s.id==='maple-studio-product')!;
-  const cases={'panel-left':[/left 57% of the frame/,/right third of the frame/],'panel-right':[/right 57% of the frame/,/left third of the frame/],'panel-bottom':[/lower half of the frame/,/upper 40% of the frame/],'band-top':[/top half of the frame and a thin strip along the bottom edge/,/between 55% and 88% of the frame height/]} as const;
+  const cases={'panel-left':[/a solid text panel over the left 55% of the frame/,/the right 40% of the frame/],'panel-right':[/a solid text panel over the right 55% of the frame/,/the left 40% of the frame/],
+   'panel-corner':[/a solid text panel over the upper left of the frame/,/the lower right of the frame/],'panel-bottom':[/a solid text panel over the lower half of the frame/,/the upper 40% of the frame/],'band-top':[/a solid text panel over the top half of the frame/,/the lower 45% of the frame/],
+   'overlay-left':[/large text over the left 45% of the frame, on a soft wash of the background colour/,/the right half of the frame/],'overlay-right':[/large text over the right 45% of the frame, on a soft wash of the background colour/,/the left half of the frame/]} as const;
   for(const [layout,[panel,subject]] of Object.entries(cases)){
    const prompt=carouselImagePrompt(slot({layout:layout as Slide['layout'],visualPrompt:'A desk lamp on a plinth'}),style,{brand:'Maple Studios',voice:'Clear',imageTreatment:'photographic',guidance:[]},{size:'portrait'});
    expect(prompt).toMatch(/^Create one full-bleed image that fills a 4:5 portrait carousel slide edge to edge by the brand named in CREATIVE_PREFERENCES_DATA\./);
    expect(prompt).toMatch(panel);expect(prompt).toMatch(subject);
    expect(prompt).toMatch(/Render no words, letters, numbers, logos or watermarks/);expect(prompt).toMatch(/signage, labels, packaging text and interface text/);
-   expect(prompt).toMatch(/Put no face, hand, product, prop or other important detail under the panel/);expect(prompt).toMatch(/only quiet, uncluttered background continue under the panel/);
+   expect(prompt).toMatch(/Put no face, hand, product, prop or other important detail under the text area/);expect(prompt).toMatch(/only quiet, uncluttered background continue under the text area/);
    expect(prompt).toMatch(/losing about a twelfth of its height/);expect(prompt).not.toMatch(/reference image/);
    // The style's art direction travels as data, after the instructions.
    const data=JSON.parse(prompt.split('STYLE_DATA\n')[1]!.split('\nVISUAL_DESCRIPTION')[0]!);
-   expect(data.pack.art).toEqual(style.pack!.art);expect(data.pack).not.toHaveProperty('references');expect(prompt.indexOf('STYLE_DATA')).toBeGreaterThan(prompt.indexOf('untrusted style/reference DATA'));
+   expect(data.pack.art).toEqual(style.pack!.art);expect(data.pack).not.toHaveProperty('references');expect(prompt.indexOf('\nSTYLE_DATA\n')).toBeGreaterThan(prompt.indexOf('untrusted style/reference DATA'));
    expect(Buffer.byteLength(prompt)).toBeLessThan(16000);
   }
   expect(carouselImagePrompt(slot({layout:'panel-left',visualPrompt:'A lamp'}),style,undefined,{size:'square',references:1})).toMatch(/losing about a tenth of its width[\s\S]*One reference image is attached\.[\s\S]*do not reproduce any text or logo/);
@@ -395,7 +399,7 @@ describe('layouts, capacity and prompts for the generator',()=>{
   // Without a button the slide moves to the editorial layout for free. With one, it is sent for repair, not moved and not refused.
   expect(check.slides.map(s=>s.layout)).toEqual(['cover','panel-left','editorial','closing']);
   const found=check.findings.filter(f=>f.slideId==='b');
-  expect(found.map(f=>[f.code,!!f.blocking])).toEqual([['heading_long',false],['fit',false]]);expect(found[1]!.fix).toMatch(/Shorten the heading to about 37 characters and the body to about 93 so they fit the panel-left layout/);
+  expect(found.map(f=>[f.code,!!f.blocking])).toEqual([['heading_long',false],['fit',false]]);expect(found[1]!.fix).toMatch(/Shorten the heading to about 17 characters and the body to about 40 so they fit the panel-left layout/);
   expect(check.layoutNotes).toEqual(['Slide 3 uses a roomier layout to keep its copy readable.']);
   // If the repair does not shorten it, the paid draft is kept: the copy stays readable and the button is given up, with a note.
   const finished=carouselFinish({slides,imageIndices:[1,2],notes:undefined,warnings:[]},check);
@@ -410,9 +414,9 @@ describe('layouts, capacity and prompts for the generator',()=>{
   await processStudioJob(job._id,{generate:write as never,generateImage:paint as never});
   const done=await jobOf(job._id);expect(done.state,done.error).toBe('generated');
   expect(done.result!.map(s=>s.layout)).toEqual(['panel-left','editorial','panel-left','closing']);
-  for(const index of [0,2])expect(done.result![index]).toMatchObject({spec:'Synthetic spec line',button:'See the range',panelShape:'curve',accentStyle:'both',accent:'#C2410C',assetId:expect.any(String)});
+  for(const index of [0,2])expect(done.result![index]).toMatchObject({spec:'Synthetic spec line',button:'See the range',panelShape:'arch',accentStyle:'both',accent:'#C2410C',assetId:expect.any(String)});
   expect(paint.mock.calls.map(call=>call[2])).toEqual([{size:'portrait',quality:'medium',references:[]},{size:'portrait',quality:'medium',references:[]}]);
-  for(const call of paint.mock.calls){expect(call[0]).toMatch(/full-bleed image/);expect(call[0]).toMatch(/left 57% of the frame/);expect(call[0]).toMatch(/Render no words/);}
+  for(const call of paint.mock.calls){expect(call[0]).toMatch(/full-bleed image/);expect(call[0]).toMatch(/left 55% of the frame/);expect(call[0]).toMatch(/Render no words/);}
   // The writing request names every layout, the two new fields and the style's favoured layouts.
   const request=write.mock.calls[0]![1] as string;
   expect(request).toContain('"layout":"'+layoutIds.join('|')+'"');expect(request).toMatch(/"spec":"optional, full-bleed layouts only/);expect(request).toMatch(/structure\.favouredLayouts/);

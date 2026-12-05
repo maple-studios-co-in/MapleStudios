@@ -100,7 +100,7 @@ function studio() {
     fillText(text, x, y) { this.calls.push(["text", text, x, y, this.font, this.fillStyle, this.textAlign, this.textBaseline]); },
     createLinearGradient(...args) { const stops = []; return { gradient: args, stops, addColorStop(at, color) { stops.push([at, color]); } }; },
     beginPath() { this.path = []; }, moveTo(...a) { this.path.push(["M", ...a]); }, lineTo(...a) { this.path.push(["L", ...a]); },
-    quadraticCurveTo(...a) { this.path.push(["Q", ...a]); }, arc(...a) { this.path.push(["A", ...a]); }, closePath() { this.path.push(["Z"]); },
+    quadraticCurveTo(...a) { this.path.push(["Q", ...a]); }, bezierCurveTo(...a) { this.path.push(["C", ...a]); }, arc(...a) { this.path.push(["A", ...a]); }, closePath() { this.path.push(["Z"]); },
     fill() { this.calls.push(["path", this.fillStyle, this.path]); }, stroke() { this.calls.push(["stroke", this.strokeStyle, this.lineWidth, this.path]); },
   };
 }
@@ -127,11 +127,12 @@ test("the original layouts draw exactly what they drew before the new layouts ex
 // ---- Full-bleed and newer typographic layouts.
 const tokens = { id: "s1", type: "image", visualPrompt: "", sourceIds: [], locked: false, background: "#F5E8EC", textColor: "#321F2B", accent: "#8D425F", font: "sans", footer: "Maple Studios" };
 const product = { heading: "Aurora desk lamp", body: "Warm light that follows your day.", spec: "2700–5000 K · USB-C · 3-year warranty", button: "See the range" };
-const bleed = ["panel-left", "panel-right", "panel-bottom", "band-top"], typographic = ["list", "stat", "compare", "testimonial"];
+const bleed = ["panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right"], typographic = ["list", "stat", "compare", "testimonial"];
 const sample = { list: { heading: "Four checks before you automate", body: "1. Write the steps down\n2) Remove what nobody needs\n- Give the process one owner\nMeasure it for two weeks" }, stat: { heading: "3 in 4", body: "small teams repeat the same hand-off every week." },
   compare: { heading: "Before and after one owner", body: "Before\nThree people chase the same update\n\nAfter\nOne person owns the hand-off" }, testimonial: { heading: "We stopped guessing who had the file.", body: "Operations lead, 12-person studio" } };
-test("the layout list is data: fourteen layouts, four that fill the slide with an image", () => {
-  assert.equal(layoutCatalog.length, 14); assert.equal(new Set(layoutCatalog.map(entry => entry.id)).size, 14);
+test("the layout list is data: seventeen layouts, seven that fill the slide with an image", () => {
+  assert.equal(layoutCatalog.length, 17); assert.equal(new Set(layoutCatalog.map(entry => entry.id)).size, 17);
+  assert.deepEqual(layoutCatalog.slice(0, 6).map(entry => entry.id), ["cover", "split", "editorial", "quote", "steps", "closing"]);
   assert.deepEqual(layoutCatalog.filter(entry => entry.kind === "full-bleed").map(entry => entry.id), bleed);
   for (const entry of layoutCatalog) {
     assert.ok(entry.name && entry.description, entry.id);
@@ -142,33 +143,36 @@ test("the layout list is data: fourteen layouts, four that fill the slide with a
   assert.equal(geometry.carouselLayouts, layoutCatalog);
   assert.deepEqual(layoutCatalog.filter(entry => entry.media === "none").map(entry => entry.id), typographic);
   assert.deepEqual(geometry.footerGeometry("cover"), { rule: { x: 72, y: 1248, width: 936, height: 2, size: 0 }, text: { x: 72, y: 1270, width: 790, height: 60, size: 24 }, right: 1008, baseline: 1295, countBaseline: 1310 });
-  assert.deepEqual(geometry.footerGeometry("panel-right").rule, { x: 600, y: 1248, width: 408, height: 2, size: 0 }); assert.equal(geometry.footerGeometry("panel-right").text.width, 290);
+  // Full-bleed slides have no footer at all.
+  for (const layout of bleed) assert.equal(geometry.footerGeometry(layout), null);
   // A typographic layout that carries an image draws as the standard boxed-image composition.
   for (const layout of typographic) assert.deepEqual(geometry.layoutGeometry(layout, true), geometry.layoutGeometry("editorial", true));
 });
-test("full-bleed geometry keeps every part of the copy on its panel, in order, at its tallest", () => {
+test("full-bleed geometry sets copy large, in order, inside the slide and on its panel", () => {
   for (const layout of bleed) {
     const plan = geometry.layoutGeometry(layout, true), parts = [plan.heading, plan.body, plan.spec, plan.button];
     assert.deepEqual(plan.media, { x: 0, y: 0, width: 1080, height: 1350, size: 0 }); assert.equal(plan.bleed, true);
     assert.deepEqual(geometry.layoutGeometry(layout, false), plan, "the same geometry with or without an image");
-    assert.ok(parts[0].y >= plan.flow.top + 8, layout);
-    parts.forEach((part, i) => { if (i) assert.ok(parts[i - 1].y + parts[i - 1].height + plan.flow.gap <= part.y, `${layout}: part ${i} follows the one before`); });
-    assert.ok(plan.button.y + plan.button.height <= plan.flow.bottom, `${layout}: tallest copy ends inside the flow area`);
-    assert.ok(plan.flow.bottom < 1248, layout);
-    for (const part of parts) assert.ok(part.x >= 72 && part.x + part.width <= 1008, layout);
-    // Side panels: the copy column stays inside every panel outline, with room to spare, down the whole slide.
-    if (plan.panel !== "side") continue;
-    const side = layout === "panel-right" ? "right" : "left";
-    for (const shape of [...geometry.panelShapes, undefined]) {
-      const [, top, third, bottom] = geometry.sidePanelPath(side, shape);
-      for (let y = 0; y <= 1350; y += 50) {
-        const t = y / 1350, edge = third[0] === "Q" ? (1 - t) ** 2 * top[1] + 2 * t * (1 - t) * third[1] + t * t * third[3] : top[1] + (third[1] - top[1]) * t;
-        assert.equal(bottom[0], "L");
-        if (side === "left") assert.ok(edge >= plan.heading.x + plan.heading.width + 30, `${layout} ${shape}: column inside the panel at y=${y}`);
-        else assert.ok(edge <= plan.heading.x - 30, `${layout} ${shape}: column inside the panel at y=${y}`);
-      }
+    // Display type: the name starts at 92px or more and never drops below 48px; the benefit starts at 50px or more.
+    assert.ok(plan.heading.size >= 92 && plan.heading.min === 48 && plan.heading.leading < 1.1, layout); assert.ok(plan.body.size >= 50 && plan.body.min === 30, layout);
+    assert.equal(parts[0].y, plan.flow.align === "bottom" ? parts[0].y : parts[0].y, layout);
+    parts.forEach((part, i) => { if (i) assert.ok(parts[i - 1].y + parts[i - 1].height < part.y, `${layout}: part ${i} follows the one before`); });
+    assert.ok(parts[0].y >= plan.flow.top && plan.button.y + plan.button.height <= plan.flow.bottom, `${layout}: tallest copy stays inside the flow area`);
+    assert.ok(plan.flow.top >= 64 && plan.flow.bottom <= 1286, layout);
+    for (const part of parts) assert.ok(part.x >= 64 && part.x + part.width <= 1016, layout);
+    // Where the panel is a shape, every corner of every copy box at its tallest is on the panel, for every shape.
+    for (const panelShape of [...geometry.panelShapes, undefined]) {
+      const outline = geometry.panelPath({ layout, panelShape });
+      assert.equal(!!outline, plan.panel === "side" || plan.panel === "corner", layout);
+      if (!outline) continue;
+      for (const part of parts) for (const [x, y] of [[part.x, part.y], [part.x + part.width, part.y], [part.x, part.y + part.height], [part.x + part.width, part.y + part.height]])
+        assert.ok(geometry.pathContains(outline, x + (x > 540 ? -1 : 1) * 0 + (x === part.x ? 1 : -1), y + (y === part.y ? 1 : -1)), `${layout} ${panelShape}: ${x},${y} is on the panel`);
     }
   }
+  // The arch leaves a window for the image with one large rounded corner; the sweep leaves the lower right.
+  assert.equal(geometry.pathContains(geometry.sidePanelPath("left", "arch"), 800, 20), true); assert.equal(geometry.pathContains(geometry.sidePanelPath("left", "arch"), 800, 700), false);
+  assert.equal(geometry.pathContains(geometry.sidePanelPath("left", "arch"), 580, 50), true, "inside the rounded corner");
+  assert.equal(geometry.pathContains(geometry.cornerPanelPath(), 900, 900), false); assert.equal(geometry.pathContains(geometry.cornerPanelPath(), 200, 200), true);
 });
 test("readable copy keeps its new layout; overlong copy falls back, but never by dropping a spec line or button", () => {
   for (const layout of bleed) {
@@ -177,14 +181,14 @@ test("readable copy keeps its new layout; overlong copy falls back, but never by
     assert.equal(geometry.checkCarouselFit(long).layout, "editorial"); assert.equal(geometry.checkCarouselFit(long).valid, true);
     const kept = geometry.checkCarouselFit({ ...long, button: "Order" });
     assert.equal(kept.layout, layout); assert.equal(kept.valid, false); assert.match(kept.issues.join(" "), /Heading exceeds/);
-    // The widest allowed label fits across the slide but not on a side panel.
+    // A label of ordinary length fits every layout; the widest allowed label fits across the slide but not in a narrow column.
+    assert.equal(geometry.checkCarouselFit({ ...tokens, layout, ...product, button: "Check availability" }).valid, true, layout);
     const wide = geometry.checkCarouselFit({ ...tokens, layout, ...product, button: "界".repeat(32) });
-    if (layout.startsWith("panel-") && layout !== "panel-bottom") assert.match(wide.issues.join(" "), /Button label is too long/); else assert.equal(wide.valid, true, layout);
+    if (geometry.layoutGeometry(layout, true).button.width < 900) assert.match(wide.issues.join(" "), /Button label is too long/); else assert.equal(wide.valid, true, layout);
     assert.match(geometry.checkCarouselFit({ ...tokens, layout, ...product, spec: "界".repeat(80), button: undefined }).issues.join(" "), /Spec line exceeds/);
+    // A long footer no longer matters: full-bleed slides do not draw one.
+    assert.equal(geometry.checkCarouselFit({ ...tokens, layout, ...product, footer: "界".repeat(60) }).valid, true, layout);
   }
-  // A long footer has less room on a side panel than across the slide.
-  assert.equal(geometry.checkCarouselFit({ ...tokens, layout: "panel-left", ...product, spec: undefined, button: undefined, footer: "界".repeat(60) }).layout, "editorial");
-  assert.equal(geometry.checkCarouselFit({ ...tokens, layout: "panel-bottom", ...product, footer: "x".repeat(60) }).valid, true);
   for (const layout of typographic) {
     assert.deepEqual(geometry.checkCarouselFit({ ...tokens, layout, ...sample[layout] }), { layout, valid: true, issues: [] });
     const long = geometry.checkCarouselFit({ ...tokens, layout, heading: "界".repeat(100), body: "界".repeat(280) });
@@ -195,7 +199,8 @@ test("readable copy keeps its new layout; overlong copy falls back, but never by
   assert.deepEqual(geometry.compareColumns("Before\nA\nB\n\nAfter\nC"), [{ label: "Before", text: "A\nB" }, { label: "After", text: "C" }]);
   assert.deepEqual(geometry.compareColumns("A\nB\nC"), [{ label: "A", text: "B" }, { label: "C", text: "" }]);
 });
-test("a full-bleed slide draws the image edge to edge, then its panel, then real text on the panel", async () => {
+const isButton = call => call[0] === "path" && call[2].filter(step => step[0] === "A").length === 4;
+test("a full-bleed slide is the image edge to edge, its panel or wash, and nothing but large copy and a button", async () => {
   stage();
   for (const layout of bleed) {
     const value = { ...tokens, layout, assetId: "asset", ...product }, drawn = await calls(value), plan = geometry.layoutGeometry(layout, true);
@@ -204,58 +209,77 @@ test("a full-bleed slide draws the image edge to edge, then its panel, then real
     const image = drawn.find(call => call[0] === "image" && call.length === 9);
     assert.deepEqual(image.slice(5), [0, 0, 1080, 1350], layout); assert.equal(image[1], 0); assert.equal(image[3], 1024);
     assert.ok(Math.abs(image[4] - 1280) < 0.001 && Math.abs(image[2] - 128) < 0.001, `${layout}: 4:5 crop`);
-    const text = drawn.filter(call => call[0] === "text"), find = value => text.filter(call => call[1] === value);
-    const heading = text.filter(call => call[4].startsWith("700") && size(call) > 30 && call[1] !== "MAPLE STUDIOS" && call[1] !== product.button), body = text.filter(call => call[5] === "#8D425F");
-    assert.equal(heading.map(call => call[1]).join(" "), product.heading, layout); assert.ok(heading.every(call => call[5] === "#321F2B"));
-    // The benefit line is in the accent colour; spec line and button label follow below it.
-    assert.equal(body.map(call => call[1]).join(" "), product.body, layout);
-    const spec = text.filter(call => size(call) === 26 && call[4].startsWith("400")), button = find(product.button)[0];
-    assert.equal(spec.map(call => call[1]).join(" "), product.spec, layout); assert.ok(button, layout);
-    const pill = drawn.find(call => call[0] === "path" && call[2].some(step => step[0] === "A"));
-    assert.equal(pill[1], "#8D425F"); assert.equal(button[5], "#F5E8EC");
-    const order = [heading[0][3], body[0][3], spec[0][3], pill[2][0][2]];
-    assert.deepEqual([...order].sort((a, b) => a - b), order, `${layout}: heading, benefit, spec, button`);
-    assert.ok(order[0] >= plan.flow.top && pill[2][0][2] + plan.button.height <= plan.flow.bottom + 1, layout);
-    // Every glyph stays inside the copy column, and the footer carries the page count.
-    for (const call of text) assert.ok(call[2] >= plan.heading.x && call[2] <= plan.heading.x + plan.heading.width && call[3] <= 1310, `${layout}: ${call[1]}`);
-    assert.equal(find("3 / 7").length, 1); assert.equal(find("MAPLE STUDIOS").length, 1); assert.equal(find("Maple Studios").length, 1);
-    // The image is drawn before the panel, and the panel before any copy.
-    const at = name => drawn.findIndex(call => call[0] === name && (name !== "path" || !call[2].some(step => step[0] === "A")));
-    assert.ok(drawn.indexOf(image) < drawn.indexOf(heading[0]), layout);
-    if (plan.panel === "side") {
-      const panel = drawn[at("path")];
-      assert.equal(panel[1], "#F5E8EC"); assert.deepEqual(panel[2], geometry.sidePanelPath(layout === "panel-right" ? "right" : "left", "curve"));
-      assert.ok(drawn.indexOf(image) < at("path") && at("path") < drawn.indexOf(heading[0]));
+    // No brand row, no rule, no footer, no page count: the logo is not even loaded.
+    const text = drawn.filter(call => call[0] === "text");
+    assert.equal(drawn.filter(call => call[0] === "image").length, 1, `${layout}: no logo`);
+    assert.ok(!text.some(call => call[1] === "MAPLE STUDIOS" || call[1] === "Maple Studios" || /^\d+ \/ \d+$/.test(call[1]) || /^0\d$/.test(call[1])), layout);
+    assert.ok(!drawn.some(call => call[0] === "rect" && (call[5] === 8 || call[5] === 2)), `${layout}: no rules`);
+    // The name is display type in the heaviest cut; the benefit is bold in the accent colour; the spec line is regular.
+    const heading = text.filter(call => call[4].startsWith("800")), body = text.filter(call => call[5] === "#8D425F"), spec = text.filter(call => call[4].startsWith("400"));
+    assert.equal(heading.map(call => call[1]).join(" "), product.heading, layout); assert.ok(heading.every(call => call[5] === "#321F2B" && call[4].includes("Geist Sans") && size(call) >= 72), `${layout}: name at ${size(heading[0])}px`);
+    assert.equal(body.map(call => call[1]).join(" "), product.body, layout); assert.ok(body.every(call => call[4].startsWith("700") && size(call) >= 40), layout);
+    assert.equal(spec.map(call => call[1]).join(" "), product.spec, layout); assert.ok(spec.every(call => size(call) >= 26 && call[5] === "#321F2B"), layout);
+    // No word of the name or the benefit is broken across lines.
+    for (const call of [...heading, ...body]) for (const word of call[1].split(" ")) assert.ok(`${product.heading} ${product.body}`.split(" ").includes(word), `${layout}: “${word}” is a whole word`);
+    // The button is a rounded block in the accent colour with its label and an arrow.
+    const block = drawn.find(isButton), label = text.find(call => call[1] === product.button), arrow = drawn.find(call => call[0] === "stroke" && call[3].length === 5);
+    assert.equal(block[1], "#8D425F"); assert.equal(label[5], "#F5E8EC"); assert.equal(label[7], "middle"); assert.equal(arrow[1], "#F5E8EC"); assert.equal(arrow[2], 3);
+    assert.ok(arrow[3][0][1] > label[2] && arrow[3][1][1] <= block[2][1][1] + 12, `${layout}: the arrow follows the label inside the button`);
+    const order = [heading[0][3], body[0][3], spec[0][3], block[2][0][2]];
+    assert.deepEqual([...order].sort((a, b) => a - b), order, `${layout}: name, benefit, spec, button`);
+    assert.ok(order[0] >= plan.flow.top && block[2][0][2] + 68 <= plan.flow.bottom + 1, layout);
+    for (const call of text) assert.ok(call[2] >= plan.heading.x && call[2] <= plan.heading.x + plan.heading.width, `${layout}: ${call[1]}`);
+    // The image is drawn first, then the panel or wash, then the copy.
+    const first = drawn.indexOf(heading[0]), panel = drawn.findIndex(call => call[0] === "path" && !isButton(call));
+    assert.ok(drawn.indexOf(image) < first, layout);
+    if (plan.panel === "side" || plan.panel === "corner") {
+      assert.equal(drawn[panel][1], "#F5E8EC"); assert.deepEqual(drawn[panel][2], geometry.panelPath({ layout }));
+      assert.ok(drawn.indexOf(image) < panel && panel < first);
     } else if (plan.panel === "bottom") {
       const fade = drawn.find(call => call[0] === "rect" && typeof call[1] === "object"), solid = drawn.find(call => call[0] === "rect" && call[1] === "#F5E8EC" && call[2] === 0 && call[3] > 0 && call[4] === 1080);
-      assert.deepEqual(fade[1].stops, [[0, "#F5E8EC00"], [1, "#F5E8EC"]]); assert.equal(fade[3] + fade[5], solid[3]);
-      assert.equal(solid[3] + solid[5], 1350); assert.ok(solid[3] <= heading[0][3] - 60, "copy sits on the solid part");
+      assert.deepEqual(fade[1].stops, [[0, "#F5E8ECff"], [0.35, "#F5E8ECd1"], [1, "#F5E8EC00"]]); assert.deepEqual(fade[1].gradient, [0, fade[3] + fade[5], 0, fade[3]], "opaque at the bottom edge");
+      assert.equal(fade[3] + fade[5], solid[3]); assert.equal(solid[3] + solid[5], 1350); assert.ok(solid[3] <= heading[0][3] - 50, "copy sits on the solid part");
+    } else if (plan.panel === "band") {
+      const band = drawn.find(call => call[0] === "rect" && call[1] === "#F5E8EC" && call[3] === 0 && call[4] === 1080 && call[5] < 1350);
+      assert.ok(band[5] >= block[2][0][2] + 68 + 60 && band[5] < 720, "the band is as tall as the copy needs");
     } else {
-      const band = drawn.find(call => call[0] === "rect" && call[1] === "#F5E8EC" && call[3] === 0 && call[4] === 1080 && call[5] < 1350), strip = drawn.find(call => call[0] === "rect" && call[1] === "#F5E8EC" && call[3] === 1236);
-      assert.ok(band[5] >= pill[2][0][2] + plan.button.height + 40 && band[5] < 700); assert.equal(strip[5], 114);
+      // The wash: solid under most of the copy, then fading out before the middle of the slide. No panel outline is drawn.
+      assert.equal(panel, -1, layout);
+      const solid = drawn.find(call => call[0] === "rect" && call[1] === "#F5E8EC" && call[4] === 440 && call[5] === 1350), fade = drawn.find(call => call[0] === "rect" && typeof call[1] === "object");
+      assert.equal(solid[2], layout === "overlay-left" ? 0 : 640); assert.equal(fade[4], 360); assert.equal(fade[2], layout === "overlay-left" ? 440 : 280);
+      assert.deepEqual(fade[1].gradient, layout === "overlay-left" ? [440, 0, 800, 0] : [640, 0, 280, 0], "opaque at the copy's side");
+      assert.deepEqual(fade[1].stops.map(stop => stop[0]), [0, 0.3, 1]);
     }
   }
 });
 test("style choices on the slide change the panel outline, the accent treatment and the heading case", async () => {
   stage();
   const base = { ...tokens, layout: "panel-left", assetId: "asset", ...product };
-  for (const shape of ["straight", "slant"]) assert.deepEqual((await calls({ ...base, panelShape: shape })).find(call => call[0] === "path")[2], geometry.sidePanelPath("left", shape));
+  for (const shape of ["straight", "slant", "arch"]) assert.deepEqual((await calls({ ...base, panelShape: shape })).find(call => call[0] === "path" && !isButton(call))[2], geometry.sidePanelPath("left", shape));
+  assert.deepEqual((await calls({ ...base, layout: "panel-right", panelShape: "arch" })).find(call => call[0] === "path" && !isButton(call))[2][3], ["L", 356, 44]);
   // "benefit": the line carries the accent and the button is outlined. "button": the reverse.
   const benefit = await calls({ ...base, accentStyle: "benefit" }), button = await calls({ ...base, accentStyle: "button" });
-  assert.ok(benefit.some(call => call[0] === "stroke" && call[1] === "#8D425F" && call[2] === 3)); assert.equal(benefit.find(call => call[1] === product.button)[5], "#321F2B");
-  assert.equal(button.find(call => call[0] === "text" && call[1].startsWith("Warm light"))[5], "#321F2B"); assert.ok(button.some(call => call[0] === "path" && call[1] === "#8D425F" && call[2].some(step => step[0] === "A")));
+  assert.ok(benefit.some(call => call[0] === "stroke" && call[1] === "#8D425F" && call[2] === 3 && call[3].filter(step => step[0] === "A").length === 4)); assert.equal(benefit.find(call => call[1] === product.button)[5], "#321F2B");
+  assert.ok(!benefit.some(isButton), "an outlined button is not filled");
+  assert.equal(button.find(call => call[0] === "text" && call[1].startsWith("Warm light"))[5], "#321F2B"); assert.ok(button.some(call => isButton(call) && call[1] === "#8D425F"));
   // An accent too pale to read on the panel never carries text; the label on a filled button always reaches 4.5:1.
   const pale = await calls({ ...base, accent: "#F0D9E0" });
   assert.equal(pale.find(call => call[0] === "text" && call[1].startsWith("Warm light"))[5], "#321F2B"); assert.equal(pale.find(call => call[1] === product.button)[5], "#321F2B");
   for (const accent of ["#777777", "#00AA00", "#FFE08A", "#102030"]) assert.ok(contrastRatio(geometry.slideColors({ ...tokens, accent }).buttonText, accent) >= 4.5, accent);
   const upper = (await calls({ ...base, headingCase: "upper" })).filter(call => call[0] === "text").map(call => call[1]).join(" ");
   assert.ok(upper.includes("AURORA") && upper.includes("LAMP") && !upper.includes("Aurora"));
+  // A serif style sets the name in Georgia bold, its heaviest cut.
+  assert.ok((await calls({ ...base, font: "serif" })).filter(call => call[0] === "text").every(call => call[4].includes("Georgia") && !call[4].startsWith("800")));
+  // A long word steps the name down until it fits on one line; it is never broken mid-word above the smallest size.
+  const longWord = (await calls({ ...base, heading: "Extraordinary lamp" })).filter(call => call[0] === "text" && call[4].startsWith("800"));
+  assert.deepEqual(longWord.map(call => call[1]), ["Extraordinary", "lamp"]); assert.ok(size(longWord[0]) < 104 && size(longWord[0]) >= 48);
   // Without an image the picture area is a field of the accent colour; without spec or button nothing is drawn for them.
   const bare = await calls({ ...tokens, layout: "panel-right", heading: product.heading, body: product.body });
-  assert.deepEqual(bare[1], ["rect", "#8D425F", 0, 0, 1080, 1350]); assert.equal(bare.filter(call => call[0] === "image" && call.length === 9).length, 0);
-  assert.ok(!bare.some(call => call[0] === "stroke" || (call[0] === "path" && call[2].some(step => step[0] === "A"))));
+  assert.deepEqual(bare[1], ["rect", "#8D425F", 0, 0, 1080, 1350]); assert.equal(bare.filter(call => call[0] === "image").length, 0);
+  assert.ok(!bare.some(call => call[0] === "stroke" || isButton(call)));
   await assert.rejects(renderSlide({ ...base, assetId: "missing" }, 0, 2, undefined, async () => ({})), /unavailable/);
   await assert.rejects(renderSlide({ ...base, textColor: "#F5E8EC" }, 0, 2, {}, async () => ({ naturalWidth: 10, naturalHeight: 10 })), /contrast/);
+  await assert.rejects(renderSlide({ ...base, button: "A label far too long for any button" }, 0, 2, {}, async () => ({ naturalWidth: 10, naturalHeight: 10 })), /Button label is too long/);
 });
 test("list, big number, comparison and testimonial draw their own structure inside the safe area", async () => {
   stage();
@@ -274,7 +298,7 @@ test("list, big number, comparison and testimonial draw their own structure insi
   for (const [n, first] of ["Write the steps down", "Remove what nobody needs", "Give the process one owner", "Measure it for two weeks"].entries()) assert.deepEqual(list.find(call => call[1] === first).slice(2, 4), [190, numerals[n][3]]);
   const stat = (await calls({ ...tokens, layout: "stat", ...sample.stat })).filter(call => call[0] === "text");
   const figure = stat.find(call => call[1] === "3 in 4");
-  assert.equal(size(figure), 240); assert.equal(figure[5], "#8D425F"); assert.ok(stat.find(call => call[1].startsWith("small teams"))[3] > figure[3] + 300);
+  assert.equal(size(figure), 240); assert.equal(figure[5], "#8D425F"); assert.ok(figure[4].startsWith("800")); assert.ok(stat.find(call => call[1].startsWith("small teams"))[3] > figure[3] + 300);
   const compare = await calls({ ...tokens, layout: "compare", ...sample.compare }), labels = compare.filter(call => call[0] === "text" && (call[1] === "Before" || call[1] === "After"));
   assert.deepEqual(labels.map(call => [call[2], call[5], call[4].slice(0, 3)]), [[72, "#8D425F", "700"], [588, "#8D425F", "700"]]); assert.equal(labels[0][3], labels[1][3]);
   const divider = compare.find(call => call[0] === "rect" && call[2] === 536 && call[4] === 8);

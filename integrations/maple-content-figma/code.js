@@ -6,8 +6,8 @@ const MapleDeck = (() => {
   const MAX_JSON = 12 * 1024 * 1024;
   const MAX_IMAGE = 2 * 1024 * 1024;
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
-  const LAYOUTS = ["cover", "split", "editorial", "quote", "steps", "closing", "panel-left", "panel-right", "panel-bottom", "band-top", "list", "stat", "compare", "testimonial"];
-  const BLEED = ["panel-left", "panel-right", "panel-bottom", "band-top"];
+  const LAYOUTS = ["cover", "split", "editorial", "quote", "steps", "closing", "panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right", "list", "stat", "compare", "testimonial"];
+  const BLEED = ["panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right"];
   function fields(value, allowed, label) {
     assert(value && typeof value === "object" && !Array.isArray(value), `${label} must be an object.`);
     assert(Object.keys(value).every(key => allowed.includes(key)), `${label} contains unsupported fields.`);
@@ -60,7 +60,7 @@ const MapleDeck = (() => {
       if (slide.layout !== undefined) assert(LAYOUTS.includes(slide.layout), "Unsupported slide layout. Update the Maple Content plugin from Maple, then download the deck again.");
       if (slide.spec !== undefined) { string(slide.spec, 80, "Spec line"); assert(!/[\r\n\t]/.test(slide.spec), "Spec line must be a single line."); }
       if (slide.button !== undefined) { string(slide.button, 32, "Button label"); assert(!/[\r\n\t]/.test(slide.button), "Button label must be a single line."); }
-      if (slide.panelShape !== undefined) assert(["curve", "straight", "slant"].includes(slide.panelShape), "Unsupported panel shape.");
+      if (slide.panelShape !== undefined) assert(["curve", "straight", "slant", "arch"].includes(slide.panelShape), "Unsupported panel shape. Update the Maple Content plugin from Maple, then download the deck again.");
       if (slide.accentStyle !== undefined) assert(["benefit", "button", "both"].includes(slide.accentStyle), "Unsupported accent treatment.");
       if (slide.headingCase !== undefined) assert(slide.headingCase === "upper", "Unsupported heading case.");
       if (slide.accent !== undefined) color(slide.accent);
@@ -114,34 +114,41 @@ const MapleDeck = (() => {
       default: return { heading: box(72, 230, 936, 330, 82), body: box(72, 670, 880, 480, 42) };
     }
   }
-  /** The full-bleed layouts: an image fills the slide and the copy flows on a panel. Mirrors bleedGeometry in the shared file. */
+  /** The full-bleed layouts: an image fills the slide and nothing sits on it but large copy and a button. Mirrors the shared file. */
   function arrangeFlow(plan, heights) {
     const flow = plan.flow, present = ["heading", "body", "spec", "button"].filter(key => heights[key] > 0);
-    const total = 8 + flow.ruleGap + present.reduce((sum, key) => sum + heights[key], 0) + flow.gap * Math.max(0, present.length - 1);
+    const total = present.reduce((sum, key, i) => sum + heights[key] + (i ? flow.gaps[key] : 0), 0);
     const top = Math.round(flow.align === "top" ? flow.top : flow.align === "bottom" ? flow.bottom - total : flow.top + (flow.bottom - flow.top - total) / 2);
-    const out = { top, rule: top, bottom: top + total };
-    let y = top + 8 + flow.ruleGap;
-    for (const key of present) { out[key] = y; y += heights[key] + flow.gap; }
+    const out = { top, bottom: top + total };
+    let y = top;
+    present.forEach((key, i) => { if (i) y += flow.gaps[key]; out[key] = y; y += heights[key]; });
     return out;
   }
+  const copyBox = (x, width, height, size, leading, min) => ({ x, y: 0, width, height, size, leading, min });
+  const BUTTON = { height: 68, size: 28, min: 22, padX: 26, radius: 12, arrow: 26, arrowGap: 14 };
   function bleedGeometry(layout) {
-    const side = layout === "panel-left" || layout === "panel-right";
-    const x = layout === "panel-right" ? 600 : 72, width = side ? 408 : 936;
-    const plan = side
-      ? { heading: box(x, 0, width, 360, 64), body: box(x, 0, width, 250, 36), spec: box(x, 0, width, 100, 26), button: box(x, 0, width, 76, 28), flow: { top: 190, bottom: 1215, gap: 28, ruleGap: 24, align: "center" } }
-      : layout === "panel-bottom"
-        ? { heading: box(x, 0, width, 180, 60), body: box(x, 0, width, 120, 34), spec: box(x, 0, width, 70, 26), button: box(x, 0, width, 64, 26), flow: { top: 690, bottom: 1225, gap: 22, ruleGap: 20, align: "bottom" } }
-        : { heading: box(x, 0, width, 150, 60), body: box(x, 0, width, 110, 34), spec: box(x, 0, width, 70, 26), button: box(x, 0, width, 64, 26), flow: { top: 170, bottom: 655, gap: 20, ruleGap: 20, align: "top" } };
+    const right = layout.endsWith("-right"), wide = layout === "panel-bottom" || layout === "band-top", corner = layout === "panel-corner", overlay = layout.startsWith("overlay");
+    const width = wide ? 952 : overlay ? 470 : 448, x = right ? 1080 - 64 - width : 64, gaps = { body: 28, spec: 16, button: 30 };
+    const plan = wide
+      ? { heading: copyBox(x, width, 200, 92, 1.02, 48), body: copyBox(x, width, 120, 50, 1.12, 30), spec: copyBox(x, width, 80, 30, 1.25, 22), button: box(x, 0, width, BUTTON.height, BUTTON.size),
+          flow: layout === "panel-bottom" ? { top: 700, bottom: 1270, align: "bottom", gaps } : { top: 72, bottom: 640, align: "top", gaps } }
+      : { heading: copyBox(x, width, corner ? 320 : 420, 104, 1.02, 48), body: copyBox(x, width, corner ? 130 : 200, 56, 1.12, 30), spec: copyBox(x, width, corner ? 90 : 120, 30, 1.25, 22), button: box(x, 0, corner ? 400 : width, BUTTON.height, BUTTON.size),
+          flow: { top: 96, bottom: 1254, align: corner ? "top" : "center", gaps } };
     const at = arrangeFlow(plan, { heading: plan.heading.height, body: plan.body.height, spec: plan.spec.height, button: plan.button.height });
     for (const key of ["heading", "body", "spec", "button"]) plan[key].y = at[key];
-    return Object.assign(plan, { media: box(0, 0, 1080, 1350), bleed: true, panel: side ? "side" : layout === "panel-bottom" ? "bottom" : "band",
-      header: { x, right: x + width, chip: layout === "panel-bottom" }, footer: { x, right: x + width, text: box(x, 1270, side ? 290 : 790, 60, 24), strip: layout === "band-top" } });
+    return Object.assign(plan, { media: box(0, 0, 1080, 1350), bleed: true, panel: overlay ? "scrim" : corner ? "corner" : wide ? (layout === "panel-bottom" ? "bottom" : "band") : "side", side: right ? "right" : "left" });
   }
-  const sidePath = { curve: [["M", 0, 0], ["L", 520, 0], ["Q", 700, 675, 520, 1350], ["L", 0, 1350], ["Z"]], straight: [["M", 0, 0], ["L", 560, 0], ["L", 560, 1350], ["L", 0, 1350], ["Z"]], slant: [["M", 0, 0], ["L", 600, 0], ["L", 520, 1350], ["L", 0, 1350], ["Z"]] };
+  const sidePath = {
+    curve: [["M", 0, 0], ["L", 556, 0], ["Q", 724, 675, 556, 1350], ["L", 0, 1350], ["Z"]],
+    straight: [["M", 0, 0], ["L", 564, 0], ["L", 564, 1350], ["L", 0, 1350], ["Z"]],
+    slant: [["M", 0, 0], ["L", 620, 0], ["L", 532, 1350], ["L", 0, 1350], ["Z"]],
+    arch: [["M", 0, 0], ["L", 1080, 0], ["L", 1080, 44], ["L", 724, 44], ["Q", 572, 44, 572, 196], ["L", 572, 1350], ["L", 0, 1350], ["Z"]],
+  };
   function sidePanelPath(side, shape) {
     const path = sidePath[shape] || sidePath.curve;
     return side === "right" ? path.map(command => command.map((value, i) => typeof value === "number" && i % 2 === 1 ? 1080 - value : value)) : path;
   }
+  const cornerPanelPath = () => [["M", 0, 0], ["L", 1080, 0], ["L", 1080, 30], ["C", 840, 110, 720, 330, 620, 580], ["C", 540, 790, 300, 1010, 0, 1100], ["Z"]];
   function listItems(body) { return body.split("\n").map(line => line.trim().replace(/^(?:\d{1,2}[.)]|[-–•*])\s+/, "")).filter(Boolean); }
   function compareColumns(body) {
     let parts = body.split(/\n[ \t]*\n/).map(part => part.trim()).filter(Boolean);
@@ -197,23 +204,26 @@ const MapleDeck = (() => {
     const footer = width => stack("Footer", "VERTICAL", { gap: 16 }, [rule("Footer rule", "fill", 2), stack("Footer row", "HORIZONTAL", { justify: "SPACE_BETWEEN", align: "MAX" }, [
       { kind: "text", role: "footer", name: "Footer text", type: "Meta", weight: "Regular", width, maxHeight: 60, size: 24, minimum: 16, step: 2, fill: false }, label])]);
     if (plan.bleed) {
-      // The image and the panel shape are pinned behind an auto-layout column of real text; nothing in the copy is placed by hand.
-      const colors = slideColors(Object.assign({ background: "#FFFFFF", textColor: "#000000" }, slide)), vertical = (plan.button.height - Math.round(plan.button.size * 1.3)) / 2;
-      const parts = [accent(), heading(true), body(true, "benefit")];
-      if (slide.spec) parts.push({ kind: "text", role: "spec", name: "Spec line", type: "Body", weight: "Regular", width: plan.spec.width, maxHeight: plan.spec.height, size: plan.spec.size, minimum: 20, step: 2, fill: true });
-      if (slide.button) parts.push(stack("Button", "HORIZONTAL", { width: "hug", align: "CENTER", padding: [vertical, 36, vertical, 36], radius: plan.button.height / 2, paint: colors.buttonFilled ? "accent" : "outline" }, [
-        { kind: "text", role: "button", name: "Button label", type: "Label", weight: "Bold", width: "hug", estimate: plan.button.width - 72, maxHeight: plan.button.height, size: plan.button.size, minimum: plan.button.size, step: 2, fill: false, tone: "buttonText" }]));
-      const flow = options => stack("Content", "VERTICAL", Object.assign({ gap: plan.flow.gap }, options), parts);
-      if (plan.panel === "side") return stack("Slide", "HORIZONTAL", { width: 1080, height: 1350, padding: [SAFE.top, SAFE.x, SAFE.bottom, SAFE.x], justify: layout === "panel-right" ? "MAX" : "MIN", backdrop: { panel: "side", side: layout === "panel-right" ? "right" : "left", shape: slide.panelShape || "curve" } }, [
-        stack("Panel column", "VERTICAL", { width: plan.heading.width, height: "fill" }, [header(), flow({ height: "fill", justify: "CENTER", padding: [24, 0, 24, 0] }), footer(plan.footer.text.width - 30)])]);
-      const chip = (name, child) => stack(name, "HORIZONTAL", { width: "hug", align: "CENTER", padding: [18, 24, 18, 24], paint: "background" }, [child]);
-      if (plan.panel === "bottom") return stack("Slide", "VERTICAL", { width: 1080, height: 1350, justify: "SPACE_BETWEEN", backdrop: { panel: "none" } }, [
-        stack("Header", "HORIZONTAL", { justify: "SPACE_BETWEEN", align: "CENTER", padding: [SAFE.top, SAFE.x, 0, SAFE.x] }, [chip("Brand plaque", meta("brand", "Brand", "Bold", 24, 300, { tracking: 6 })), chip("Number plaque", meta("index", "Slide number", "Regular", 22, 60))]),
-        stack("Lower", "VERTICAL", {}, [{ kind: "fade", role: "fade", name: "Fade", width: "fill", height: 180 },
-          stack("Panel", "VERTICAL", { paint: "background", padding: [40, SAFE.x, SAFE.bottom, SAFE.x], gap: 23 }, [flow({}), footer(plan.footer.text.width)])])]);
-      return stack("Slide", "VERTICAL", { width: 1080, height: 1350, justify: "SPACE_BETWEEN", backdrop: { panel: "none" } }, [
-        stack("Band", "VERTICAL", { paint: "background", padding: [SAFE.top, SAFE.x, 44, SAFE.x], gap: 50 }, [header(), flow({})]),
-        stack("Footer strip", "VERTICAL", { paint: "background", padding: [12, SAFE.x, SAFE.bottom, SAFE.x] }, [footer(plan.footer.text.width)])]);
+      // The image, and the panel or wash, are pinned behind an auto-layout column of real text; nothing in the copy is placed by hand.
+      // Full-bleed slides carry no header, rule or footer: only a large name, the benefit, a spec line and a button.
+      const colors = slideColors(Object.assign({ background: "#FFFFFF", textColor: "#000000" }, slide)), vertical = (BUTTON.height - Math.round(BUTTON.size * 1.3)) / 2;
+      const name = Object.assign(copy("heading", plan.heading, true), { type: "Display", weight: "Extra Bold", minimum: plan.heading.min }, upper ? { upper: true } : {});
+      const details = [Object.assign(copy("body", plan.body, true), { type: "Lead", weight: "Bold", minimum: plan.body.min, tone: "benefit" })];
+      if (slide.spec) details.push({ kind: "text", role: "spec", name: "Spec line", type: "Body", weight: "Regular", width: plan.spec.width, maxHeight: plan.spec.height, size: plan.spec.size, minimum: plan.spec.min, step: 2, fill: true });
+      const parts = [name, stack("Details", "VERTICAL", { gap: plan.flow.gaps.spec }, details)];
+      if (slide.button) parts.push(stack("Button", "HORIZONTAL", { width: "hug", align: "CENTER", gap: BUTTON.arrowGap, padding: [vertical, BUTTON.padX, vertical, BUTTON.padX], radius: BUTTON.radius, paint: colors.buttonFilled ? "accent" : "outline" }, [
+        { kind: "text", role: "button", name: "Button label", type: "Label", weight: "Bold", width: "hug", estimate: plan.button.width - BUTTON.padX * 2 - BUTTON.arrowGap - BUTTON.arrow, maxHeight: BUTTON.height, size: BUTTON.size, minimum: BUTTON.size, step: 2, fill: false, tone: "buttonText" },
+        { kind: "arrow", role: "arrow", name: "Arrow", width: BUTTON.arrow, height: 18, tone: "buttonText" }]));
+      const column = options => stack("Copy", "VERTICAL", Object.assign({ gap: plan.flow.gaps.body }, options), parts);
+      const edge = 64, top = plan.flow.top, bottom = 1350 - plan.flow.bottom;
+      if (plan.panel === "side" || plan.panel === "scrim" || plan.panel === "corner") return stack("Slide", "HORIZONTAL", { width: 1080, height: 1350, padding: [top, edge, bottom, edge], justify: plan.side === "right" ? "MAX" : "MIN",
+        backdrop: plan.panel === "scrim" ? { panel: "scrim", side: plan.side } : { panel: plan.panel, path: plan.panel === "corner" ? cornerPanelPath() : sidePanelPath(plan.side, slide.panelShape) } }, [
+        column({ width: plan.heading.width, height: "fill", justify: plan.panel === "corner" ? "MIN" : "CENTER" })]);
+      if (plan.panel === "bottom") return stack("Slide", "VERTICAL", { width: 1080, height: 1350, justify: "MAX", backdrop: { panel: "none" } }, [
+        stack("Lower", "VERTICAL", {}, [{ kind: "fade", role: "fade", name: "Fade", width: "fill", height: 240, solid: "bottom", stops: [[0, 1], [0.35, 0.82], [1, 0]] },
+          stack("Panel", "VERTICAL", { paint: "background", padding: [56, edge, bottom, edge] }, [column({})])])]);
+      return stack("Slide", "VERTICAL", { width: 1080, height: 1350, justify: "MIN", backdrop: { panel: "none" } }, [
+        stack("Band", "VERTICAL", { paint: "background", padding: [top, edge, 64, edge] }, [column({})])]);
     }
     let middle;
     if (plan.list) middle = content("VERTICAL", { gap: plan.list.after, justify: "CENTER" }, [stack("Title", "VERTICAL", { gap: 24 }, [accent(), heading(true)]),
@@ -226,7 +236,7 @@ const MapleDeck = (() => {
     } else if (plan.mark) middle = content("VERTICAL", { gap: plan.follow.ruleGap, justify: "CENTER", padding: [24, 48, 24, 48] }, [
       { kind: "text", role: "mark", name: "Quotation mark", type: "Mark", weight: "Bold", width: "hug", estimate: 200, maxHeight: 160, size: 200, minimum: 200, step: 2, fill: false, tone: "display" },
       heading(true), rule("Accent rule", plan.follow.rule.width, plan.follow.rule.height), body(true)]);
-    else if (plan.follow) middle = content("VERTICAL", { gap: plan.follow.ruleGap, justify: "CENTER" }, [accent(), heading(true, "display"), rule("Accent rule", plan.follow.rule.width, plan.follow.rule.height), body(false)]);
+    else if (plan.follow) middle = content("VERTICAL", { gap: plan.follow.ruleGap, justify: "CENTER" }, [accent(), Object.assign(heading(true, "display"), { type: "Display", weight: "Extra Bold" }), rule("Accent rule", plan.follow.rule.width, plan.follow.rule.height), body(false)]);
     else if (plan.media && layout === "split") middle = content("HORIZONTAL", { gap: 48 }, [
       stack("Text column", "VERTICAL", { width: plan.heading.width, gap: 40 }, [accent(), heading(true), body(true)]), mediaBox(plan.media)]);
     else if (plan.media) middle = content("VERTICAL", { gap: 28 }, [accent(), heading(true), mediaBox(plan.media), body(true)]);
@@ -241,7 +251,7 @@ const MapleDeck = (() => {
     return stack("Slide", "VERTICAL", { width: 1080, height: 1350, padding: [SAFE.top, SAFE.x, SAFE.bottom, SAFE.x] }, [header(), middle, footer(790)]);
   }
 
-  return { validateDeck, parseDeck, decodeImage, fileKey, assert, layoutGeometry, blueprint, SAFE, LAYOUTS, BLEED, sidePanelPath, listItems, compareColumns, slideColors };
+  return { validateDeck, parseDeck, decodeImage, fileKey, assert, layoutGeometry, blueprint, SAFE, LAYOUTS, BLEED, BUTTON, sidePanelPath, cornerPanelPath, listItems, compareColumns, slideColors };
 })();
 
 if (typeof figma !== "undefined") {
@@ -254,7 +264,9 @@ if (typeof figma !== "undefined") {
   const DEFAULT_ACCENT = "#B75B77", DEFAULT_FOOTER = "Maple Studios";
   // `paragraph` is the space between paragraphs as a share of the type size; it lives in the text style so applying the style keeps it.
   const TYPE = { Heading: { leading: 112, tracking: -1.5 }, Body: { leading: 130, tracking: 0 }, Meta: { leading: 130, tracking: 0 },
-    Label: { leading: 130, tracking: 0 }, List: { leading: 125, tracking: 0, paragraph: 0.7 }, Mark: { leading: 80, tracking: 0 } };
+    Label: { leading: 130, tracking: 0 }, List: { leading: 125, tracking: 0, paragraph: 0.7 }, Mark: { leading: 80, tracking: 0 },
+    // Display is the large name of a full-bleed slide and the figure of a big-number slide; Lead is the benefit line under it.
+    Display: { leading: 102, tracking: -1.5 }, Lead: { leading: 112, tracking: -0.5 } };
   const paint = hex => ({ type: "SOLID", color: { r: parseInt(hex.slice(1,3),16)/255, g: parseInt(hex.slice(3,5),16)/255, b: parseInt(hex.slice(5,7),16)/255 } });
   const hex = fills => {
     MapleDeck.assert(Array.isArray(fills) && fills.length === 1 && fills[0].type === "SOLID" && fills[0].visible !== false && (fills[0].opacity === undefined || fills[0].opacity === 1), "Use one opaque solid fill for supported text and background colors.");
@@ -311,6 +323,12 @@ if (typeof figma !== "undefined") {
     };
   }
 
+  /** A gradient of one colour, opaque at the `solid` edge; each stop is [distance from that edge, opacity]. */
+  function wash(hexColor, solid, stops) {
+    const tone = paint(hexColor).color, ordered = solid === "bottom" ? stops.map(stop => [1 - stop[0], stop[1]]).reverse() : stops;
+    return { type: "GRADIENT_LINEAR", gradientTransform: solid === "bottom" ? [[0, 1, 0], [-1, 0, 1]] : solid === "right" ? [[-1, 0, 1], [0, 1, 0]] : [[1, 0, 0], [0, 1, 0]],
+      gradientStops: ordered.map(stop => ({ position: stop[0], color: { r: tone.r, g: tone.g, b: tone.b, a: stop[1] } })) };
+  }
   function auto(node, spec) {
     node.layoutMode = spec.direction; node.itemSpacing = spec.gap;
     node.paddingTop = spec.padding[0]; node.paddingRight = spec.padding[1]; node.paddingBottom = spec.padding[2]; node.paddingLeft = spec.padding[3];
@@ -318,7 +336,8 @@ if (typeof figma !== "undefined") {
   }
   async function text(spec, parent, ctx) {
     const node = figma.createText(); parent.appendChild(node); node.name = spec.name; mark(node, "role", spec.role);
-    const font = { family: spec.type === "Meta" ? "Inter" : ctx.family, style: spec.weight }, metrics = TYPE[spec.type];
+    // Georgia has no cut heavier than Bold, so a serif slide's display type is Bold.
+    const family = spec.type === "Meta" ? "Inter" : ctx.family, font = { family, style: spec.weight === "Extra Bold" && family !== "Inter" ? "Bold" : spec.weight }, metrics = TYPE[spec.type];
     node.fontName = font; node.fontSize = spec.size; node.characters = ctx.values[spec.role];
     if (spec.upper) node.textCase = "UPPER";
     // A numbered list uses Figma's own numbering unless the writer already typed markers, so the text returns to Maple unchanged.
@@ -363,8 +382,14 @@ if (typeof figma !== "undefined") {
       // The image fades into the panel colour. This gradient is its own fill: restyling Maple/Background does not recolour it.
       const node = figma.createRectangle(); parent.appendChild(node); node.name = spec.name; mark(node, "role", spec.role);
       node.resize(1080, spec.height); node.layoutSizingHorizontal = "FILL";
-      const tone = paint(ctx.slide.background).color;
-      node.fills = [{ type: "GRADIENT_LINEAR", gradientTransform: [[0, 1, 0], [-1, 0, 1]], gradientStops: [{ position: 0, color: { r: tone.r, g: tone.g, b: tone.b, a: 0 } }, { position: 1, color: { r: tone.r, g: tone.g, b: tone.b, a: 1 } }] }];
+      node.fills = [wash(ctx.slide.background, spec.solid, spec.stops)];
+      return node;
+    }
+    if (spec.kind === "arrow") {
+      const node = figma.createVector(); parent.appendChild(node); node.name = spec.name; mark(node, "role", spec.role);
+      const head = Math.round(spec.width * 0.36), middle = spec.height / 2;
+      node.vectorPaths = [{ windingRule: "NONE", data: `M 0 ${middle} L ${spec.width} ${middle} M ${spec.width - head} ${middle - head} L ${spec.width} ${middle} L ${spec.width - head} ${middle + head}` }];
+      node.fills = []; node.strokes = [paint(MapleDeck.slideColors(ctx.slide)[spec.tone])]; node.strokeWeight = 3; node.strokeCap = "ROUND"; node.strokeJoin = "ROUND";
       return node;
     }
     if (spec.kind === "media") {
@@ -403,16 +428,24 @@ if (typeof figma !== "undefined") {
     if (ctx.image) media.fills = [{ type: "IMAGE", imageHash: ctx.image.hash, scaleMode: "FILL" }];
     else if (ctx.hasMedia) await media.setFillStyleIdAsync(ctx.styles.color("Media placeholder", "#E5E7EB").id);
     else await media.setFillStyleIdAsync(ctx.styles.color("Accent", ctx.slide.accent || DEFAULT_ACCENT).id);
-    if (spec.panel !== "side") return;
+    if (spec.panel === "scrim") {
+      // No panel: a wash of the background colour, solid under most of the copy and gone before the middle of the slide.
+      const node = figma.createRectangle(); pin(node); node.name = "Wash"; mark(node, "role", "wash");
+      node.resize(800, 1350); node.x = spec.side === "right" ? 280 : 0; node.y = 0;
+      node.fills = [wash(ctx.slide.background, spec.side, [[0, 1], [0.55, 1], [0.685, 0.8], [1, 0]])];
+      return;
+    }
+    if (!spec.path) return;
     // Vector paths are local to the node, so the outline is moved to start at x = 0 and the node is placed at its left edge.
-    const commands = MapleDeck.sidePanelPath(spec.side, spec.shape); let left = 1080;
-    for (const command of commands) {
-      if (command[0] === "Q") left = Math.min(left, command[3], 0.25 * commands[1][1] + 0.5 * command[1] + 0.25 * command[3]);
-      else if (command.length === 3) left = Math.min(left, command[1]);
+    let left = 1080, at = 0;
+    for (const command of spec.path) {
+      if (command[0] === "Q") { left = Math.min(left, command[3], 0.25 * at + 0.5 * command[1] + 0.25 * command[3]); at = command[3]; }
+      else if (command[0] === "C") { for (let n = 1; n <= 12; n++) { const t = n / 12, u = 1 - t; left = Math.min(left, u * u * u * at + 3 * u * u * t * command[1] + 3 * u * t * t * command[3] + t * t * t * command[5]); } at = command[5]; }
+      else if (command.length === 3) { left = Math.min(left, command[1]); at = command[1]; }
     }
     left = Math.floor(left);
     const panel = figma.createVector(); pin(panel); panel.name = "Panel"; mark(panel, "role", "panel");
-    panel.vectorPaths = [{ windingRule: "NONZERO", data: commands.map(command => command.map((value, i) => typeof value === "number" && i % 2 === 1 ? value - left : value).join(" ")).join(" ") }];
+    panel.vectorPaths = [{ windingRule: "NONZERO", data: spec.path.map(command => command.map((value, i) => typeof value === "number" && i % 2 === 1 ? value - left : value).join(" ")).join(" ") }];
     panel.x = left; panel.y = 0; panel.strokes = [];
     await panel.setFillStyleIdAsync(ctx.styles.color("Background", ctx.slide.background).id);
   }
@@ -421,6 +454,11 @@ if (typeof figma !== "undefined") {
     const deck = MapleDeck.parseDeck(json);
     try { await figma.loadFontAsync({ family: "Inter", style: "Regular" }); await figma.loadFontAsync({ family: "Inter", style: "Bold" }); }
     catch (error) { throw new Error("Inter Regular and Bold could not load. Enable these fonts in Figma and retry."); }
+    // Full-bleed and big-number slides set their name or figure in the heaviest cut.
+    if (deck.slides.some(slide => slide.font !== "serif" && (MapleDeck.BLEED.includes(slide.layout) || slide.layout === "stat"))) {
+      try { await figma.loadFontAsync({ family: "Inter", style: "Extra Bold" }); }
+      catch (error) { throw new Error("Inter Extra Bold could not load. Enable this font in Figma and retry."); }
+    }
     if (deck.slides.some(slide => slide.font === "serif")) {
       try { await figma.loadFontAsync({ family: "Georgia", style: "Regular" }); await figma.loadFontAsync({ family: "Georgia", style: "Bold" }); }
       catch (error) { throw new Error("Georgia Regular and Bold could not load. Enable these fonts in Figma and retry."); }

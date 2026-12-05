@@ -1,4 +1,4 @@
-import { layoutGeometry, checkCarouselFit, contrastRatio, composeSlide, type Layout, type DrawOp, type SlideMeasure } from "../../../../../shared/carousel-layout.mjs";
+import { layoutGeometry, checkCarouselFit, contrastRatio, composeSlide, layoutIds, type Layout, type DrawOp, type SlideMeasure, type TextFamily } from "../../../../../shared/carousel-layout.mjs";
 /** One canvas renderer for previews, downloads and channel attachments. */
 export type CarouselLayout = Layout;
 export type CarouselSlide = {
@@ -9,10 +9,10 @@ export type CarouselSlide = {
   /** Drawn by the full-bleed layouts only: one spec line and one button label. */
   spec?: string; button?: string;
   /** Style choices a slide carries from its style pack. */
-  panelShape?: "curve" | "straight" | "slant"; accentStyle?: "benefit" | "button" | "both"; headingCase?: "upper";
+  panelShape?: "curve" | "straight" | "slant" | "arch"; accentStyle?: "benefit" | "button" | "both"; headingCase?: "upper";
 };
 /** The layout list and helpers, so pickers read layouts from data instead of a hard-coded list. */
-export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, slideColors, listItems, compareColumns, footerGeometry } from "../../../../../shared/carousel-layout.mjs";
+export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, slideColors, listItems, compareColumns, footerGeometry, panelPath } from "../../../../../shared/carousel-layout.mjs";
 export type MediaLoader<A> = (asset: A) => Promise<HTMLImageElement | HTMLVideoElement>;
 type Box = { x: number; y: number; width: number; height: number; size: number };
 export type Composition = { heading: Box; body: Box; media?: Box };
@@ -64,14 +64,27 @@ function loadLogo() {
 }
 type Frame = HTMLImageElement | HTMLVideoElement;
 const frameSize = (media: Frame) => ({ width: "videoWidth" in media ? media.videoWidth : media.naturalWidth, height: "videoHeight" in media ? media.videoHeight : media.naturalHeight });
+// The newer layouts are set in Geist, the open-licence face the site already serves, with system faces behind it.
+// "display" is the heaviest cut, for large names and figures; serif styles keep Georgia, which has no heavier cut than bold.
+const STUDIO_SANS = '"Geist Sans", "Helvetica Neue", Arial, sans-serif';
+const studioFont = (weight: number, size: number, kind: TextFamily, serif: boolean) =>
+  kind === "ui" ? `${weight} ${size}px Arial, sans-serif` : serif ? `${Math.min(weight, 700)} ${size}px Georgia, serif` : `${weight} ${size}px ${STUDIO_SANS}`;
+/** Waits for the studio face, where the browser can load fonts on request. Drawing still works without it, in the fallback face. */
+async function loadStudioFonts() {
+  const fonts = typeof document === "undefined" ? undefined : (document as Document & { fonts?: FontFaceSet }).fonts;
+  if (!fonts?.load) return;
+  try { await Promise.all([400, 700, 800].map(weight => fonts.load(`${weight} 48px "Geist Sans"`))); } catch { /* the fallback face is used */ }
+}
+const alpha = (value: number) => Math.round(value * 255).toString(16).padStart(2, "0");
 /** Executes the shared draw list of the full-bleed and newer typographic layouts on a canvas. */
-function paint(ctx: CanvasRenderingContext2D, ops: DrawOp[], family: string, logo: HTMLImageElement, media: Frame | undefined) {
+function paint(ctx: CanvasRenderingContext2D, ops: DrawOp[], serif: boolean, logo: HTMLImageElement | undefined, media: Frame | undefined) {
   for (const op of ops) {
     if (op.op === "fill") { ctx.fillStyle = op.color; ctx.fillRect(0, 0, 1080, 1350); }
     else if (op.op === "rect") { ctx.fillStyle = op.color; ctx.fillRect(op.x, op.y, op.width, op.height); }
     else if (op.op === "fade") {
-      const gradient = ctx.createLinearGradient(0, op.y, 0, op.y + op.height);
-      gradient.addColorStop(0, op.color + "00"); gradient.addColorStop(1, op.color);
+      // Opaque at the `solid` edge; each stop is [distance from that edge, opacity].
+      const gradient = op.solid === "bottom" ? ctx.createLinearGradient(0, op.y + op.height, 0, op.y) : op.solid === "left" ? ctx.createLinearGradient(op.x, 0, op.x + op.width, 0) : ctx.createLinearGradient(op.x + op.width, 0, op.x, 0);
+      for (const [at, opacity] of op.stops) gradient.addColorStop(at, op.color + alpha(opacity));
       ctx.fillStyle = gradient; ctx.fillRect(op.x, op.y, op.width, op.height);
     } else if (op.op === "path") {
       ctx.beginPath();
@@ -79,26 +92,35 @@ function paint(ctx: CanvasRenderingContext2D, ops: DrawOp[], family: string, log
         if (command[0] === "M") ctx.moveTo(command[1], command[2]);
         else if (command[0] === "L") ctx.lineTo(command[1], command[2]);
         else if (command[0] === "Q") ctx.quadraticCurveTo(command[1], command[2], command[3], command[4]);
+        else if (command[0] === "C") ctx.bezierCurveTo(command[1], command[2], command[3], command[4], command[5], command[6]);
         else ctx.closePath();
       }
       ctx.fillStyle = op.color; ctx.fill();
     } else if (op.op === "pill") {
       // An outlined button is drawn inside its box so both kinds occupy the same space.
-      const inset = op.filled ? 0 : 1.5, x = op.x + inset, y = op.y + inset, width = op.width - inset * 2, height = op.height - inset * 2, radius = height / 2;
-      ctx.beginPath(); ctx.moveTo(x + radius, y); ctx.lineTo(x + width - radius, y); ctx.arc(x + width - radius, y + radius, radius, -Math.PI / 2, Math.PI / 2);
-      ctx.lineTo(x + radius, y + height); ctx.arc(x + radius, y + radius, radius, Math.PI / 2, Math.PI * 1.5); ctx.closePath();
+      const inset = op.filled ? 0 : 1.5, x = op.x + inset, y = op.y + inset, width = op.width - inset * 2, height = op.height - inset * 2, radius = Math.min(op.radius, height / 2);
+      ctx.beginPath(); ctx.moveTo(x + radius, y); ctx.lineTo(x + width - radius, y); ctx.arc(x + width - radius, y + radius, radius, -Math.PI / 2, 0);
+      ctx.lineTo(x + width, y + height - radius); ctx.arc(x + width - radius, y + height - radius, radius, 0, Math.PI / 2);
+      ctx.lineTo(x + radius, y + height); ctx.arc(x + radius, y + height - radius, radius, Math.PI / 2, Math.PI);
+      ctx.lineTo(x, y + radius); ctx.arc(x + radius, y + radius, radius, Math.PI, Math.PI * 1.5); ctx.closePath();
       if (op.filled) { ctx.fillStyle = op.color; ctx.fill(); } else { ctx.strokeStyle = op.color; ctx.lineWidth = 3; ctx.stroke(); }
+    } else if (op.op === "arrow") {
+      const head = op.width * 0.36;
+      ctx.beginPath(); ctx.moveTo(op.x, op.y); ctx.lineTo(op.x + op.width, op.y);
+      ctx.moveTo(op.x + op.width - head, op.y - head); ctx.lineTo(op.x + op.width, op.y); ctx.lineTo(op.x + op.width - head, op.y + head);
+      ctx.strokeStyle = op.color; ctx.lineWidth = op.weight; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke();
     } else if (op.op === "image") {
       if (!media) continue;
       const size = frameSize(media), scale = Math.max(op.width / size.width, op.height / size.height), width = op.width / scale, height = op.height / scale;
       ctx.drawImage(media, (size.width - width) / 2, (size.height - height) / 2, width, height, op.x, op.y, op.width, op.height);
     } else if (op.op === "logo") {
+      if (!logo) continue;
       // A white plaque keeps the original brand mark legible with custom style colors.
       ctx.fillStyle = "#FFFFFF"; ctx.fillRect(op.x, op.y, op.size, op.size);
       const scale = Math.min(48 / logo.naturalWidth, 48 / logo.naturalHeight);
       ctx.drawImage(logo, op.x + op.size / 2 - logo.naturalWidth * scale / 2, op.y + op.size / 2 - logo.naturalHeight * scale / 2, logo.naturalWidth * scale, logo.naturalHeight * scale);
     } else {
-      ctx.font = `${op.bold ? 700 : 400} ${op.size}px ${op.family === "ui" ? "Arial, sans-serif" : family}`;
+      ctx.font = studioFont(op.weight, op.size, op.family, serif);
       ctx.textBaseline = op.baseline; ctx.textAlign = op.align; ctx.fillStyle = op.color; ctx.fillText(op.text, op.x, op.y);
     }
   }
@@ -114,9 +136,12 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
   const readable = slide.layout ? checkCarouselFit(slide) : null;
   if (readable && !readable.valid) throw new Error(`${readable.issues.join(" ")} Shorten the copy before exporting.`);
   let effectiveLayout = readable?.layout ?? slide.layout;
+  // The original six layouts keep their own drawing code below; everything newer is drawn from the shared list.
+  const studio = !!effectiveLayout && layoutIds.indexOf(effectiveLayout) > 5, serif = slide.font === "serif";
+  if (studio) await loadStudioFonts();
   const measure: SlideMeasure = {
-    wrap(text, width, size, bold, kind) { ctx.font = `${bold ? 700 : 400} ${size}px ${kind === "ui" ? "Arial, sans-serif" : family}`; return wrapText(ctx, text, width); },
-    width(text, size, bold, kind) { ctx.font = `${bold ? 700 : 400} ${size}px ${kind === "ui" ? "Arial, sans-serif" : family}`; return ctx.measureText(text).width; },
+    wrap(text, width, size, weight, kind) { ctx.font = studioFont(weight, size, kind, serif); return wrapText(ctx, text, width); },
+    width(text, size, weight, kind) { ctx.font = studioFont(weight, size, kind, serif); return ctx.measureText(text).width; },
   };
   let composed: ReturnType<typeof composeSlide> = null;
   try { composed = composeSlide({ ...slide, layout: effectiveLayout }, index, total, !!slide.assetId, measure); }
@@ -133,7 +158,8 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
       const size = frameSize(media);
       if (!size.width || !size.height) throw new Error("The media has no readable frame.");
     }
-    paint(ctx, composed.ops, family, await loadLogo(), media);
+    // Full-bleed slides carry no brand mark, so the logo is loaded only for the layouts that draw it.
+    paint(ctx, composed.ops, serif, composed.ops.some(op => op.op === "logo") ? await loadLogo() : undefined, media);
     return canvas;
   }
   let plan = composition(effectiveLayout, !!slide.assetId);

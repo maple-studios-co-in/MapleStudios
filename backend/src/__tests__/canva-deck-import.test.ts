@@ -82,14 +82,15 @@ it('builds every new layout with real text, the panel shapes and the full-bleed 
  expect(deck.pages).toBe(8);expect(deck.notes).toEqual([expect.stringMatching(/Slide 3: its image was not carried over/)]);
  const text=await pdfText(deck.bytes);expect(text.pages).toHaveLength(8);expect([text.size.width,text.size.height]).toEqual([810,1012.5]);
  // Name, benefit, spec line and button label are all selectable text on every full-bleed page that has them.
- expect(text.pages[0]).toMatch(/Aurora desk\s+lamp/);expect(text.pages[0]).toMatch(/Warm light that follows\s+your day\./);expect(text.pages[0]).toContain('2700–5000 K · USB-C');expect(text.pages[0]).toContain('See the range');
+ expect(text.pages[0]).toMatch(/Aurora\s+desk\s+lamp/);expect(text.pages[0]).toMatch(/Warm\s+light\s+that\s+follows\s+your\s+day\./);expect(text.pages[0]).toContain('2700–5000 K · USB-C');expect(text.pages[0]).toContain('See the range');
  expect(text.pages[1]).toMatch(/A CALMER\s+WEEK/);expect(text.pages[1]).toContain('Try it');expect(text.pages[2]).toContain('Setup in an afternoon');expect(text.pages[3]).toContain('Swipe for details');
- for(const [n,page] of text.pages.entries()){expect(page).toContain('MAPLE STUDIOS');expect(page).toContain(`${n+1} / 8`);expect(page).toContain('Maple Studios');}
+ // Full-bleed pages carry nothing but their copy; the typographic pages keep the brand row, footer and page count.
+ for(const [n,page] of text.pages.entries()){const chrome=n>=4;expect(page.includes('MAPLE STUDIOS')).toBe(chrome);expect(page.includes(`${n+1} / 8`)).toBe(chrome);expect(page.includes('Maple Studios')).toBe(chrome);}
  // Typed list markers are replaced by Maple's own numerals; both comparison columns and the quotation mark are text too.
  expect(text.pages[4]).toMatch(/01\s+Write the steps down\s+02\s+Remove what nobody needs\s+03\s+Give it one owner/);expect(text.pages[4]).not.toContain('1.');
  expect(text.pages[5]).toContain('3 in 4');expect(text.pages[6]).toMatch(/Before\s+Three people chase one\s+update/);expect(text.pages[6]).toMatch(/After\s+One person owns the hand-\s*off/);
  expect(text.pages[7]).toContain('\u201C');expect(text.pages[7]).toContain('Operations lead, 12-person studio');
- // The carried image is in the file, and the side panel curve, the bottom fade and the button outline are vector drawing.
+ // The carried image is in the file, and the side panel curve, the bottom fade, the button outline and its arrow are vector drawing.
  const plain=await carouselDeckPdf({title:'Deck',slides:studioSlides().map(({assetId:_asset,...slide})=>{void _asset;return slide;}),images:new Map()});
  const count=(bytes:Buffer)=>bytes.toString('latin1').split('/Subtype /Image').length;expect(count(deck.bytes)).toBeGreaterThan(count(plain.bytes));expect(plain.notes).toEqual([]);
  const ops=drawing(deck.bytes);expect(ops).toMatch(/ c\n/);expect(ops).toMatch(/\/Sh\d+ sh|\/P\d+ scn|\/Pattern cs/);expect(ops).toMatch(/\nS\n|\nS /);

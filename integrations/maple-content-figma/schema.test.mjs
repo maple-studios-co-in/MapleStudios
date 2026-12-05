@@ -63,6 +63,7 @@ test("plugin layout boxes match the production renderer geometry", async () => {
   }
   // The helpers the new layouts depend on are copies too: panel outlines, list items, comparison columns and accent rules.
   for (const side of ["left", "right"]) for (const shape of [...shared.panelShapes, undefined]) assert.deepEqual(plain(api.sidePanelPath(side, shape)), shared.sidePanelPath(side, shape));
+  assert.deepEqual(plain(api.cornerPanelPath()), shared.cornerPanelPath()); assert.deepEqual(plain(api.BUTTON), shared.BUTTON);
   for (const body of ["1. One\n2) Two\n- Three\n\n• Four", "", "Plain line"]) assert.deepEqual(plain(api.listItems(body)), shared.listItems(body));
   for (const body of ["Before\nA\nB\n\nAfter\nC", "A\nB\nC", "Only", "", "A\n\nB\n\nC"]) assert.deepEqual(plain(api.compareColumns(body)), shared.compareColumns(body));
   for (const slide of [{ background: "#FFFFFF", textColor: "#111111", accent: "#B75B77" }, { background: "#111111", textColor: "#FFFFFF", accent: "#FFE08A", accentStyle: "benefit" }, { background: "#FAF8F5", textColor: "#231F20", accent: "#D9D0C5", accentStyle: "button" }, { background: "#FFFFFF", textColor: "#111111" }])
@@ -134,28 +135,36 @@ test("every blueprint keeps worst-case copy inside the safe margins and follows 
 
 test("the new layouts keep worst-case copy inside the slide and follow Maple's copy boxes", () => {
   const slide = { background: "#FBF0F3", textColor: "#48232E", accent: "#8D425F", spec: "Spec", button: "Button" };
-  for (const layout of ["panel-left", "panel-right", "panel-bottom", "band-top", "list", "stat", "compare", "testimonial"]) {
+  for (const layout of api.LAYOUTS.slice(6)) {
     const bleed = api.BLEED.includes(layout), spec = api.blueprint(layout, bleed, slide), plan = api.layoutGeometry(layout, bleed);
     assert.equal(spec.width, 1080); assert.equal(spec.height, 1350);
     // arrange() fails if any stack overflows with every text layer at its tallest.
     const leaves = arrange(spec, 0, 0, 1080, 1350, [], layout);
+    const margin = bleed ? { x: 64, top: 64, bottom: 64 } : { x: api.SAFE.x, top: api.SAFE.top, bottom: api.SAFE.bottom };
     for (const leaf of leaves.filter(leaf => leaf.spec.kind === "text")) {
-      assert.ok(leaf.x >= api.SAFE.x && leaf.x + leaf.width <= 1080 - api.SAFE.x, `${layout}: ${leaf.spec.name} leaves the side margins`);
-      assert.ok(leaf.y >= api.SAFE.top && leaf.y + leaf.height <= 1350 - api.SAFE.bottom, `${layout}: ${leaf.spec.name} leaves the top or bottom margin`);
+      assert.ok(leaf.x >= margin.x && leaf.x + leaf.width <= 1080 - margin.x, `${layout}: ${leaf.spec.name} leaves the side margins`);
+      assert.ok(leaf.y >= margin.top && leaf.y + leaf.height <= 1350 - margin.bottom, `${layout}: ${leaf.spec.name} leaves the top or bottom margin`);
       if (leaf.spec.fill) assert.equal(leaf.width, leaf.spec.width, `${layout}: ${leaf.spec.name} fill width`);
     }
     const one = role => { const found = leaves.filter(leaf => leaf.spec.role === role); assert.equal(found.length, 1, `${layout}: one ${role}`); return found[0]; };
     assert.deepEqual([one("heading").spec.width, one("heading").spec.maxHeight, one("heading").spec.size], [plan.heading.width, plan.heading.height, plan.heading.size], layout);
     assert.equal(one("body").spec.width, plan.body.width, layout); assert.equal(one("body").spec.size, plan.body.size, layout);
     if (bleed) {
+      // Display type steps down to the same smallest size Maple's renderer allows, and no header or footer is built.
+      assert.deepEqual([one("heading").spec.type, one("heading").spec.minimum, one("body").spec.minimum], ["Display", plan.heading.min, plan.body.min], layout);
       assert.deepEqual([one("spec").spec.width, one("spec").spec.maxHeight, one("spec").spec.size], [plan.spec.width, plan.spec.height, plan.spec.size], layout);
-      assert.equal(one("button").spec.size, plan.button.size, layout);
+      assert.equal(one("button").spec.size, api.BUTTON.size, layout); assert.equal(leaves.filter(leaf => leaf.spec.kind === "arrow").length, 1, layout);
+      assert.equal(leaves.filter(leaf => ["brand", "index", "footer", "label"].includes(leaf.spec.role)).length, 0, layout);
       // The copy column sits where Maple's renderer puts it: left, right or full width.
       assert.equal(one("heading").x, plan.heading.x, layout);
-      assert.deepEqual(JSON.parse(JSON.stringify(spec.backdrop)), layout === "panel-left" ? { panel: "side", side: "left", shape: "curve" } : layout === "panel-right" ? { panel: "side", side: "right", shape: "curve" } : { panel: "none" });
+      const backdrop = JSON.parse(JSON.stringify(spec.backdrop));
+      if (plan.panel === "side") assert.deepEqual(backdrop, { panel: "side", path: JSON.parse(JSON.stringify(api.sidePanelPath(plan.side, "curve"))) });
+      else if (plan.panel === "corner") assert.deepEqual(backdrop, { panel: "corner", path: JSON.parse(JSON.stringify(api.cornerPanelPath())) });
+      else if (plan.panel === "scrim") assert.deepEqual(backdrop, { panel: "scrim", side: plan.side });
+      else assert.deepEqual(backdrop, { panel: "none" });
       // Without a spec line or a button the layers are simply absent.
       const bare = arrange(api.blueprint(layout, true, {}), 0, 0, 1080, 1350, [], layout);
-      assert.equal(bare.filter(leaf => leaf.spec.role === "spec" || leaf.spec.role === "button").length, 0);
+      assert.equal(bare.filter(leaf => leaf.spec.role === "spec" || leaf.spec.role === "button" || leaf.spec.kind === "arrow").length, 0);
     } else assert.equal(spec.backdrop, undefined);
     if (layout === "compare") { assert.equal(one("body").x, plan.columns[0].x); assert.equal(one("body-right").x, plan.columns[1].x); assert.equal(leaves.find(leaf => leaf.spec.name === "Accent bar").x, plan.divider.x); }
     if (layout === "list") assert.equal(one("body").x, plan.body.x);

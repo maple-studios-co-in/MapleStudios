@@ -17,10 +17,13 @@ export const layoutCatalog = [
   { id: "quote", name: "Quote", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "One emphasised line beside an accent bar." },
   { id: "steps", name: "Steps", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "Headline over an indented block of steps." },
   { id: "closing", name: "Closing", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "Takeaway and one next step between two rules." },
-  { id: "panel-left", name: "Side panel, left", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide; copy sits on a shaped panel on the left." },
-  { id: "panel-right", name: "Side panel, right", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide; copy sits on a shaped panel on the right." },
+  { id: "panel-left", name: "Side panel, left", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide; large copy sits on a shaped panel on the left." },
+  { id: "panel-right", name: "Side panel, right", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide; large copy sits on a shaped panel on the right." },
+  { id: "panel-corner", name: "Corner sweep", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Copy at the top left on a panel that sweeps away in one curve; the image fills the rest." },
   { id: "panel-bottom", name: "Bottom panel", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide and fades into a solid panel of copy at the bottom." },
   { id: "band-top", name: "Top band", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "A solid band of copy at the top with the image below." },
+  { id: "overlay-left", name: "Image with copy, left", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "No panel: large copy sits on the image at the left, over a soft wash of the background colour." },
+  { id: "overlay-right", name: "Image with copy, right", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "No panel: large copy sits on the image at the right, over a soft wash of the background colour." },
   { id: "list", name: "Numbered list", kind: "typographic", media: "none", placement: "none", slots: ["heading", "body"], body: "lines", description: "Headline over numbered items. One item per line of the body." },
   { id: "stat", name: "Big number", kind: "typographic", media: "none", placement: "none", slots: ["heading", "body"], body: "plain", description: "One figure set very large, with a sentence that explains it." },
   { id: "compare", name: "Comparison", kind: "typographic", media: "none", placement: "none", slots: ["heading", "body"], body: "two-blocks", description: "Two columns. Separate them with a blank line; the first line of each is its label." },
@@ -29,41 +32,75 @@ export const layoutCatalog = [
 /** The same list under the name the editor's pickers look for first. */
 export const carouselLayouts = layoutCatalog;
 export const layoutIds = layoutCatalog.map(entry => entry.id);
-const bleedIds = ["panel-left", "panel-right", "panel-bottom", "band-top"];
+const bleedIds = ["panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right"];
 const composedIds = [...bleedIds, "list", "stat", "compare", "testimonial"];
 export const isBleedLayout = layout => bleedIds.includes(layout);
-export const panelShapes = ["curve", "straight", "slant"];
+export const panelShapes = ["curve", "straight", "slant", "arch"];
 
 const mirror = commands => commands.map(command => command.map((value, i) => typeof value === "number" && i % 2 === 1 ? WIDTH - value : value));
-const sidePath = { curve: [["M", 0, 0], ["L", 520, 0], ["Q", 700, 675, 520, 1350], ["L", 0, 1350], ["Z"]], straight: [["M", 0, 0], ["L", 560, 0], ["L", 560, 1350], ["L", 0, 1350], ["Z"]], slant: [["M", 0, 0], ["L", 600, 0], ["L", 520, 1350], ["L", 0, 1350], ["Z"]] };
-/** Outline of a side panel, as absolute M/L/Q/Z commands in slide pixels. */
+// Left-hand outlines; the right-hand ones are mirrored. "arch" covers the whole slide except a window with one large rounded corner.
+const sidePath = {
+  curve: [["M", 0, 0], ["L", 556, 0], ["Q", 724, 675, 556, 1350], ["L", 0, 1350], ["Z"]],
+  straight: [["M", 0, 0], ["L", 564, 0], ["L", 564, 1350], ["L", 0, 1350], ["Z"]],
+  slant: [["M", 0, 0], ["L", 620, 0], ["L", 532, 1350], ["L", 0, 1350], ["Z"]],
+  arch: [["M", 0, 0], ["L", 1080, 0], ["L", 1080, 44], ["L", 724, 44], ["Q", 572, 44, 572, 196], ["L", 572, 1350], ["L", 0, 1350], ["Z"]],
+};
+/** Outline of a side panel, as absolute M/L/Q/C/Z commands in slide pixels. */
 export function sidePanelPath(side, shape) {
   const path = sidePath[shape] ?? sidePath.curve;
   return side === "right" ? mirror(path) : path;
 }
-/** Where a flow layout's rule, heading, body, spec line and button land once their real heights are known. */
+/** Outline of the corner-sweep panel: the top left of the slide, falling away in one curve from the top right to the left edge. */
+export const cornerPanelPath = () => [["M", 0, 0], ["L", 1080, 0], ["L", 1080, 30], ["C", 840, 110, 720, 330, 620, 580], ["C", 540, 790, 300, 1010, 0, 1100], ["Z"]];
+/** Whether a point is inside a panel outline. Curves are flattened; used to prove copy stays on its panel. */
+export function pathContains(commands, x, y) {
+  const points = []; let at = [0, 0];
+  for (const command of commands) {
+    if (command[0] === "M" || command[0] === "L") { at = [command[1], command[2]]; points.push(at); }
+    else if (command[0] === "Q") { const [, cx, cy, ex, ey] = command; for (let n = 1; n <= 24; n++) { const t = n / 24, u = 1 - t; points.push([u * u * at[0] + 2 * u * t * cx + t * t * ex, u * u * at[1] + 2 * u * t * cy + t * t * ey]); } at = [ex, ey]; }
+    else if (command[0] === "C") { const [, ax, ay, bx, by, ex, ey] = command; for (let n = 1; n <= 24; n++) { const t = n / 24, u = 1 - t; points.push([u * u * u * at[0] + 3 * u * u * t * ax + 3 * u * t * t * bx + t * t * t * ex, u * u * u * at[1] + 3 * u * u * t * ay + 3 * u * t * t * by + t * t * t * ey]); } at = [ex, ey]; }
+  }
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, yi] = points[i], [xj, yj] = points[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+/** Where a full-bleed layout's heading, body, spec line and button land once their real heights are known. */
 export function arrangeFlow(plan, heights) {
   const flow = plan.flow, present = ["heading", "body", "spec", "button"].filter(key => heights[key] > 0);
-  const total = 8 + flow.ruleGap + present.reduce((sum, key) => sum + heights[key], 0) + flow.gap * Math.max(0, present.length - 1);
+  const total = present.reduce((sum, key, i) => sum + heights[key] + (i ? flow.gaps[key] : 0), 0);
   const top = Math.round(flow.align === "top" ? flow.top : flow.align === "bottom" ? flow.bottom - total : flow.top + (flow.bottom - flow.top - total) / 2);
-  const out = { top, rule: top, bottom: top + total };
-  let y = top + 8 + flow.ruleGap;
-  for (const key of present) { out[key] = y; y += heights[key] + flow.gap; }
+  const out = { top, bottom: top + total };
+  let y = top;
+  present.forEach((key, i) => { if (i) y += flow.gaps[key]; out[key] = y; y += heights[key]; });
   return out;
 }
+// A copy box of a full-bleed layout: its own line spacing and the smallest size the copy may be set at.
+const copy = (x, width, height, size, leading, min) => ({ x, y: 0, width, height, size, leading, min });
+/** The button of a full-bleed slide: a rounded block with its label and an arrow. */
+export const BUTTON = { height: 68, size: 28, min: 22, padX: 26, radius: 12, arrow: 26, arrowGap: 14 };
+/**
+ * Full-bleed layouts carry no header, rule or footer: only the copy, set large, and the button.
+ * Copy is stacked from its real height (see arrangeFlow), so box positions here are where each part sits at its tallest.
+ */
 function bleedGeometry(layout) {
-  const side = layout === "panel-left" || layout === "panel-right";
-  const x = layout === "panel-right" ? 600 : 72, width = side ? 408 : 936;
-  const plan = side
-    ? { heading: box(x, 0, width, 360, 64), body: box(x, 0, width, 250, 36), spec: box(x, 0, width, 100, 26), button: box(x, 0, width, 76, 28), flow: { top: 190, bottom: 1215, gap: 28, ruleGap: 24, align: "center" } }
-    : layout === "panel-bottom"
-      ? { heading: box(x, 0, width, 180, 60), body: box(x, 0, width, 120, 34), spec: box(x, 0, width, 70, 26), button: box(x, 0, width, 64, 26), flow: { top: 690, bottom: 1225, gap: 22, ruleGap: 20, align: "bottom" } }
-      : { heading: box(x, 0, width, 150, 60), body: box(x, 0, width, 110, 34), spec: box(x, 0, width, 70, 26), button: box(x, 0, width, 64, 26), flow: { top: 170, bottom: 655, gap: 20, ruleGap: 20, align: "top" } };
-  // Box positions are where each part sits when every part is at its tallest; real positions come from arrangeFlow.
+  const right = layout.endsWith("-right"), wide = layout === "panel-bottom" || layout === "band-top", corner = layout === "panel-corner", overlay = layout.startsWith("overlay");
+  const width = wide ? 952 : overlay ? 470 : 448, x = right ? WIDTH - 64 - width : 64, gaps = { body: 28, spec: 16, button: 30 };
+  const plan = wide
+    ? { heading: copy(x, width, 200, 92, 1.02, 48), body: copy(x, width, 120, 50, 1.12, 30), spec: copy(x, width, 80, 30, 1.25, 22), button: box(x, 0, width, BUTTON.height, BUTTON.size),
+        flow: layout === "panel-bottom" ? { top: 700, bottom: 1270, align: "bottom", gaps } : { top: 72, bottom: 640, align: "top", gaps } }
+    : { heading: copy(x, width, corner ? 320 : 420, 104, 1.02, 48), body: copy(x, width, corner ? 130 : 200, 56, 1.12, 30), spec: copy(x, width, corner ? 90 : 120, 30, 1.25, 22), button: box(x, 0, corner ? 400 : width, BUTTON.height, BUTTON.size),
+        flow: { top: 96, bottom: 1254, align: corner ? "top" : "center", gaps } };
   const at = arrangeFlow(plan, { heading: plan.heading.height, body: plan.body.height, spec: plan.spec.height, button: plan.button.height });
   for (const key of ["heading", "body", "spec", "button"]) plan[key].y = at[key];
-  return { ...plan, media: box(0, 0, WIDTH, HEIGHT), bleed: true, panel: side ? "side" : layout === "panel-bottom" ? "bottom" : "band",
-    header: { x, right: x + width, chip: layout === "panel-bottom" }, footer: { x, right: x + width, text: box(x, 1270, side ? 290 : 790, 60, 24), strip: layout === "band-top" } };
+  return { ...plan, media: box(0, 0, WIDTH, HEIGHT), bleed: true, panel: overlay ? "scrim" : corner ? "corner" : wide ? (layout === "panel-bottom" ? "bottom" : "band") : "side", side: right ? "right" : "left" };
+}
+/** The outline of a full-bleed slide's solid panel, or null where the panel is a rectangle or a wash sized by the copy. */
+export function panelPath(slide) {
+  const plan = isBleedLayout(slide.layout) ? bleedGeometry(slide.layout) : null;
+  return !plan ? null : plan.panel === "side" ? sidePanelPath(plan.side, slide.panelShape) : plan.panel === "corner" ? cornerPanelPath() : null;
 }
 export function layoutGeometry(layout, hasMedia) {
   if (!layout) return {
@@ -92,10 +129,10 @@ export function layoutGeometry(layout, hasMedia) {
   }
 }
 
-/** Where the footer sits for a layout: the rule, the footer text box and the right edge the page count aligns to. */
+/** Where the footer sits for a layout: the rule, the footer text box and the right edge the page count aligns to. Full-bleed layouts have no footer: null. */
 export function footerGeometry(layout) {
-  const footer = isBleedLayout(layout) ? layoutGeometry(layout, true).footer : { x: 72, right: 1008, text: box(72, 1270, 790, 60, 24) };
-  return { rule: box(footer.x, 1248, footer.right - footer.x, 2), text: footer.text, right: footer.right, baseline: 1295, countBaseline: 1310 };
+  if (isBleedLayout(layout)) return null;
+  return { rule: box(72, 1248, 936, 2), text: box(72, 1270, 790, 60, 24), right: 1008, baseline: 1295, countBaseline: 1310 };
 }
 /** Numbered-list items: one per line, with any marker the writer typed ("1.", "2)", "-", "•") removed. */
 export function listItems(body) {
@@ -112,9 +149,8 @@ export function compareColumns(body) {
 }
 /** The heading as it is drawn: a style may set headings in capitals. */
 export const headingText = slide => slide.headingCase === "upper" ? slide.heading.toUpperCase() : slide.heading;
-const BUTTON_PAD = 36;
 
-function fits(value, bounds, minimum, gap = 0) {
+function fits(value, bounds, minimum, gap = 0, leading = 1.25) {
   // 1.2em per Unicode code point is deliberately wider than common Latin/CJK fonts.
   const capacity = Math.max(1, Math.floor(bounds.width / (minimum * 1.2)));
   let count = 0, paragraphs = 0;
@@ -131,19 +167,20 @@ function fits(value, bounds, minimum, gap = 0) {
       else line += (line ? 1 : 0) + length;
     }
   }
-  return count * minimum * 1.25 + (paragraphs - 1) * minimum * gap <= bounds.height;
+  return count * minimum * leading + (paragraphs - 1) * minimum * gap <= bounds.height;
 }
+// A button label is one line. Latin and similar scripts are narrower than the 1.2em used for wrapped copy.
+const labelWidth = (label, size) => Array.from(label).reduce((sum, char) => sum + (char.codePointAt(0) < 0x2E80 ? 0.64 : 1.05), 0) * size;
 export function checkCarouselFit(slide) {
   const hasMedia = !!slide.assetId;
   const inspect = layout => {
     const plan = layoutGeometry(layout, hasMedia), issues = [];
-    if (!fits(headingText(slide), plan.heading, 36)) issues.push("Heading exceeds readable space.");
+    if (!fits(headingText(slide), plan.heading, plan.heading.min ?? 36, 0, plan.heading.leading)) issues.push("Heading exceeds readable space.");
     const body = plan.columns ? compareColumns(slide.body).every((column, i) => fits([column.label, column.text].filter(Boolean).join("\n"), plan.columns[i], 24, plan.columnGap))
-      : plan.list ? fits(listItems(slide.body).join("\n"), plan.body, 24, plan.list.gap) : fits(slide.body, plan.body, 24);
+      : plan.list ? fits(listItems(slide.body).join("\n"), plan.body, 24, plan.list.gap) : fits(slide.body, plan.body, plan.body.min ?? 24, 0, plan.body.leading);
     if (!body) issues.push("Body exceeds readable space.");
-    if (plan.spec && slide.spec && !fits(slide.spec, plan.spec, 20)) issues.push("Spec line exceeds readable space.");
-    if (plan.button && slide.button && Array.from(slide.button).length * 20 * 1.2 + BUTTON_PAD * 2 > plan.button.width) issues.push("Button label is too long.");
-    if (plan.footer && plan.footer.text.width < 790 && !fits(slide.footer ?? "Maple Studios", plan.footer.text, 16)) issues.push("Footer exceeds readable space.");
+    if (plan.spec && slide.spec && !fits(slide.spec, plan.spec, plan.spec.min, 0, plan.spec.leading)) issues.push("Spec line exceeds readable space.");
+    if (plan.button && slide.button && labelWidth(slide.button, BUTTON.min) + BUTTON.padX * 2 + BUTTON.arrowGap + BUTTON.arrow > plan.button.width) issues.push("Button label is too long.");
     return issues;
   };
   let layout = slide.layout;
@@ -178,18 +215,22 @@ export function slideColors(slide) {
  * Draw list for the full-bleed and newer typographic layouts, shared by the browser canvas and the
  * editable deck file so the two cannot drift. Returns null for the original layouts (and for any
  * typographic layout that carries an image), which keep their own drawing code unchanged.
- * `measure` supplies the renderer's own text metrics: wrap(text, width, size, bold, family) -> lines
- * and width(text, size, bold, family) -> pixels. `family` is "slide" (the slide's font) or "ui".
+ * `measure` supplies the renderer's own text metrics: wrap(text, width, size, weight, family) -> lines
+ * and width(text, size, weight, family) -> pixels. `family` is "slide" (the slide's font), "display"
+ * (the slide's font at its heaviest, for large names and figures) or "ui" (the header and footer).
  */
 export function composeSlide(slide, index, total, hasMedia, measure) {
   const layout = slide.layout;
   if (!composedIds.includes(layout) || (hasMedia && !isBleedLayout(layout))) return null;
   const plan = layoutGeometry(layout, hasMedia), colors = slideColors(slide), ops = [], text = slide.textColor;
-  const block = (paragraphs, bounds, minimum, gap, label, height = bounds.height) => {
+  // `whole` keeps large type from breaking inside a word: the size steps down until every word fits on a line of its own.
+  const block = (paragraphs, bounds, minimum, gap, label, family = "slide", whole = false) => {
+    const leading = bounds.leading ?? 1.25;
     for (let size = bounds.size; size >= minimum; size -= 2) {
-      const blocks = paragraphs.map(part => measure.wrap(part.text, bounds.width, size, !!part.bold, "slide"));
-      const used = blocks.reduce((sum, lines) => sum + lines.length, 0) * size * 1.25 + Math.max(0, blocks.length - 1) * size * gap;
-      if (used <= height) return { size, blocks, height: used };
+      if (whole && size > minimum && paragraphs.some(part => part.text.split(/\s+/).some(word => word && measure.width(word, size, part.weight ?? 400, family) > bounds.width))) continue;
+      const blocks = paragraphs.map(part => measure.wrap(part.text, bounds.width, size, part.weight ?? 400, family));
+      const used = blocks.reduce((sum, lines) => sum + lines.length, 0) * size * leading + Math.max(0, blocks.length - 1) * size * gap;
+      if (used <= bounds.height) return { size, blocks, height: used, leading, family };
     }
     throw new Error(`This slide has more text than fits readably. Shorten the ${label} or choose an editorial layout.`);
   };
@@ -197,88 +238,76 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
   const lines = (fitted, x, y, gap, paint) => {
     fitted.blocks.forEach((rows, n) => {
       const style = paint(n);
-      rows.forEach(row => { if (row) ops.push({ op: "text", text: row, x, y, size: fitted.size, bold: style.bold, color: style.color, baseline: "top", align: "left", family: "slide" }); y += fitted.size * 1.25; });
+      rows.forEach(row => { if (row) ops.push({ op: "text", text: row, x, y, size: fitted.size, weight: style.weight, color: style.color, baseline: "top", align: "left", family: fitted.family }); y += fitted.size * fitted.leading; });
       y += fitted.size * gap;
     });
     return y - fitted.size * gap;
   };
   const rect = (color, bounds) => ops.push({ op: "rect", color, x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
-  const number = String(index + 1).padStart(2, "0");
-  const header = (x, right, chip) => {
-    if (chip) {
-      // Small solid plaques keep the brand row readable where it sits on the image.
-      rect(slide.background, box(x, 56, 82 + Math.ceil(measure.width("MAPLE STUDIOS", 24, true, "ui")) + 24, 64));
-      const width = Math.ceil(measure.width(number, 22, false, "ui")) + 48;
-      rect(slide.background, box(right - width, 56, width, 64));
-    }
-    ops.push({ op: "logo", x, y: 56, size: 64 });
-    ops.push({ op: "text", text: "MAPLE STUDIOS", x: x + 82, y: 88, size: 24, bold: true, color: text, baseline: "middle", align: "left", family: "ui" });
-    ops.push({ op: "text", text: number, x: chip ? right - 24 : right, y: 88, size: 22, bold: false, color: text, baseline: "middle", align: "right", family: "ui" });
-  };
-  const footer = (x, right, bounds) => {
-    rect(colors.accent, box(x, 1248, right - x, 2));
-    let foot;
-    for (let size = bounds.size; size >= 16 && !foot; size -= 2) { const rows = measure.wrap(slide.footer ?? "Maple Studios", bounds.width, size, false, "ui"); if (rows.length * size * 1.25 <= bounds.height) foot = { size, rows }; }
-    if (!foot) throw new Error("This slide has more text than fits readably. Shorten the footer or choose an editorial layout.");
-    foot.rows.forEach((row, n) => { if (row) ops.push({ op: "text", text: row, x, y: 1295 + n * foot.size * 1.25, size: foot.size, bold: false, color: text, baseline: "alphabetic", align: "left", family: "ui" }); });
-    ops.push({ op: "text", text: `${index + 1} / ${total}`, x: right, y: 1310, size: foot.size, bold: false, color: text, baseline: "alphabetic", align: "right", family: "ui" });
-  };
   const heading = headingText(slide);
   ops.push({ op: "fill", color: slide.background });
 
   if (plan.bleed) {
     const fitted = {
-      heading: heading.trim() ? block([{ text: heading, bold: true }], plan.heading, 36, 0, "heading") : null,
-      body: slide.body.trim() ? block([{ text: slide.body }], plan.body, 24, 0, "body") : null,
-      spec: slide.spec?.trim() ? block([{ text: slide.spec }], plan.spec, 20, 0, "spec line") : null,
+      heading: heading.trim() ? block([{ text: heading, weight: 800 }], plan.heading, plan.heading.min, 0, "heading", "display", true) : null,
+      body: slide.body.trim() ? block([{ text: slide.body, weight: 700 }], plan.body, plan.body.min, 0, "body", "slide", true) : null,
+      spec: slide.spec?.trim() ? block([{ text: slide.spec }], plan.spec, plan.spec.min, 0, "spec line") : null,
     };
     let button = null;
     if (slide.button?.trim()) {
-      for (let size = plan.button.size; size >= 20 && !button; size -= 2) { const width = Math.ceil(measure.width(slide.button, size, true, "slide")) + BUTTON_PAD * 2; if (width <= plan.button.width) button = { size, width }; }
+      for (let size = BUTTON.size; size >= BUTTON.min && !button; size -= 2) { const width = Math.ceil(measure.width(slide.button, size, 700, "slide")) + BUTTON.padX * 2 + BUTTON.arrowGap + BUTTON.arrow; if (width <= plan.button.width) button = { size, width }; }
       if (!button) throw new Error("The button label is too long for this layout. Shorten it.");
     }
-    const at = arrangeFlow(plan, { heading: fitted.heading?.height ?? 0, body: fitted.body?.height ?? 0, spec: fitted.spec?.height ?? 0, button: button ? plan.button.height : 0 });
+    const at = arrangeFlow(plan, { heading: fitted.heading?.height ?? 0, body: fitted.body?.height ?? 0, spec: fitted.spec?.height ?? 0, button: button ? BUTTON.height : 0 });
     // Without an image the picture area is a flat field of the accent colour, so the composition still reads.
     rect(colors.accent, box(0, 0, WIDTH, HEIGHT));
     if (hasMedia) ops.push({ op: "image", mode: "cover", x: 0, y: 0, width: WIDTH, height: HEIGHT });
-    if (plan.panel === "side") ops.push({ op: "path", color: slide.background, commands: sidePanelPath(layout === "panel-right" ? "right" : "left", slide.panelShape) });
-    else if (plan.panel === "bottom") { const solid = at.top - 40; ops.push({ op: "fade", color: slide.background, x: 0, y: solid - 180, width: WIDTH, height: 180 }); rect(slide.background, box(0, solid, WIDTH, HEIGHT - solid)); }
-    else { rect(slide.background, box(0, 0, WIDTH, at.bottom + 44)); rect(slide.background, box(0, 1236, WIDTH, HEIGHT - 1236)); }
-    header(plan.header.x, plan.header.right, plan.header.chip);
-    rect(colors.accent, box(plan.heading.x, at.rule, 72, 8));
-    if (fitted.heading) lines(fitted.heading, plan.heading.x, at.heading, 0, () => ({ bold: true, color: text }));
-    if (fitted.body) lines(fitted.body, plan.body.x, at.body, 0, () => ({ bold: false, color: colors.benefit }));
-    if (fitted.spec) lines(fitted.spec, plan.spec.x, at.spec, 0, () => ({ bold: false, color: text }));
-    if (button) {
-      ops.push({ op: "pill", color: colors.accent, filled: colors.buttonFilled, x: plan.button.x, y: at.button, width: button.width, height: plan.button.height });
-      ops.push({ op: "text", text: slide.button, x: plan.button.x + BUTTON_PAD, y: at.button + plan.button.height / 2, size: button.size, bold: true, color: colors.buttonText, baseline: "middle", align: "left", family: "slide" });
+    if (plan.panel === "side" || plan.panel === "corner") ops.push({ op: "path", color: slide.background, commands: panelPath(slide) });
+    else if (plan.panel === "bottom") { const solid = at.top - 56; ops.push({ op: "fade", color: slide.background, x: 0, y: solid - 240, width: WIDTH, height: 240, solid: "bottom", stops: [[0, 1], [0.35, 0.82], [1, 0]] }); rect(slide.background, box(0, solid, WIDTH, HEIGHT - solid)); }
+    else if (plan.panel === "band") rect(slide.background, box(0, 0, WIDTH, at.bottom + 64));
+    else {
+      // No panel: a wash of the background colour, solid under most of the copy and gone before the middle of the slide.
+      const solid = 440, fade = 360;
+      rect(slide.background, box(plan.side === "right" ? WIDTH - solid : 0, 0, solid, HEIGHT));
+      ops.push({ op: "fade", color: slide.background, x: plan.side === "right" ? WIDTH - solid - fade : solid, y: 0, width: fade, height: HEIGHT, solid: plan.side, stops: [[0, 1], [0.3, 0.8], [1, 0]] });
     }
-    footer(plan.footer.x, plan.footer.right, plan.footer.text);
+    if (fitted.heading) lines(fitted.heading, plan.heading.x, at.heading, 0, () => ({ weight: 800, color: text }));
+    if (fitted.body) lines(fitted.body, plan.body.x, at.body, 0, () => ({ weight: 700, color: colors.benefit }));
+    if (fitted.spec) lines(fitted.spec, plan.spec.x, at.spec, 0, () => ({ weight: 400, color: text }));
+    if (button) {
+      const x = plan.button.x, y = at.button, middle = y + BUTTON.height / 2;
+      ops.push({ op: "pill", color: colors.accent, filled: colors.buttonFilled, radius: BUTTON.radius, x, y, width: button.width, height: BUTTON.height });
+      ops.push({ op: "text", text: slide.button, x: x + BUTTON.padX, y: middle, size: button.size, weight: 700, color: colors.buttonText, baseline: "middle", align: "left", family: "slide" });
+      ops.push({ op: "arrow", color: colors.buttonText, x: x + button.width - BUTTON.padX - BUTTON.arrow, y: middle, width: BUTTON.arrow, weight: 3 });
+    }
     return { layout, ops };
   }
 
-  header(72, 1008, false);
+  const number = String(index + 1).padStart(2, "0");
+  ops.push({ op: "logo", x: 72, y: 56, size: 64 });
+  ops.push({ op: "text", text: "MAPLE STUDIOS", x: 154, y: 88, size: 24, weight: 700, color: text, baseline: "middle", align: "left", family: "ui" });
+  ops.push({ op: "text", text: number, x: 1008, y: 88, size: 22, weight: 400, color: text, baseline: "middle", align: "right", family: "ui" });
   // Everything between the header and the footer is laid out from the top, then moved down as one block
   // so short copy sits a little above the middle of the slide instead of leaving the lower half empty.
-  const from = ops.length;
-  const title = heading.trim() ? block([{ text: heading, bold: true }], plan.heading, 36, 0, "heading") : null;
-  if (layout === "testimonial") ops.push({ op: "text", text: "\u201C", x: plan.mark.x, y: plan.mark.y, size: plan.mark.size, bold: true, color: colors.display, baseline: "top", align: "left", family: "slide" });
+  const from = ops.length, figure = layout === "stat";
+  const title = heading.trim() ? block([{ text: heading, weight: figure ? 800 : 700 }], plan.heading, 36, 0, "heading", figure ? "display" : "slide", figure) : null;
+  if (layout === "testimonial") ops.push({ op: "text", text: "“", x: plan.mark.x, y: plan.mark.y, size: plan.mark.size, weight: 700, color: colors.display, baseline: "top", align: "left", family: "slide" });
   else rect(colors.accent, box(72, 170, 72, 8));
-  let end = title ? lines(title, plan.heading.x, plan.heading.y, 0, () => ({ bold: true, color: layout === "stat" ? colors.display : text })) : plan.heading.y;
+  let end = title ? lines(title, plan.heading.x, plan.heading.y, 0, () => ({ weight: figure ? 800 : 700, color: figure ? colors.display : text })) : plan.heading.y;
   if (layout === "list") {
     const items = listItems(slide.body);
     if (items.length) {
       const fitted = block(items.map(item => ({ text: item })), plan.body, 24, plan.list.gap, "body");
       let y = Math.round(end + plan.list.after);
       fitted.blocks.forEach((rows, n) => {
-        ops.push({ op: "text", text: String(n + 1).padStart(2, "0"), x: plan.list.numberX, y, size: fitted.size, bold: true, color: colors.display, baseline: "top", align: "left", family: "slide" });
-        rows.forEach(row => { if (row) ops.push({ op: "text", text: row, x: plan.body.x, y, size: fitted.size, bold: false, color: text, baseline: "top", align: "left", family: "slide" }); y += fitted.size * 1.25; });
+        ops.push({ op: "text", text: String(n + 1).padStart(2, "0"), x: plan.list.numberX, y, size: fitted.size, weight: 700, color: colors.display, baseline: "top", align: "left", family: "slide" });
+        rows.forEach(row => { if (row) ops.push({ op: "text", text: row, x: plan.body.x, y, size: fitted.size, weight: 400, color: text, baseline: "top", align: "left", family: "slide" }); y += fitted.size * 1.25; });
         y += fitted.size * plan.list.gap;
       });
       end = y - fitted.size * plan.list.gap;
     }
   } else if (layout === "compare") {
-    const columns = compareColumns(slide.body).map(column => [column.label && { text: column.label, bold: true }, column.text && { text: column.text }].filter(Boolean));
+    const columns = compareColumns(slide.body).map(column => [column.label && { text: column.label, weight: 700 }, column.text && { text: column.text, weight: 400 }].filter(Boolean));
     let fitted;
     for (let size = plan.columns[0].size; size >= 24 && !fitted; size -= 2) {
       try { fitted = columns.map((parts, i) => parts.length ? block(parts, { ...plan.columns[i], size }, size, plan.columnGap, "body") : null); } catch { fitted = undefined; }
@@ -286,7 +315,7 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
     if (!fitted) throw new Error("This slide has more text than fits readably. Shorten the body or choose an editorial layout.");
     const top = Math.round(end + plan.columnsAfter);
     end = top;
-    fitted.forEach((column, i) => { if (column) end = Math.max(end, lines(column, plan.columns[i].x, top, plan.columnGap, n => columns[i][n].bold ? { bold: true, color: colors.label } : { bold: false, color: text })); });
+    fitted.forEach((column, i) => { if (column) end = Math.max(end, lines(column, plan.columns[i].x, top, plan.columnGap, n => columns[i][n].weight === 700 ? { weight: 700, color: colors.label } : { weight: 400, color: text })); });
     // The divider is as tall as the taller column.
     if (end > top) rect(colors.accent, { ...plan.divider, y: top, height: Math.ceil(end - top) });
   } else {
@@ -294,10 +323,15 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
     const ruleY = Math.round(end + plan.follow.ruleGap), bodyY = ruleY + plan.follow.rule.height + plan.follow.bodyGap;
     rect(colors.accent, { ...plan.follow.rule, y: ruleY });
     end = ruleY + plan.follow.rule.height;
-    if (slide.body.trim()) end = lines(block([{ text: slide.body }], plan.body, 24, 0, "body"), plan.body.x, bodyY, 0, () => ({ bold: false, color: text }));
+    if (slide.body.trim()) end = lines(block([{ text: slide.body }], plan.body, 24, 0, "body"), plan.body.x, bodyY, 0, () => ({ weight: 400, color: text }));
   }
   const shift = Math.max(0, Math.floor((1200 - end) * 0.4));
   for (const op of ops.slice(from)) op.y += shift;
-  footer(72, 1008, box(72, 1270, 790, 60, 24));
+  rect(colors.accent, box(72, 1248, 936, 2));
+  let foot;
+  for (let size = 24; size >= 16 && !foot; size -= 2) { const rows = measure.wrap(slide.footer ?? "Maple Studios", 790, size, 400, "ui"); if (rows.length * size * 1.25 <= 60) foot = { size, rows }; }
+  if (!foot) throw new Error("This slide has more text than fits readably. Shorten the footer or choose an editorial layout.");
+  foot.rows.forEach((row, n) => { if (row) ops.push({ op: "text", text: row, x: 72, y: 1295 + n * foot.size * 1.25, size: foot.size, weight: 400, color: text, baseline: "alphabetic", align: "left", family: "ui" }); });
+  ops.push({ op: "text", text: `${index + 1} / ${total}`, x: 1008, y: 1310, size: foot.size, weight: 400, color: text, baseline: "alphabetic", align: "right", family: "ui" });
   return { layout, ops };
 }

@@ -42,7 +42,7 @@ const emptyPack: Pack = {
 const selectClass = "w-full rounded-md border bg-background p-2 text-sm";
 // Shown when a style has no examples of its own, so every style can be seen on real slides.
 const sampleSlides: Example[] = [
-  { heading: "A name or a short claim", body: "One line of benefit.", spec: "One supporting detail", button: "Next step", visualPrompt: "", layout: "panel-left" },
+  { heading: "A short name", body: "One line of benefit.", spec: "One supporting detail", button: "Next step", visualPrompt: "", layout: "panel-left" },
   { heading: "Three things to remember", body: "Lead with the point\nKeep one idea per slide\nEnd with one next step", visualPrompt: "", layout: "list" },
   { heading: "One clear idea, with room to breathe", body: "A short supporting paragraph shows how body copy sits in this style.", visualPrompt: "", layout: "editorial" },
 ];
@@ -91,7 +91,7 @@ function StylePreview({ profile }: { profile: Profile }) {
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        Drawn by the studio renderer from the examples below{profile.examples.length ? "" : " (sample copy until you add your own)"}. Full-bleed layouts show the accent colour where the image will be.
+        Drawn by the studio renderer from the examples below{profile.examples.length ? "" : " (sample copy until you add your own)"}. Full-bleed layouts show the accent colour where the image will be; they carry no header or footer, only the copy and its button.
       </p>
     </div>
   );
@@ -108,7 +108,7 @@ type Profile = {
     accent: string;
     font: "sans" | "serif";
     footer: string;
-    panelShape?: "curve" | "straight" | "slant";
+    panelShape?: "curve" | "straight" | "slant" | "arch";
     accentStyle?: "benefit" | "button" | "both";
     headingCase?: "upper";
   };
@@ -398,6 +398,7 @@ function OwnerStyles() {
               <option value="curve">Curve</option>
               <option value="straight">Straight edge</option>
               <option value="slant">Slant</option>
+              <option value="arch">Arched window</option>
             </select>
           </div>
           <div className="space-y-2">
