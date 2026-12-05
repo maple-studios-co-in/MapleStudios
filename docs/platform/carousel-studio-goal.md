@@ -1,0 +1,42 @@
+# Goal: a carousel studio that produces designer-level slides
+
+Set by the owner on 6 December 2026. Work continues until every item under "Done means" is true in production.
+
+## The goal
+
+From a topic or brief, Maple produces a carousel whose slides look like the reference set the owner shared on 6 December (ten 1080×1350 slides: full-bleed image, text on a clear panel, one art direction across the deck), inside an editor that feels like a design tool, with a library of styles to choose from and reusable generated characters. The Content page may be redesigned around this.
+
+Reference points: the shared reference carousel, and aicarousels.com as studied on 4 December (one-box start, many layouts and themes, a direct-manipulation editor, AI images in set styles, illustrated characters). Take the standard of quality and ease from them. Do not copy their names, artwork, wording or look.
+
+## Done means
+
+1. **Renderer and layouts.** Full-bleed image layouts with text panels, plus list, number, comparison and quote layouts, all drawn by Maple so text stays real, editable text. The same deck renders the same in the browser, the Canva deck file and the Figma plugin, or is clearly refused there.
+2. **Image generation.** Size and quality are an explicit, costed choice. A style's reference images, and a character's, can be passed to the image model so a deck looks like one set. Budget holds, caps and refusal before spend keep working.
+3. **Style library.** At least twelve built-in styles, each a complete pack: palette, type, panel shapes, image art direction and example slides. A project picks a default and can save its own.
+4. **Characters.** A project can create a character (an invented figure, never a real person), approve its reference images, and use it in slides so it stays recognisable across a deck.
+5. **Editor.** A slide rail, a large canvas with click-to-edit text, an inspector for content, design and image, drag to reorder, undo, keyboard shortcuts, and a visual style and layout picker.
+6. **Content page.** Modern, fast to scan and consistent with the editor; every existing function, permission and review step still works.
+7. **Proof.** Tests pass, each piece is released, and one real generated deck has been reviewed by the owner.
+
+## Rules that do not change
+
+Role-based access, opt-outs and per-user credentials are preserved. No secrets in output. No paid generation runs as tests; real generations are run by the owner. Nothing is pushed or deployed without the owner's go-ahead. No real client or employee data in fixtures. Generation stays limited to the Maple Studios Marketing project until the owner widens it.
+
+## Work split
+
+Work runs in parallel sessions that never edit the same files. Each works on its own branch; this session reviews, merges and releases.
+
+| Stream | Owns | Phase |
+| --- | --- | --- |
+| **Engine and styles** | `shared/carousel-layout.*`, `carousel-renderer.ts`, `backend/src/modules/content/studio*.ts`, `carousel-deck-pdf.ts`, `integrations/maple-content-figma/`, style settings screens, their tests | 1 |
+| **Editor and Content page** | `src/components/pages/admin/content/` except `carousel-renderer.ts` and the reel files | 1 |
+| **Characters** | a new backend module and its own screen; uses the engine's reference-image call | 2, after the engine is merged |
+| **Wiring and polish** | connect new engine options to the new editor; cover collage; owner's first real deck | 3 |
+
+The engine stream records the fields it adds in `docs/platform/carousel-engine-contract.md`. The editor reads layouts and styles from data, not from hard-coded lists, so new ones appear once both are merged.
+
+## Status
+
+| Date | What |
+| --- | --- |
+| 6 December 2026 | Goal set. Phase 1 sessions started. |
