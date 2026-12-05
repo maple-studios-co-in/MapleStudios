@@ -46,7 +46,7 @@ import { TeamRequestError } from "../team/api";
 import { message } from "../business/api";
 
 import { CarouselResultPreview } from "./CarouselResultPreview";
-import { hasCarouselEdits } from "./carousel-draft";
+import { afterConflict, hasCarouselEdits } from "./carousel-draft";
 import { briefFieldValue, briefSourceLabel, carouselRequest, guidanceSummary, editableBrief, estimateQuery, sameRequest, skillSummary, type CarouselBrief, type CarouselRequestOptions, type Guidance, type ResolvedBrief, type SkillChoice, type SkillUse } from "./carousel-brief";
 import type { CopywritingSkills } from "./copywriting";
 import { renderSlide, type CarouselSlide as Slide, type MediaLoader as CarouselMediaLoader } from "./carousel-renderer";
@@ -538,12 +538,11 @@ export default function CarouselStudio({
       await action();
     } catch (e) {
       setError(message(e));
-      if (
-        e instanceof TeamRequestError &&
-        e.status === 409 &&
-        ["save", "figma-import", "apply", "attach", "approve"].includes(label)
-      )
-        setConflict(true);
+      if (e instanceof TeamRequestError && e.status === 409) {
+        const next = afterConflict(label, draftRef.current.dirty);
+        if (next === "lock") setConflict(true);
+        else if (next === "refresh") setAttempt((value) => value + 1);
+      }
     } finally {
       setBusy("");
       callbacks.current.onBusy(false);

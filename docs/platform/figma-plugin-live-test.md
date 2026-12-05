@@ -114,3 +114,11 @@ The synthetic Maple deck has only a cover and a closing slide. `integrations/map
 - Not run: steps 9, 11, 13, 17 and 21 to 25 with this plugin version (13 and 17 passed the day before with the released plugin). The accent colour was not changed, so an edited accent has not been returned live.
 
 The synthetic Figma file now has three pages; the third holds the two revision-4 frames and the ten gallery frames.
+
+**6 December 2026, second run (production at `a413181`).** The synthetic item was given a test image on its cover slide (asset `6b1474128ea447aa6869fa0a`) and saved as revision 7.
+
+- Import with an attached image: passed. The cover frame used the media arrangement (accent rule, heading, grey placeholder, body) and nothing overlapped.
+- Accent returned: passed. Both frames' accent layers were switched from `Maple/Accent` to `Maple/Accent 2` through Selection colors; the manifest carried `"accent": "#b75b77"` on both slides and `assetId` on the cover. Maple answered "Figma edits imported. Media retained and slides protected from AI edits." and the deck, now revision 8, has the new accent on both slides and the image still attached.
+- Embedded images: passed. A two-slide fixture with a PNG embedded in the deck file (split and editorial layouts) built with the real picture in the media area.
+- Step 11 as written (editing the `Maple/Accent` style itself) was not done: Figma's edit-style button did not respond to automated clicks. The accent was changed by swapping the style instead.
+- The item was left at revision 8, with the test image and the pink accent, so that the returned manifest matches the deck for a later frame-attachment test.

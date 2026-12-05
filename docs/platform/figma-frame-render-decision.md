@@ -1,6 +1,6 @@
 # Owner decision: let Maple render finished Figma frames
 
-Status on 4 December 2026: built and tested on `feature/figma-carousel-production`, **switched off**, not released. Nothing below has been done. This note lists what switching it on would require so the decision can be made in one place.
+Status on 6 December 2026: **approved by the owner**, who also approved the wording for the privacy notice, Terms 1.2 and the Figma listing. The rollout record is at the end of this note. The text below is the decision note as written on 4 December, when the feature was built and switched off.
 
 ## The decision
 

@@ -13,7 +13,7 @@ Current product boundaries:
 > **Updated 4 December:** two explicit Canva actions were added — sending a saved carousel deck to Canva as an editable design, and attaching a finished export to a draft — plus JPG export. The owner approved the matching Terms (version 1.1), privacy and listing wording the same day, and the statements below include it. See `canva-deck-import.md` for the behaviour, what was verified and what was not. Evidence sections further down describe tests run before this change.
 
 - **Canva:** individuals authorize their own accounts; create a blank design from a content item, send a saved carousel deck (two to ten slides) to their own Canva account as a new editable design, open it in Canva, save an existing design link, inspect private metadata with their own authorization, and request an available PNG, JPG, MP4 or PDF export. An export does not attach itself to a Maple draft; the person either chooses **Attach** for a finished PNG, JPG or PDF export, or downloads it and uploads it. PNG export was tested live; JPG/MP4/PDF availability depends on the actual design and provider response. The deck send and a JPG attach were run live once on 4 December on a synthetic two-slide carousel; other cases are covered by mocked tests.
-- **Figma OAuth:** individuals authorize `file_metadata:read` to inspect a linked file's metadata. It does not read the full canvas, modify a Figma file, synchronize edits, or generate artwork.
+- **Figma OAuth:** individuals authorize `file_metadata:read` to inspect a linked file's metadata and, from 6 December 2026, `file_content:read` so that, on their explicit request, Maple can ask Figma for rendered images of the slide frames they returned with the Maple Content plugin. Maple does not list pages or read layers, modify a Figma file, synchronize edits, or generate artwork.
 - **Figma plugin pilot:** a separate local development plugin imports/export JSON for editable carousel text, colors and ordering. It has no network access and is not the OAuth application being reviewed. Its manifest uses a development placeholder ID. Do not present it as a published Figma Community plugin or require its installation for the OAuth review.
 - **Maple:** a saved design link is visible to people permitted to read its content item. The link does not grant access to the provider file. Private metadata fetched using one person's OAuth connection is returned to that caller without saving it for other project members.
 
@@ -117,7 +117,7 @@ A linked design that the reviewer cannot access should fail with a connection/ac
 
 **Proposed application description**
 
-> Maple Studios connects an individual user's Figma account to their permitted content workspace. A user links a Figma file to a content item and checks its name, last-modified information, editor type and version when available. The application requests file metadata access only. It does not edit Figma files or automatically synchronize design content. Design editing takes place in Figma. Maple access and Figma file access are checked separately.
+> Maple Studios connects an individual user's Figma account to their permitted content workspace. A user links a Figma file to a content item and checks its name, last-modified information, editor type and version when available. On the user's explicit request, Maple also renders the slide frames of that file as images and attaches them to the content item. The application does not edit Figma files or automatically synchronize design content. Design editing takes place in Figma. Maple access and Figma file access are checked separately.
 
 **Reviewer instructions for the Draft app**
 
@@ -158,7 +158,8 @@ This is a source-backed implementation description, not evidence of key rotation
 | Canva `design:content:write` | Explicit blank-design creation, and, on explicit request, importing the user's saved carousel deck as a new editable design. For a blank design Maple sends a truncated content title and custom dimensions. For a deck send it sends one file with the saved slides' text, colours, layout and still images, and the truncated title. Neither request sends the brief. |
 | Canva `design:meta:read` | Read the selected linked design's metadata for the caller. |
 | Canva `design:content:read` | Discover allowed export formats, request an export and retrieve its status/download URLs. When the user chooses Attach, Maple downloads those files without the Canva token and stores them as private review assets. Confirm scope wording against the portal before submission. |
-| Figma `file_metadata:read` | Fetch `/v1/files/{key}/meta` for a user-linked file. No canvas nodes or rendering API requested by this OAuth integration. |
+| Figma `file_metadata:read` | Fetch `/v1/files/{key}/meta` for a user-linked file. |
+| Figma `file_content:read` | On the user's request only: `GET /v1/images/{key}` for the slide frames named in the manifest the user returned from the Maple Content plugin. The rendered JPG or PNG files are stored as review assets of the content item. No page list, node tree or layer data is requested or stored. |
 | Provider credentials | Encrypted access/refresh values and expiration; scoped to the individual Maple actor and app configuration revision. Figma may store the provider account ID returned during authorization. |
 | OAuth request state | Hashed state identifier, actor/config binding, encrypted PKCE verifier, expiry and authorization request ID. Consumed on callback; earlier attempts for that actor/provider are removed when starting again. |
 | Linked design references | Provider, canonical design/file URL, project/item, actor, source revision, link version and timestamp. Canva also retains design ID. Readable by authorized content-item users; provider sharing is unchanged. |
@@ -326,3 +327,7 @@ The owner approved both drafts. They are public at `https://maplestudios.ai/walk
 - The owner's Figma connection was reconnected again after the recording and verified; the reviewer account holds no provider connection.
 
 Everything left on both listings is the owner's to enter or attest: the reviewer password, the confirmations, and the submit action.
+
+## Figma frame attachment approved (6 December 2026)
+
+The owner approved turning on frame attachment and the wording for it on 6 December 2026: privacy notice, Terms version 1.2, the listing description above and a `file_content:read` scope explanation. Still to redo before the Figma listing is submitted: the six reviewer testing steps and the walkthrough video, which show a consent screen with the metadata permission only. See `figma-frame-render-decision.md` for the rollout record.
