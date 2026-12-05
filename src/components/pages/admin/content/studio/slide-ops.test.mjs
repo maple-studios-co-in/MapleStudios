@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadModule } from "./load-module.mjs";
-const { moveSlide, dropPosition, moveSlideById, selectionAfterDelete, removeSlide, duplicateSlide, addSlide, stepSelection, maxSlides } = loadModule("./slide-ops.ts", import.meta.url);
+const { changedSlide, moveSlide, dropPosition, moveSlideById, selectionAfterDelete, removeSlide, duplicateSlide, addSlide, stepSelection, maxSlides } = loadModule("./slide-ops.ts", import.meta.url);
 const deck = (count) => Array.from({ length: count }, (_, n) => ({ id: `s${n + 1}`, heading: `Slide ${n + 1}`, locked: n === 0, sourceIds: [`src${n}`] }));
 const ids = (slides) => slides.map((slide) => slide.id).join(" ");
 
@@ -68,4 +68,16 @@ test("stepping through slides stops at both ends", () => {
   assert.equal(stepSelection(slides, "s1", -1), "s1");
   assert.equal(stepSelection(slides, "missing", 1), "s2");
   assert.equal(stepSelection([], "s1", 1), "");
+});
+
+test("undo and redo land on the slide they changed", () => {
+  const slides = deck(4);
+  const edited = slides.map((slide) => (slide.id === "s3" ? { ...slide, heading: "Edited" } : slide));
+  assert.equal(changedSlide(slides, edited), "s3");
+  assert.equal(changedSlide(edited, slides), "s3");
+  assert.equal(changedSlide(slides, [...slides.slice(0, 2), { id: "new" }, ...slides.slice(2)]), "new", "an added slide");
+  assert.equal(changedSlide(slides, slides.filter((slide) => slide.id !== "s2")), "s3", "the slide that took a removed slide's place");
+  assert.equal(changedSlide(slides, slides.slice(0, 3)), "s3", "the new last slide when the last was removed");
+  assert.equal(changedSlide(slides, [...slides].reverse()), null, "a reorder alone keeps the selection");
+  assert.equal(changedSlide(slides, slides), null);
 });

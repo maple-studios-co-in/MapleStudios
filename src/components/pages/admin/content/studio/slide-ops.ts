@@ -54,6 +54,20 @@ export function addSlide<T extends WithId>(slides: T[], slide: T, afterId?: stri
   return { slides: [...slides.slice(0, at), slide, ...slides.slice(at)], selected: slide.id };
 }
 
+/**
+ * The slide an undo or redo touched, so the canvas can show what just changed: the first slide that
+ * is new or different in `after`, or the neighbour of one that was removed. Null when only the order moved.
+ */
+export function changedSlide<T extends WithId>(before: T[], after: T[]): string | null {
+  const old = new Map(before.map((slide) => [slide.id, JSON.stringify(slide)]));
+  const edited = after.find((slide) => old.get(slide.id) !== JSON.stringify(slide));
+  if (edited) return edited.id;
+  const kept = new Set(after.map((slide) => slide.id));
+  const removed = before.findIndex((slide) => !kept.has(slide.id));
+  if (removed < 0) return null;
+  return (after[Math.min(removed, after.length - 1)])?.id ?? null;
+}
+
 /** Arrow keys and J/K stop at the ends rather than wrapping. */
 export function stepSelection<T extends WithId>(slides: T[], selected: string, offset: 1 | -1): string {
   if (!slides.length) return "";

@@ -13,10 +13,10 @@ test("with today's shared module the picker offers Classic and the layouts the r
 });
 
 test("a layout list exported by the shared module replaces the fallback without an editor change", () => {
-  const module = { ...shared, carouselLayouts: [{ id: "cover", name: "Cover" }, { id: "full-bleed", description: "Image edge to edge", media: "required" }, { id: "comparison", label: "Compare" }, { id: "secret", hidden: true }, { id: "bad id!" }, 42] };
-  assert.equal(layoutSource(module), "module");
+  const withList = { ...shared, carouselLayouts: [{ id: "cover", name: "Cover" }, { id: "full-bleed", description: "Image edge to edge", media: "required" }, { id: "comparison", label: "Compare" }, { id: "secret", hidden: true }, { id: "bad id!" }, 42] };
+  assert.equal(layoutSource(withList), "module");
   assert.equal(layoutSource(shared), "fallback");
-  const options = layoutOptions(module);
+  const options = layoutOptions(withList);
   assert.deepEqual(ids(options), ["", "cover", "full-bleed", "comparison"]);
   assert.deepEqual(options[2], { id: "full-bleed", name: "Full bleed", description: "Image edge to edge", media: "required" });
   assert.equal(options[3].name, "Compare");
