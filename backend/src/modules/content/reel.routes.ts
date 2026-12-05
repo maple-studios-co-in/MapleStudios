@@ -1,14 +1,21 @@
 import {Router} from 'express';
 import {z} from 'zod';
 import {AppError} from '../../lib/AppError.js';
-import {revision,channel} from './workflow.js';
 import {params} from './studio.js';
-import {readReel,reelWire,saveReel} from './reel.js';
-import {draftReel,reelScenesSchema,reelProductionPackage} from './reel-schema.js';
+import {id,revision,channel} from './workflow.js';
+import {readReel,reelWire,saveReel,saveReelRecord,importReelCues,requestStills,decideStills,attachFinalMp4,stillsStatus} from './reel.js';
+import {draftReel,reelScenesSchema,reelBeatsSchema,reelAssetsSchema,reelCuesSchema,reelStyleNotesSchema,cueCsvSchema,reelProductionPackage} from './reel-schema.js';
 export const reelRoutes=Router();
 const path='/projects/:projectId/items/:itemId/reel/:channel';
 reelRoutes.get(path,async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.set('Cache-Control','private, no-store').json(await reelWire(req,await readReel(req,p.projectId,p.itemId,c),c));});
-reelRoutes.put(path,async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,scenes:reelScenesSchema}).strict().parse(req.body);res.json(await saveReel(req,p.projectId,p.itemId,c,input.revision,input.scenes));});
-reelRoutes.post(path+'/restore',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,restoreRevision:revision}).strict().parse(req.body);res.json(await saveReel(req,p.projectId,p.itemId,c,input.revision,undefined,input.restoreRevision));});
+reelRoutes.put(path,async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,scenes:reelScenesSchema,beats:reelBeatsSchema.optional()}).strict().parse(req.body);res.json(await saveReel(req,p.projectId,p.itemId,c,input.revision,{scenes:input.scenes,beats:input.beats}));});
+reelRoutes.post(path+'/restore',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,restoreRevision:revision}).strict().parse(req.body);res.json(await saveReel(req,p.projectId,p.itemId,c,input.revision,{restoreRevision:input.restoreRevision}));});
 reelRoutes.post(path+'/draft',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision}).strict().parse(req.body),item=await readReel(req,p.projectId,p.itemId,c,'update');if(item.revision!==input.revision)throw AppError.conflict('This script changed. Reload before creating scenes.');res.json({revision:item.revision,scenes:draftReel(item.variants.find(v=>v.channel===c)!.script)});});
-reelRoutes.get(path+'/export',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),item=await readReel(req,p.projectId,p.itemId,c,'download');res.set('Cache-Control','private, no-store').json(reelProductionPackage({itemId:p.itemId,channel:c,title:item.title,revision:item.revision,scenes:item.reels?.[c]?.scenes??[]}));});
+reelRoutes.get(path+'/export',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),item=await readReel(req,p.projectId,p.itemId,c,'download'),reel=item.reels?.[c];res.set('Cache-Control','private, no-store').json(reelProductionPackage({itemId:p.itemId,channel:c,title:item.title,revision:item.revision,scenes:reel?.scenes??[],beats:reel?.beats,assets:reel?.assets,cues:reel?.cues,styleNotes:reel?.styleNotes,stills:stillsStatus(reel)}));});
+// The production record beside the storyboard: asset register, sound cues and house-style notes.
+reelRoutes.put(path+'/record',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,assets:reelAssetsSchema.optional(),cues:reelCuesSchema.optional(),styleNotes:reelStyleNotesSchema.optional()}).strict().refine(v=>v.assets!==undefined||v.cues!==undefined||v.styleNotes!==undefined,'Send the part of the record to save.').parse(req.body);res.json(await saveReelRecord(req,p.projectId,p.itemId,c,input.revision,input));});
+reelRoutes.post(path+'/cues/import',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,csv:cueCsvSchema}).strict().parse(req.body);res.json(await importReelCues(req,p.projectId,p.itemId,c,input.revision,input.csv));});
+// Stills review: a maker sends one strip per round; a reviewer approves it or returns it with notes.
+reelRoutes.post(path+'/stills',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,assetId:id}).strict().parse(req.body);res.status(201).json(await requestStills(req,p.projectId,p.itemId,c,input.revision,input.assetId));});
+reelRoutes.post(path+'/stills/:decision',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),decision=z.enum(['approve','return']).parse(req.params.decision),input=z.object({revision,round:z.number().int().min(1).max(50),notes:z.string().trim().min(1).max(2000).optional()}).strict().parse(req.body);res.json(await decideStills(req,p.projectId,p.itemId,c,input.revision,{round:input.round,decision,notes:input.notes}));});
+reelRoutes.post(path+'/final',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,assetId:id,acknowledgeUnapprovedStills:z.boolean().optional()}).strict().parse(req.body);res.json(await attachFinalMp4(req,p.projectId,p.itemId,c,input.revision,input));});
