@@ -33,9 +33,10 @@ export async function readReel(req:PolicyRequest,projectId:string,itemId:string,
 export async function reelWire(req:PolicyRequest,item:ReelItem,channel:Channel){
  const reel=item.reels?.[channel],variant=item.variants.find(v=>v.channel===channel)!;
  const ctx=accessContext(item,req.admin!.id),scenes=reel?.scenes??[],registered=reel?.assets??[],cues=reel?.cues??[],status=stillsStatus(reel),mp4=variant.assets.find(a=>a.mime==='video/mp4');
+ const rounds=reel?.stills??[],strips=rounds.length?await assets().find({_id:{$in:[...new Set(rounds.map(r=>r.assetId))].map(id=>new mongoose.mongo.ObjectId(id))},projectId:item.projectId,itemId:item._id.toHexString()},{projection:{_id:1,mime:1,size:1}}).toArray():[];
  return {reel:{schemaVersion:1,itemId:item._id.toHexString(),channel,title:item.title,revision:item.revision,storyboardRevision:reel?.revision??null,scenes,beats:reel?.beats??[],versions:reel?.versions??[],sourceChanged:!!reel&&reel.sourceScriptHash!==scriptHash(variant.script),
   assets:registered,cues,styleNotes:reel?.styleNotes??'',credits:reelCredits(registered),flags:reelFlags({scenes,assets:registered,cues}),
-  stills:{status,rounds:reel?.stills??[]},
+  stills:{status,rounds,assets:strips.map(a=>({id:a._id.toHexString(),mime:a.mime,size:a.size}))},
   finalMp4:{assetId:mp4?.id??null,stillsApproved:status==='approved',overrideRecorded:!!mp4&&(reel?.overrides??[]).some(o=>o.assetId===mp4.id),overrides:reel?.overrides??[]}},
   viewerId:req.admin!.id,
   capabilities:{edit:await can(req,'content','update',ctx),export:await can(req,'content','download',ctx),review:await can(req,'content','review',ctx),upload:await can(req,'content','upload',ctx)}};

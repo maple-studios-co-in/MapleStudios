@@ -100,7 +100,7 @@ describe('reel production record',()=>{
  it('reads and exports a storyboard stored before this record existed without rewriting it',async()=>{
   const legacy={revision:1,scenes:[scene()],sourceScriptHash:'x',updatedAt:new Date().toISOString(),updatedBy:owner,versions:[]};
   await mongoose.connection.db!.collection('content_items').updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{revision:1,'reels.instagram':legacy}});
-  const reel=await wire();expect(reel.scenes).toEqual([scene()]);expect(reel.beats).toEqual([]);expect(reel.assets).toEqual([]);expect(reel.cues).toEqual([]);expect(reel.stills).toEqual({status:'none',rounds:[]});expect(reel.flags).toEqual([]);
+  const reel=await wire();expect(reel.scenes).toEqual([scene()]);expect(reel.beats).toEqual([]);expect(reel.assets).toEqual([]);expect(reel.cues).toEqual([]);expect(reel.stills).toEqual({status:'none',rounds:[],assets:[]});expect(reel.flags).toEqual([]);
   const exported=await request(app).get(base+'/export').set('Authorization',auth());expect(exported.status).toBe(200);expect(exported.body.package.scenes[0].shots).toEqual([]);expect(exported.body.package.beats).toEqual([]);
   expect((await stored()).reels.instagram).toEqual(legacy);
  });
@@ -143,7 +143,7 @@ describe('reel production record',()=>{
   const strip=await upload(png,'image/png'),video=await upload(mp4,'video/mp4');
   expect((await send('/stills',{revision:1,assetId:video})).status).toBe(400);
   expect((await send('/stills',{revision:1,assetId:'a'.repeat(24)})).status).toBe(404);
-  const asked=await send('/stills',{revision:1,assetId:strip});expect(asked.status,JSON.stringify(asked.body)).toBe(201);expect(asked.body.reel.stills.status).toBe('requested');expect(asked.body.reel.stills.rounds[0]).toMatchObject({round:1,storyboardRevision:1,assetId:strip,requestedBy:member,flags:[expect.stringContaining('is not verified')]});
+  const asked=await send('/stills',{revision:1,assetId:strip});expect(asked.status,JSON.stringify(asked.body)).toBe(201);expect(asked.body.reel.stills.status).toBe('requested');expect(asked.body.reel.stills.assets).toEqual([{id:strip,mime:'image/png',size:png.length}]);expect(asked.body.reel.stills.rounds[0]).toMatchObject({round:1,storyboardRevision:1,assetId:strip,requestedBy:member,flags:[expect.stringContaining('is not verified')]});
   expect((await send('/stills',{revision:2,assetId:strip})).status).toBe(409);
   // A maker has no review permission; an owner who asked for the review needs a recorded reason.
   expect((await send('/stills/approve',{revision:2,round:1})).status).toBe(403);
