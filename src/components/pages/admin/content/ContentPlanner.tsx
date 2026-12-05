@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Columns3, List, Plus, RefreshCw, Search, SlidersHorizontal, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,7 +23,13 @@ type WorkspaceView = "topics" | "production" | "review" | "calendar" | "publishi
 type ProjectData = { items: ItemSummary[]; people: Person[]; project: Project };
 type Account = NonNullable<ReturnType<typeof useAdmin>["account"]>;
 
-export default function ContentPlanner({ workspaceView = "production" }: { workspaceView?: WorkspaceView }) {
+export default function ContentPlanner({ workspaceView = "production", projectSlot, actionSlot }: {
+  workspaceView?: WorkspaceView;
+  /** Where the page header shows the project switcher. Without one it stays above the planner. */
+  projectSlot?: HTMLElement | null;
+  /** Where the page header shows the primary action. Without one it stays beside the section title. */
+  actionSlot?: HTMLElement | null;
+}) {
   const { account } = useAdmin();
   const [config, setConfig] = useState<{ uploadsEnabled: boolean }>();
   const [projects, setProjects] = useState<Project[]>();
@@ -61,17 +68,20 @@ export default function ContentPlanner({ workspaceView = "production" }: { works
         <Card><CardContent className="space-y-2"><h2 className="font-medium">No available projects</h2><p className="text-sm text-muted-foreground">Content items belong to a project. Select one when it becomes available to you.</p></CardContent></Card>
       ) : (
         <div className="space-y-5">
-          <Choice label="Project" value={projectId} className="max-w-sm" onChange={id => { setProjectId(id); const url = new URL(window.location.href); url.searchParams.set("project", id); url.searchParams.delete("item"); window.history.replaceState(null, "", url); }}
-            options={projects.map((project) => option(project.id, project.title))} />
-          {projectId && account && config && <ProjectContent key={projectId} projectId={projectId} uploadsEnabled={config.uploadsEnabled} account={account} onAccessLost={clearProjects} workspaceView={workspaceView} />}
+          {(() => {
+            const switcher = <Choice label="Project" labelHidden={!!projectSlot} value={projectId} className={projectSlot ? "w-full" : "max-w-sm"} onChange={id => { setProjectId(id); const url = new URL(window.location.href); url.searchParams.set("project", id); url.searchParams.delete("item"); window.history.replaceState(null, "", url); }}
+              options={projects.map((project) => option(project.id, project.title))} />;
+            return projectSlot ? createPortal(switcher, projectSlot) : switcher;
+          })()}
+          {projectId && account && config && <ProjectContent key={projectId} projectId={projectId} uploadsEnabled={config.uploadsEnabled} account={account} onAccessLost={clearProjects} workspaceView={workspaceView} actionSlot={actionSlot} />}
         </div>
       )}
     </div>
   );
 }
 
-function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, workspaceView }: {
-  projectId: string; uploadsEnabled: boolean; account: Account; onAccessLost: (error: unknown) => void; workspaceView: WorkspaceView;
+function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, workspaceView, actionSlot }: {
+  projectId: string; uploadsEnabled: boolean; account: Account; onAccessLost: (error: unknown) => void; workspaceView: WorkspaceView; actionSlot?: HTMLElement | null;
 }) {
   const [data, setData] = useState<ProjectData>();
   const [error, setError] = useState("");
@@ -174,8 +184,10 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
     }catch(e){setError(message(e));}
   };
 
+  const newContent = project.capabilities.createContent && <Button disabled={loading||!!error} onClick={()=>open(null)}><Plus className="size-4" aria-hidden="true"/>New content</Button>;
   return (
-    <div className="min-w-0 space-y-5" ref={fallback} tabIndex={-1}>
+    <div className="min-w-0 space-y-5 outline-none" ref={fallback} tabIndex={-1}>
+      {actionSlot && newContent && createPortal(newContent, actionSlot)}
       {workspaceView === "topics" ? <>
         {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
         {projectId === "6b0edcdd63642319d8242c9b" && canAccess(account,"ideas","read") ? <IdeaInbox project={project} people={people} onOpen={id=>void openItem(id)}/> : <p className="rounded-lg border border-dashed p-8 text-sm text-muted-foreground">The topic library is available for Maple Studios Marketing. Use New content in Production for this project.</p>}
@@ -185,14 +197,14 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
       </> : <>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="text-xl font-semibold tracking-tight">{workspaceView==="review"?"Review queue":workspaceView==="calendar"?"Content calendar":"Production"}</h2><p className="mt-1 text-sm text-muted-foreground">{workspaceView==="review"?`${pending} waiting for review`:workspaceView==="calendar"?"See what is planned and what still needs a date.":`${items.filter(i=>!i.archived).length} active creatives`}</p></div>
-          <div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Refresh planner" disabled={loading} onClick={refresh}><RefreshCw className="size-4"/></Button>{project.capabilities.createContent&&<Button disabled={loading||!!error} onClick={()=>open(null)}><Plus className="size-4"/>New content</Button>}</div>
+          <div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Refresh planner" disabled={loading} onClick={refresh}><RefreshCw className={loading?"size-4 animate-spin motion-reduce:animate-none":"size-4"} aria-hidden="true"/></Button>{!actionSlot&&newContent}</div>
         </div>
         {workspaceView === "production" && <section aria-label="Production flow" className="space-y-2">
           <CreativeFlow value={flowFilter} facts={{brief:`${stageCounts.brief} need a platform`,script:`${stageCounts.production} drafts`,design:'Work on visuals',review:`${stageCounts.review} awaiting review`,publish:`${stageCounts.approved} ready to publish`}} onChange={stage=>{setFlowFilter(stage);setStatus("active");}}/>
           {flowFilter && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{flowFilter === 'script' || flowFilter === 'design' ? 'Script and Design share the drafts in production.' : `${creativeStages.find(stage=>stage.id===flowFilter)?.label} stage selected`}</span><Button type="button" variant="ghost" size="sm" onClick={()=>{setFlowFilter(null);setStatus("active");}}>Show all stages</Button></div>}
         </section>}
         <div className="flex flex-wrap items-end gap-3">
-          <div className="relative min-w-48 flex-1"><Search className="absolute bottom-2.5 left-3 size-4 text-muted-foreground"/><Input aria-label="Search creatives" className="pl-9" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search creatives…"/></div>
+          <div className="relative min-w-48 flex-1"><Search className="absolute bottom-2.5 left-3 size-4 text-muted-foreground" aria-hidden="true"/><Input aria-label="Search creatives" className="pl-9" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search creatives…"/></div>
           <Choice label="Platform" value={channel} onChange={setChannel} className="w-40" options={[option("all","All platforms"),...channelOptions]}/>
           {workspaceView === "review" && <Choice label="Maker" value={assignee} onChange={setAssignee} className="w-48" options={[option("all","Everyone"),option("unassigned","Unassigned"),...people.map(p=>option(p.id,person(p.id)))]}/>}
           <Button variant={mine?"secondary":"outline"} aria-pressed={mine} onClick={()=>setMine(!mine)}><UserRound className="size-4"/>My work</Button>

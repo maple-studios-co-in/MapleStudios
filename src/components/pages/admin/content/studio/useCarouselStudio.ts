@@ -179,8 +179,11 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
         setRestoredRevision(null);
         const initial = next.deck.slides.length ? next.deck.slides : canEdit && next.capabilities.edit ? [makeSlide(item.title), makeSlide()] : [];
         pristineInitial.current = next.deck.slides.length ? [] : initial;
-        // A freshly loaded deck starts a new undo history; undo never reaches back past the server's copy.
-        setHistory((current) => createHistory(initial, initial.some((s) => s.id === current.present.selected) ? current.present.selected : initial[0]?.id ?? ""));
+        // A deck that differs from what is on screen starts a new undo history. A refresh that returns the
+        // same slides (for example the item reloading after a save) keeps it.
+        setHistory((current) => sameSlides(current.present.value, initial)
+          ? current
+          : createHistory(initial, initial.some((s) => s.id === current.present.selected) ? current.present.selected : initial[0]?.id ?? ""));
       }
       setEstimate(null);
       setConflict(false);
