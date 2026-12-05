@@ -134,9 +134,10 @@ with a new style, each show up with no editor change.
 
 ## With the engine branch
 
-The engine stream answered on `refs/heads/dev/carousel-engine-bca5d3` (commit `7c9d0e6`, not merged):
-it exports `carouselLayouts` and `footerGeometry`, sends style `tokens`, `examples` and `pack` to
-non-owners, and adds the slide fields `spec`, `button`, `panelShape`, `accentStyle` and `headingCase`.
+The engine stream answered on `refs/heads/dev/carousel-engine-bca5d3` (checked at `7c9d0e6` and again
+at `eaacf2c`, not merged): it exports `carouselLayouts` (seventeen layouts at `eaacf2c`) and
+`footerGeometry`, sends style `tokens`, `examples` and `pack` to non-owners, and adds the slide fields
+`spec`, `button`, `panelShape`, `accentStyle` and `headingCase`.
 Its contract is `docs/platform/carousel-engine-contract.md` on that branch.
 
 This branch reads all of that from data and behaves the same as before against today's module and API:
@@ -153,16 +154,20 @@ This branch reads all of that from data and behaves the same as before against t
 - **Fit feedback.** Any issue the renderer's check reports is shown, including the spec line, button
   label and footer, and a slide that is not moved to Editorial because it has a spec line or button
   says so.
-- **Footer.** Its editable area comes from `footerGeometry` when the shared module exports it.
-- **Editing on the canvas.** Layouts that place copy from its own height (the four full-bleed layouts
-  and list, big number, comparison, testimonial) are edited in the inspector; the canvas says so. The
+- **Footer.** Its editable area comes from `footerGeometry` when the shared module exports it. Where
+  that returns nothing for a layout (the full-bleed layouts draw no footer), the canvas offers no
+  footer area and the inspector hides the footer input.
+- **Editing on the canvas.** Layouts that place copy from its own height (the full-bleed layouts and
+  list, big number, comparison, testimonial) are edited in the inspector; the canvas says so. The
   six original layouts and Classic keep click-to-edit.
 
-Checked by merging both branches in a throwaway worktree (nothing committed, worktree removed): the
-merge applied without conflicts, `tsc --noEmit` and `eslint` were clean, and all 110 tests of the
-combined tree passed. Seen there in a browser with fixture data: a `panel-left` slide with its spec
-line and button, the grouped layout picker with all fourteen layouts drawn, and a style sample using
-a slanted panel.
+Checked twice by merging both branches in a throwaway worktree (nothing committed, worktree removed),
+at engine commits `7c9d0e6` and `eaacf2c`: the merge applied without conflicts, `tsc --noEmit` and
+`eslint` were clean, and all 110 tests of the combined tree passed. Seen in a browser with fixture
+data at `7c9d0e6` only: a `panel-left` slide with its spec line and button, the grouped layout picker
+with all fourteen layouts then listed, and a style sample using a slanted panel. The reworked
+full-bleed layouts at `eaacf2c` (three new ones, no footer, larger type) were not looked at in a
+browser from this branch.
 
 ### Still to wire after the merge
 
