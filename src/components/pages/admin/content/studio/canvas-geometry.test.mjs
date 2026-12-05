@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as geometry from "../../../../../../shared/carousel-layout.mjs";
 import { loadModule } from "./load-module.mjs";
-const { fitZoom, stepZoom, zoomLabel, zoomSteps, editRegions, regionStyle, regionAt, footerBox } = loadModule("./canvas-geometry.ts", import.meta.url);
+const { fitZoom, stepZoom, zoomLabel, zoomSteps, editRegions, regionStyle, regionAt, footerBox, hasFixedText } = loadModule("./canvas-geometry.ts", import.meta.url);
 
 test("fit zoom shows the whole slide and never enlarges it", () => {
   assert.equal(fitZoom({ width: 588, height: 5000 }), 0.5);
@@ -42,4 +42,20 @@ test("a layout without a text box simply offers no region for it", () => {
 
 test("region styles are percentages of the slide, so they hold at any zoom", () => {
   assert.deepEqual(regionStyle({ x: 108, y: 135, width: 540, height: 675 }), { left: "10%", top: "10%", width: "50%", height: "50%" });
+});
+
+test("the footer's place comes from the shared module when it gives one", () => {
+  const plan = geometry.layoutGeometry("cover", false);
+  const [, , footer] = editRegions(plan, true, { x: 96, y: 1270, width: 300, height: 60, size: 22 });
+  assert.deepEqual(footer, { field: "footer", x: 96, y: 1262, width: 300, height: footerBox.height, size: 22 });
+  assert.deepEqual(editRegions(plan, true, null)[2], { field: "footer", ...footerBox });
+  assert.deepEqual(editRegions(plan, true, { x: 0, y: 0, width: 0, height: 0 })[2], { field: "footer", ...footerBox });
+});
+
+test("a layout that places copy from its own height offers no heading or body area on the canvas", () => {
+  const flowing = { heading: { x: 72, y: 200, width: 408, height: 400, size: 64 }, body: { x: 72, y: 700, width: 408, height: 300, size: 34 }, flow: { top: 180, bottom: 1180, gap: 28, align: "center" } };
+  assert.equal(hasFixedText(flowing), false);
+  assert.deepEqual(editRegions(flowing, true).map((region) => region.field), ["footer"]);
+  for (const layout of [undefined, "cover", "split", "editorial", "quote", "steps", "closing"]) for (const media of [false, true]) assert.equal(hasFixedText(geometry.layoutGeometry(layout, media)), true, `${layout} ${media}`);
+  assert.equal(hasFixedText(null), false);
 });

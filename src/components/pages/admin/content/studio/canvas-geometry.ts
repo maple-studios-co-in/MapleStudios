@@ -24,14 +24,27 @@ export const zoomLabel = (zoom: number) => `${Math.round(zoom * 100)}%`;
  */
 export const footerBox: Required<Box> = { x: 72, y: 1262, width: 790, height: 58, size: 24 };
 
-/** The areas of the slide that can be clicked to edit, in slide space, top to bottom. */
-export function editRegions(plan: { heading?: Box; body?: Box } | null | undefined, styled: boolean): EditRegion[] {
+const fixedKeys = ["heading", "body", "media"];
+/**
+ * True when the geometry is just fixed boxes. A layout whose geometry carries anything more (a flow,
+ * a list, columns) positions its copy from the copy's own height, so its boxes are limits, not places.
+ */
+export const hasFixedText = (plan: object | null | undefined) => !!plan && Object.keys(plan).every((key) => fixedKeys.includes(key));
+
+/**
+ * The areas of the slide that can be clicked to edit, in slide space, top to bottom. The heading and
+ * body are offered only where the layout draws them in fixed boxes. `footerText` is the footer's text
+ * box when the shared module exports it; without one the renderer's long-standing position is used.
+ */
+export function editRegions(plan: { heading?: Box; body?: Box } | null | undefined, styled: boolean, footerText?: Box | null): EditRegion[] {
   const regions: EditRegion[] = [];
-  for (const field of ["heading", "body"] as const) {
+  if (hasFixedText(plan)) for (const field of ["heading", "body"] as const) {
     const box = plan?.[field];
     if (box && box.width > 0 && box.height > 0) regions.push({ field, x: box.x, y: box.y, width: box.width, height: box.height, size: box.size ?? 0 });
   }
-  if (styled) regions.push({ field: "footer", ...footerBox });
+  if (styled) regions.push(footerText && footerText.width > 0
+    ? { field: "footer", x: footerText.x, y: footerText.y - 8, width: footerText.width, height: footerBox.height, size: footerText.size ?? footerBox.size }
+    : { field: "footer", ...footerBox });
   return regions;
 }
 

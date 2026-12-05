@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as shared from "../../../../../../shared/carousel-layout.mjs";
 import { loadModule } from "./load-module.mjs";
-const { layoutOptions, layoutSource, layoutLabel, knownLayouts, withLayout, styleViews, styleTokens, applyStyle } = loadModule("./picker-data.ts", import.meta.url);
+const { layoutOptions, layoutSource, layoutLabel, knownLayouts, withLayout, styleViews, styleTokens, applyStyle, optionalStyleTokens } = loadModule("./picker-data.ts", import.meta.url);
 const ids = (options) => options.map((option) => option.id);
 
 test("with today's shared module the picker offers Classic and the layouts the renderer draws", () => {
@@ -64,7 +64,8 @@ test("inactive and malformed styles are dropped; new optional fields are read", 
 
 test("applying a style changes the look only, and skips protected slides unless one is named", () => {
   const { sample } = styleViews([full])[0];
-  assert.deepEqual(styleTokens(sample), { background: "#F5E8EC", textColor: "#48232E", accent: "#8D425F", font: "serif", footer: "Maple Studios" });
+  assert.deepEqual({ ...styleTokens(sample) }, { background: "#F5E8EC", textColor: "#48232E", accent: "#8D425F", font: "serif", footer: "Maple Studios", panelShape: undefined, accentStyle: undefined, headingCase: undefined });
+  assert.equal(JSON.stringify(styleTokens(sample)), JSON.stringify({ background: "#F5E8EC", textColor: "#48232E", accent: "#8D425F", font: "serif", footer: "Maple Studios" }), "unset choices are not sent");
   const slides = [{ id: "a", heading: "A", layout: "quote", background: "#FFFFFF", locked: false }, { id: "b", heading: "B", background: "#FFFFFF", locked: true }];
   const all = applyStyle(slides, sample);
   assert.equal(all[0].background, "#F5E8EC");
@@ -73,4 +74,40 @@ test("applying a style changes the look only, and skips protected slides unless 
   assert.equal(all[1], slides[1], "protected slide untouched");
   assert.equal(applyStyle(slides, sample, "b")[1].background, "#F5E8EC", "a named slide is changed even when protected");
   assert.equal(applyStyle(slides, sample, "b")[0], slides[0]);
+});
+
+test("a layout's kind, drawn fields and body reading are passed through for the picker and inspector", () => {
+  const [, panel, list] = layoutOptions({ carouselLayouts: [
+    { id: "panel-left", name: "Side panel, left", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image edge to edge." },
+    { id: "list", name: "Numbered list", kind: "typographic", media: "none", slots: ["heading", "body"], body: "lines" },
+  ] });
+  assert.deepEqual(panel, { id: "panel-left", name: "Side panel, left", description: "Image edge to edge.", media: "required", kind: "full-bleed", slots: ["heading", "body", "spec", "button"], body: "plain" });
+  assert.equal(list.body, "lines");
+  assert.equal(list.media, "none");
+});
+
+const packed = { id: "product-hero", name: "Product hero", revision: 1, active: true,
+  tokens: { background: "#F7F4EF", foreground: "#1B1B1F", accent: "#C2410C", font: "sans", footer: "Maple Studios", panelShape: "slant", accentStyle: "button", headingCase: "upper" },
+  examples: [{ heading: "Built to last", body: "One clear benefit.", layout: "panel-left", spec: "Oak · 120 cm", button: "See the range" }],
+  pack: { summary: "A product hero on a coloured backdrop.", layouts: ["panel-left", "panel-bottom", "not valid!"], references: 2 } };
+
+test("a style pack's extra choices, example lines and summary reach the sample", () => {
+  const [view] = styleViews([packed]);
+  assert.equal(view.description, "A product hero on a coloured backdrop.");
+  assert.deepEqual(view.layouts, ["panel-left", "panel-bottom"]);
+  assert.deepEqual(view.sample, { background: "#F7F4EF", textColor: "#1B1B1F", accent: "#C2410C", font: "sans", footer: "Maple Studios", heading: "Built to last", body: "One clear benefit.", layout: "panel-left", spec: "Oak · 120 cm", button: "See the range", panelShape: "slant", accentStyle: "button", headingCase: "upper" });
+  assert.deepEqual([...optionalStyleTokens], ["panelShape", "accentStyle", "headingCase"]);
+});
+
+test("applying a style copies its extra choices and clears the ones it does not make", () => {
+  const slide = { id: "a", heading: "A", spec: "Kept", button: "Kept too", layout: "panel-left", background: "#FFFFFF", locked: false };
+  const [styled] = applyStyle([slide], styleViews([packed])[0].sample);
+  assert.equal(styled.panelShape, "slant");
+  assert.equal(styled.accentStyle, "button");
+  assert.equal(styled.headingCase, "upper");
+  assert.equal(styled.spec, "Kept", "copy is the slide's own, not the example's");
+  const [plain] = applyStyle([styled], styleViews([full])[0].sample);
+  assert.equal(JSON.stringify(plain).includes("panelShape"), false);
+  assert.equal(JSON.stringify(plain).includes("headingCase"), false);
+  assert.equal(plain.spec, "Kept");
 });

@@ -5,9 +5,10 @@ import { CircleAlert, CircleCheck, Info, Maximize, Minus, Plus, TriangleAlert } 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Asset } from "../api";
+import * as layoutModule from "../../../../../../shared/carousel-layout.mjs";
 import { composition, fitText } from "../carousel-renderer";
 import { SlideCanvas } from "./SlideCanvas";
-import { editRegions, fitZoom, footerBox, regionStyle, slideWidth, stepZoom, zoomLabel, type EditField, type EditRegion } from "./canvas-geometry";
+import { editRegions, fitZoom, hasFixedText, regionStyle, slideWidth, stepZoom, zoomLabel, type Box, type EditField, type EditRegion } from "./canvas-geometry";
 import { fieldLimit, type FitNote, type FitReport } from "./fit-feedback";
 import { layoutLabel } from "./picker-data";
 import type { MediaLoader, Slide } from "./types";
@@ -25,7 +26,7 @@ let measure: CanvasRenderingContext2D | null | undefined;
 function fittedSize(value: string, region: EditRegion, family: string) {
   if (measure === undefined) measure = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
   if (!measure) return region.size;
-  const bounds = region.field === "footer" ? { x: 72, y: 1270, width: 790, height: 60, size: footerBox.size } : region;
+  const bounds = region.field === "footer" ? { x: region.x, y: region.y + 8, width: region.width, height: 60, size: region.size } : region;
   try {
     return fitText(measure, value || " ", bounds, minimums[region.field], weights[region.field], family).size;
   } catch {
@@ -74,11 +75,14 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
   const styled = !!slide.layout;
   const hasMedia = !!slide.assetId && previewAllowed;
   const drawnLayout = styled ? report.drawnLayout ?? slide.layout : undefined;
-  const regions = useMemo(() => {
+  const { regions, inPlace } = useMemo(() => {
     try {
-      return editRegions(composition(drawnLayout as Slide["layout"], hasMedia), styled);
+      const plan = composition(drawnLayout as Slide["layout"], hasMedia);
+      // The footer's place comes from the shared module once it exports one.
+      const footerGeometry = (layoutModule as unknown as { footerGeometry?: (layout: string | undefined) => { text?: Box } }).footerGeometry;
+      return { regions: editRegions(plan, styled, typeof footerGeometry === "function" ? footerGeometry(drawnLayout)?.text : null), inPlace: hasFixedText(plan) };
     } catch {
-      return [];
+      return { regions: [], inPlace: false };
     }
   }, [drawnLayout, hasMedia, styled]);
   const active = editable && editing ? regions.find((region) => region.field === editing) : undefined;
@@ -178,7 +182,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
           })}
         </ul>
       )}
-      {editable && !editing && <p className="hidden text-[11px] text-muted-foreground lg:block">Click the heading, body or footer on the slide to edit it in place.</p>}
+      {editable && !editing && <p className="hidden text-[11px] text-muted-foreground lg:block">{inPlace ? "Click the heading, body or footer on the slide to edit it in place." : "This layout places its copy to suit its length, so edit the heading and body in the inspector."}</p>}
     </section>
   );
 });

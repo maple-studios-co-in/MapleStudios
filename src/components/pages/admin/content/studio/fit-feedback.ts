@@ -2,12 +2,12 @@
  * Turns the renderer's own fit checks into feedback a person can act on while typing.
  * Pure: the checks are passed in, so this never drifts from `shared/carousel-layout.mjs`.
  */
-export type FitSlide = { heading: string; body: string; assetId?: string; layout?: string; background: string; textColor: string };
+export type FitSlide = { heading: string; body: string; assetId?: string; layout?: string; background: string; textColor: string; spec?: string; button?: string };
 export type FitChecks = {
   checkCarouselFit: (slide: { heading: string; body: string; assetId?: string; layout?: never }) => { layout: string | undefined; valid: boolean; issues: string[] };
   contrastRatio: (a: string, b: string) => number;
 };
-export type FitField = "heading" | "body" | "colors";
+export type FitField = "heading" | "body" | "colors" | "spec" | "button" | "footer" | "other";
 export type FitNote = { field: FitField; level: "error" | "warning" | "info"; message: string; why: string };
 export type FitReport = {
   /** False when the renderer will refuse to draw or export this slide. */
@@ -37,13 +37,17 @@ export function fitFeedback(slide: FitSlide, checks: FitChecks): FitReport {
   const moved = styled && result.valid && result.layout !== slide.layout;
   let ok = true;
 
+  // A layout that draws a spec line or button is not moved to Editorial, which has no place for them.
+  const held = styled && !result.valid && result.layout === slide.layout && slide.layout !== "editorial" && !!(slide.spec || slide.button);
   for (const field of ["heading", "body"] as const) {
     const issue = result.issues.find((entry) => entry.toLowerCase().startsWith(field));
     if (issue && styled) {
       ok = false;
       notes.push({
         field, level: "error", message: `${label[field]} does not fit.`,
-        why: `Even in the roomier Editorial layout it needs more lines than its box holds at the smallest readable size (${minimumSize[field]}px). Shorten it; the slide cannot be exported until it fits.`,
+        why: held
+          ? `It is too long for the ${layoutName(slide.layout)} layout, and the slide cannot move to Editorial because that layout has no spec line or button. Shorten it, or remove the spec line and button; the slide cannot be exported until it fits.`
+          : `Even in the roomier Editorial layout it needs more lines than its box holds at the smallest readable size (${minimumSize[field]}px). Shorten it; the slide cannot be exported until it fits.`,
       });
     } else if (issue) {
       notes.push({
@@ -63,6 +67,14 @@ export function fitFeedback(slide: FitSlide, checks: FitChecks): FitReport {
       field, level: "info", message: `${label[field]} is ${length} characters.`,
       why: `${label[field]}s read best under ${advisedLength[field]} characters on a phone.`,
     });
+  }
+  // Anything else the renderer's check reports (a spec line, a button label, a footer) is passed on as it is worded.
+  for (const issue of result.issues) {
+    const start = issue.toLowerCase();
+    if (start.startsWith("heading") || start.startsWith("body")) continue;
+    const field: FitField = start.startsWith("spec") ? "spec" : start.startsWith("button") ? "button" : start.startsWith("footer") ? "footer" : "other";
+    if (styled) ok = false;
+    notes.push({ field, level: styled ? "error" : "warning", message: issue, why: styled ? "Shorten it; the slide cannot be exported until it fits." : "The canvas shows the exact result." });
   }
   if (moved && !notes.some((note) => note.level === "warning")) notes.push({
     field: "body", level: "warning", message: `The copy is too long for the ${layoutName(slide.layout)} layout.`,

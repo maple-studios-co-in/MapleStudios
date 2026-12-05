@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { SlideCanvas } from "./SlideCanvas";
-import type { StyleView } from "./picker-data";
+import { optionalStyleTokens, type StyleView } from "./picker-data";
 import type { MediaLoader, Slide } from "./types";
 
 const noMedia: MediaLoader = () => Promise.reject(new Error("Style samples carry no media."));
@@ -12,10 +12,12 @@ const noMedia: MediaLoader = () => Promise.reject(new Error("Style samples carry
 function sampleSlide(style: StyleView): Slide | null {
   const sample = style.sample;
   if (!sample) return null;
+  // Whatever else the style sets (a panel shape, a heading case, an example's spec line or button) rides along for the renderer.
+  const extras = Object.fromEntries([...optionalStyleTokens, "spec", "button"].flatMap((key) => (sample[key as keyof typeof sample] ? [[key, sample[key as keyof typeof sample]]] : [])));
   return {
     id: `style:${style.id}:${style.revision}`, type: "image", heading: sample.heading, body: sample.body, visualPrompt: "",
     background: sample.background, textColor: sample.textColor, accent: sample.accent, font: sample.font, footer: sample.footer || undefined,
-    layout: (sample.layout ?? "cover") as Slide["layout"], locked: false, sourceIds: [],
+    layout: (sample.layout ?? "cover") as Slide["layout"], locked: false, sourceIds: [], ...extras,
   };
 }
 
@@ -45,6 +47,7 @@ export function StylePicker({ styles, value, disabled, legend, columns = 3, onCh
                 type="button"
                 aria-pressed={value === undefined ? undefined : chosen}
                 title={style.description}
+                aria-label={style.description ? `${style.name}, version ${style.revision}. ${style.description}` : undefined}
                 onClick={() => onChoose(style)}
                 className={cn(
                   "block w-full rounded-lg border bg-card p-1 text-left outline-offset-2 transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60 motion-reduce:transition-none",

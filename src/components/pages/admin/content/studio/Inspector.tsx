@@ -47,6 +47,10 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
   const { studio, editable } = s;
   if (!studio) return null;
   const lookStyle = styleList.find((style) => style.id === look && style.sample);
+  // Extra copy fields and the way the body is read come from the chosen layout's own description.
+  const layout = layouts.find((option) => option.id === (slide.layout ?? ""));
+  const extra = slide as Slide & { spec?: string; button?: string };
+  const bodyHint = layout?.body === "lines" ? "One item per line. Numbers are added for you." : layout?.body === "two-blocks" ? "Two blocks separated by a blank line. The first line of each is its label." : "";
   const withSamples = styleList.filter((style) => style.sample);
   const text = (key: "heading" | "body", rows: number) => {
     const level = fieldLevel(report, key);
@@ -94,10 +98,20 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
           <TabsContent value="content" className="space-y-4">
             {text("heading", 3)}
             {text("body", 6)}
+            {bodyHint && <p className="-mt-2 text-xs leading-4 text-muted-foreground">{bodyHint}</p>}
+            {([["spec", "Spec line", 80], ["button", "Button label", 32]] as const).filter(([key]) => layout?.slots?.includes(key)).map(([key, label, limit]) => (
+              <div key={key} className="space-y-1.5">
+                <Label htmlFor={`${field}-${key}`}>{label}</Label>
+                <Input id={`${field}-${key}`} value={extra[key] ?? ""} maxLength={limit} aria-invalid={fieldLevel(report, key) === "error" ? true : undefined}
+                  onChange={(event) => s.change({ [key]: event.target.value.replace(/[\r\n\t]/g, " ") || undefined } as Partial<Slide>, key)} />
+                <FieldNotes report={report} field={key} id={`${field}-${key}-notes`} />
+              </div>
+            ))}
             {slide.layout && (
               <div className="space-y-1.5">
                 <Label htmlFor={`${field}-footer`}>Footer</Label>
                 <Input id={`${field}-footer`} value={slide.footer ?? "Maple Studios"} maxLength={60} onFocus={() => onHighlight("footer")} onBlur={() => onHighlight(null)} onChange={(event) => s.change({ footer: event.target.value }, "footer")} />
+                <FieldNotes report={report} field="footer" id={`${field}-footer-notes`} />
               </div>
             )}
             <div className="space-y-1.5">
@@ -111,6 +125,7 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
               <Checkbox checked={slide.locked} onCheckedChange={(value) => s.change({ locked: value === true })} />
               Protect from AI edits. You can still edit this slide manually.
             </Label>
+            <FieldNotes report={report} field="other" id={`${field}-other-notes`} />
             {!!slide.sourceIds.length && <p className="break-all text-xs text-muted-foreground">Source references: {slide.sourceIds.join(", ")}</p>}
           </TabsContent>
           <TabsContent value="design" className="space-y-5">

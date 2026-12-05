@@ -3,8 +3,22 @@
  * Layouts come from what `shared/carousel-layout.mjs` exports and styles from the styles API, so a
  * layout or style added elsewhere appears here without a change to the editor.
  */
-export type LayoutOption = { id: string; name: string; description?: string; media?: "none" | "optional" | "required" };
-export type StyleSample = { background: string; textColor: string; accent: string; font: "sans" | "serif"; footer: string; heading: string; body: string; layout?: string };
+export type LayoutOption = {
+  id: string; name: string; description?: string; media?: "none" | "optional" | "required";
+  /** A grouping the shared module may give, for example "typographic" or "full-bleed". */
+  kind?: string;
+  /** The slide fields the layout draws, when the shared module says so. */
+  slots?: string[];
+  /** How the layout reads the body, for example "lines" or "two-blocks". */
+  body?: string;
+};
+/** Style choices a style may set beyond colors, type and footer. They are slide fields of the same name. */
+export const optionalStyleTokens = ["panelShape", "accentStyle", "headingCase"] as const;
+export type OptionalStyleToken = (typeof optionalStyleTokens)[number];
+export type StyleSample = {
+  background: string; textColor: string; accent: string; font: "sans" | "serif"; footer: string; heading: string; body: string; layout?: string;
+  spec?: string; button?: string;
+} & Partial<Record<OptionalStyleToken, string>>;
 export type StyleView = { id: string; name: string; revision: number; description?: string; sample?: StyleSample; layouts: string[] };
 
 /** The names a layout list may be exported under, in order of preference. */
@@ -32,8 +46,12 @@ function toOption(id: unknown, details?: unknown): LayoutOption | null {
   const info = isRecord(details) ? details : {};
   if (info.hidden === true) return null;
   const media = info.media === "none" || info.media === "optional" || info.media === "required" ? info.media : undefined;
-  const description = text(info.description);
-  return { id, name: text(info.name) ?? text(info.label) ?? layoutLabel(id), ...(description ? { description } : {}), ...(media ? { media } : {}) };
+  const description = text(info.description), kind = text(info.kind), body = text(info.body);
+  const slots = Array.isArray(info.slots) ? info.slots.filter((slot): slot is string => typeof slot === "string") : undefined;
+  return {
+    id, name: text(info.name) ?? text(info.label) ?? layoutLabel(id), ...(description ? { description } : {}), ...(media ? { media } : {}),
+    ...(kind ? { kind } : {}), ...(slots?.length ? { slots } : {}), ...(body ? { body } : {}),
+  };
 }
 
 function exported(module: Record<string, unknown>): LayoutOption[] | null {
@@ -94,20 +112,30 @@ export function styleViews(styles: unknown): StyleView[] {
       heading: text(example?.heading) ?? name,
       body: text(example?.body) ?? "",
       ...(validId(example?.layout) ? { layout: example.layout } : {}),
+      ...(text(example?.spec) ? { spec: text(example?.spec) } : {}), ...(text(example?.button) ? { button: text(example?.button) } : {}),
+      ...Object.fromEntries(optionalStyleTokens.flatMap((key) => (text(tokens?.[key]) ? [[key, text(tokens?.[key])]] : []))),
     } : undefined;
-    const description = text(style.description);
+    const pack = isRecord(style.pack) ? style.pack : null;
+    const description = text(style.description) ?? text(pack?.summary);
+    const packLayouts = Array.isArray(pack?.layouts) ? pack.layouts : [];
     views.push({
       id: style.id, name, revision: typeof style.revision === "number" ? style.revision : 1,
       ...(description ? { description } : {}), ...(sample ? { sample } : {}),
-      layouts: [...new Set(examples.map((entry) => entry.layout).filter(validId))],
+      layouts: [...new Set([...examples.map((entry) => entry.layout), ...packLayouts].filter(validId))],
     });
   }
   return views;
 }
 
-/** The slide fields a style sets. Copy, media and layout are left alone. */
+/**
+ * The slide fields a style sets. Copy, media and layout are left alone. An optional choice the style
+ * does not make is cleared, so a slide never keeps another style's panel shape or heading case.
+ */
 export function styleTokens(sample: StyleSample) {
-  return { background: sample.background, textColor: sample.textColor, accent: sample.accent, font: sample.font, footer: sample.footer };
+  return {
+    background: sample.background, textColor: sample.textColor, accent: sample.accent, font: sample.font, footer: sample.footer,
+    ...(Object.fromEntries(optionalStyleTokens.map((key) => [key, sample[key]])) as Record<OptionalStyleToken, string | undefined>),
+  };
 }
 
 /** Applies a style's look to slides. Protected slides keep their own design unless they are named. */

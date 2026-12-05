@@ -75,3 +75,22 @@ test("long but fitting copy gets a quiet length note", () => {
   assert.equal(fieldLevel(report, "heading"), "info");
   assert.match(notesFor(report, "heading")[0].why, new RegExp(`under ${advisedLength.heading} characters`));
 });
+
+test("issues the renderer reports about other fields are passed on and block export", () => {
+  const checks = { contrastRatio: geometry.contrastRatio, checkCarouselFit: (value) => ({ layout: value.layout, valid: false, issues: ["Spec line exceeds readable space.", "Button label is too long.", "Footer exceeds readable space.", "Something new."] }) };
+  const report = fitFeedback(slide({ layout: "panel-left", spec: "x", button: "y" }), checks);
+  assert.equal(report.ok, false);
+  assert.equal(report.moved, false);
+  assert.deepEqual(report.notes.map((note) => [note.field, note.level, note.message]), [
+    ["spec", "error", "Spec line exceeds readable space."], ["button", "error", "Button label is too long."],
+    ["footer", "error", "Footer exceeds readable space."], ["other", "error", "Something new."],
+  ]);
+});
+
+test("a slide held in its layout by a spec line or button says why it was not moved", () => {
+  const checks = { contrastRatio: geometry.contrastRatio, checkCarouselFit: (value) => ({ layout: value.layout, valid: false, issues: ["Heading exceeds readable space."] }) };
+  const held = fitFeedback(slide({ layout: "panel-left", button: "See the range" }), checks);
+  assert.match(notesFor(held, "heading")[0].why, /cannot move to Editorial because that layout has no spec line or button/);
+  const plain = fitFeedback(slide({ layout: "editorial" }), checks);
+  assert.match(notesFor(plain, "heading")[0].why, /Even in the roomier Editorial layout/);
+});
