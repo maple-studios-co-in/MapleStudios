@@ -17,6 +17,10 @@ import {
 } from "../access/policy.js";
 import { ownerSettings } from "./studio-settings.js";
 import { db, withWrite } from "./storage.js";
+import { layoutSchema, slideStyleFields } from "./studio.js";
+import { assetReferencesSchema, assertReferences } from "./studio-references.js";
+import { builtinStyles } from "./studio-style-library.js";
+export { mapleEditorial, referenceStyles } from "./studio-style-library.js";
 
 const idSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const color = z.string().regex(/^#[a-fA-F0-9]{6}$/);
@@ -40,6 +44,8 @@ export const styleInput = z
         accent: color,
         font: z.enum(["sans", "serif"]),
         footer: z.string().max(60).refine(value => !/[\r\n\t]/.test(value), "Footer must be a single line."),
+        // Panel outline, accent treatment and heading case. Copied onto each generated slide so every renderer draws them alike.
+        ...slideStyleFields,
       })
       .strict().refine(value => contrastRatio(value.background, value.foreground) >= 4.5, "Text and background need a contrast ratio of at least 4.5."),
     examples: z
@@ -49,18 +55,28 @@ export const styleInput = z
             heading: z.string().max(100),
             body: z.string().max(280),
             visualPrompt: z.string().max(1000),
-            layout: z.enum([
-              "cover",
-              "split",
-              "editorial",
-              "quote",
-              "steps",
-              "closing",
-            ]),
+            layout: layoutSchema,
+            spec: z.string().max(80).refine(value => !/[\r\n\t]/.test(value), "The spec line must be a single line.").optional(),
+            button: z.string().max(32).refine(value => !/[\r\n\t]/.test(value), "The button label must be a single line.").optional(),
           })
           .strict(),
       )
       .max(3),
+    pack: z.lazy(() => stylePackSchema).optional(),
+  })
+  .strict();
+const direction = z.string().trim().min(1).max(240);
+/**
+ * What makes a style a complete pack beyond its colours and type: a one-line summary for pickers, the art
+ * direction every image request receives, the layouts the style favours (in order of preference), and up to
+ * three approved reference images. Optional, so styles saved before packs existed stay valid.
+ */
+export const stylePackSchema = z
+  .object({
+    summary: z.string().trim().min(1).max(160),
+    art: z.object({ framing: direction, lighting: direction, motifs: direction, avoid: direction }).strict(),
+    layouts: z.array(layoutSchema).min(1).max(8).refine(value => new Set(value).size === value.length, "List each layout once."),
+    references: assetReferencesSchema.default([]),
   })
   .strict();
 export type StyleProfile = z.infer<typeof styleInput> & { revision: number };
@@ -71,36 +87,7 @@ const previewInput = styleInput
 const saveInput = previewInput
   .extend({ confirmed: z.literal(true), previewToken: z.string().max(512) })
   .strict();
-export const mapleEditorial: StyleProfile = {
-  id: "maple-editorial",
-  revision: 1,
-  name: "Maple Editorial",
-  active: true,
-  markdown:
-    "# Maple Editorial\nUse warm rose backgrounds, dark plum typography and restrained rose accents. Give every slide generous margins and one clear idea. Use cover, split, editorial, quote, steps and closing layouts with varied rhythm. Keep the Maple logo and footer. Write concise, useful copy without invented statistics or quotations. Quote layouts can emphasize original copy without presenting it as a sourced quotation.",
-  tokens: {
-    background: "#F5E8EC",
-    foreground: "#321F2B",
-    accent: "#8D425F",
-    font: "sans",
-    footer: "Maple Studios",
-  },
-  examples: [
-    {
-      heading: "Make room for a clearer idea",
-      body: "Synthetic style example: lead with one useful thought, leave room for it to breathe, and close with a simple next step.",
-      visualPrompt:
-        "A restrained editorial illustration of an open notebook in warm rose and plum.",
-      layout: "editorial",
-    },
-  ],
-};
-export const referenceStyles: StyleProfile[] = [
- {id:'maple-retro-editorial',name:'Retro Editorial',revision:1,active:true,markdown:'Cream paper canvas, compact upper-left editorial copy, large outlined retro illustration with maroon and rose accents, intentional cast shadows and generous whitespace. One idea per slide. Preserve factual qualifications. Art direction inspired by supplied Style 1; renderer layouts remain editable standard layouts.',tokens:{background:'#FFF3D3',foreground:'#321F2B',accent:'#741A14',font:'sans',footer:'maplestudios.ai'},examples:[]},
- {id:'maple-cinematic-caption',name:'Cinematic Big Caption',revision:1,active:true,markdown:'Dark maroon atmospheric imagery, oversized cream headline, maroon secondary label and restrained rose badge accents. Keep the focal subject readable and type separate from generated imagery. Preserve qualifiers. Art direction inspired by supplied Style 2; standard layouts do not reproduce the exact condensed font or badge geometry.',tokens:{background:'#200906',foreground:'#FFF3D3',accent:'#D6847E',font:'sans',footer:'maplestudios.ai'},examples:[]},
- {id:'maple-minimal-explainer',name:'Minimal Explainer',revision:1,active:true,markdown:'Near-white canvas, centered bold black headings with quiet grey secondary copy, soft 3D hero object, structured UI cards and simple diagrams, restrained maroon accents and generous whitespace. Use supplied assets when possible. Art direction inspired by supplied Style 3; exact custom diagrams remain an editing step.',tokens:{background:'#FAF8F5',foreground:'#231F20',accent:'#741A14',font:'sans',footer:'maplestudios.ai'},examples:[]},
-];
-const builtins = [mapleEditorial, ...referenceStyles];
+const builtins = builtinStyles;
 type StoredStyle = StyleProfile & { _id: string; versionId: string };
 type StyleVersion = {
   _id: string;
@@ -125,6 +112,7 @@ function plain(value: StyleProfile): StyleProfile {
       active: value.active,
       tokens: value.tokens,
       examples: value.examples,
+      ...(value.pack ? { pack: value.pack } : {}),
     }),
     revision: revision.parse(value.revision),
   };
@@ -178,10 +166,11 @@ export async function listStudioStyles(
     const profile = await current(id);
     if (profile) result.push(profile);
   }
-  return full ? result : result.filter(p=>p.active).map(({id,name,revision,active})=>({id,name,revision,active}));
+  // People who generate see what a picker needs: colours, type, the summary and favoured layouts. Guidance, examples and reference IDs stay with owners.
+  return full ? result : result.filter(p=>p.active).map(({id,name,revision,active,tokens,pack})=>({id,name,revision,active,tokens,...(pack?{pack:{summary:pack.summary,layouts:pack.layouts,references:pack.references.length}}:{})}));
 }
 function warningsFor(value: z.infer<typeof styleInput>) {
-  const text = [value.name,value.markdown,value.tokens.footer,...value.examples.flatMap(e=>[e.heading,e.body,e.visualPrompt])].join("\n"),
+  const text = [value.name,value.markdown,value.tokens.footer,...value.examples.flatMap(e=>[e.heading,e.body,e.visualPrompt,e.spec??"",e.button??""]),...(value.pack?[value.pack.summary,...Object.values(value.pack.art)]:[])].join("\n"),
     warnings: string[] = [];
   if (
     /ignore.{0,40}(instructions|rules)|system\s*prompt|override|bypass/i.test(
@@ -218,6 +207,8 @@ export async function previewStudioStyle(req: PolicyRequest, value: unknown) {
   await owner(req);
   const input = previewInput.parse(value),
     old = await current(input.id);
+  // Reference images must be stored images the owner can open; nothing is fetched and no bytes are read here.
+  if (input.pack?.references.length) await assertReferences(req, input.pack.references);
   if (input.revision !== undefined && input.revision !== old?.revision)
     throw AppError.conflict("Style changed. Reload before previewing.");
   if (input.revision === undefined && old)
@@ -267,6 +258,7 @@ export async function saveStudioStyle(
     const old = await current(input.id);
     if (input.revision !== undefined ? old?.revision !== input.revision : !!old)
       throw AppError.conflict("Style changed. Reload before saving.");
+    if (input.pack?.references.length) await assertReferences(req, input.pack.references);
     const profile = plain({ ...input, revision: (old?.revision ?? 0) + 1 });
     // Append before activating. Interrupted/losing candidates remain inert audit evidence.
     // The active CAS points to exactly one durable immutable record, including on standalone Mongo.

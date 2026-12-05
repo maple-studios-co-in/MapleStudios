@@ -216,7 +216,7 @@ describe('brief: gaps, assumptions and questions before any spend',()=>{
   const structure=inputOf(p.calls[0]!.prompt).structure;
   expect(structure.slots.map((s:{role:string})=>s.role)).toEqual(['cover','context','point','point','closing']);
   expect(structure.slots[0].task).toMatch(/one specific promise/);expect(structure.slots[4].task).toMatch(/exactly one next step/);
-  expect(structure.limits).toEqual({heading:{aim:60,max:100},body:{aim:180,max:280}});
+  expect(structure.limits).toEqual({heading:{aim:60,max:100},body:{aim:180,max:280},spec:{max:80},button:{max:32}});
   expect(structure.layoutCapacity.editorial.body).toBeGreaterThan(structure.layoutCapacity.split.withIllustration.body);
   expect(p.calls[0]!.prompt).toMatch(/Follow INPUT_DATA\.structure/);
   // A protected slide keeps its place and is marked so the generator writes around it; illustrations are announced per slot.

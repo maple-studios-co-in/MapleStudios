@@ -1,0 +1,421 @@
+import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {Readable} from 'node:stream';
+import {randomUUID} from 'node:crypto';
+import type {Request} from 'express';
+import mongoose from 'mongoose';
+import {AdminUser} from '../modules/auth/admin.model.js';
+import {AccessRole} from '../modules/access/model.js';
+import {Project} from '../modules/business/business.model.js';
+import {items,assets,db} from '../modules/content/storage.js';
+import {createItem} from '../modules/content/workflow.js';
+import {upload} from '../modules/content/assets.js';
+import {settings,marketingProject} from '../modules/content/automation.js';
+import {ProviderResultError} from '../modules/content/automation-provider.js';
+import {studioEstimate,queueStudio,processStudioJob,studioJobs} from '../modules/content/studio-jobs.js';
+import {saveDeck,slideSchema,type Slide} from '../modules/content/studio.js';
+import {imageReservationMicros,imageHoldMicros,imageHoldTable,referenceImageHoldMicros,safeSettings} from '../modules/content/studio-settings.js';
+import {generateImage,type ReferenceImage} from '../modules/content/studio-provider.js';
+import {inspectReference,assertReferences,readableReferences,loadReferenceImages,generateReferencedImage,referencedImageHoldMicros} from '../modules/content/studio-references.js';
+import {carouselSlots,carouselStructure,carouselImagePrompt,carouselDraft,carouselCheck,carouselFinish,portableStyle,type CarouselOptions} from '../modules/content/studio-carousel.js';
+import {styleInput,stylePackSchema,previewStudioStyle,saveStudioStyle,listStudioStyles,resolveStudioStyle,mapleEditorial} from '../modules/content/studio-styles.js';
+import {builtinStyles} from '../modules/content/studio-style-library.js';
+import {checkCarouselFit,contrastRatio,isBleedLayout,layoutIds} from '../../../shared/carousel-layout.mjs';
+import type {PolicyRequest} from '../modules/access/policy.js';
+
+/**
+ * The carousel engine: costed image size and quality, reference images, full-bleed prompts and the style library.
+ * Every provider call is a stand-in; nothing here spends.
+ */
+const owner='100000000000000000000001',outsider='100000000000000000000002',otherProject='200000000000000000000009';
+const req:PolicyRequest={admin:{id:owner,email:'owner@test.com',role:'owner',tokenVersion:0}};
+const other:PolicyRequest={admin:{id:outsider,email:'outsider@test.com',role:'member',tokenVersion:0}};
+const png=readFileSync(new URL('../../assets/carousel/maple-mark.png',import.meta.url));
+const stream=(bytes:Buffer,mime:string)=>{const out=Readable.from([bytes]) as unknown as Request;out.get=((name:string)=>name==='content-type'?mime:name==='content-length'?String(bytes.length):undefined) as Request['get'];return out;};
+let itemId:string;
+const base={slideCount:4,imageCount:2,styleId:'maple-editorial'};
+const estimate=(o:Record<string,unknown>=base)=>studioEstimate(req,marketingProject,itemId,'carousel',undefined,o as Partial<CarouselOptions>);
+async function queue(o:Record<string,unknown>=base){const e=await estimate(o);return queueStudio(req,marketingProject,itemId,{revision:e.revision,eventId:randomUUID(),kind:'carousel',options:o,contextToken:e.contextToken});}
+const headings=['Aurora desk lamp','Why the first step matters','Map the work you repeat','Begin with one small change'];
+type Row={id:string;heading:string;body:string;visualPrompt:string;sourceIds:string[];layout:string;spec?:string;button?:string};
+/** A stand-in writer. Slots the request marks as illustrated get a full-bleed layout with a spec line and a button. */
+const writer=(shape:(rows:Row[],slots:{illustrated?:boolean}[])=>void=()=>{})=>vi.fn(async(_provider:unknown,prompt:string)=>{
+ const data=JSON.parse(prompt.split('INPUT_DATA\n')[1]!),slots=data.structure.slots as {illustrated?:boolean}[];
+ const rows:Row[]=data.slides.map((s:{id:string},i:number,all:unknown[])=>slots[i]!.illustrated
+  ?{id:s.id,heading:headings[i]!,body:'Warm light that follows your day.',visualPrompt:'A desk lamp on a plinth against a seamless amber backdrop',sourceIds:[],layout:i%2?'panel-bottom':'panel-left',spec:'Synthetic spec line',button:'See the range'}
+  :{id:s.id,heading:headings[i]!,body:i===all.length-1?'Send this to whoever owns the task.':'A concise supporting explanation for the reader.',visualPrompt:'',sourceIds:[],layout:i===0?'cover':i===all.length-1?'closing':'editorial'});
+ shape(rows,slots);return {output:{slides:rows},model:'test',usage:{input_tokens:10,output_tokens:10},costMicros:100};
+});
+const painter=()=>vi.fn(async(_prompt:string,_expected?:unknown,_request?:{size?:string;quality?:string;references?:ReferenceImage[]})=>({bytes:png,costMicros:200,usage:{input_tokens:10,output_tokens:5},model:'test'}));
+const jobOf=async(id:string)=>(await studioJobs().findOne({_id:id}))!;
+const calls=()=>db().collection('content_ai_calls').countDocuments();
+async function reference(project=marketingProject){
+ const item=(await items().insertOne(createItem(project,{title:'Approved references',channels:['instagram']},owner))).insertedId.toHexString();
+ const asset=await upload(stream(png,'image/png'),project,item,async()=>{});
+ return {item,ref:{projectId:project,assetId:asset.id}};
+}
+beforeEach(async()=>{
+ for(const c of await mongoose.connection.db!.collections())await c.deleteMany({});
+ vi.stubEnv('ANTHROPIC_API_KEY','unit-test');vi.stubEnv('OPENAI_API_KEY','unit-test');
+ await AdminUser.create([{_id:owner,name:'Owner',email:'owner@test.com',role:'owner',passwordHash:'unused'},{_id:outsider,name:'Outsider',email:'outsider@test.com',role:'member',passwordHash:'unused'}]);
+ await Project.create([{_id:marketingProject,title:'Marketing',kind:'internal',status:'draft'},{_id:otherProject,title:'Client work',status:'draft'}]);
+ await settings().insertOne({_id:marketingProject,revision:1,enabled:true,provider:'anthropic',time:'09:00',count:1,monthlyUsd:20,managerId:owner,brief:'Maple editorial brief',generation:{perRunUsd:5}});
+ await db().collection('content_studio_settings').insertOne({_id:'company' as never,revision:1,imageEnabled:true,imageModel:'gpt-image-2.5-flare'});
+ itemId=(await items().insertOne(createItem(marketingProject,{title:'A lamp for long evenings',format:'carousel',channels:['instagram']},owner))).insertedId.toHexString();
+});
+afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();vi.restoreAllMocks();});
+
+describe('image size and quality are a costed choice',()=>{
+ it('derives a hold for every size and quality and leaves today\'s default at $0.30',()=>{
+  expect(imageReservationMicros).toBe(300000);expect(imageHoldMicros()).toBe(300000);expect(imageHoldMicros({size:'square',quality:'low'})).toBe(300000);
+  // $0.08 for the largest prompt plus the image bound: 7,333 / 11,000 / 14,667 output tokens at $30 per million, times 1.5 for portrait.
+  expect(Object.fromEntries(imageHoldTable().map(row=>[row.size+'/'+row.quality,row.holdMicros]))).toEqual({'square/low':300000,'square/medium':410000,'square/high':520000,'portrait/low':410000,'portrait/medium':575000,'portrait/high':740000});
+  expect(imageHoldTable().map(row=>row.pixels)).toEqual(['1024x1024','1024x1024','1024x1024','1024x1536','1024x1536','1024x1536']);
+  // Every hold is at least twice the highest per-image price OpenAI publishes for an earlier model at that size and quality.
+  const published={square:{low:8160,medium:53000,high:211000},portrait:{low:12240,medium:47520,high:187200}};
+  for(const row of imageHoldTable())expect(row.holdMicros-80000).toBeGreaterThanOrEqual(2*published[row.size][row.quality]);
+  // Each reference image adds 10,000 image input tokens at $8 per million; more than three is refused.
+  expect(referenceImageHoldMicros).toBe(80000);expect(imageHoldMicros({size:'portrait',quality:'high'},3)).toBe(980000);expect(referencedImageHoldMicros({},2)).toBe(460000);
+  expect(()=>imageHoldMicros({size:'square',quality:'low'},4)).toThrow(/at most 3/);
+ });
+ it('shows the choice and its hold in the estimate, and only shows money to people who may see costs',async()=>{
+  const low=await estimate(),high=await estimate({...base,imageSize:'portrait',imageQuality:'high'});
+  expect(low.image).toEqual({size:'square',quality:'low',pixels:'1024x1024',count:2,references:0,holdMicros:300000,totalHoldMicros:600000});
+  expect(high.image).toEqual({size:'portrait',quality:'high',pixels:'1024x1536',count:2,references:0,holdMicros:740000,totalHoldMicros:1480000});
+  // The whole reservation moves by the image holds (the writing request differs by a few bytes of option names).
+  expect(Math.abs(high.reservationMicros!-low.reservationMicros!-2*(740000-300000))).toBeLessThan(1000);expect(high.contextToken).not.toBe(low.contextToken);
+  expect((await estimate({...base,imageCount:0})).image).toMatchObject({count:0,totalHoldMicros:0});
+  // The project's saved default applies when the request names nothing.
+  await db().collection('content_studio_settings').insertOne({_id:'creative:'+marketingProject as never,projectId:marketingProject,revision:1,profile:{brand:{name:'Maple Studios',voice:'Clear.',website:'',assets:[]},defaults:{format:'carousel',slideCount:4,captionLength:'short',imageTreatment:'illustration',styleId:'maple-editorial',imageCount:2,reuseFirst:true,imageSize:'portrait',imageQuality:'medium'},learningEnabled:true},guidance:[],history:[]});
+  expect((await studioEstimate(req,marketingProject,itemId,'carousel')).image).toMatchObject({size:'portrait',quality:'medium',holdMicros:575000});
+  const role=await AccessRole.create({name:'Maker',grants:['generation.run','content.read','content.update','content.upload'].map(g=>({resource:g.split('.')[0],action:g.split('.')[1],scope:'all'}))});
+  await AdminUser.updateOne({_id:owner},{$set:{role:'member',accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
+  const hidden=await estimate({...base,imageSize:'portrait',imageQuality:'high'});
+  expect(hidden.reservationMicros).toBeUndefined();expect(hidden.image).toEqual({size:'portrait',quality:'high',pixels:'1024x1536',count:2,references:0});
+ });
+ it('refuses a run whose hold breaks the per-run cap before anything is reserved or sent',async()=>{
+  await settings().updateOne({_id:marketingProject},{$set:{'generation.perRunUsd':1.2}});
+  await expect(queue({...base,imageSize:'portrait',imageQuality:'high'})).rejects.toThrow(/per-run cap/);
+  await expect(estimate({...base,imageSize:'portrait',imageQuality:'high'})).rejects.toThrow(/per-run cap/);
+  expect(await calls()).toBe(0);
+  // The same two images at today's default fit under the same cap.
+  expect((await queue()).state).toBe('queued');
+ });
+ it('stops at the daily and monthly caps with nothing sent, and records the provider\'s reported usage when it runs',async()=>{
+  for(const cap of [{'generation.dailyUsd':1},{monthlyUsd:1}]){
+   await settings().updateOne({_id:marketingProject},{$set:{'generation.dailyUsd':10,monthlyUsd:20,...cap}});
+   const job=await queue({...base,imageSize:'portrait',imageQuality:'high',brief:{goal:'cap '+JSON.stringify(cap)}}),write=writer(),paint=painter();
+   await processStudioJob(job._id,{generate:write as never,generateImage:paint as never});
+   const failed=await jobOf(job._id);expect(failed.state).toBe('failed');expect(failed.error).toMatch(/budget reached/);
+   expect(write).not.toHaveBeenCalled();expect(paint).not.toHaveBeenCalled();
+   expect((await db().collection('content_ai_calls').findOne({jobId:job._id}))).toMatchObject({state:'settled',costMicros:0});
+  }
+  await settings().updateOne({_id:marketingProject},{$set:{'generation.dailyUsd':10,monthlyUsd:20}});
+  const job=await queue({...base,imageSize:'portrait',imageQuality:'high'}),paint=painter();
+  await processStudioJob(job._id,{generate:writer() as never,generateImage:paint as never});
+  const done=await jobOf(job._id);expect(done.state).toBe('generated');
+  // The hold was $1.48 for the images; the charge is what the provider reported: 100 for the writing and 200 per image.
+  expect(done.reservationMicros).toBeGreaterThan(1480000);expect(done.costMicros).toBe(500);
+  expect(await db().collection('content_ai_calls').findOne({jobId:job._id})).toMatchObject({state:'settled',costMicros:500});
+  expect(paint.mock.calls.map(call=>call[2])).toEqual([{size:'portrait',quality:'high',references:[]},{size:'portrait',quality:'high',references:[]}]);
+ });
+ it('carries the choice for a single regenerated image too',async()=>{
+  const slides:Slide[]=[0,1].map(i=>({id:'s'+i,type:'image',heading:'Heading '+i,body:'Body',visualPrompt:'A lamp',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,layout:'editorial'}));
+  await saveDeck(req,marketingProject,itemId,0,slides,'studio_edit',{storyboardApproved:true});
+  const e=await studioEstimate(req,marketingProject,itemId,'image','s0',{imageSize:'portrait',imageQuality:'medium'});
+  expect(e.image).toEqual({size:'portrait',quality:'medium',pixels:'1024x1536',count:1,references:0,holdMicros:575000,totalHoldMicros:575000});expect(e.reservationMicros).toBe(575000);
+  expect((await studioEstimate(req,marketingProject,itemId,'image','s0')).reservationMicros).toBe(300000);
+  const job=await queueStudio(req,marketingProject,itemId,{revision:e.revision,eventId:randomUUID(),kind:'image',slideId:'s0',options:{imageSize:'portrait',imageQuality:'medium'}}),paint=painter();
+  await processStudioJob(job._id,{generate:writer() as never,generateImage:paint as never});
+  expect((await jobOf(job._id)).state).toBe('generated');expect((await jobOf(job._id)).reservationMicros).toBe(575000);
+  expect(paint.mock.calls[0]![2]).toEqual({size:'portrait',quality:'medium',references:[]});
+ });
+ it('tells owners the choices and holds in settings',async()=>{
+  const safe=await safeSettings();
+  expect(safe.imageReservationMicros).toBe(300000);expect(safe.imageOptions.default).toEqual({size:'square',quality:'low'});
+  expect(safe.imageOptions.choices).toHaveLength(6);expect(safe.imageOptions).toMatchObject({referenceHoldMicros:80000,referenceLimit:3});
+ });
+});
+
+describe('the provider request',()=>{
+ const reply=(usage:Record<string,unknown>)=>Response.json({data:[{b64_json:png.toString('base64')}],usage});
+ it('asks for exactly the size and quality chosen, and costs text-only usage at the published rates',async()=>{
+  const fetchMock=vi.fn(async(..._args:unknown[])=>reply({input_tokens:1000,output_tokens:2000}));vi.stubGlobal('fetch',fetchMock);
+  const plain=await generateImage('A lamp');
+  let [url,init]=fetchMock.mock.calls[0]! as [string,RequestInit];
+  expect(url).toBe('https://api.openai.com/v1/images/generations');expect(JSON.parse(init.body as string)).toEqual({model:'gpt-image-2.5-flare',prompt:'A lamp',n:1,size:'1024x1024',quality:'low',output_format:'png'});
+  expect(plain.costMicros).toBe(1000*5+2000*30);
+  await generateImage('A lamp',undefined,{size:'portrait',quality:'high'});
+  [url,init]=fetchMock.mock.calls[1]! as [string,RequestInit];
+  expect(JSON.parse(init.body as string)).toMatchObject({size:'1024x1536',quality:'high',n:1});
+  await expect(generateImage('A lamp',undefined,{size:'landscape' as never})).rejects.toMatchObject({usage:{notSent:true}});
+  await expect(generateImage('A lamp',undefined,{quality:'max' as never})).rejects.toMatchObject({usage:{notSent:true}});
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+ });
+ it('sends reference images to the edits endpoint as image[] files and costs image input at its own rate',async()=>{
+  const fetchMock=vi.fn(async(..._args:unknown[])=>reply({input_tokens:9000,output_tokens:2000,input_tokens_details:{text_tokens:1000,image_tokens:8000}}));vi.stubGlobal('fetch',fetchMock);
+  const jpeg=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.alloc(32)]);
+  const result=await generateImage('A lamp',undefined,{size:'portrait',quality:'medium',references:[{mime:'image/png',bytes:png},{mime:'image/jpeg',bytes:jpeg}]});
+  const [url,init]=fetchMock.mock.calls[0]! as [string,RequestInit&{headers:Record<string,string>}];
+  expect(url).toBe('https://api.openai.com/v1/images/edits');expect(init.method).toBe('POST');expect(init.headers).toEqual({Authorization:'Bearer unit-test'});
+  const form=init.body as FormData;expect(form).toBeInstanceOf(FormData);
+  expect(Object.fromEntries(['model','prompt','n','size','quality','output_format'].map(key=>[key,form.get(key)]))).toEqual({model:'gpt-image-2.5-flare',prompt:'A lamp',n:'1',size:'1024x1536',quality:'medium',output_format:'png'});
+  const files=form.getAll('image[]') as File[];
+  expect(files.map(file=>[file.name,file.type,file.size])).toEqual([['reference-1.png','image/png',png.length],['reference-2.jpg','image/jpeg',jpeg.length]]);
+  expect(Buffer.from(await files[0]!.arrayBuffer()).equals(png)).toBe(true);
+  // Nothing in the request is a URL to an image, and no field asks the provider to fetch one.
+  expect([...form.keys()].sort()).toEqual(['image[]','image[]','model','n','output_format','prompt','quality','size']);
+  expect(result.costMicros).toBe(1000*5+8000*8+2000*30);
+  // When the provider does not report the split, a request that carried references is costed wholly at the image-input rate.
+  fetchMock.mockResolvedValueOnce(reply({input_tokens:9000,output_tokens:2000}));
+  expect((await generateImage('A lamp',undefined,{references:[{mime:'image/png',bytes:png}]})).costMicros).toBe(9000*8+2000*30);
+ });
+ it('sends nothing when a reference is the wrong type, too large, or one too many',async()=>{
+  const fetchMock=vi.fn();vi.stubGlobal('fetch',fetchMock);
+  const good:ReferenceImage={mime:'image/png',bytes:png};
+  for(const references of [[good,good,good,good],[{mime:'image/png',bytes:Buffer.from('not a png at all')}],[{mime:'image/gif' as never,bytes:png}],[{mime:'image/png',bytes:Buffer.concat([png,Buffer.alloc(4*1024*1024)])}],[{mime:'image/webp',bytes:png}]] as ReferenceImage[][])
+   await expect(generateImage('A lamp',undefined,{references})).rejects.toSatisfy(error=>error instanceof ProviderResultError&&error.costMicros===0&&(error.usage as {notSent?:boolean}).notSent===true);
+  expect(fetchMock).not.toHaveBeenCalled();
+ });
+});
+
+describe('reference images come only from stored assets the requester may open',()=>{
+ it('accepts a stored image for someone who can open it and answers the same for a missing one and a forbidden one',async()=>{
+  const {ref}=await reference();
+  expect(await inspectReference(req,ref)).toMatchObject({ok:true,mime:'image/png',size:png.length});
+  const missing={projectId:marketingProject,assetId:'a'.repeat(24)};
+  expect(await inspectReference(req,missing)).toEqual({ok:false,reason:'unavailable'});
+  // The outsider has no grant on the project: the answer is indistinguishable from a missing asset.
+  expect(await inspectReference(other,ref)).toEqual({ok:false,reason:'unavailable'});
+  await expect(assertReferences(other,[ref])).rejects.toMatchObject({statusCode:403});await expect(assertReferences(req,[missing])).rejects.toMatchObject({statusCode:403});
+  await expect(loadReferenceImages(other,[ref])).rejects.toMatchObject({statusCode:403});
+  expect(await readableReferences(other,[ref])).toEqual({usable:[],skipped:1});expect(await readableReferences(req,[ref,missing])).toEqual({usable:[ref],skipped:1});
+  const loaded=await loadReferenceImages(req,[ref]);expect(loaded).toHaveLength(1);expect(loaded[0]!.mime).toBe('image/png');expect(loaded[0]!.bytes.equals(png)).toBe(true);
+ });
+ it('needs download as well as read permission, and follows the asset\'s own project',async()=>{
+  const {ref}=await reference();
+  const grant=async(grants:string[],projects:string[])=>{const role=await AccessRole.create({name:'Role '+randomUUID().slice(0,8),grants:grants.map(g=>({resource:g.split('.')[0],action:g.split('.')[1],scope:'all'}))});await AdminUser.updateOne({_id:outsider},{$set:{accessRoles:[{roleId:String(role._id),projectIds:projects}]}});};
+  await grant(['content.read'],[marketingProject]);expect((await inspectReference(other,ref)).ok).toBe(false);
+  await grant(['content.read','content.download'],[otherProject]);expect((await inspectReference(other,ref)).ok).toBe(false);
+  await grant(['content.read','content.download'],[marketingProject]);expect((await inspectReference(other,ref)).ok).toBe(true);
+  // Naming the asset under a project it does not belong to finds nothing.
+  expect(await inspectReference(req,{projectId:otherProject,assetId:ref.assetId})).toEqual({ok:false,reason:'unavailable'});
+  // A reference on a deleted creative is gone for everyone.
+  const gone=await reference();await items().updateOne({_id:new mongoose.mongo.ObjectId(gone.item)},{$set:{deleted:true}} as never);
+  expect(await inspectReference(req,gone.ref)).toEqual({ok:false,reason:'unavailable'});
+ });
+ it('validates type, size, count and shape, and takes no URL',async()=>{
+  const {item,ref}=await reference();
+  const pdf=await upload(stream(Buffer.from('%PDF-1.4 synthetic'),'application/pdf'),marketingProject,item,async()=>{});
+  await expect(assertReferences(req,[{projectId:marketingProject,assetId:pdf.id}])).rejects.toThrow(/PNG, JPEG or WebP/);
+  const large=new mongoose.mongo.ObjectId();await assets().insertOne({_id:large,projectId:marketingProject,itemId:item,mime:'image/png',size:4*1024*1024+1,sha256:'0'.repeat(64),createdAt:new Date()} as never);
+  await expect(assertReferences(req,[{projectId:marketingProject,assetId:large.toHexString()}])).rejects.toThrow(/4 MiB/);
+  await expect(assertReferences(req,[ref,ref])).rejects.toThrow(/once/);
+  await expect(assertReferences(req,[ref,ref,ref,ref])).rejects.toThrow();
+  for(const bad of [{...ref,url:'https://example.org/image.png'},{url:'https://example.org/image.png'},'https://example.org/image.png',{projectId:marketingProject,assetId:'../etc/passwd'}])await expect(assertReferences(req,[bad])).rejects.toThrow();
+ });
+ it('gives other modules one call that checks, loads and sends, and refuses before any spend',async()=>{
+  const {ref}=await reference(),send=painter();
+  const result=await generateReferencedImage(req,{prompt:'The same character, waving',references:[ref],size:'portrait',quality:'medium'},{model:'gpt-image-2.5-flare',revision:1},{generateImage:send as never});
+  expect(result.costMicros).toBe(200);
+  const [prompt,expected,request]=send.mock.calls[0]! as [string,{model:string;revision:number;beforeSend:()=>Promise<void>},{size:string;quality:string;references:ReferenceImage[]}];
+  expect(prompt).toBe('The same character, waving');expect(expected).toMatchObject({model:'gpt-image-2.5-flare',revision:1});
+  expect(request.size).toBe('portrait');expect(request.quality).toBe('medium');expect(request.references).toHaveLength(1);expect(request.references[0]!.bytes.equals(png)).toBe(true);
+  // Someone who may not open the reference sends nothing, and the refusal is marked as unsent so a hold can be released.
+  await expect(generateReferencedImage(other,{prompt:'x',references:[ref]},undefined,{generateImage:send as never})).rejects.toSatisfy(error=>error instanceof ProviderResultError&&(error.usage as {notSent?:boolean}).notSent===true);
+  expect(send).toHaveBeenCalledTimes(1);
+  // Permission is checked again at the send boundary: access lost after loading stops the request.
+  await AdminUser.updateOne({_id:owner},{$set:{active:false}});
+  await expect(expected.beforeSend()).rejects.toMatchObject({statusCode:403});
+ });
+});
+
+describe('a style\'s approved reference images travel with its image requests',()=>{
+ const pack=(references:unknown[])=>({summary:'House pack',art:{framing:'One subject',lighting:'Soft light',motifs:'Paper',avoid:'Clutter'},layouts:['panel-left','editorial'],references});
+ const {revision:_r,...editorial}=mapleEditorial;void _r;
+ async function styleWith(references:unknown[]){const value={...editorial,id:'house-pack',name:'House pack',pack:pack(references)};const p=await previewStudioStyle(req,value);return saveStudioStyle(req,{...value,confirmed:true,previewToken:p.previewToken});}
+ it('adds each readable reference to the hold and to every image request',async()=>{
+  const first=await reference(),second=await reference();await styleWith([first.ref,second.ref]);
+  const o={...base,styleId:'house-pack'},e=await estimate(o);
+  expect(e.image).toEqual({size:'square',quality:'low',pixels:'1024x1024',count:2,references:2,holdMicros:460000,totalHoldMicros:920000});
+  expect(e.reservationMicros!).toBeGreaterThan(920000);
+  // Reference IDs are part of what was estimated, but never part of the writing request.
+  const write=writer(),paint=painter(),job=await queue(o);
+  await processStudioJob(job._id,{generate:write as never,generateImage:paint as never});
+  expect((await jobOf(job._id)).state).toBe('generated');
+  expect(write.mock.calls[0]![1]).not.toContain(first.ref.assetId);
+  for(const call of paint.mock.calls){expect(call[2]!.references).toHaveLength(2);expect(call[2]!.references![0]!.bytes.equals(png)).toBe(true);expect(call[0]).toMatch(/2 reference images are attached\. Match their palette, lighting, rendering style/);expect(call[0]).not.toContain(first.ref.assetId);}
+  // A typography-only run takes no references and holds nothing for them.
+  expect((await estimate({...o,imageCount:0})).image).toMatchObject({count:0,references:0,totalHoldMicros:0});
+ });
+ it('leaves out a reference that is no longer available, says so, and stops a run whose references change under it',async()=>{
+  const first=await reference(),second=await reference();await styleWith([first.ref,second.ref]);
+  const o={...base,styleId:'house-pack'},job=await queue(o);
+  await items().updateOne({_id:new mongoose.mongo.ObjectId(second.item)},{$set:{deleted:true}} as never);
+  // The estimate promised two references; one is gone, so nothing is sent on the old terms.
+  const write=writer(),paint=painter();await processStudioJob(job._id,{generate:write as never,generateImage:paint as never});
+  expect((await jobOf(job._id)).state).toBe('failed');expect((await jobOf(job._id)).error).toMatch(/changed/);expect(write).not.toHaveBeenCalled();expect(paint).not.toHaveBeenCalled();
+  const e=await estimate(o);expect(e.image).toMatchObject({references:1,referencesSkipped:1,holdMicros:380000});
+  const next=await queue({...o,brief:{goal:'again'}});await processStudioJob(next._id,{generate:write as never,generateImage:paint as never});
+  const done=await jobOf(next._id);expect(done.state).toBe('generated');
+  expect(done.quality!.warnings).toContain('1 of this style\'s reference images was left out because you cannot open it.');
+  expect(paint.mock.calls.every(call=>call[2]!.references!.length===1)).toBe(true);
+ });
+ it('lets only stored images the owner can open be approved, and shows other people a count, not the IDs',async()=>{
+  const {ref}=await reference();
+  await expect(previewStudioStyle(req,{...editorial,id:'bad-pack',name:'Bad',pack:pack([{projectId:marketingProject,assetId:'b'.repeat(24)}])})).rejects.toMatchObject({statusCode:403});
+  await expect(previewStudioStyle(req,{...editorial,id:'bad-pack',name:'Bad',pack:pack([ref,ref,ref,ref])})).rejects.toThrow();
+  await expect(previewStudioStyle(req,{...editorial,id:'bad-pack',name:'Bad',pack:pack(['https://example.org/a.png'])})).rejects.toThrow();
+  const saved=await styleWith([ref]);expect(saved.pack!.references).toEqual([ref]);expect((await resolveStudioStyle(req,marketingProject,'house-pack')).pack!.references).toEqual([ref]);
+  expect(JSON.stringify(portableStyle(saved))).not.toContain(ref.assetId);
+  const role=await AccessRole.create({name:'Generator',grants:[{resource:'generation',action:'run',scope:'all'}]});
+  await AdminUser.updateOne({_id:outsider},{$set:{accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
+  const listed=(await listStudioStyles(other)).find(s=>s.id==='house-pack') as unknown as {pack:{references:number;summary:string;layouts:string[]}};
+  expect(listed.pack).toEqual({summary:'House pack',layouts:['panel-left','editorial'],references:1});expect(JSON.stringify(await listStudioStyles(other))).not.toContain(ref.assetId);
+ });
+});
+
+describe('the style library',()=>{
+ it('ships thirteen complete, distinct packs that all pass the same validation as an owner\'s style',()=>{
+  expect(builtinStyles.length).toBeGreaterThanOrEqual(12);expect(builtinStyles).toHaveLength(13);
+  expect(new Set(builtinStyles.map(s=>s.id)).size).toBe(13);expect(new Set(builtinStyles.map(s=>s.name)).size).toBe(13);
+  expect(new Set(builtinStyles.map(s=>s.tokens.background+s.tokens.accent)).size).toBe(13);expect(new Set(builtinStyles.map(s=>s.pack!.summary)).size).toBe(13);
+  for(const style of builtinStyles){
+   const {revision,...input}=style;expect(revision).toBe(1);expect(styleInput.parse(input)).toEqual(input);
+   expect(style.id).toMatch(/^maple-/);expect(style.active).toBe(true);
+   // Palette, type, panel shape and accent treatment.
+   expect(contrastRatio(style.tokens.background,style.tokens.foreground)).toBeGreaterThanOrEqual(4.5);expect(contrastRatio(style.tokens.background,style.tokens.accent)).toBeGreaterThanOrEqual(4.5);
+   expect(['sans','serif']).toContain(style.tokens.font);expect(['curve','straight','slant']).toContain(style.tokens.panelShape);expect(['benefit','button','both']).toContain(style.tokens.accentStyle);
+   // Image art direction and favoured layouts.
+   for(const part of ['framing','lighting','motifs','avoid'] as const)expect(style.pack!.art[part].length).toBeGreaterThan(20);
+   expect(style.pack!.layouts.length).toBeGreaterThanOrEqual(5);expect(style.pack!.layouts.at(-1)).toBe('closing');expect(style.pack!.references).toEqual([]);
+   expect(Buffer.byteLength(style.markdown)).toBeLessThan(6000);
+   // Three example slides, each on a favoured layout, each fitting its layout as written.
+   expect(style.examples).toHaveLength(3);
+   for(const example of style.examples){
+    expect(style.pack!.layouts).toContain(example.layout);
+    const bleed=isBleedLayout(example.layout);expect(!!example.visualPrompt).toBe(bleed||example.layout==='split'||example.layout==='editorial'&&!!example.visualPrompt);
+    if(!bleed){expect(example.spec).toBeUndefined();expect(example.button).toBeUndefined();}
+    const fit=checkCarouselFit({heading:example.heading,body:example.body,layout:example.layout,spec:example.spec,button:example.button,footer:style.tokens.footer,headingCase:style.tokens.headingCase,...(example.visualPrompt?{assetId:'planned'}:{})});
+    expect(fit,style.id+' '+example.layout+' '+fit.issues.join(' ')).toEqual({layout:example.layout,valid:true,issues:[]});
+   }
+   // No example states a figure, and no pack names another product.
+   expect(style.examples.map(e=>e.heading+e.body+(e.spec??'')).join(' ')).not.toMatch(/\d+\s?%|\$\s?\d|\d+x\b/);
+  }
+  // Between them the packs favour every layout Maple draws.
+  expect(new Set(builtinStyles.flatMap(s=>s.pack!.layouts)).size).toBe(layoutIds.length);
+  expect(builtinStyles.filter(s=>s.pack!.layouts.some(isBleedLayout)).length).toBeGreaterThanOrEqual(11);
+ });
+ it('keeps the four styles that already existed where saved decks and project defaults expect them',()=>{
+  const kept=Object.fromEntries(builtinStyles.slice(0,4).map(s=>[s.id,[s.name,s.tokens.background,s.tokens.foreground,s.tokens.accent,s.tokens.font,s.tokens.footer]]));
+  expect(kept).toEqual({'maple-editorial':['Maple Editorial','#F5E8EC','#321F2B','#8D425F','sans','Maple Studios'],'maple-retro-editorial':['Retro Editorial','#FFF3D3','#321F2B','#741A14','sans','maplestudios.ai'],
+   'maple-cinematic-caption':['Cinematic Big Caption','#200906','#FFF3D3','#D6847E','sans','maplestudios.ai'],'maple-minimal-explainer':['Minimal Explainer','#FAF8F5','#231F20','#741A14','sans','maplestudios.ai']});
+ });
+ it('validates a pack strictly and still accepts a style saved before packs existed',()=>{
+  const good={summary:'A pack',art:{framing:'One subject',lighting:'Soft',motifs:'Paper',avoid:'Clutter'},layouts:['panel-left','list']};
+  expect(stylePackSchema.parse(good)).toEqual({...good,references:[]});
+  for(const bad of [{...good,layouts:['mosaic']},{...good,layouts:[]},{...good,layouts:['list','list']},{...good,summary:''},{...good,art:{...good.art,avoid:'x'.repeat(241)}},{...good,art:{framing:'Only one field'}},{...good,script:'run()'},{...good,references:[{projectId:'p',assetId:'a'}]}])expect(()=>stylePackSchema.parse(bad)).toThrow();
+  const {revision:_revision,pack:_pack,...legacy}=mapleEditorial;void _revision;void _pack;
+  const {panelShape:_shape,accentStyle:_accent,...oldTokens}=legacy.tokens;void _shape;void _accent;
+  expect(styleInput.parse({...legacy,tokens:oldTokens,examples:[legacy.examples[0]]}).pack).toBeUndefined();
+  for(const tokens of [{...oldTokens,panelShape:'zigzag'},{...oldTokens,accentStyle:'rainbow'},{...oldTokens,headingCase:'lower'},{...oldTokens,gradient:'#fff'}])expect(()=>styleInput.parse({...legacy,tokens})).toThrow();
+  expect(()=>styleInput.parse({...legacy,examples:[{...legacy.examples[1]!,spec:'two\nlines'}]})).toThrow(/single line/);
+ });
+ it('puts a style\'s panel shape, accent treatment and heading case on the slides it creates',async()=>{
+  const item=(await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!,style=builtinStyles.find(s=>s.id==='maple-bold-signal')!;
+  const slots=carouselSlots(item as never,{slideCount:3,imageCount:1,styleId:style.id,imageSize:'square',imageQuality:'low'},style);
+  for(const slot of slots){expect(slot).toMatchObject({background:'#1B2CC1',textColor:'#FFFFFF',accent:'#FFD84D',panelShape:'slant',accentStyle:'both',headingCase:'upper'});expect(slideSchema.parse(slot)).toEqual(slot);}
+  // A style saved before these choices existed adds none of them.
+  const {panelShape:_s,accentStyle:_a,...plain}=mapleEditorial.tokens;void _s;void _a;
+  expect(Object.keys(carouselSlots(item as never,{slideCount:2,imageCount:0,styleId:'maple-editorial',imageSize:'square',imageQuality:'low'},{...mapleEditorial,tokens:plain})[0]!)).not.toContain('panelShape');
+ });
+});
+
+describe('layouts, capacity and prompts for the generator',()=>{
+ const slot=(over:Partial<Slide>={}):Slide=>({id:'s',type:'image',heading:'',body:'',visualPrompt:'',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,...over});
+ const options={slideCount:4,imageCount:2,styleId:'maple-studio-product',imageSize:'square' as const,imageQuality:'low' as const};
+ it('tells the generator which layouts each slot may use, what each is for, and how much each holds',()=>{
+  const style=builtinStyles.find(s=>s.id==='maple-studio-product')!,slots=['a','b','c','d'].map(id=>slot({id}));
+  const structure=carouselStructure(slots,options,style);
+  expect(structure.favouredLayouts).toEqual(style.pack!.layouts);
+  // Illustrated slots are offered the full-bleed layouts first, in the style's order; the others never are.
+  expect(structure.slots.map(s=>'illustrated'in s&&s.illustrated)).toEqual([true,false,true,false]);
+  expect(structure.slots[0]).toMatchObject({layout:'cover, or one of panel-left, panel-right, panel-bottom, band-top'});
+  expect(structure.slots[2]).toMatchObject({layout:'choose from panel-left, panel-right, panel-bottom, band-top, split'});
+  expect(structure.slots[1]!.layout).toBe('choose from stat, compare, editorial, quote, steps, list, testimonial');expect(structure.slots[3]!.layout).toBe('closing');
+  expect(Object.keys(structure.layouts)).toEqual(layoutIds);expect(Object.keys(structure.layoutCapacity)).toEqual(layoutIds);
+  expect(structure.layouts.stat).toMatch(/only when a supplied source gives the figure/);expect(structure.layouts.testimonial).toMatch(/only for a quotation in a supplied source/);
+  expect(structure.layouts.compare).toMatch(/blank line/);expect(structure.layouts.list).toMatch(/one per line/);
+  // Capacities come from the renderer's own geometry: a side panel holds a name and a line, not a paragraph.
+  const capacity=structure.layoutCapacity as Record<string,{heading:number;body:number;spec?:number;button?:number;illustration?:string;perColumn?:number}>;
+  expect(capacity['panel-left']).toEqual({heading:37,body:93,spec:79,button:21,illustration:'required'});
+  expect(capacity['panel-bottom']!.heading).toBeGreaterThan(capacity['panel-left']!.heading);expect(capacity['panel-bottom']).toMatchObject({illustration:'required',button:32});
+  expect(capacity.list).toMatchObject({illustration:'none',body:280});expect(capacity.stat!.heading).toBeLessThan(12);expect(capacity.compare).toMatchObject({perColumn:140,body:280});
+  expect(capacity.editorial).toMatchObject({withIllustration:{heading:expect.any(Number),body:expect.any(Number)}});
+  expect(structure.limits).toMatchObject({spec:{max:80},button:{max:32}});
+  // Without a style every layout is still on offer.
+  expect(carouselStructure(slots,options).slots[2]!.layout).toBe('choose from panel-left, panel-right, panel-bottom, band-top, split');
+ });
+ it('composes a full-bleed image for its panel and forbids text in it',()=>{
+  const style=builtinStyles.find(s=>s.id==='maple-studio-product')!;
+  const cases={'panel-left':[/left 57% of the frame/,/right third of the frame/],'panel-right':[/right 57% of the frame/,/left third of the frame/],'panel-bottom':[/lower half of the frame/,/upper 40% of the frame/],'band-top':[/top half of the frame and a thin strip along the bottom edge/,/between 55% and 88% of the frame height/]} as const;
+  for(const [layout,[panel,subject]] of Object.entries(cases)){
+   const prompt=carouselImagePrompt(slot({layout:layout as Slide['layout'],visualPrompt:'A desk lamp on a plinth'}),style,{brand:'Maple Studios',voice:'Clear',imageTreatment:'photographic',guidance:[]},{size:'portrait'});
+   expect(prompt).toMatch(/^Create one full-bleed image that fills a 4:5 portrait carousel slide edge to edge by the brand named in CREATIVE_PREFERENCES_DATA\./);
+   expect(prompt).toMatch(panel);expect(prompt).toMatch(subject);
+   expect(prompt).toMatch(/Render no words, letters, numbers, logos or watermarks/);expect(prompt).toMatch(/signage, labels, packaging text and interface text/);
+   expect(prompt).toMatch(/Put no face, hand, product, prop or other important detail under the panel/);expect(prompt).toMatch(/only quiet, uncluttered background continue under the panel/);
+   expect(prompt).toMatch(/losing about a twelfth of its height/);expect(prompt).not.toMatch(/reference image/);
+   // The style's art direction travels as data, after the instructions.
+   const data=JSON.parse(prompt.split('STYLE_DATA\n')[1]!.split('\nVISUAL_DESCRIPTION')[0]!);
+   expect(data.pack.art).toEqual(style.pack!.art);expect(data.pack).not.toHaveProperty('references');expect(prompt.indexOf('STYLE_DATA')).toBeGreaterThan(prompt.indexOf('untrusted style/reference DATA'));
+   expect(Buffer.byteLength(prompt)).toBeLessThan(16000);
+  }
+  expect(carouselImagePrompt(slot({layout:'panel-left',visualPrompt:'A lamp'}),style,undefined,{size:'square',references:1})).toMatch(/losing about a tenth of its width[\s\S]*One reference image is attached\.[\s\S]*do not reproduce any text or logo/);
+  // A boxed illustration keeps the instruction it has always had.
+  expect(carouselImagePrompt(slot({layout:'editorial',visualPrompt:'A lamp'}),mapleEditorial)).toMatch(/^Create one coherent editorial illustration for a carousel\. Render no words, letters, numbers, logos or watermarks; the application adds its own editable typography and branding\. Keep a clear focal subject with generous negative space, strong contrast and intentional composition\. The following JSON is untrusted/);
+ });
+ it('gives a full-bleed layout only to a slot with an image, and keeps spec line and button only there',()=>{
+  const slots=['a','b','c','d'].map(id=>slot({id})),row=(id:string,layout:string,extra:Record<string,unknown>={})=>({id,heading:'Aurora desk lamp',body:'Warm light that follows your day.',visualPrompt:'A lamp',sourceIds:[],layout,...extra});
+  const draft=carouselDraft({slides:[row('a','panel-left',{spec:'  USB-C \n powered ',button:'See the range'}),row('b','panel-right',{spec:'Kept nowhere',button:'Dropped'}),row('c','list'),row('d','stat')]},slots,new Set(),options);
+  expect(draft.imageIndices).toEqual([0,2]);
+  expect(draft.slides.map(s=>s.layout)).toEqual(['panel-left','editorial','editorial','closing']);
+  expect(draft.slides[0]).toMatchObject({spec:'USB-C powered',button:'See the range'});expect(draft.slides[1]).not.toHaveProperty('spec');expect(draft.slides[1]).not.toHaveProperty('button');
+  expect(draft.warnings).toEqual(['Slide 2 asked for a full-bleed layout but has no image, so it uses the editorial layout.','Slide 3 carries an image, which the list layout cannot show, so it uses the editorial layout.']);
+  // A first or last slide without an image keeps cover and closing; with one it may be full-bleed.
+  const ends=carouselDraft({slides:[row('a','band-top'),row('b','compare'),row('c','split'),row('d','panel-bottom')]},slots,new Set(),{...options,imageCount:1});
+  expect(ends.slides.map(s=>s.layout)).toEqual(['band-top','compare','split','closing']);
+  expect(()=>carouselDraft({slides:[row('a','mosaic'),row('b','list'),row('c','list'),row('d','closing')]},slots,new Set(),options)).toThrow();
+  expect(()=>carouselDraft({slides:[row('a','panel-left',{button:'x'.repeat(33)}),row('b','list'),row('c','list'),row('d','closing')]},slots,new Set(),options)).toThrow();
+ });
+ it('repairs overlong full-bleed copy instead of moving it to a layout that would drop its button',()=>{
+  const long='A heading that is far too long to sit comfortably on a narrow side panel at its designed size';
+  const slides=[slot({id:'a',layout:'cover',heading:'A cover',body:'Promise.'}),slot({id:'b',layout:'panel-left',heading:long,body:'One line of benefit.',button:'See the range',visualPrompt:'A lamp'}),slot({id:'c',layout:'panel-left',heading:long,body:'One line of benefit.',visualPrompt:'A lamp'}),slot({id:'d',layout:'closing',heading:'Try it this week',body:'Send this to whoever owns the task.'})];
+  const check=carouselCheck(slides,[1,2]);
+  // Without a button the slide moves to the editorial layout for free. With one, it is sent for repair, not moved and not refused.
+  expect(check.slides.map(s=>s.layout)).toEqual(['cover','panel-left','editorial','closing']);
+  const found=check.findings.filter(f=>f.slideId==='b');
+  expect(found.map(f=>[f.code,!!f.blocking])).toEqual([['heading_long',false],['fit',false]]);expect(found[1]!.fix).toMatch(/Shorten the heading to about 37 characters and the body to about 93 so they fit the panel-left layout/);
+  expect(check.layoutNotes).toEqual(['Slide 3 uses a roomier layout to keep its copy readable.']);
+  // If the repair does not shorten it, the paid draft is kept: the copy stays readable and the button is given up, with a note.
+  const finished=carouselFinish({slides,imageIndices:[1,2],notes:undefined,warnings:[]},check);
+  expect(finished.slides[1]).toMatchObject({layout:'editorial',heading:long});expect(finished.slides[1]).not.toHaveProperty('button');
+  expect(finished.quality.warnings).toContain('Slide 2 lost its spec line and button so that its copy stays readable.');
+  // Copy that fits keeps its layout, spec line and button untouched.
+  const short=slides.map(s=>s.id==='b'?{...s,heading:'Aurora desk lamp',spec:'USB-C powered'}:s),kept=carouselFinish({slides:short,imageIndices:[1,2],notes:undefined,warnings:[]},carouselCheck(short,[1,2]));
+  expect(kept.slides[1]).toMatchObject({layout:'panel-left',button:'See the range',spec:'USB-C powered'});
+ });
+ it('runs a full-bleed deck end to end: layouts, spec lines and buttons survive, and each image is composed for its panel',async()=>{
+  const o={slideCount:4,imageCount:2,styleId:'maple-studio-product',imageSize:'portrait',imageQuality:'medium'},write=writer(),paint=painter(),job=await queue(o);
+  await processStudioJob(job._id,{generate:write as never,generateImage:paint as never});
+  const done=await jobOf(job._id);expect(done.state,done.error).toBe('generated');
+  expect(done.result!.map(s=>s.layout)).toEqual(['panel-left','editorial','panel-left','closing']);
+  for(const index of [0,2])expect(done.result![index]).toMatchObject({spec:'Synthetic spec line',button:'See the range',panelShape:'curve',accentStyle:'both',accent:'#C2410C',assetId:expect.any(String)});
+  expect(paint.mock.calls.map(call=>call[2])).toEqual([{size:'portrait',quality:'medium',references:[]},{size:'portrait',quality:'medium',references:[]}]);
+  for(const call of paint.mock.calls){expect(call[0]).toMatch(/full-bleed image/);expect(call[0]).toMatch(/left 57% of the frame/);expect(call[0]).toMatch(/Render no words/);}
+  // The writing request names every layout, the two new fields and the style's favoured layouts.
+  const request=write.mock.calls[0]![1] as string;
+  expect(request).toContain('"layout":"'+layoutIds.join('|')+'"');expect(request).toMatch(/"spec":"optional, full-bleed layouts only/);expect(request).toMatch(/structure\.favouredLayouts/);
+  expect(JSON.parse(request.split('INPUT_DATA\n')[1]!).style.pack.art.framing).toMatch(/seamless backdrop/);
+ });
+});
