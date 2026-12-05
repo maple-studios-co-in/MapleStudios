@@ -53,13 +53,16 @@ The storyboard (scenes, beats, shots, claims) keeps its ten saved versions. The 
 - Backend tests in `content-reel.test.ts` cover each piece through the API: saving and restoring beats and shots, older storyboards, claim rules, the register and credits, CSV import and its refusals, stills rounds with a maker, a reviewer and an owner, the outdated state, the final MP4 warning and recorded override, the export contents, and denials for people outside the project, makers without review permission, archived items, completed projects and publication locks.
 - `reel-plan.test.mjs` covers the browser-side rules: what stops a save, what is sent, grouping cues by scene, and refusing spreadsheet files.
 - Type-checks pass in the root and in `backend`.
+- In a browser on 6 December 2026, against a local build with a throwaway in-memory database and one synthetic reel, signed in as a test owner: adding a beat and a claim, the save being held until a verified claim has its source, the flags banner, saving the register and seeing the credits, refusing an .xlsx file and a CSV with a bad row, importing a good CSV and seeing cues under their scene and after the end, sending a stills strip, the refusal of an owner's own approval without a reason, approval with one, viewing the strip, the final MP4 button staying disabled until the override is acknowledged, the attach through the resumable upload path with the override listed, and the `schemaVersion: 2` export.
 
 ### Not verified
 
 - The owner's real workbook data has not been entered. Tests use synthetic claims, credits and cue sheets.
 - A real cue sheet exported from the owner's xlsx sound sheet has not been imported. If its columns differ from time, cue, bus, note, it will be refused with a message naming the header.
 - The external pipeline has not read a `schemaVersion: 2` package. Nothing in Reels Studio was changed.
-- Uploading a real MP4 of production size through the new attach button.
+- Uploading a real MP4 of production size through the new attach button. The browser check used a 64-byte synthetic file.
+- A second person in the browser. A maker without review permission and a separate reviewer are covered by the API tests only.
+- Restoring a saved storyboard version with beats in the browser, and the production record on a phone-width screen.
 
 ### Known limits
 
