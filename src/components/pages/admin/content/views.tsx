@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { channels, dayKey, formatDate, formatInstant, statuses, type ItemSummary, type VariantSummary } from "./api";
+import { DeckThumbnail } from "./studio/DeckThumbnail";
 
 export type Row = { item: ItemSummary; variant?: VariantSummary };
 type Props = { rows: Row[]; onOpen: (row: Row) => void; person: (id: string | null) => string };
@@ -18,18 +19,20 @@ export const option = (value: string, label: string) => ({ value, label });
 export const statusOptions = Object.entries(statuses).map(([key, label]) => option(key, label));
 export const channelOptions = Object.entries(channels).map(([key, label]) => option(key, label));
 
-export function Choice({ label, value, onChange, options, disabled, className }: {
+export function Choice({ label, value, onChange, options, disabled, className, labelHidden }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   options: { value: string; label: string; disabled?: boolean }[];
   disabled?: boolean;
   className?: string;
+  /** Keeps the label for assistive technology where the surrounding heading already names the control. */
+  labelHidden?: boolean;
 }) {
   const id = useId();
   return (
-    <div className={cn("min-w-0 space-y-2", className)}>
-      <Label htmlFor={id}>{label}</Label>
+    <div className={cn("min-w-0", !labelHidden && "space-y-2", className)}>
+      <Label htmlFor={id} className={labelHidden ? "sr-only" : undefined}>{label}</Label>
       <Select value={value} onValueChange={onChange} disabled={disabled}>
         <SelectTrigger id={id} className="w-full">
           <SelectValue placeholder={label} />
@@ -56,6 +59,26 @@ export function StatusBadge({ row }: { row: Row }) {
 const rowKey = ({ item, variant }: Row) => `${item.id}:${variant?.channel ?? ""}`;
 const scheduled = ({ variant }: Row) => variant?.intendedAt;
 const channelText = ({ variant }: Row) => variant ? channels[variant.channel] : "No channel";
+const formatIcon = (format: string) => format === "reel" ? Film : format === "carousel" ? Layers : format === "text" ? Type : ImageIcon;
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
+
+/** The first slide where the item has a carousel deck, otherwise a tile for its format. */
+function CreativeThumb({ row, className }: { row: Row; className?: string }) {
+  const Icon = formatIcon(row.item.format);
+  const tile = <Icon className="size-4 text-accent-foreground" aria-hidden="true" />;
+  if (row.item.format !== "carousel") return <span className={cn("flex aspect-[4/5] shrink-0 items-center justify-center rounded-md bg-accent", className)}>{tile}</span>;
+  return <DeckThumbnail projectId={row.item.projectId} itemId={row.item.id} revision={row.item.revision} fallback={tile} className={cn("bg-accent", className)} />;
+}
+
+function Owner({ name, className }: { name: string; className?: string }) {
+  const unassigned = name === "Unassigned";
+  return (
+    <span className={cn("flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground", className)}>
+      {unassigned ? <CircleUserRound className="size-4 shrink-0" aria-hidden="true" /> : <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-foreground">{initials(name)}</span>}
+      <span className="truncate">{name}</span>
+    </span>
+  );
+}
 
 export function WorkList({ rows, onOpen, person }: Props) {
   if (!rows.length) return <EmptyRows />;
@@ -64,12 +87,13 @@ export function WorkList({ rows, onOpen, person }: Props) {
       <ul className="grid gap-2 md:hidden">
         {rows.map((row) => (
           <li key={rowKey(row)}>
-            <button type="button" onClick={() => onOpen(row)} className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 text-left hover:border-ring focus-visible:outline-2">
-              <div className="min-w-0 space-y-1">
-                <p className="wrap-anywhere text-sm font-medium">{row.item.title}</p>
-                <p className="text-xs text-muted-foreground">{channelText(row)} · {person(row.item.ownerId)}{scheduled(row) ? ` · ${formatDate(scheduled(row)!)}` : " · Unscheduled"}</p>
-              </div>
-              <StatusBadge row={row} />
+            <button type="button" onClick={() => onOpen(row)} className="flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card p-3 text-left hover:border-ring focus-visible:outline-2 focus-visible:outline-ring">
+              <CreativeThumb row={row} className="w-11" />
+              <span className="min-w-0 flex-1 space-y-1">
+                <span className="wrap-anywhere line-clamp-2 block text-sm font-medium">{row.item.title}</span>
+                <span className="block text-xs text-muted-foreground">{channelText(row)} · {person(row.item.ownerId)}{scheduled(row) ? ` · ${formatDate(scheduled(row)!)}` : " · Unscheduled"}</span>
+                <StatusBadge row={row} />
+              </span>
             </button>
           </li>
         ))}
@@ -78,8 +102,8 @@ export function WorkList({ rows, onOpen, person }: Props) {
         <Table>
         <TableHeader>
           <TableRow>
-            <TableHead scope="col" className="pl-4">Item</TableHead>
-            <TableHead scope="col">Channel</TableHead>
+            <TableHead scope="col" className="pl-4">Creative</TableHead>
+            <TableHead scope="col">Platform</TableHead>
             <TableHead scope="col">Status</TableHead>
             <TableHead scope="col">Owner</TableHead>
             <TableHead scope="col">Scheduled</TableHead>
@@ -89,13 +113,17 @@ export function WorkList({ rows, onOpen, person }: Props) {
           {rows.map((row) => (
             <TableRow key={rowKey(row)}>
               <TableCell className="pl-4">
-                <button type="button" className="max-w-60 cursor-pointer truncate text-left font-medium hover:underline focus-visible:rounded-sm focus-visible:outline-2" onClick={() => onOpen(row)}>
-                  {row.item.title}
+                <button type="button" className="group flex max-w-md cursor-pointer items-center gap-3 text-left focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring" onClick={() => onOpen(row)}>
+                  <CreativeThumb row={row} className="w-9" />
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium group-hover:underline">{row.item.title}</span>
+                    <span className={cn("block text-xs text-muted-foreground", row.item.format && "capitalize")}>{row.item.format || "No format yet"}</span>
+                  </span>
                 </button>
               </TableCell>
               <TableCell>{channelText(row)}</TableCell>
               <TableCell><StatusBadge row={row} /></TableCell>
-              <TableCell>{person(row.item.ownerId)}</TableCell>
+              <TableCell><Owner name={person(row.item.ownerId)} className="text-sm text-foreground" /></TableCell>
               <TableCell>{row.variant?.intendedAt ? <time dateTime={row.variant.intendedAt}>{formatDate(row.variant.intendedAt)}</time> : "Unscheduled"}</TableCell>
             </TableRow>
           ))}
@@ -123,12 +151,19 @@ export function WorkBoard({ rows, onOpen, person }: Props) {
     return <section key={lane.key} aria-label={lane.title} className="studio-board-lane min-w-0 rounded-xl p-3" data-lane={lane.key}>
       <div className="studio-lane-heading mb-4 flex items-center gap-2"><span className={cn("size-2 rounded-full",lane.color)}/><h3 className="text-xs font-semibold">{lane.title}</h3><span className="ml-auto text-xs tabular-nums text-muted-foreground">{grouped.length}</span></div>
       <div className="studio-lane-items space-y-3">{grouped.map(row=>{
-        const Icon=row.item.format==="reel"?Film:row.item.format==="carousel"?Layers:row.item.format==="text"?Type:ImageIcon;
-        return <button key={rowKey(row)} type="button" onClick={()=>onOpen(row)} className="studio-creative-card flex w-full cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 text-left focus-visible:outline-2 focus-visible:outline-ring">
-          <span className="flex w-full items-center justify-between gap-2"><span className="flex size-8 items-center justify-center rounded-md bg-accent"><Icon className="size-4 text-accent-foreground"/></span><span className="text-[11px] text-muted-foreground">{channelText(row)}</span></span>
-          <span className="line-clamp-3 text-sm font-medium leading-5">{row.item.title}</span>
-          <span className="flex flex-wrap gap-1"><Badge variant="outline" className="capitalize">{row.item.format||"Draft"}</Badge>{row.variant?.status==="changes_requested"&&<Badge variant="secondary">Changes requested</Badge>}{row.variant?.status==="published"&&<Badge variant="secondary">Published</Badge>}</span>
-          <span className="flex w-full items-center gap-1.5 border-t pt-2 text-xs text-muted-foreground"><CircleUserRound className="size-3.5"/><span className="truncate">{person(row.item.ownerId)}</span></span>
+        return <button key={rowKey(row)} type="button" onClick={()=>onOpen(row)} aria-label={`${row.item.title}, ${channelText(row)}, ${row.item.archived ? "Archived" : row.variant ? statuses[row.variant.status] : "No channel"}, ${person(row.item.ownerId)}`} className="studio-creative-card flex w-full cursor-pointer flex-col gap-3 rounded-xl border bg-card p-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
+          <span className="flex w-full items-start gap-3">
+            <CreativeThumb row={row} className="w-14" />
+            <span className="min-w-0 flex-1 space-y-1.5">
+              <span className="line-clamp-3 text-sm font-medium leading-5">{row.item.title}</span>
+              <span className="block text-xs text-muted-foreground">{row.item.format ? <span className="capitalize">{row.item.format}</span> : "No format yet"} · {channelText(row)}</span>
+            </span>
+          </span>
+          <span className="flex w-full flex-wrap items-center justify-between gap-2 border-t pt-2">
+            <StatusBadge row={row} />
+            {row.variant?.intendedAt && <time className="text-xs tabular-nums text-muted-foreground" dateTime={row.variant.intendedAt}>{formatDate(row.variant.intendedAt)}</time>}
+            <Owner name={person(row.item.ownerId)} className="basis-full" />
+          </span>
         </button>;
       })}{!grouped.length&&<p className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">No creatives here</p>}</div>
     </section>;

@@ -1,0 +1,110 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { TriangleAlert } from "lucide-react";
+import type { Asset } from "../api";
+import { message } from "../../business/api";
+import { renderSlide } from "../carousel-renderer";
+import { cn } from "@/lib/utils";
+import { queueRender } from "./render-queue";
+import type { MediaLoader, Slide } from "./types";
+
+const sizes = { full: [1080, 1350], thumb: [324, 405] } as const;
+
+/**
+ * Draws one slide with the shared renderer. Thumbnails keep a small bitmap; the full canvas keeps
+ * the last good drawing on screen while a newer one is prepared, so typing does not flicker.
+ */
+export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllowed, size = "full", delay = 0, className, label, onError }: {
+  slide: Slide;
+  index: number;
+  total: number;
+  asset?: Asset;
+  loadMedia: MediaLoader;
+  previewAllowed: boolean;
+  size?: keyof typeof sizes;
+  /** Milliseconds to wait for further edits before redrawing. */
+  delay?: number;
+  className?: string;
+  label?: string;
+  /** Reports the renderer's refusal (or its absence) so a parent can explain it next to the canvas. */
+  onError?: (error: string) => void;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const drawn = useRef(false);
+  const report = useRef(onError);
+  report.current = onError;
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [width, height] = sizes[size];
+  useEffect(() => {
+    let live = true;
+    const drawing = !previewAllowed && slide.assetId ? { ...slide, assetId: undefined } : slide;
+    const timer = window.setTimeout(() => {
+      void queueRender(async () => {
+        if (!live) return;
+        const canvas = await renderSlide(drawing, index, total, asset, loadMedia);
+        try {
+          const target = ref.current;
+          if (!live || !target) return;
+          target.width = width;
+          target.height = height;
+          target.getContext("2d")?.drawImage(canvas, 0, 0, width, height);
+          drawn.current = true;
+          setError("");
+          setLoading(false);
+          report.current?.("");
+        } finally {
+          // Rendering creates a temporary full-size bitmap; release it after copying.
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      }).catch((e) => {
+        if (!live) return;
+        setError(message(e));
+        setLoading(false);
+        report.current?.(message(e));
+      });
+    }, drawn.current ? delay : 0);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [slide, index, total, asset, loadMedia, previewAllowed, width, height, delay]);
+  useEffect(() => {
+    const canvas = ref.current;
+    return () => {
+      // Closing a gallery releases its backing stores immediately.
+      if (canvas) { canvas.width = 0; canvas.height = 0; }
+    };
+  }, []);
+  const stale = !!error && drawn.current;
+  return (
+    <div className={cn("relative w-full", className)}>
+      <canvas
+        ref={ref}
+        width={width}
+        height={height}
+        className={cn("block aspect-[4/5] w-full rounded-[inherit]", (loading && !drawn.current) || (error && !drawn.current) ? "invisible" : "", stale && "opacity-40")}
+        role="img"
+        aria-label={label ?? `Slide ${index + 1}: ${slide.heading || "Untitled slide"}. ${slide.body}`}
+      />
+      {loading && !drawn.current && (
+        <div className="absolute inset-0 flex items-center justify-center rounded-[inherit] bg-muted text-xs text-muted-foreground" role="status">
+          {size === "full" ? "Rendering slide…" : <span className="sr-only">Rendering slide…</span>}
+        </div>
+      )}
+      {error && size === "full" && (
+        <div className={cn("absolute flex items-center justify-center rounded-[inherit] p-5 text-center text-sm text-destructive", stale ? "inset-x-3 bottom-3 rounded-md border bg-background/95 p-3 shadow-sm" : "inset-0 border bg-background")} role="alert">
+          {error}
+        </div>
+      )}
+      {error && size === "thumb" && (
+        <div className={cn("absolute inset-0 flex items-center justify-center rounded-[inherit]", !stale && "border bg-background")} title={error}>
+          <TriangleAlert className="size-5 text-destructive" aria-hidden="true" />
+          <span className="sr-only">{error}</span>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,550 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { contentApi, readAsset, uploadAsset, channels, type Asset, type Channel, type Item } from "../api";
+import { TeamRequestError } from "../../team/api";
+import { message } from "../../business/api";
+import { afterConflict, hasCarouselEdits } from "../carousel-draft";
+import { carouselRequest, estimateQuery, sameRequest, type CarouselBrief, type SkillChoice } from "../carousel-brief";
+import type { CopywritingSkills } from "../copywriting";
+import { renderSlide } from "../carousel-renderer";
+import { canRedo, canUndo, createHistory, record, redo, select, undo, type History } from "./editor-history";
+import { addSlide, changedSlide, duplicateSlide, maxSlides, minSlides, moveSlide, moveSlideById, removeSlide, stepSelection } from "./slide-ops";
+import { applyStyle, type StyleSample } from "./picker-data";
+import type { CarouselOptions, Estimate, GenerationRequest, Job, JobKind, MediaLoader, SavedVersion, Slide, Studio, StudioProps } from "./types";
+
+export type GenerateStep = "make" | "cost" | "results";
+export type StudioDialog = null | "generate" | "export";
+
+const sameSlides = (a: Slide[], b: Slide[]) => JSON.stringify(a) === JSON.stringify(b);
+const makeSlide = (heading = ""): Slide => ({
+  id: crypto.randomUUID(), type: "image", heading: heading.slice(0, 160), body: "", visualPrompt: "",
+  background: "#FBF0F3", textColor: "#48232E", locked: false, sourceIds: [],
+});
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function canvasBlob(canvas: HTMLCanvasElement, mime: "image/png" | "image/jpeg") {
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The slide could not be exported."))), mime, 0.94));
+}
+
+/**
+ * Everything the carousel workspace knows and can do: the saved deck, the local draft with its undo
+ * history, generation, export and attachment. The rules are the ones the tabbed studio had; only
+ * the presentation around them changed.
+ */
+export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty, onUpload, onSaved, reportDirty, onBusy }: StudioProps) {
+  const path = `/projects/${projectId}/items/${item.id}/studio`;
+  const [dialog, setDialog] = useState<StudioDialog>(null);
+  const [generateStep, setGenerateStep] = useState<GenerateStep>("make");
+  const [studio, setStudio] = useState<Studio | null>(null);
+  const [history, setHistory] = useState<History<Slide[]>>(() => createHistory<Slide[]>([], ""));
+  const slides = history.present.value;
+  const selected = history.present.selected;
+  const [restoredRevision, setRestoredRevision] = useState<number | null>(null);
+  const [previewRevision, setPreviewRevision] = useState<number | null>(null);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState("");
+  const [conflict, setConflict] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [expandedResultId, setExpandedResultId] = useState<string | null>(null);
+  const [jobsError, setJobsError] = useState("");
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const [generationOptions, setGenerationOptions] = useState<CarouselOptions>({ slideCount: 5, imageCount: 0, styleId: "maple-retro-editorial" });
+  const [briefDraft, setBriefDraft] = useState<CarouselBrief>({});
+  const [skillLibrary, setSkillLibrary] = useState<CopywritingSkills | null>(null);
+  const [skillChoice, setSkillChoice] = useState<SkillChoice>({ automatic: true, selected: [] });
+  /** The styles API's active entries, kept whole so the picker can read whatever each one carries. */
+  const [styles, setStyles] = useState<unknown[]>([]);
+  const [stylesError, setStylesError] = useState("");
+  const [defaultsLoading, setDefaultsLoading] = useState(true);
+  const generationTouched = useRef(false);
+  const pristineInitial = useRef<Slide[]>([]);
+  const [pending, setPending] = useState<GenerationRequest | null>(null);
+  const [format, setFormat] = useState<"image/png" | "image/jpeg">("image/png");
+  const [channel, setChannel] = useState<Channel>(item.variants[0]?.channel ?? "instagram");
+  const [attachConfirm, setAttachConfirm] = useState(false);
+  const [attachedAssets, setAttachedAssets] = useState<Asset[] | null>(null);
+  const draftRef = useRef<{ dirty: boolean; base: Slide[] }>({ dirty: false, base: [] });
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+  const dirty = !!studio && (restoredRevision !== null || hasCarouselEdits(slides, studio.deck.slides, pristineInitial.current));
+  const unsavedDeck = !!studio && !sameSlides(slides, studio.deck.slides);
+  draftRef.current = { dirty, base: studio?.deck.slides ?? [] };
+  const callbacks = useRef({ onBusy, onSaved });
+  callbacks.current = { onBusy, onSaved };
+  const media = useRef(new Map<string, Promise<HTMLImageElement | HTMLVideoElement>>());
+  const mediaUrls = useRef<string[]>([]);
+  const mediaAbort = useRef(new AbortController());
+  useEffect(() => {
+    const controller = new AbortController();
+    mediaAbort.current = controller;
+    const pool = media.current;
+    return () => {
+      controller.abort();
+      mediaUrls.current.forEach((url) => URL.revokeObjectURL(url));
+      mediaUrls.current = [];
+      pool.clear();
+    };
+  }, []);
+  const loadMedia = useCallback<MediaLoader>((asset) => {
+    const known = media.current.get(asset.id);
+    if (known) return known;
+    const request = readAsset(projectId, asset, mediaAbort.current.signal).then((blob) =>
+      new Promise<HTMLImageElement | HTMLVideoElement>((resolve, reject) => {
+        const url = URL.createObjectURL(blob);
+        mediaUrls.current.push(url);
+        const element = asset.mime === "video/mp4" ? document.createElement("video") : new window.Image();
+        const timer = window.setTimeout(() => reject(new Error("Media preview timed out. Reload to try again.")), 20000);
+        const finish = () => { window.clearTimeout(timer); resolve(element); };
+        element.onerror = () => { window.clearTimeout(timer); reject(new Error("This media could not be decoded.")); };
+        if (element instanceof HTMLVideoElement) {
+          element.muted = true;
+          element.preload = "auto";
+          element.onloadeddata = finish;
+        } else element.onload = finish;
+        element.src = url;
+      }));
+    media.current.set(asset.id, request);
+    void request.catch(() => media.current.delete(asset.id));
+    return request;
+  }, [projectId]);
+  const allAssets = useMemo(() => [
+    ...new Map([
+      ...item.variants.flatMap((v) => v.assets), ...(studio?.assets ?? []), ...assets, ...jobs.flatMap((j) => j.assets ?? []),
+    ].map((a) => [a.id, a])).values(),
+  ], [item.variants, studio?.assets, assets, jobs]);
+  const assetFor = useCallback((value: Slide) => allAssets.find((a) => a.id === value.assetId), [allAssets]);
+  const index = Math.max(0, slides.findIndex((slide) => slide.id === selected));
+  const slide: Slide | undefined = slides[index];
+  const canEditDeck = !!studio?.capabilities.edit && canEdit;
+  const canGenerate = !!studio?.capabilities.generate && canEdit;
+  const editable = canEditDeck && !busy && !conflict && !pending;
+  const generationClean = !dirty && !otherDirty && !conflict;
+  const clean = generationClean && !!studio?.deck.slides.length;
+
+  useEffect(() => {
+    let live = true;
+    setDefaultsLoading(true);
+    void Promise.all([
+      contentApi<{ styles: unknown[] }>(`/studio/styles?projectId=${item.projectId}`),
+      contentApi<{ defaults: CarouselOptions }>(`/projects/${item.projectId}/creative-defaults`),
+    ]).then(([result, saved]) => {
+      if (!live) return;
+      const activeStyles = (Array.isArray(result.styles) ? result.styles : []).filter((style): style is { id: string; active: boolean } =>
+        !!style && typeof style === "object" && typeof (style as { id?: unknown }).id === "string" && (style as { active?: unknown }).active === true);
+      setStyles(activeStyles);
+      if (!generationTouched.current) setGenerationOptions({
+        slideCount: saved.defaults.slideCount, imageCount: saved.defaults.imageCount,
+        styleId: activeStyles.some((s) => s.id === saved.defaults.styleId) ? saved.defaults.styleId : activeStyles[0]?.id ?? "",
+      });
+      setEstimate(null);
+      setStylesError("");
+    }).catch((e) => { if (live) setStylesError(message(e)); }).finally(() => { if (live) setDefaultsLoading(false); });
+    return () => { live = false; };
+  }, [path, attempt, item.projectId]);
+  useEffect(() => {
+    let live = true;
+    // The skills library is optional context. Without access to it the picker is hidden and the server sends no skills.
+    void contentApi<CopywritingSkills>(`/projects/${item.projectId}/copywriting/skills`)
+      .then((library) => { if (live) setSkillLibrary(library); }).catch(() => { if (live) setSkillLibrary(null); });
+    return () => { live = false; };
+  }, [item.projectId, attempt]);
+  useEffect(() => {
+    reportDirty("studio", dirty || !!pending || !!attachedAssets);
+    return () => reportDirty("studio", false);
+  }, [dirty, pending, attachedAssets, reportDirty]);
+  useEffect(() => {
+    let live = true;
+    void contentApi<Studio>(path).then((next) => {
+      if (!live) return;
+      if (draftRef.current.dirty && !sameSlides(draftRef.current.base, next.deck.slides)) {
+        setConflict(true);
+        setError("The saved deck changed. Your edits are still here. Copy any changes you need before reloading.");
+        return;
+      }
+      setStudio(next);
+      if (!draftRef.current.dirty) {
+        setRestoredRevision(null);
+        const initial = next.deck.slides.length ? next.deck.slides : canEdit && next.capabilities.edit ? [makeSlide(item.title), makeSlide()] : [];
+        pristineInitial.current = next.deck.slides.length ? [] : initial;
+        // A deck that differs from what is on screen starts a new undo history. A refresh that returns the
+        // same slides (for example the item reloading after a save) keeps it.
+        setHistory((current) => sameSlides(current.present.value, initial)
+          ? current
+          : createHistory(initial, initial.some((s) => s.id === current.present.selected) ? current.present.selected : initial[0]?.id ?? ""));
+      }
+      setEstimate(null);
+      setConflict(false);
+    }).catch((e) => { if (live) setError(message(e)); });
+    return () => { live = false; };
+  }, [path, item.revision, attempt, canEdit, item.title]);
+
+  const loadJobs = useCallback(async () => {
+    try {
+      const result = await contentApi<{ jobs: Job[] }>(`${path}/jobs`);
+      setJobs(result.jobs);
+      setJobsError("");
+      const request = pendingRef.current;
+      if (request && result.jobs.some((job) => job._id.endsWith(`:${request.eventId}`))) {
+        setPending(null);
+        setEstimate(null);
+      }
+    } catch (e) {
+      setJobsError(message(e));
+    }
+  }, [path]);
+  useEffect(() => { if (active) void loadJobs(); }, [active, loadJobs]);
+  const hasRunningJob = jobs.some((job) => ["queued", "running"].includes(job.state));
+  const hasReadyJob = jobs.some((job) => job.state === "generated");
+  const requestInProgress = (kind: JobKind, slideId?: string) =>
+    jobs.some((job) => ["queued", "running"].includes(job.state) && job.kind === kind && (kind !== "image" || job.slideId === slideId));
+  useEffect(() => {
+    if (!active || !hasRunningJob) return;
+    const timer = window.setInterval(() => void loadJobs(), 3500);
+    return () => window.clearInterval(timer);
+  }, [active, hasRunningJob, loadJobs]);
+
+  async function run(label: string, action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(label);
+    callbacks.current.onBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await action();
+    } catch (e) {
+      setError(message(e));
+      if (e instanceof TeamRequestError && e.status === 409) {
+        const next = afterConflict(label, draftRef.current.dirty);
+        if (next === "lock") setConflict(true);
+        else if (next === "refresh") setAttempt((value) => value + 1);
+      }
+    } finally {
+      setBusy("");
+      callbacks.current.onBusy(false);
+    }
+  }
+  async function accept(next: Studio, success: string, keepHistory = false) {
+    setRestoredRevision(null);
+    setStudio(next);
+    // Saving what is on screen keeps the undo history; anything the server rewrote starts a new one.
+    setHistory((current) => keepHistory && sameSlides(current.present.value, next.deck.slides)
+      ? current
+      : createHistory(next.deck.slides, next.deck.slides.some((s) => s.id === current.present.selected) ? current.present.selected : next.deck.slides[0]?.id ?? ""));
+    setConflict(false);
+    setEstimate(null);
+    setAttachedAssets(null);
+    setAttachConfirm(false);
+    setNotice(success);
+    draftRef.current = { dirty: false, base: next.deck.slides };
+    await callbacks.current.onSaved();
+  }
+
+  /** Every local edit goes through here so it lands in the undo history and invalidates stale estimates. */
+  function commit(next: (current: Slide[]) => { slides: Slide[]; selected?: string } | null, group?: string) {
+    if (!editable) return;
+    setHistory((current) => {
+      const result = next(current.present.value);
+      if (!result) return current;
+      return record(current, result.slides, result.selected ?? current.present.selected, { group, at: Date.now() });
+    });
+    setEstimate(null);
+    setNotice("");
+    setAttachConfirm(false);
+  }
+  function change(patch: Partial<Slide>, group?: string) {
+    if (!slide) return;
+    const id = slide.id;
+    commit((current) => ({ slides: current.map((s) => (s.id === id ? { ...s, ...patch } : s)) }), group ? `${group}:${id}` : undefined);
+  }
+  function selectSlide(id: string) {
+    setHistory((current) => select(current, id));
+    setEstimate(null);
+  }
+  function step(offset: 1 | -1) {
+    selectSlide(stepSelection(slides, selected, offset));
+  }
+  function reorder(offset: -1 | 1) {
+    if (!slide) return;
+    const id = slide.id;
+    commit((current) => {
+      const from = current.findIndex((s) => s.id === id);
+      const moved = moveSlide(current, from, from + offset);
+      return moved === current ? null : { slides: moved };
+    });
+  }
+  function moveTo(id: string, overId: string, half: "before" | "after") {
+    commit((current) => {
+      const moved = moveSlideById(current, id, overId, half);
+      return moved === current ? null : { slides: moved, selected: id };
+    });
+  }
+  function add() {
+    const next = makeSlide();
+    commit((current) => addSlide(current, next, selected));
+  }
+  function duplicate(id = slide?.id) {
+    if (!id) return;
+    const copyId = crypto.randomUUID();
+    commit((current) => duplicateSlide(current, id, copyId));
+  }
+  function remove(id = slide?.id) {
+    if (!id || !editable || slides.length <= minSlides) return;
+    const position = slides.findIndex((s) => s.id === id);
+    if (position < 0 || !window.confirm(`Remove slide ${position + 1}? You can undo this until you reload the deck.`)) return;
+    commit((current) => removeSlide(current, id));
+  }
+  function applyStyleLook(sample: StyleSample, scope: "slide" | "deck") {
+    const only = scope === "slide" ? slide?.id : undefined;
+    if (scope === "slide" && !only) return;
+    commit((current) => ({ slides: applyStyle(current, sample, only) }));
+  }
+  /** Undo and redo land on the slide they changed, so the change is visible. */
+  function travel(move: (current: History<Slide[]>) => History<Slide[]>) {
+    if (!editable) return;
+    setHistory((current) => {
+      const next = move(current);
+      if (next === current) return current;
+      const touched = changedSlide(current.present.value, next.present.value);
+      return touched ? { ...next, present: { ...next.present, selected: touched } } : next;
+    });
+    setEstimate(null);
+    setAttachConfirm(false);
+  }
+  const undoEdit = () => travel(undo);
+  const redoEdit = () => travel(redo);
+  function reload() {
+    if ((dirty || attachedAssets) && !window.confirm("Discard your local slide changes and reload the saved deck? Uploaded files remain retained.")) return;
+    draftRef.current.dirty = false;
+    setStudio(null);
+    setHistory(createHistory<Slide[]>([], ""));
+    setError("");
+    setAttachedAssets(null);
+    setConflict(false);
+    setAttempt((value) => value + 1);
+  }
+  const canSave = canEditDeck && unsavedDeck && !busy && !conflict && !pending && !otherDirty && slides.length >= minSlides;
+  function save() {
+    if (!studio || !canSave) return;
+    void run("save", async () => accept(
+      await contentApi<Studio>(path, "PUT", { revision: studio.deck.revision, slides, ...(restoredRevision !== null ? { restoreRevision: restoredRevision } : {}) }),
+      "Carousel saved. Channel review must use fresh rendered assets.", true,
+    ));
+  }
+
+  const currentRequest = carouselRequest(generationOptions, briefDraft, skillChoice);
+  const estimateCurrent = estimate?.kind === "carousel" && sameRequest(estimate.options, currentRequest);
+  const requiredQuestion = estimate?.kind === "carousel" ? estimate.brief?.questions?.find((question) => question.required) : undefined;
+  const activeSkills = skillLibrary?.skills.filter((skill) => skill.status === "active") ?? [];
+  function setGeneration(patch: Partial<CarouselOptions>) {
+    generationTouched.current = true;
+    setGenerationOptions((current) => {
+      const next = { ...current, ...patch };
+      return { ...next, imageCount: Math.min(next.imageCount, next.slideCount) };
+    });
+    setEstimate(null);
+  }
+  async function getEstimate(kind: JobKind) {
+    if (!(kind === "carousel" ? generationClean : clean) || !studio || requestInProgress(kind, kind === "image" ? slide?.id : undefined)) return;
+    await run("estimate", async () => {
+      const slideId = kind === "image" ? slide?.id : undefined;
+      const next = await contentApi<Omit<Estimate, "kind" | "slideId">>(
+        `${path}/estimate?kind=${kind}${slideId ? `&slideId=${encodeURIComponent(slideId)}` : ""}${kind === "carousel" ? `&${estimateQuery(carouselRequest(generationOptions, briefDraft, skillChoice))}` : ""}`,
+      );
+      if (next.revision !== studio.deck.revision) throw new Error("The deck changed. Reload before starting generation.");
+      setEstimate({ ...next, kind, ...(kind === "carousel" ? { options: carouselRequest(generationOptions, briefDraft, skillChoice) } : {}), ...(slideId ? { slideId } : {}) });
+      if (kind === "carousel") setGenerateStep("cost");
+    });
+  }
+  async function queue() {
+    if ((!estimate && !pending)
+      || (!pending && !(estimate?.kind === "carousel" ? generationClean : clean))
+      || (!pending && estimate && requestInProgress(estimate.kind, estimate.slideId))) return;
+    const request: GenerationRequest = pending ?? {
+      revision: estimate!.revision, eventId: crypto.randomUUID(), kind: estimate!.kind,
+      ...(estimate!.options ? { options: estimate!.options, contextToken: estimate!.contextToken } : {}),
+      ...(estimate!.slideId ? { slideId: estimate!.slideId } : {}),
+    };
+    setPending(request);
+    pendingRef.current = request;
+    await run("generation", async () => {
+      try {
+        const { job } = await contentApi<{ job: { id: string; state: Job["state"] } }>(`${path}/jobs`, "POST", request);
+        setJobs((current) => [
+          { _id: job.id, kind: request.kind, state: job.state, revision: request.revision, ...(request.slideId ? { slideId: request.slideId } : {}) },
+          ...current.filter((existing) => existing._id !== job.id),
+        ]);
+        setPending(null);
+        setEstimate(null);
+        setGenerateStep("results");
+        setDialog("generate");
+        setNotice("Generation queued. Review the result before applying it.");
+        await loadJobs();
+      } catch (e) {
+        if (e instanceof TeamRequestError && e.status < 500) setPending(null);
+        throw e;
+      }
+    });
+  }
+  function applyJob(job: Job) {
+    if (!studio) return;
+    void run("apply", async () => {
+      await accept(
+        await contentApi<Studio>(`${path}/jobs/${encodeURIComponent(job._id)}/apply`, "POST", { revision: studio.deck.revision }),
+        "Generated result applied. Review your slides before delivery.",
+      );
+      setDialog(null);
+      await loadJobs();
+    });
+  }
+  function cancelJob(job: Job) {
+    void run("cancel", async () => {
+      await contentApi(`${path}/jobs/${encodeURIComponent(job._id)}/cancel`, "POST");
+      await loadJobs();
+      setNotice("Cancellation requested. A provider call already in progress may still incur a charge.");
+    });
+  }
+  function approveStoryboard() {
+    if (!studio) return;
+    void run("approve", async () => accept(
+      await contentApi<Studio>(`${path}/storyboard-approval`, "POST", { revision: studio.deck.revision }),
+      "Storyboard approved for image generation.",
+    ));
+  }
+
+  async function raster(slidesToExport: Slide[]) {
+    for (const value of slidesToExport) {
+      const position = slides.findIndex((s) => s.id === value.id);
+      const canvas = await renderSlide(value, position, slides.length, allAssets.find((a) => a.id === value.assetId), loadMedia);
+      const blob = await canvasBlob(canvas, format);
+      // Reauthorize at the download boundary even when media came from the local preview cache.
+      const authorized = await contentApi<{ deckId: string; revision: number }>(`${path}/export`);
+      if (!studio || authorized.deckId !== studio.deck.deckId || authorized.revision !== studio.deck.revision)
+        throw new Error("The saved deck changed. No further files were downloaded. Your local slides are unchanged; reload when ready.");
+      downloadBlob(blob, `maple-${item.id}-slide-${position + 1}${value.type === "video" ? "-poster" : ""}.${format === "image/png" ? "png" : "jpg"}`);
+    }
+    setNotice(slidesToExport.length > 1 ? "Slide downloads started. Your browser may ask to allow multiple files." : "Slide download started.");
+  }
+  function exportImages(scope: "current" | "all") {
+    if (scope === "current" && !slide) return;
+    void run("export", () => raster(scope === "current" ? [slide!] : slides));
+  }
+  function exportFigma() {
+    void run("figma-export", async () => {
+      const value = await contentApi(`${path}/export`);
+      downloadBlob(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }), `maple-${item.id}-figma.json`);
+      setNotice("Figma handoff JSON downloaded.");
+    });
+  }
+  function importFigma(file: File) {
+    void run("figma-import", async () => {
+      if (file.size > 100 * 1024) throw new Error("Choose a Figma JSON file no larger than 100 KB.");
+      let value: unknown;
+      try {
+        value = JSON.parse(await file.text());
+      } catch {
+        throw new Error("This file is not valid JSON. Export it from the Maple Content plugin.");
+      }
+      await accept(await contentApi<Studio>(`${path}/figma`, "POST", value), "Figma edits imported. Media retained and slides protected from AI edits.");
+    });
+  }
+  async function attach() {
+    if (!studio || !clean) return;
+    // Pin both revisions before rendering; never append to a channel that changed while images were being uploaded.
+    const fresh = (await contentApi<{ item: Item }>(`/projects/${projectId}/items/${item.id}`)).item;
+    if (fresh.revision !== studio.deck.revision) throw new Error("The item changed. Reload before attaching rendered slides.");
+    const variant = fresh.variants.find((v) => v.channel === channel);
+    const existingIds = variant?.assets.map((asset) => asset.id) ?? [];
+    const additionalCount = slides.filter((value) => value.type !== "video" || !existingIds.includes(value.assetId ?? "")).length;
+    if (existingIds.length + additionalCount > 10)
+      throw new Error("A channel supports 10 assets. Remove unneeded channel attachments before appending this carousel.");
+    const rendered: Asset[] = [...(attachedAssets ?? [])];
+    for (let position = rendered.length; position < slides.length; position++) {
+      const value = slides[position];
+      if (value.type === "video") {
+        const original = allAssets.find((asset) => asset.id === value.assetId);
+        if (!original || original.mime !== "video/mp4") throw new Error(`Slide ${position + 1} needs a video asset before attaching.`);
+        rendered.push(original);
+      } else {
+        const canvas = await renderSlide(value, position, slides.length, allAssets.find((asset) => asset.id === value.assetId), loadMedia);
+        const file = new File([await canvasBlob(canvas, "image/jpeg")], `slide-${position + 1}.jpg`, { type: "image/jpeg" });
+        rendered.push(await uploadAsset(`/projects/${projectId}/items/${item.id}`, file, () => {}));
+      }
+      setAttachedAssets([...rendered]);
+    }
+    await contentApi(`/projects/${projectId}/items/${item.id}/variants/${channel}`, "PUT", {
+      revision: fresh.revision, variantRevision: variant?.revision ?? 0,
+      assets: [...new Set([...existingIds, ...rendered.map((asset) => asset.id)])],
+    });
+    setAttachedAssets(null);
+    setAttachConfirm(false);
+    setNotice(`Slides appended to ${channels[channel]}. Open the channel to review and submit.`);
+    await callbacks.current.onSaved(channel);
+  }
+  function attachSlides() {
+    void run("attach", attach);
+  }
+  function uploadMedia(file: File) {
+    if (!slide) return;
+    const target = slide.id;
+    void run("upload", async () => {
+      const asset = await onUpload(file);
+      if (!asset) return;
+      setAssets((current) => [...current, asset]);
+      setHistory((current) => record(current, current.present.value.map((s) => (s.id === target ? { ...s, assetId: asset.id } : s)), current.present.selected, { at: Date.now() }));
+      setNotice("Media uploaded. Save the carousel to keep this placement.");
+    });
+  }
+  function restoreVersion(version: SavedVersion) {
+    if (!editable || attachedAssets) return;
+    if (dirty && !window.confirm("Replace your unsaved slide edits with this saved version? Protected slides will be kept unchanged.")) return;
+    const protectedSlides = new Map(slides.filter((value) => value.locked).map((value) => [value.id, value]));
+    const restored = version.slides.map((value) => protectedSlides.get(value.id) ?? structuredClone(value));
+    restored.push(...slides.filter((value) => value.locked && !restored.some((old) => old.id === value.id)));
+    if (restored.length > maxSlides) {
+      setError("Restoring this version while keeping protected slides would exceed 10 slides. Unprotect or remove a slide explicitly first.");
+      return;
+    }
+    // A restore is saved as a restore of that revision, so it replaces the undo history rather than joining it.
+    setHistory(createHistory(restored, restored[0]?.id ?? ""));
+    setEstimate(null);
+    setAttachConfirm(false);
+    setError("");
+    setRestoredRevision(version.revision);
+    setNotice(`Revision ${version.revision} loaded as an unsaved draft. Protected current slides are unchanged. Save carousel to apply it.`);
+  }
+  function openGenerate(stepTo?: GenerateStep) {
+    setGenerateStep(stepTo ?? (hasRunningJob || !!pending ? "results" : estimate?.kind === "carousel" ? "cost" : "make"));
+    setDialog("generate");
+  }
+  const previewVersion = studio?.deck.versions?.find((version) => version.revision === previewRevision);
+
+  return {
+    item, projectId, path, studio, slides, selected, slide, index, allAssets, assetFor, loadMedia,
+    dirty, unsavedDeck, editable, canEditDeck, canGenerate, canApply: canEdit, generationClean, clean, otherDirty, conflict, pending,
+    error, notice, busy, setError, setNotice,
+    canUndo: editable && canUndo(history), canRedo: editable && canRedo(history), undoEdit, redoEdit,
+    change, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
+    dialog, setDialog, generateStep, setGenerateStep, openGenerate,
+    styles, stylesError, defaultsLoading, generationOptions, setGeneration, briefDraft, setBriefDraft,
+    skillLibrary, skillChoice, setSkillChoice, activeSkills,
+    estimate, estimateCurrent, requiredQuestion, getEstimate, queue, requestInProgress, hasRunningJob, hasReadyJob,
+    jobs, jobsError, loadJobs, expandedResultId, setExpandedResultId, applyJob, cancelJob, approveStoryboard,
+    previewRevision, setPreviewRevision, previewVersion, restoreVersion,
+    format, setFormat, exportImages, exportFigma, importFigma,
+    channel, setChannel, attachConfirm, setAttachConfirm, attachedAssets, attachSlides, uploadMedia,
+  };
+}
+export type StudioController = ReturnType<typeof useCarouselStudio>;
