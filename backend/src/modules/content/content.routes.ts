@@ -1,6 +1,7 @@
 import {copywritingRoutes} from './copywriting.routes.js';
 import {creativeConnectorRoutes} from './creative-connectors.routes.js';
 import {uploadCanvaExport,releaseCanvaExport} from './creative-connectors.js';
+import {uploadFigmaFrames} from './personal-figma.js';
 import {reelRoutes} from './reel.routes.js';
 import { sourceImportRoutes } from "./source-import.routes.js";
 import { studioRoutes } from "./studio.routes.js";
@@ -412,6 +413,33 @@ contentRoutes.post(path + "/canva-export-attachments", async (req, res) => {
     await releaseCanvaExport(req, input.jobId);
     throw error;
   }
+});
+// The same for finished Figma frames. Off unless FIGMA_FRAME_RENDER_ENABLED is set: rendering
+// needs the file_content:read scope, which is wider than the published metadata-only connection.
+contentRoutes.post(path + "/figma-frame-attachments", async (req, res) => {
+  const input = z
+    .object({ revision, channel, format: z.enum(["jpg", "png"]).default("jpg") })
+    .strict()
+    .parse(req.body);
+  const rendered = await withWrite(async () => {
+    const ctx = await read(req);
+    await writeAccess(ctx, req, "upload");
+    await writeAccess(ctx, req, "update");
+    if (ctx.item.revision !== input.revision) throw AppError.conflict("Reload the latest item.");
+    const held = ctx.item.variants.find((v) => v.channel === input.channel)?.assets.length ?? 0;
+    return uploadFigmaFrames(req, ctx.projectId, ctx.item._id.toHexString(), input.format, input.revision, 10 - held, uploadRecheck(req, ["upload", "update"]));
+  });
+  const saved = await change(req, input.revision, "update", ({ item }) => {
+    let v = item.variants.find((v) => v.channel === input.channel);
+    if (!v) {
+      v = newVariant(input.channel);
+      item.variants.push(v);
+    }
+    if (v.assets.length + rendered.uploaded.length > 10) throw AppError.conflict("A draft holds up to 10 review assets. Remove attachments first.");
+    editVariant(v, { assets: [...v.assets, ...rendered.uploaded.map(({ id, size, sha256, mime }) => ({ id, size, sha256, mime }))] });
+    event(item, req, "edit_variant", input.channel);
+  });
+  res.status(201).json({ ...saved, attached: rendered.uploaded.length, skippedVideo: rendered.skippedVideo });
 });
 contentRoutes.get("/projects/:projectId/assets/:assetId", async (req, res) => {
   let projectId:string;

@@ -8,6 +8,8 @@ Exports use regular quality and PNG, JPG, PDF or MP4. Maple checks [available ex
 
 Figma’s `file_metadata:read` permits metadata checks for the explicitly linked file. It does not authorize reading full layer content or writing layouts. Editing uses the existing local Maple plugin: download the saved deck JSON, import into Figma Design, edit native text/colors/layouts, and return supported edits through Carousel Studio. Media requires manual placement; arbitrary composition and playable video do not round-trip. See [plugin instructions](../../integrations/maple-content-figma/README.md) and [Figma metadata endpoint](https://developers.figma.com/docs/rest-api/file-endpoints/#get-file-metadata).
 
+Merged on 6 December 2026 and not yet released: the plugin builds auto-layout frames with shared styles and returns footer edits, and a connection whose token Figma rejects shows as needing reconnection. Rendering finished frames into a draft exists but is switched off, because it needs `file_content:read`; see [the owner decision note](figma-frame-render-decision.md).
+
 ## Guardrails and lifecycle
 
 - OAuth tokens stay encrypted and actor-bound. Metadata responses are private/no-store; no provider thumbnail, owner detail or download URL is saved to shared records.

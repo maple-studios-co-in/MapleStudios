@@ -115,3 +115,43 @@ it('does not return metadata after the saved handoff changes during the request'
  await connect();await link();fetchMock.mockImplementationOnce(async()=>{await db().collection<{_id:string}>('content_studio_settings').updateOne({_id:`design-handoff:${itemId}:figma`},{$set:{version:2,url:'https://www.figma.com/design/DIFFERENT/new'}});return Response.json({file:{name:'Old private design'}});});
  await expect(inspectFigmaFile(req,project,itemId)).rejects.toThrow(/linked file changed/);
 });
+// Figma keeps one live grant per Figma user and app: authorizing the same Figma identity from a
+// second Maple account invalidates the first account's token. These are the responses Figma
+// gives a dead token (observed 4 December 2026).
+const reconnect=async(who=req)=>{const start=await beginFigma(who);fetchMock.mockResolvedValueOnce(Response.json(token('fresh-access')));await completeFigma(who,{state:new URL(start.url).searchParams.get('state'),code:'auth-code'});};
+it('marks a connection as needing reconnection when Figma rejects its token, and clears it on reconnect',async()=>{
+ await connect();await link();await reconnect(memberReq);
+ for(const refusal of [Response.json({status:401,err:'Invalid token'},{status:401}),Response.json({status:403,err:'Invalid token'},{status:403})]){
+  fetchMock.mockResolvedValueOnce(refusal);
+  await expect(inspectFigmaFile(req,project,itemId)).rejects.toThrow(/no longer accepts this connection/);
+  const status=await figmaStatus(req);expect(status).toMatchObject({configured:true,connected:false,reconnect:true});
+  expect(JSON.stringify(status)).not.toMatch(/Invalid token|access-secret/);
+  // No further request is sent with a token Figma has refused.
+  fetchMock.mockClear();await expect(inspectFigmaFile(req,project,itemId)).rejects.toThrow(/Reconnect your Figma account/);expect(fetchMock).not.toHaveBeenCalled();
+  // Another person's connection is unaffected.
+  expect(await figmaStatus(memberReq)).toMatchObject({connected:true});expect(await figmaStatus(memberReq)).not.toHaveProperty('reconnect');
+  await reconnect();
+  const restored=await figmaStatus(req);expect(restored.connected).toBe(true);expect(restored).not.toHaveProperty('reconnect');
+  fetchMock.mockResolvedValueOnce(Response.json({file:{name:'Back again'}}));expect((await inspectFigmaFile(req,project,itemId)).name).toBe('Back again');
+  expect(fetchMock.mock.calls.at(-1)![1].headers.Authorization).toBe('Bearer fresh-access');
+ }
+});
+it('keeps a connection when the refusal is about the file or scope, or the token was replaced meanwhile',async()=>{
+ await connect();await link();
+ for(const refusal of [Response.json({status:404,err:'Not found'},{status:404}),Response.json({status:403,err:'Invalid scope(s): file_metadata:read'},{status:403}),new Response('Forbidden',{status:403}),new Response('slow down',{status:429})]){
+  fetchMock.mockResolvedValueOnce(refusal);
+  await expect(inspectFigmaFile(req,project,itemId)).rejects.toThrow(/could not access|rate limit/);
+  const status=await figmaStatus(req);expect(status.connected).toBe(true);expect(status).not.toHaveProperty('reconnect');
+ }
+ const collection=db().collection<{_id:string;accessEnc:string}>('content_studio_settings');
+ fetchMock.mockImplementationOnce(async()=>{await collection.updateOne({_id:'figma-user:'+owner},{$set:{accessEnc:encrypt('newer-access')}});return Response.json({status:401,err:'Invalid token'},{status:401});});
+ await expect(inspectFigmaFile(req,project,itemId)).rejects.toThrow(/no longer accepts/);
+ expect((await figmaStatus(req)).connected).toBe(true);
+});
+it('keeps the metadata-only scope and an unchanged status while frame rendering is off',async()=>{
+ await saveFigmaConfig(req,settings);const start=await beginFigma(req);
+ expect(new URL(start.url).searchParams.get('scope')).toBe('file_metadata:read');
+ fetchMock.mockResolvedValueOnce(Response.json(token()));await completeFigma(req,{state:new URL(start.url).searchParams.get('state'),code:'auth-code'});
+ expect(Object.keys(await figmaStatus(req)).sort()).toEqual(['accountId','clientId','configured','connected','manage','redirectUri','revision','scopes']);
+ expect((await figmaStatus(req)).scopes).toEqual(['file_metadata:read']);
+});
