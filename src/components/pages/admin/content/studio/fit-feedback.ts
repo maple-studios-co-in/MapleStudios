@@ -1,0 +1,96 @@
+/**
+ * Turns the renderer's own fit checks into feedback a person can act on while typing.
+ * Pure: the checks are passed in, so this never drifts from `shared/carousel-layout.mjs`.
+ */
+export type FitSlide = { heading: string; body: string; assetId?: string; layout?: string; background: string; textColor: string };
+export type FitChecks = {
+  checkCarouselFit: (slide: { heading: string; body: string; assetId?: string; layout?: never }) => { layout: string | undefined; valid: boolean; issues: string[] };
+  contrastRatio: (a: string, b: string) => number;
+};
+export type FitField = "heading" | "body" | "colors";
+export type FitNote = { field: FitField; level: "error" | "warning" | "info"; message: string; why: string };
+export type FitReport = {
+  /** False when the renderer will refuse to draw or export this slide. */
+  ok: boolean;
+  /** The layout the slide is actually drawn with, which differs from the chosen one when copy was moved. */
+  drawnLayout: string | undefined;
+  moved: boolean;
+  notes: FitNote[];
+  counts: Record<"heading" | "body", { length: number; advised: number; limit: number }>;
+};
+
+/** House limits the generator writes to; the form itself allows more. */
+export const advisedLength = { heading: 60, body: 180 } as const;
+export const fieldLimit = { heading: 160, body: 800 } as const;
+export const minimumContrast = 4.5;
+const hex = /^#[0-9a-f]{6}$/i;
+const label = { heading: "Heading", body: "Body" } as const;
+const minimumSize = { heading: 36, body: 24 } as const;
+const layoutName = (layout: string | undefined) => (layout ? layout[0].toUpperCase() + layout.slice(1) : "Classic");
+const count = (value: string) => Array.from(value).length;
+
+export function fitFeedback(slide: FitSlide, checks: FitChecks): FitReport {
+  const check = (value: FitSlide) => checks.checkCarouselFit(value as never);
+  const result = check(slide);
+  const notes: FitNote[] = [];
+  const styled = !!slide.layout;
+  const moved = styled && result.valid && result.layout !== slide.layout;
+  let ok = true;
+
+  for (const field of ["heading", "body"] as const) {
+    const issue = result.issues.find((entry) => entry.toLowerCase().startsWith(field));
+    if (issue && styled) {
+      ok = false;
+      notes.push({
+        field, level: "error", message: `${label[field]} does not fit.`,
+        why: `Even in the roomier Editorial layout it needs more lines than its box holds at the smallest readable size (${minimumSize[field]}px). Shorten it; the slide cannot be exported until it fits.`,
+      });
+    } else if (issue) {
+      notes.push({
+        field, level: "warning", message: `${label[field]} may not fit.`,
+        why: `It is long for the Classic layout's ${field} box. The canvas shows the exact result; shorten it or choose a layout if the canvas reports that it does not fit.`,
+      });
+    } else if (moved) {
+      // Find which field forced the move by checking each one alone in the chosen layout.
+      const alone = check({ ...slide, heading: field === "heading" ? slide.heading : "", body: field === "body" ? slide.body : "" });
+      if (alone.layout !== slide.layout) notes.push({
+        field, level: "warning", message: `${label[field]} is too long for the ${layoutName(slide.layout)} layout.`,
+        why: `It does not fit that layout's ${field} box at a readable size, so this slide is drawn with the ${layoutName(result.layout)} layout instead. Shorten the ${field} to keep ${layoutName(slide.layout)}.`,
+      });
+    }
+    const length = count(slide[field]);
+    if (!issue && length > advisedLength[field]) notes.push({
+      field, level: "info", message: `${label[field]} is ${length} characters.`,
+      why: `${label[field]}s read best under ${advisedLength[field]} characters on a phone.`,
+    });
+  }
+  if (moved && !notes.some((note) => note.level === "warning")) notes.push({
+    field: "body", level: "warning", message: `The copy is too long for the ${layoutName(slide.layout)} layout.`,
+    why: `Together the heading and body do not fit, so this slide is drawn with the ${layoutName(result.layout)} layout instead.`,
+  });
+
+  if (hex.test(slide.background) && hex.test(slide.textColor)) {
+    const ratio = checks.contrastRatio(slide.background, slide.textColor);
+    if (ratio < minimumContrast) {
+      if (styled) ok = false;
+      notes.push({
+        field: "colors", level: styled ? "error" : "warning", message: "Text needs stronger contrast.",
+        why: `The text and background have a contrast ratio of ${ratio.toFixed(1)}; ${minimumContrast} is needed to stay readable.${styled ? " Choose a darker text color or lighter background before exporting." : ""}`,
+      });
+    }
+  }
+  return {
+    ok, drawnLayout: styled ? result.layout : undefined, moved, notes,
+    counts: {
+      heading: { length: slide.heading.length, advised: advisedLength.heading, limit: fieldLimit.heading },
+      body: { length: slide.body.length, advised: advisedLength.body, limit: fieldLimit.body },
+    },
+  };
+}
+
+export const notesFor = (report: FitReport, field: FitField) => report.notes.filter((note) => note.field === field);
+/** The most serious level among a field's notes, for colouring its control. */
+export function fieldLevel(report: FitReport, field: FitField): FitNote["level"] | null {
+  const levels = notesFor(report, field).map((note) => note.level);
+  return levels.includes("error") ? "error" : levels.includes("warning") ? "warning" : levels.includes("info") ? "info" : null;
+}
