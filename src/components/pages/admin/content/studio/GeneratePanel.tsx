@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { briefFieldValue, briefSourceLabel, editableBrief, guidanceSummary, skillSummary } from "../carousel-brief";
+import { AssistedCreation } from "./AssistedCreation";
 import { ResultsPanel } from "./ResultsPanel";
 import { StudioAlerts } from "./StudioAlerts";
 import { StylePicker } from "./StylePicker";
@@ -114,6 +115,10 @@ export function GeneratePanel({ s, styleList }: { s: StudioController; styleList
               <Button disabled={defaultsLoading || !generationClean || !!busy || !!pending || hasRunningJob || !!s.stylesError || !styleList.length} onClick={() => void s.getEstimate("carousel")}>
                 {busy === "estimate" ? "Estimating…" : "Estimate full carousel"}
               </Button>
+              <details className="rounded-lg border bg-background p-3">
+                <summary className="cursor-pointer text-sm font-medium">Copy only, or one illustration</summary>
+                <AssistedCreation s={s} className="mt-3" />
+              </details>
             </section>
           )}
           {step === "cost" && !carousel && (

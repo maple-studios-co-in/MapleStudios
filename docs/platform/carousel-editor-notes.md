@@ -1,0 +1,223 @@
+# Carousel editor and Content page: notes from the editor stream
+
+Branch `refs/heads/dev/carousel-editor-007fc9`, written 6 December 2026. Not pushed, not merged, not
+deployed. No generation was run and no backend, renderer or shared layout file was changed.
+
+This covers items 5 and 6 of `carousel-studio-goal.md`: the editor and the Content page.
+
+## What changed for users
+
+### The carousel studio is now a workspace
+
+Open a carousel item and choose Design. Instead of four tabs of form fields there are three parts side
+by side, and a full-screen button that gives them the whole window:
+
+- **Slide rail** (left). Every slide as a small rendered picture, numbered, with a lock on protected
+  slides and a camera on video slides. Add, duplicate, move earlier, move later and remove sit under
+  the rail. Drag a slide to reorder it.
+- **Canvas** (centre). The real slide, drawn by the same renderer used for export, at a zoom that fits
+  the space. Zoom in, zoom out and fit are under it. Click the heading, the body or the footer on the
+  slide and type: the text is edited where it sits, at the size it will be drawn.
+- **Inspector** (right). Three sections for the selected slide:
+  - *Content*: heading, body, footer, media type, the protect-from-AI switch, source references.
+  - *Design*: a layout picker that shows every layout drawn with this slide's own copy, a style picker
+    that shows each style as a sample slide, and the colors and type style.
+  - *Image*: attached media, upload, visual direction, and assisted creation (storyboard and one image).
+
+The canvas and the inspector edit the same slide, so a change in one shows in the other at once.
+
+**Fit feedback.** Under the canvas the studio says whether the copy fits, using the renderer's own
+checks. It names the field, says what happened and why: for example that the body is too long for the
+Split layout so the slide is being drawn with Editorial instead, or that a heading does not fit even in
+Editorial and the slide cannot be exported until it is shortened. Weak text contrast is reported the
+same way. When the renderer refuses a slide, the last good drawing stays on screen, dimmed, with the
+renderer's message.
+
+**Undo and redo.** Slide edits (typing, layout, colors, add, duplicate, remove, reorder, applying a
+style) can be undone and redone. A run of typing in one field is one step. Undo lands on the slide that
+changed. The history survives a save; it starts again when the deck is replaced by the server (a
+reload, an applied result, a Figma return, a restored version).
+
+**Keyboard.** Cmd/Ctrl+Z undo, Shift+Cmd/Ctrl+Z redo, Cmd/Ctrl+S save, Cmd/Ctrl+D duplicate, arrow keys
+or J/K to move between slides, Alt+arrow to move a slide, Delete to remove it (it asks first), + − 0 to
+zoom, Esc to stop editing text and then to leave full screen. Plain keys are ignored while typing. The
+keyboard button in the toolbar lists them.
+
+**Removing a slide now asks first**, from the button as well as the key. It did not before.
+
+### Generating is a guided dialog
+
+**Generate** in the toolbar opens three steps:
+
+1. *What to make*: the source brief, slide count, illustrations, the style (as rendered samples), the
+   optional brief fields, writing skills, then **Estimate full carousel**. "Copy only, or one
+   illustration" at the bottom holds the storyboard and single-image requests.
+2. *Brief and cost*: the reservation with the repair reserve shown separately, what the generator will
+   work from (editable, with **Update estimate**), the gaps, the skills in use, then **Generate
+   carousel · reserve $…**.
+3. *Results*: progress, the result gallery, the notes for the reviewer, **Apply result**, cancel, and
+   the saved versions with preview and **Restore as draft**.
+
+**Results** in the toolbar opens step 3 directly and shows Running or Ready. People who cannot generate
+see only step 3, as they saw only the Results tab before.
+
+Every message the old studio showed is still shown, word for word: the save-first notices, the role
+that cannot see costs, the required question that blocks generation, the "you changed what the
+generator will work from" notice, the unconfirmed-request retry, stale-result and uncertain-outcome
+notes, cancellation, and the 10-slide restore refusal. Because a dialog covers the workspace, errors
+and notices are repeated inside whichever dialog is open.
+
+### Export is one place
+
+**Export** in the toolbar holds, in order: PNG/JPEG download (current slide or each slide), the Figma
+plugin download with **Export to Figma** and **Return Figma JSON**, the Canva, Figma and Adobe handoff
+panel, and **Attach slides to a channel**. The handoff panel is the same component as before
+(`CreativeHandoff`); in the carousel designer it now appears inside this dialog instead of under the
+studio. For other formats, and on "Upload finished assets", it is where it was. A link typed into it
+survives moving between the two places.
+
+Conflict behaviour is unchanged: `afterConflict` in `carousel-draft.ts` still decides between locking
+with a reload prompt and refreshing.
+
+### The Content page
+
+- **Header**: the project switcher and **New content** are in the page header beside Creative
+  settings. New content is now offered on every planner tab (it was missing on Topics and Publishing);
+  it still needs the same `createContent` capability.
+- **Board**: each card shows a thumbnail, the title, format and platform, the status, the planned date
+  and the owner. For a carousel the thumbnail is the first slide of its deck, drawn when the card
+  scrolls into view; other formats show a format tile.
+- **List**: the same thumbnail beside the title, then platform, status, owner and planned date.
+- **Item view**: the stage strip is slimmer and shares a row with the platform and the activity
+  button, so the work has the room. A carousel that is still in production opens in the designer
+  rather than on Script. Brief, Script, Review and Publish are one click away in the strip; "Open
+  review →" stays beside the designer switch.
+
+At phone width (checked at 388px) neither the page nor the item view scrolls sideways. The workspace
+stacks: toolbar, slide rail as a row, canvas, inspector.
+
+## Permissions and locks
+
+Nothing was loosened. The checks are the same expressions as before, moved into
+`studio/useCarouselStudio.ts`:
+
+| Action | Still requires |
+| --- | --- |
+| Edit slides, undo, reorder, add, remove, in-place editing | `capabilities.edit` from the studio API and the item's `canEdit` (not archived, no publishing lock, `update`), and not busy, in conflict or waiting on a request |
+| Save | the above, plus unsaved changes, no unsaved edits elsewhere in the item, at least two slides |
+| Generate, estimate, storyboard approval | `capabilities.generate` and `canEdit`; a saved, unchanged deck |
+| Apply or cancel a result | `canEdit`; Apply also needs a result for the current revision |
+| Download images, export to Figma, attach | `capabilities.export`; a saved deck |
+| Media in the canvas and thumbnails | `capabilities.export`; otherwise the slide is drawn without its media |
+| Return Figma JSON, restore a version | edit rights; a saved deck |
+| Upload media, attach to a channel | `canUpload` and uploads enabled |
+| New content | `project.capabilities.createContent` |
+
+Seen with a fixture viewer (edit, export and generate all false): no Generate, Save, undo or rail
+actions, no editable areas on the canvas, the inspector disabled, a "View only" badge.
+
+## How new layouts and styles appear
+
+**Layouts.** The picker reads the list exported by `shared/carousel-layout.mjs`. That module exports
+no list today, so the picker accepts the first of `carouselLayouts`, `layouts`, `layoutCatalog`,
+`layoutList`, `LAYOUTS` (an array of ids, an array of `{ id, name?, description?, media?, hidden? }`,
+or an object keyed by id). Until one exists it falls back to the six layouts the renderer draws today,
+plus any layout id found in the deck, in generated results or in style examples. The fallback list is
+the one hard-coded list in the editor (`knownLayouts` in `studio/picker-data.ts`) and is ignored as
+soon as the shared module exports its own. Each thumbnail is `renderSlide` with the layout swapped in.
+
+**Styles.** The picker reads whatever `GET /content/studio/styles` returns. A style with `tokens` is
+drawn as a sample slide from its first example; one without is a named tile.
+
+`studio/picker-data.test.mjs` proves both: a module that exports a new layout, and a styles response
+with a new style, each show up with no editor change.
+
+## Needed from the engine stream
+
+None of these block the editor; each makes it better. They are not done here because they are in files
+this stream does not edit.
+
+1. **Export a layout list** from `shared/carousel-layout.mjs`, preferably
+   `export const carouselLayouts = [{ id, name, media? }]`. Without it a new layout appears in the
+   picker only after it is used somewhere.
+2. **Widen the layout type.** `CarouselLayout` in `carousel-renderer.ts`, `Layout` in
+   `shared/carousel-layout.d.mts` and the `layout` enum in the style schema are closed lists of six.
+   The editor treats layout ids as strings and casts at the boundary.
+3. **Send style tokens and examples to non-owners.** `listStudioStyles` gives everyone but owners
+   only `id`, `name`, `revision`, `active`, so their style picker has names and no samples, and they
+   cannot apply a style's look to slides in the Design section. `tokens` and `examples` are
+   presentation data; `markdown` should stay private.
+4. **Export the footer box.** The renderer draws the footer at a fixed place (`72, 1270, 790 × 60`)
+   that it does not export, so `studio/canvas-geometry.ts` repeats it for click-to-edit. If a layout
+   moves the footer, the editable area will be in the wrong place until that is exported (for example
+   `footer` in the geometry `layoutGeometry` returns).
+5. **Keep `heading` and `body` boxes in `layoutGeometry`.** Click-to-edit places its text areas from
+   them. A layout with no such box simply offers no in-place editing for that field.
+6. **A light way to get a deck's first slide.** Board thumbnails call the existing
+   `GET …/items/:id/studio` once per carousel card as it scrolls into view, one at a time, cached per
+   item revision. That response includes every saved version. A first-slide field on the item list, or
+   a slim endpoint, would be cheaper.
+7. **Unknown slide fields.** The editor spreads slides when editing, so fields the engine adds survive
+   an edit and are sent back on save. The save endpoint has to accept them.
+
+## Not verified in a browser
+
+Production could not be signed in to. What was seen was a local dev build of this branch with a
+temporary page that replaced `fetch` with invented fixture data (no backend, no sign-in, no real
+client or employee data). That page is not in the branch; a copy is in the sessions' shared notes
+folder as `carousel-editor-007fc9-harness/`.
+
+Seen working there, in Chromium, at 1440×900 and 388×800: the board, list and header; opening a
+carousel item; the three-part workspace; clicking the heading and typing; Esc; J/K; Cmd+D; Alt+arrow;
+Cmd+Z and Shift+Cmd+Z including a typed run as one step; Cmd+S against the mock; the layout and style
+pickers; drag to reorder; the fit feedback for copy that does not fit; the Generate dialog through the
+estimate; the Results step; the Export dialog with the handoff panel inside it; full screen and Esc out
+of it; an item with no saved deck; the viewer role.
+
+Not seen, and so unproven:
+
+- Anything against the real API: real decks, styles, skills, permissions and error responses.
+- A real generation, start to finish. None was run. Queueing, progress polling and Apply were exercised
+  only against fixtures.
+- File downloads (PNG/JPEG, Figma JSON), the Figma return upload, media upload, attach to channel, and
+  the Canva, Figma and Adobe flows inside the Export dialog beyond the panel rendering there.
+- The conflict paths (a 409 on save, apply, attach or Figma return) and restoring a saved version. The
+  code for them is unchanged but was not exercised.
+- Text edited in place lining up with the drawn text for every layout and font. It was checked on the
+  cover layout; small offsets are possible elsewhere, and the text is redrawn by the renderer when
+  editing stops.
+- Safari and Firefox, touch devices (dragging in the rail needs a mouse; the move buttons work by
+  touch), a screen reader, and the reduced-motion setting.
+- Decks with video slides, and thumbnails for decks whose first slide has a large image (over 6 MB is
+  drawn without its image).
+
+Automated checks on this branch: `node --test` (96 tests, 41 of them new), `tsc --noEmit`, `eslint` on
+the changed files and `npm run build` all pass.
+
+## Decisions for the owner
+
+1. **A carousel in production opens in the designer**, not on Script, because its copy is now written
+   on the slides. Script is one click away. Say if you want the old behaviour.
+2. **Removing a slide asks for confirmation**, as the brief asked, even though it can be undone.
+3. **"Apply to all slides" for a style skips protected slides.** Protection means "not by AI", and a
+   manual bulk restyle is not AI, but slides returned from Figma are protected and a bulk change would
+   overwrite them. Applying to one slide by name does change it.
+4. **The design-tool handoff panel moved into Export** for the carousel designer. If people look for
+   it under the studio, it can be shown in both places.
+5. **Board thumbnails cost one studio request per carousel card.** Acceptable for a board of tens; see
+   item 6 above if boards grow.
+6. **Non-owners do not see style samples** until the engine sends them the tokens (item 3 above).
+7. `complete-carousel-generation.md` still describes the Create, Edit slides, Results and Export tabs.
+   Its wording needs updating when this is merged; it was left alone because it is not this stream's
+   file.
+
+## Files
+
+New, under `src/components/pages/admin/content/studio/`: pure modules with tests (`editor-history`,
+`slide-ops`, `picker-data`, `keyboard-map`, `fit-feedback`, `canvas-geometry`), the state hook
+(`useCarouselStudio`), and the components (`SlideRail`, `CanvasStage`, `SlideCanvas`, `Inspector`,
+`LayoutPicker`, `StylePicker`, `GeneratePanel`, `ResultsPanel`, `AssistedCreation`, `ExportPanel`,
+`StudioAlerts`, `DeckThumbnail`). Changed: `CarouselStudio.tsx` (now the shell), `ItemEditor.tsx`,
+`CreativeFlow.tsx`, `ContentWorkspace.tsx`, `ContentPlanner.tsx`, `views.tsx`. Not touched: the
+renderer and its test, `shared/carousel-layout.*`, the backend, settings, `integrations/`, the reel
+files, `globals.css`.

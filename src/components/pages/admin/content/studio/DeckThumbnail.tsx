@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { contentApi, readAsset, type Asset } from "../api";
 import { cn } from "@/lib/utils";
 import { SlideCanvas } from "./SlideCanvas";
@@ -83,7 +83,7 @@ export function DeckThumbnail({ projectId, itemId, revision, fallback, className
     observer.observe(node);
     return () => { live = false; observer.disconnect(); };
   }, [projectId, itemId, revision]);
-  const loadMedia = useRef(loaderFor(projectId)).current;
+  const loadMedia = useMemo(() => loaderFor(projectId), [projectId]);
   return (
     <span ref={frame} className={cn("relative block aspect-[4/5] shrink-0 overflow-hidden rounded-md border bg-muted", className)}>
       {cover && !failed ? (

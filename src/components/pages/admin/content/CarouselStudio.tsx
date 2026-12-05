@@ -136,7 +136,7 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
         <div className="mr-auto min-w-0">
           <h3 className="flex items-center gap-2 text-base font-semibold tracking-tight">
             <Layers className="size-4 shrink-0 text-primary" aria-hidden="true" />Carousel studio
-            {!s.canEditDeck && <Badge variant="outline">View only</Badge>}
+            {!s.canEditDeck && <Badge variant="outline" title="Your role can view this carousel.">View only</Badge>}
           </h3>
           <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">1080 × 1350 · {slides.length} slides · Revision {studio.deck.revision} · <span className={cn(s.dirty && "font-medium text-amber-700")}>{status}</span></p>
         </div>

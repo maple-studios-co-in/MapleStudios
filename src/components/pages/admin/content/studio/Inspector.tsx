@@ -1,8 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Check, ImagePlus, LockKeyhole, Sparkles, UnlockKeyhole } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { ImagePlus, LockKeyhole, UnlockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -15,7 +14,8 @@ import { fieldLevel, notesFor, type FitField, type FitReport } from "./fit-feedb
 import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
 import type { LayoutOption, StyleView } from "./picker-data";
-import { selectClass, usd, type Slide } from "./types";
+import { AssistedCreation } from "./AssistedCreation";
+import { selectClass, type Slide } from "./types";
 import type { StudioController } from "./useCarouselStudio";
 
 const tone = { error: "text-destructive", warning: "text-amber-700", info: "text-muted-foreground" } as const;
@@ -44,7 +44,7 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
   const field = useId();
   const [section, setSection] = useState("content");
   const [look, setLook] = useState<string>();
-  const { studio, editable, clean, busy, pending, estimate } = s;
+  const { studio, editable } = s;
   if (!studio) return null;
   const lookStyle = styleList.find((style) => style.id === look && style.sample);
   const withSamples = styleList.filter((style) => style.sample);
@@ -176,33 +176,7 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
             </div>
           </TabsContent>
         </fieldset>
-        {section === "image" && s.canGenerate && (
-          <section className="space-y-3 border-t p-3" aria-label="Assisted creation">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary" aria-hidden="true" />Assisted creation</h4>
-              <Badge variant={studio.deck.storyboardApproved && !s.dirty ? "secondary" : "outline"}>{studio.deck.storyboardApproved && !s.dirty ? "Storyboard approved" : "Storyboard not approved"}</Badge>
-            </div>
-            <p className="text-xs leading-5 text-muted-foreground">Save your slides, estimate the request, then start generation. Results stay separate until you apply them. Models and spending caps are managed in Settings.</p>
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || s.requestInProgress("storyboard") || s.slides.every((value) => value.locked)} onClick={() => void s.getEstimate("storyboard")}>Estimate storyboard</Button>
-              <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || studio.deck.storyboardApproved} onClick={s.approveStoryboard}><Check className="size-4" aria-hidden="true" />Approve storyboard</Button>
-              <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || !studio.deck.storyboardApproved || slide.locked || slide.type !== "image" || !slide.visualPrompt.trim() || s.requestInProgress("image", slide.id)} onClick={() => void s.getEstimate("image")}>Estimate this image</Button>
-            </div>
-            {s.hasRunningJob && <p className="text-xs text-muted-foreground">An active request disables another request of the same kind for that slide. Wait for it to finish or cancel it in Generation history.</p>}
-            {!clean && <p className="text-xs text-muted-foreground">Save all edits before requesting a generation estimate.</p>}
-            {estimate && estimate.kind !== "carousel" && !pending && (
-              <div className="space-y-3 rounded-lg bg-accent p-3 text-accent-foreground">
-                <p className="text-sm font-medium">{estimate.kind === "image" ? "Image" : "Storyboard"} · {estimate.model}</p>
-                <p className="text-xs leading-5">{estimate.reservationMicros === undefined
-                  ? "Your role cannot view cost estimates. Ask an owner to review this request."
-                  : `Conservative reservation: ${usd(estimate.reservationMicros)}. Actual provider charges may differ; this uses the existing project budget.`}</p>
-                <Button size="sm" disabled={!!busy || !clean || estimate.reservationMicros === undefined || s.requestInProgress(estimate.kind, estimate.slideId)} onClick={() => void s.queue()}>
-                  Generate {estimate.kind === "image" ? "image" : "storyboard"}{estimate.reservationMicros !== undefined ? ` · reserve ${usd(estimate.reservationMicros)}` : ""}
-                </Button>
-              </div>
-            )}
-          </section>
-        )}
+        {section === "image" && s.canGenerate && <AssistedCreation s={s} className="border-t p-3" />}
       </Tabs>
     </aside>
   );
