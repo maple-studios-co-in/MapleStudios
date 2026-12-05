@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
 import { create, type Font } from "fontkit";
 import { AppError } from "../../lib/AppError.js";
-import { checkCarouselFit, layoutGeometry } from "../../../../shared/carousel-layout.mjs";
+import { checkCarouselFit, layoutGeometry, composeSlide, headingText, type DrawOp, type SlideMeasure } from "../../../../shared/carousel-layout.mjs";
 import type { Slide } from "./studio.js";
 
 /**
@@ -47,9 +47,9 @@ const graphemes = (word: string) => Array.from(new Intl.Segmenter(undefined, { g
 const clean = (value: string) => Array.from(value.replace(/\r\n?/g, "\n")).filter((char) => { const code = char.codePointAt(0)!; return code === 9 || code === 10 || (code >= 32 && code !== 0x7f); }).join("");
 
 /** Characters the embedded fonts cannot draw. The deck is refused rather than sent with missing glyphs. */
-export function unsupportedDeckCharacters(slides: Pick<Slide, "heading" | "body" | "footer">[]) {
+export function unsupportedDeckCharacters(slides: Pick<Slide, "heading" | "body" | "footer" | "spec" | "button" | "headingCase">[]) {
   const chain = faces().regular, missing = new Set<string>();
-  for (const slide of slides) for (const text of [slide.heading, slide.body, slide.footer ?? ""]) for (const part of graphemes(clean(text))) {
+  for (const slide of slides) for (const text of [headingText(slide), slide.body, slide.footer ?? "", slide.spec ?? "", slide.button ?? ""]) for (const part of graphemes(clean(text))) {
     if (Array.from(part).some((char) => { const code = char.codePointAt(0)!; return !invisible(code) && !chain.some((face) => face.font.hasGlyphForCodePoint(code)); })) missing.add(part);
   }
   return [...missing];
@@ -124,14 +124,53 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
     }
   };
   const fill = (color: string, x: number, y: number, width: number, height: number) => { doc.rect(pt(x), pt(y), pt(width), pt(height)).fill(color); };
+  const measure: SlideMeasure = { wrap: (text, width, fontSize, bold) => wrap(text, width, fontSize, bold), width: (text, fontSize, bold) => unitWidth(text, bold) * fontSize / UNIT };
+  /** Executes the shared draw list of the full-bleed and newer typographic layouts, as the browser canvas does. */
+  const paint = (ops: DrawOp[], slide: Slide, index: number) => {
+    for (const op of ops) {
+      if (op.op === "fill") fill(op.color, 0, 0, WIDTH, HEIGHT);
+      else if (op.op === "rect") fill(op.color, op.x, op.y, op.width, op.height);
+      else if (op.op === "fade") doc.rect(pt(op.x), pt(op.y), pt(op.width), pt(op.height)).fill(doc.linearGradient(pt(op.x), pt(op.y), pt(op.x), pt(op.y + op.height)).stop(0, op.color, 0).stop(1, op.color, 1));
+      else if (op.op === "path") {
+        for (const command of op.commands) {
+          if (command[0] === "M") doc.moveTo(pt(command[1]), pt(command[2]));
+          else if (command[0] === "L") doc.lineTo(pt(command[1]), pt(command[2]));
+          else if (command[0] === "Q") doc.quadraticCurveTo(pt(command[1]), pt(command[2]), pt(command[3]), pt(command[4]));
+          else doc.closePath();
+        }
+        doc.fill(op.color);
+      } else if (op.op === "pill") {
+        const inset = op.filled ? 0 : 1.5, shape = doc.roundedRect(pt(op.x + inset), pt(op.y + inset), pt(op.width - inset * 2), pt(op.height - inset * 2), pt(op.height / 2 - inset));
+        if (op.filled) shape.fill(op.color); else shape.lineWidth(pt(3)).stroke(op.color);
+      } else if (op.op === "image") {
+        const image = input.images.get(slide.assetId!);
+        if (image && (image.mime === "image/png" || image.mime === "image/jpeg")) {
+          // The image fills the page and is cropped by it, as the canvas crops to the slide.
+          try { doc.image(image.bytes, pt(op.x), pt(op.y), { cover: [pt(op.width), pt(op.height)], align: "center", valign: "center" }); }
+          catch { notes.push(`Slide ${index + 1}: the image could not be embedded. Place it in Canva.`); }
+        } else notes.push(`Slide ${index + 1}: its ${slide.type === "video" ? "video" : "image"} was not carried over. Place it in Canva.`);
+      } else if (op.op === "logo") {
+        fill("#FFFFFF", op.x, op.y, op.size, op.size);
+        doc.image(logo(), pt(op.x + 8), pt(op.y + 8), { fit: [pt(48), pt(48)], align: "center", valign: "center" });
+      } else draw(op.text, op.x, op.y, op.size, op.bold, op.color, op.baseline, op.align);
+    }
+  };
 
   slides.forEach((raw, index) => {
-    const slide = { ...raw, heading: clean(raw.heading), body: clean(raw.body), footer: raw.footer === undefined ? undefined : clean(raw.footer) };
+    const slide = { ...raw, heading: clean(raw.heading), body: clean(raw.body), footer: raw.footer === undefined ? undefined : clean(raw.footer), ...(raw.spec === undefined ? {} : { spec: clean(raw.spec) }), ...(raw.button === undefined ? {} : { button: clean(raw.button) }) };
     try {
       const hasMedia = !!slide.assetId;
       const readable = slide.layout ? checkCarouselFit(slide) : null;
       if (readable && !readable.valid) throw new Error(`${readable.issues.join(" ")} Shorten the copy before exporting.`);
       let layout = readable?.layout ?? slide.layout;
+      let composed: ReturnType<typeof composeSlide> = null;
+      try { composed = composeSlide({ ...slide, layout }, index, slides.length, hasMedia, measure); }
+      catch (error) {
+        // Real metrics can be tighter than the conservative check. The editorial layout is the free fallback, unless it would drop a spec line or button.
+        if (slide.spec || slide.button) throw error;
+        layout = "editorial";
+      }
+      if (composed) { doc.addPage({ size: [pt(WIDTH), pt(HEIGHT)], margin: 0 }); paint(composed.ops, slide, index); return; }
       let plan = layoutGeometry(layout, hasMedia);
       const fitted = (current: typeof plan) => ({ heading: fit(slide.heading, current.heading, 36, true), body: fit(slide.body, current.body, 24, false) });
       let text: ReturnType<typeof fitted>;

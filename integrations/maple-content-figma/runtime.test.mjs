@@ -249,3 +249,103 @@ test("the layout gallery fixture imports with every layout, media variant and fo
   assert.ok(long.fontSize < 100, "the long cover heading steps down the scale");
   assert.equal((await r.send({ type: "export", fileKey: "Abc123Company" })).type, "manifest");
 });
+
+// Full-bleed and newer typographic layouts.
+const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5E8AAAAASUVORK5CYII=";
+const tokens = { type: "image", visualPrompt: "", background: "#FBF0F3", textColor: "#48232E", accent: "#8D425F", font: "sans", footer: "Maple Studios", locked: false };
+const studio = () => ({ ...deck(), slides: [
+  { ...tokens, id: "left", layout: "panel-left", heading: "Aurora desk lamp", body: "Warm light that follows your day.", spec: "2700–5000 K · USB-C", button: "See the range", embeddedImage: pixel, panelShape: "curve" },
+  { ...tokens, id: "right", layout: "panel-right", heading: "A calmer week", body: "One page, three priorities.", spec: "Ten minutes on Monday", button: "Try it", assetId: "asset-right", accentStyle: "benefit", headingCase: "upper" },
+  { ...tokens, id: "bottom", layout: "panel-bottom", heading: "Built for small teams", body: "Automate the hand-offs.", button: "Book a walkthrough", panelShape: "slant" },
+  { ...tokens, id: "band", layout: "band-top", heading: "Meet the field kit", body: "Everything a site visit needs.", spec: "11 tools · 2.4 kg" },
+  { ...tokens, id: "list", layout: "list", heading: "Four checks", body: "Write the steps down\nRemove what nobody needs\nGive it one owner" },
+  { ...tokens, id: "stat", layout: "stat", heading: "3 in 4", body: "teams repeat the same hand-off every week." },
+  { ...tokens, id: "compare", layout: "compare", heading: "Before and after", body: "Before\nThree people chase one update\n\nAfter\nOne person owns the hand-off" },
+  { ...tokens, id: "quote", layout: "testimonial", heading: "We got our Fridays back.", body: "Operations lead, 12-person studio" },
+] });
+const styleName = (r, layer) => r.styles.get(layer.fillStyleId).name;
+
+test("full-bleed layouts pin the image and panel behind an auto-layout column of real text", async () => {
+  const r = runtime(); assert.equal((await load(r, studio())).type, "status");
+  const [left, right, bottom, band] = r.figma.currentPage.selection;
+  for (const frame of [left, right, bottom, band]) {
+    // Every container is auto layout; only the image and the panel shape are pinned, and they are not frames.
+    for (const layer of frame.findAll(layer => layer.type === "FRAME")) assert.ok(["VERTICAL", "HORIZONTAL"].includes(layer.layoutMode), layer.name);
+    const pinned = frame.findAll(layer => layer.layoutPositioning === "ABSOLUTE");
+    assert.ok(pinned.length >= 1 && pinned.every(layer => layer.type !== "FRAME" && layer.type !== "TEXT"));
+    const media = r.role(frame, "media");
+    assert.equal(media.length, 1); assert.equal(media[0], frame.children[0]); assert.equal(media[0].width, 1080); assert.equal(media[0].height, 1350);
+    for (const role of ["heading", "body", "brand", "footer", "label", "index"]) assert.equal(r.role(frame, role).length, 1, `${frame.name}: ${role}`);
+    for (const layer of frame.findAll(layer => layer.type === "TEXT")) assert.ok(layer.textStyleId, `${layer.name} has a text style`);
+    // The benefit line takes the accent colour when it is readable on the panel.
+    assert.equal(styleName(r, r.role(frame, "body")[0]), "Maple/Accent"); assert.equal(styleName(r, r.role(frame, "heading")[0]), "Maple/Text");
+  }
+  // An embedded image fills the frame; an image that was not embedded leaves a placeholder; no image shows the accent field.
+  assert.equal(r.role(left, "media")[0].fills[0].type, "IMAGE"); assert.equal(r.role(left, "media")[0].fills[0].scaleMode, "FILL"); assert.ok(r.role(left, "media")[0].fills[0].imageHash);
+  assert.equal(styleName(r, r.role(right, "media")[0]), "Maple/Media placeholder"); assert.equal(styleName(r, r.role(bottom, "media")[0]), "Maple/Accent");
+  // Side panels are one vector in the background colour, placed at its own left edge.
+  const panelLeft = r.role(left, "panel")[0], panelRight = r.role(right, "panel")[0];
+  assert.equal(panelLeft.type, "VECTOR"); assert.equal(panelLeft.x, 0); assert.equal(panelLeft.vectorPaths[0].data, "M 0 0 L 520 0 Q 700 675 520 1350 L 0 1350 Z");
+  assert.equal(panelRight.x, 470); assert.equal(panelRight.vectorPaths[0].data, "M 610 0 L 90 0 Q -90 675 90 1350 L 610 1350 Z");
+  assert.equal(styleName(r, panelLeft), "Maple/Background"); assert.equal(left.primaryAxisAlignItems, "MIN"); assert.equal(right.primaryAxisAlignItems, "MAX");
+  assert.equal(r.role(bottom, "panel").length, 0); assert.equal(r.role(bottom, "fade")[0].fills[0].type, "GRADIENT_LINEAR");
+  // Spec line and button exist only where the slide has them; a filled button carries the accent, an outlined one a stroke.
+  assert.equal(r.role(left, "spec")[0].characters, "2700–5000 K · USB-C"); assert.equal(r.role(bottom, "spec").length, 0); assert.equal(r.role(band, "button").length, 0);
+  const filled = r.role(left, "button")[0].parent, outlined = r.role(right, "button")[0].parent;
+  assert.equal(filled.cornerRadius, 38); assert.equal(styleName(r, filled), "Maple/Accent"); assert.equal(outlined.strokeWeight, 3); assert.equal(outlined.fills.length, 0);
+  assert.equal(r.role(right, "heading")[0].textCase, "UPPER"); assert.match(r.styles.get(r.role(right, "heading")[0].textStyleId).name, /caps$/);
+});
+
+test("list, big number, comparison and testimonial build as auto layout and keep their copy", async () => {
+  const r = runtime(); assert.equal((await load(r, studio())).type, "status");
+  const [list, stat, compare, quote] = r.figma.currentPage.selection.slice(4);
+  for (const frame of [list, stat, compare, quote]) {
+    assert.deepEqual(frame.children.map(layer => layer.name), ["Header", "Content", "Footer"]);
+    for (const layer of frame.findAll(layer => layer.type === "FRAME")) assert.ok(["VERTICAL", "HORIZONTAL"].includes(layer.layoutMode), layer.name);
+    assert.equal(frame.findAll(layer => layer.layoutPositioning === "ABSOLUTE").length, 0);
+    for (const layer of frame.findAll(layer => layer.type === "TEXT")) assert.ok(layer.textStyleId, `${layer.name} has a text style`);
+  }
+  const items = r.role(list, "body")[0];
+  assert.deepEqual({ ...items.listOptions }, { start: 0, end: items.characters.length, type: "ORDERED" });
+  assert.equal(r.styles.get(items.textStyleId).paragraphSpacing, Math.round(items.fontSize * 0.7));
+  assert.equal(styleName(r, r.role(stat, "heading")[0]), "Maple/Accent"); assert.equal(styleName(r, r.role(stat, "body")[0]), "Maple/Text");
+  assert.equal(r.role(compare, "compare-label-0")[0].characters, "Before"); assert.equal(r.role(compare, "body")[0].characters, "Three people chase one update");
+  assert.equal(r.role(compare, "compare-label-1")[0].characters, "After"); assert.equal(r.role(compare, "body-right")[0].characters, "One person owns the hand-off");
+  assert.equal(r.role(quote, "mark")[0].characters, "“"); assert.equal(styleName(r, r.role(quote, "mark")[0]), "Maple/Accent");
+  // Markers the writer typed stay as typed, so the body returns unchanged and is not numbered twice.
+  const typed = studio(); typed.slides[4].body = "1. Write the steps down\n2. Remove what nobody needs";
+  const second = runtime(); await load(second, typed);
+  assert.equal(second.role(second.figma.currentPage.selection[4], "body")[0].listOptions, undefined);
+});
+
+test("an untouched deck of new layouts returns exactly what Maple sent, and edits to the new copy come back", async () => {
+  const r = runtime(), value = studio(); await load(r, value);
+  const untouched = await exportIt(r);
+  assert.equal(untouched.type, "manifest", untouched.text); assert.deepEqual(untouched.notes, []);
+  value.slides.forEach((slide, i) => {
+    const frame = untouched.manifest.frames[i];
+    for (const key of ["heading", "body", "background", "textColor", "layout", "accent", "font", "footer", "spec", "button", "panelShape", "accentStyle", "headingCase"]) assert.equal(frame[key], slide[key], `${slide.id}: ${key}`);
+  });
+  const [left, right, bottom] = r.figma.currentPage.selection, compare = r.figma.currentPage.selection[6];
+  r.role(left, "spec")[0].characters = "Now with a dimmer"; r.role(left, "button")[0].characters = "Order";
+  r.role(right, "button")[0].parent.remove();
+  r.role(compare, "body-right")[0].characters = "One owner\nOne place for decisions";
+  const edited = (await exportIt(r)).manifest.frames;
+  assert.equal(edited[0].spec, "Now with a dimmer"); assert.equal(edited[0].button, "Order");
+  // A deleted button clears the label in Maple instead of silently keeping the old one.
+  assert.equal(edited[1].button, ""); assert.equal(edited[1].spec, "Ten minutes on Monday");
+  assert.equal(edited[6].body, "Before\nThree people chase one update\n\nAfter\nOne owner\nOne place for decisions");
+  // The benefit line may be the text colour or the accent; a third colour is refused with the slide named.
+  r.role(bottom, "body")[0].fills = [{ type: "SOLID", color: { r: 0, g: 1, b: 0 } }];
+  assert.match((await exportIt(r)).text, /Slide 3: set the body in the text colour or the accent colour/);
+  r.role(bottom, "body")[0].fills = r.role(bottom, "heading")[0].fills;
+  r.role(left, "spec")[0].characters = "x".repeat(81);
+  assert.match((await exportIt(r)).text, /Slide 1 spec line is too long/);
+});
+
+test("a deck with a layout this plugin does not know is refused before anything is created", async () => {
+  const r = runtime(), value = studio(); value.slides[0].layout = "mosaic";
+  const result = await load(r, value);
+  assert.equal(result.type, "error"); assert.match(result.text, /Update the Maple Content plugin/);
+  assert.equal(r.pages.length, 0); assert.equal(r.styles.size, 0);
+});
