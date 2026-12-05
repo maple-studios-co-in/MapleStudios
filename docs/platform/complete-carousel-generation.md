@@ -122,25 +122,47 @@ The wording quality of real output. Every test uses a stand-in provider, so noth
 
 ## Layouts
 
-Maple draws fourteen layouts. Text is always real text set by Maple; the image model is never asked for words.
+Maple draws seventeen layouts. Text is always real text set by Maple; the image model is never asked for words.
 
 | Kind | Layouts |
 |---|---|
 | Original, unchanged | cover, split, editorial, quote, steps, closing, and the layout-less "classic" slide |
-| Full-bleed image with a text panel | panel-left and panel-right (a shaped side panel: curve, straight edge or slant), panel-bottom (the image fades into a solid panel), band-top (a band of copy above the image) |
+| Full-bleed image | panel-left and panel-right (a shaped side panel: curve, straight edge, slant or an arched window), panel-corner (a panel that sweeps away from the top left), panel-bottom (the image fades into a solid panel), band-top (a band of copy above the image), overlay-left and overlay-right (no panel: copy on the picture over a soft wash of the background colour) |
 | Typographic | list (numbered items), stat (one figure set very large), compare (two columns), testimonial (a quotation and its speaker) |
 
-A full-bleed slide carries the text grammar of the owner's reference deck: a name or short claim, one line of benefit in the accent colour, an optional spec line and an optional button, with the brand row and footer on the panel as well. The accent colour carries text only where it is readable on the panel (4.5:1 for the benefit line and labels, 3:1 for numerals, the big number and the quotation mark); otherwise the text colour is used. Heading against background must reach 4.5:1 as before.
+### Held to the owner's reference deck
 
-**The same in three places.** The browser renderer and the Canva deck file execute one shared draw list for the eight new layouts, so they cannot drift apart. The Figma plugin builds the same slides as auto-layout frames; on a full-bleed slide the image and the panel shape are pinned behind an auto-layout column of text. Nothing is refused in any of the three. Two things degrade, each with a message: the deck file leaves out a WebP image or a video with the existing note and shows the accent colour in its place, and a Figma plugin downloaded before this work refuses decks that use the new layouts until it is downloaded again.
+The first version of the full-bleed layouts was built from a written description of the reference deck and fell short of it. On 6 December the owner supplied the ten reference slides and the layouts were reworked against them. What the references do, and what Maple now does:
+
+| In the reference slides | In Maple's full-bleed layouts now |
+|---|---|
+| Nothing on the slide but the name, the benefit, a spec line and a button. No logo row, rule, footer or page number | The same. Full-bleed slides draw no header, rule, footer or page count |
+| The name set very large and heavy, 110 to 150px | Display weight (800), from 104px in a side column and 92px across the slide, never below 48px, and never broken inside a word |
+| The benefit bold, about 60 to 70px, in the accent colour | Bold, from 56px, in the accent colour where it is readable |
+| A block button with an arrow | The same: 12px corners, bold label, arrow, filled or outlined by the style |
+| Copy set straight onto a calm part of the picture | The overlay layouts: copy on the image over a wash of the background colour |
+| A pale panel with one large sweeping curve, or a rounded window | The corner-sweep layout and the arch panel shape |
+
+The standard is taken from the reference deck; its palette, wording and artwork are not, as the goal document requires. What is still different:
+
+- Some reference names are set in a heavy condensed face. Maple has one heavy sans (Geist in the browser, Noto Sans in the deck file, Inter in Figma), which is not condensed, so long names take more lines or a smaller size.
+- In the references the subject often overlaps the panel, which gives depth. A panel Maple draws over an image cannot do that; the overlay layouts are the closest.
+- The references have paper grain and soft gradients on their flat areas. Maple's panels are flat colour.
+- The reference cover (a collage of the deck) and its centred closing slide with a large keyword pill are not built.
+- The typographic layouts (list, stat, compare, testimonial and the six originals) still carry the brand row and footer and are set smaller than the full-bleed slides.
+- All of this was judged with the reference photographs as stand-in pictures on a local page. No image was generated.
+
+A full-bleed slide carries the same text grammar as the reference deck: a name or short claim, one line of benefit in the accent colour, an optional spec line and an optional button. The accent colour carries text only where it is readable on the panel (4.5:1 for the benefit line and labels, 3:1 for numerals, the big number and the quotation mark); otherwise the text colour is used. Heading against background must reach 4.5:1 as before.
+
+**The same in three places.** The browser renderer and the Canva deck file execute one shared draw list for the eleven new layouts, so they cannot drift apart. The Figma plugin builds the same slides as auto-layout frames; on a full-bleed slide the image and the panel shape or wash are pinned behind an auto-layout column of text. Nothing is refused in any of the three. Two things degrade, each with a message: the deck file leaves out a WebP image or a video with the existing note and shows the accent colour in its place, and a Figma plugin downloaded before this work refuses decks that use the new layouts until it is downloaded again.
 
 **Existing decks.** The six original layouts and the classic slide draw exactly what they drew before. The browser renderer is locked by 42 recorded digests of its drawing calls taken from the previous commit; the deck file's page content was compared operator for operator with the previous commit for the same 42 slides and was identical.
 
 **Fit.** Copy that does not fit a layout at readable size moves to the editorial layout for free, as before. A full-bleed slide that has a spec line or a button is not moved, because the editorial layout would drop them: in the editor it is refused with the reason, and in generation it is sent to the one repair pass. If the copy is still too long after the repair, the paid draft is kept: the slide moves to the editorial layout, loses its spec line and button, and the result says so.
 
-**Generation.** The writing request names every layout, says what each is for, and lists how much each holds. Slots that will carry an image are offered the full-bleed layouts first; slots without one never get a full-bleed layout (the request is corrected and reported if the model asks for one). A big-number slide may state a figure only when a supplied source gives it, and a testimonial may quote only a supplied source; the existing self-check still flags any figure or quotation without one. The illustration count may now be up to ten, so every slide of a deck can be full-bleed.
+**Generation.** The writing request names every layout, says what each is for, and lists how much each holds. Because full-bleed type is large, the request tells the generator that a full-bleed name is a few words (about 17 characters at full size in a side column). Slots that will carry an image are offered the full-bleed layouts first; slots without one never get a full-bleed layout (the request is corrected and reported if the model asks for one). A big-number slide may state a figure only when a supplied source gives it, and a testimonial may quote only a supplied source; the existing self-check still flags any figure or quotation without one. The illustration count may now be up to ten, so every slide of a deck can be full-bleed.
 
-**Image prompts.** For a full-bleed slide the prompt tells the image model which part of the frame the panel covers and where the subject belongs (for a left panel: the panel covers the left 57%, the subject goes in the right third), asks for quiet background under the panel, explains the crop to 4:5, and forbids words, letters, numbers, logos, signage, labels and interface text. A boxed illustration keeps its previous prompt word for word.
+**Image prompts.** For a full-bleed slide the prompt tells the image model which part of the frame the panel covers and where the subject belongs (for a left panel: the panel covers the left 55%, the subject goes in the right 40%; for an overlay: large text sits over the left 45% on a wash of the background colour, and the subject goes in the right half), asks for quiet background under the panel, explains the crop to 4:5, and forbids words, letters, numbers, logos, signage, labels and interface text. A boxed illustration keeps its previous prompt word for word.
 
 ## Image size, quality and holds
 
@@ -214,7 +236,7 @@ The first four existed before and keep their IDs, revision and colours, so saved
 
 A project still picks its default in Creative settings, now from a grid of every active style drawn in its own colours, and an owner can still save new styles. Revision, permission and import rules are unchanged: every save is an immutable revision, only owners edit, and people who generate see each style's colours, summary, favoured layouts and example copy (so a picker can draw a real sample) but not its guidance, image prompts or reference image IDs. The style screen shows the style's example slides drawn by the real renderer.
 
-Type is still two families, a sans and a serif, because Maple's renderers embed no other fonts. A style cannot yet choose a specific typeface.
+Type is still two families, a sans and a serif. The newer layouts set the sans in Geist (browser), Noto Sans (deck file) and Inter (Figma), with a heavy display cut for names and figures; a style cannot yet choose a specific typeface.
 
 ## Maple style and Markdown imports
 
@@ -244,7 +266,7 @@ Provider calls are mocked in automated tests; local checks do not spend API cred
 - The exact provider requests: endpoint, size, quality and, with references, the multipart `image[]` files.
 - Reference validation and every permission denial described above.
 - All thirteen style packs pass the same validation as an owner's style, and their examples fit their layouts.
-- The eight new layouts and the thirteen styles were rendered by the real browser renderer on a local page, with synthetic images, and looked at.
+- The eleven new layouts and the thirteen styles were rendered by the real browser renderer on a local page and looked at, first with synthetic pictures and then, after the rework, with the owner's reference photographs as stand-ins beside the reference slides.
 
 **Not verified:**
 
@@ -257,7 +279,7 @@ Provider calls are mocked in automated tests; local checks do not spend API cred
 **Left:**
 
 - The editor does not yet offer the new layouts, the spec line and button, or the size and quality choice. What it needs is in `carousel-engine-contract.md`.
-- Typefaces beyond one sans and one serif.
+- A condensed display face and more typefaces generally; grain or gradient on panels; a subject that overlaps the panel; the collage cover and centred closing slide of the reference deck; bringing the typographic layouts up to the same standard.
 - A picker for a style's reference images; today an owner enters the project and asset IDs.
 - Exact 4:5 image sizes. The models accept custom sizes, which would avoid the crop, but no price is published for them.
 - Revisiting the holds after the first real runs.

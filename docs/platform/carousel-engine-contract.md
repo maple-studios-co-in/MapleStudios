@@ -17,7 +17,7 @@ import { carouselLayouts, layoutIds, isBleedLayout, slideColors, listItems, comp
 //                    placement: "boxed" | "side" | "fills" | "none", slots, body, description }[]
 ```
 
-`media` uses the vocabulary in the editor session's data contract, so the picker's "needs an image" mark works for the full-bleed layouts without a change. `footerGeometry(layout)` returns `{ rule, text, right, baseline, countBaseline }`: the footer rule, the footer text box and where the page count is right-aligned, for any layout. `layoutGeometry` still returns `heading` and `body` for every layout.
+`media` uses the vocabulary in the editor session's data contract, so the picker's "needs an image" mark works for the full-bleed layouts without a change. `footerGeometry(layout)` returns `{ rule, text, right, baseline, countBaseline }`: the footer rule, the footer text box and where the page count is right-aligned. It returns `null` for the full-bleed layouts, which draw no footer. `layoutGeometry` still returns `heading` and `body` for every layout.
 
 | `id` | `name` | `kind` | `media` | `placement` | `slots` | `body` |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -29,8 +29,11 @@ import { carouselLayouts, layoutIds, isBleedLayout, slideColors, listItems, comp
 | `closing` | Closing | typographic | optional | boxed | heading, body | plain |
 | `panel-left` | Side panel, left | full-bleed | required | fills | heading, body, spec, button | plain |
 | `panel-right` | Side panel, right | full-bleed | required | fills | heading, body, spec, button | plain |
+| `panel-corner` | Corner sweep | full-bleed | required | fills | heading, body, spec, button | plain |
 | `panel-bottom` | Bottom panel | full-bleed | required | fills | heading, body, spec, button | plain |
 | `band-top` | Top band | full-bleed | required | fills | heading, body, spec, button | plain |
+| `overlay-left` | Image with copy, left | full-bleed | required | fills | heading, body, spec, button | plain |
+| `overlay-right` | Image with copy, right | full-bleed | required | fills | heading, body, spec, button | plain |
 | `list` | Numbered list | typographic | none | none | heading, body | lines |
 | `stat` | Big number | typographic | none | none | heading, body | plain |
 | `compare` | Comparison | typographic | none | none | heading, body | two-blocks |
@@ -44,7 +47,7 @@ The first six are unchanged and draw exactly as before. A slide with no `layout`
 - **optional / boxed or side**: the image sits in a box, as today.
 - **none**: the layout has no place for an image. A slide that carries one is drawn with the same boxed-image composition every original layout uses (heading, image, body) and loses the list, column or figure treatment. Offer these layouts for slides without an image.
 
-`slots` are the fields a layout draws. `spec` and `button` are drawn only by the four full-bleed layouts. On any other layout they are stored and ignored.
+`slots` are the fields a layout draws. `spec` and `button` are drawn only by the seven full-bleed layouts. On any other layout they are stored and ignored.
 
 `body` says how the body text is read:
 
@@ -53,17 +56,30 @@ The first six are unchanged and draw exactly as before. A slide with no `layout`
 
 ### What each new layout draws
 
+**Full-bleed layouts carry no header, accent rule, footer or page count.** After the owner's reference deck was reviewed on 6 December they were reworked to its standard: the slide is the image and four pieces of copy, set large. The slide's `footer` is stored and not drawn on these layouts.
+
+| Part | How it is set |
+| --- | --- |
+| Heading (the name) | Display type: weight 800, from 104px in a side column (92px across the slide), never below 48px, line spacing 1.02. It steps down until no word has to break. |
+| Body (the benefit) | Bold, from 56px (50px across the slide), never below 30px, in the accent colour where readable. |
+| Spec line | Regular, 30px, never below 22px. |
+| Button | A block 68px tall with 12px corners, a bold 28px label and an arrow. Filled or outlined by `accentStyle`. |
+
 | Layout | Drawing |
 | --- | --- |
-| `panel-left`, `panel-right` | Image full-bleed. A panel in the slide's `background` colour on one side, 408px text column. The panel's edge is `panelShape`: `curve` (default), `straight` or `slant`. Brand row, accent rule, heading, body, spec line, button and footer are all on the panel. |
-| `panel-bottom` | Image full-bleed, fading into a solid panel across the bottom. The panel is only as tall as the copy needs. Brand name and slide number sit on small plaques at the top. |
-| `band-top` | A solid band across the top holding the brand row and the copy, only as tall as the copy needs; the image shows below it; the footer sits on a strip at the bottom. |
-| `list` | Heading, then numbered items with accent numerals. |
-| `stat` | The heading is the figure, set up to 240px in the accent colour, with a rule and one sentence below. |
+| `panel-left`, `panel-right` | Image full-bleed. A panel in the slide's `background` colour on one side with a 448px column of copy, centred vertically. The panel's edge is `panelShape`: `curve` (default), `straight`, `slant`, or `arch` (the panel covers the whole slide except a window with one large rounded corner). |
+| `panel-corner` | The panel covers the top left and falls away in one curve from the top right corner to the left edge; copy sits at the top left; the image fills the lower right. Holds a little less copy. |
+| `overlay-left`, `overlay-right` | No panel. Copy sits on the picture over a wash of the `background` colour that is solid for 440px and gone by 800px. 470px column. Best with dark or saturated backgrounds. |
+| `panel-bottom` | Image full-bleed, fading into a solid panel across the bottom. The panel is only as tall as the copy needs. |
+| `band-top` | A solid band across the top, only as tall as the copy needs; the image shows below it. |
+| `list` | Brand row and footer as on the original layouts. Heading, then numbered items with accent numerals. |
+| `stat` | The heading is the figure, set up to 240px in display weight and the accent colour, with a rule and one sentence below. |
 | `compare` | Heading, then two columns with bold accent labels and a divider as tall as the taller column. |
 | `testimonial` | A large quotation mark in the accent colour, the quotation as the heading, a short rule, the speaker as the body. |
 
-On the full-bleed layouts the copy is stacked and positioned from its real height (centred on a side panel, bottom-aligned on the bottom panel, top-aligned in the band). On the four newer typographic layouts the block is moved down so short copy sits a little above the middle. Do not assume fixed y positions; `layoutGeometry` gives the lowest position of each box and its maximum height.
+On the full-bleed layouts the copy is stacked and positioned from its real height. On the four newer typographic layouts the block is moved down so short copy sits a little above the middle. Do not assume fixed y positions; `layoutGeometry` gives the lowest position of each box and its maximum height, and for full-bleed copy boxes also `leading` (line spacing) and `min` (smallest size). `panelPath(slide)` returns the outline of a side or corner panel, or `null`.
+
+**Typefaces.** The eleven newer layouts are set in Geist (the open-licence face the site already serves as "Geist Sans") in the browser, Noto Sans in the Canva deck file and Inter in Figma; serif styles use Georgia in the browser and Figma. The renderer waits for Geist before drawing where the browser allows it and falls back to a system sans otherwise. Line breaks can differ by a word between the three. The six original layouts are unchanged (Arial or Georgia).
 
 ### Colour rules (same in all three renderers)
 
@@ -76,11 +92,11 @@ On the full-bleed layouts the copy is stacked and positioned from its real heigh
 
 ### Fit rules
 
-`checkCarouselFit(slide)` now also checks the spec line, the button label and, on a side panel, the footer. It returns `{ layout, valid, issues }` as before. Changes:
+`checkCarouselFit(slide)` now also checks the spec line and the button label. It returns `{ layout, valid, issues }` as before. Changes:
 
 - A slide whose copy does not fit its layout still falls back to `editorial` for free, for every new layout too.
-- **Exception:** a full-bleed slide that has a `spec` or `button` is not moved, because the editorial layout would drop them. It returns `valid: false` with the issues (`Heading exceeds readable space.`, `Body exceeds readable space.`, `Spec line exceeds readable space.`, `Button label is too long.`, `Footer exceeds readable space.`). The renderer throws `… Shorten the copy before exporting.` Show the message; the user shortens the copy or removes the spec line and button.
-- Roughly, a side panel holds a 37-character heading, a 93-character body, a 79-character spec line and a 21-character button label at full size. Exact figures per layout are in the estimate's request data (`structure.layoutCapacity`), not in a route.
+- **Exception:** a full-bleed slide that has a `spec` or `button` is not moved, because the editorial layout would drop them. It returns `valid: false` with the issues (`Heading exceeds readable space.`, `Body exceeds readable space.`, `Spec line exceeds readable space.`, `Button label is too long.`). The renderer throws `… Shorten the copy before exporting.` Show the message; the user shortens the copy or removes the spec line and button.
+- Because the type is large, a full-bleed slide holds little copy at full size: in a side column about 17 characters of heading, 40 of body, 73 of spec line and a 22-character button label; across the slide (`panel-bottom`, `band-top`) about 30 and 64. Longer copy is set smaller, down to the minimum, before it is refused. Exact figures per layout are in the estimate's request data (`structure.layoutCapacity`), not in a route.
 
 ## 2. Slide fields
 
@@ -88,10 +104,10 @@ On the full-bleed layouts the copy is stacked and positioned from its real heigh
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `layout` | one of the fourteen ids | was six |
+| `layout` | one of the seventeen ids | was six |
 | `spec` | string, one line, at most 80 | Spec line. Full-bleed layouts only. |
 | `button` | string, one line, at most 32 | Button label. Full-bleed layouts only. It is a drawn label, not a link. |
-| `panelShape` | `curve` \| `straight` \| `slant` | Edge of a side panel. Default `curve`. |
+| `panelShape` | `curve` \| `straight` \| `slant` \| `arch` | Edge of a side panel. Default `curve`. |
 | `accentStyle` | `benefit` \| `button` \| `both` | Where the accent is used on a full-bleed slide. Default `both`. |
 | `headingCase` | `upper` | Draw the heading in capitals. The stored text keeps its case. |
 
@@ -165,11 +181,11 @@ Owners get full profiles as before, now with the pack. People with generation ac
 {
   "id": "maple-studio-product", "name": "Studio Product", "revision": 1, "active": true,
   "tokens": { "background": "#F7F4EF", "foreground": "#1B1B1F", "accent": "#C2410C", "font": "sans",
-              "footer": "maplestudios.ai", "panelShape": "curve", "accentStyle": "both" },
+              "footer": "maplestudios.ai", "panelShape": "arch", "accentStyle": "both" },
   "examples": [ { "heading": "Aurora desk lamp", "body": "Warm light that follows your day.", "layout": "panel-left",
                   "spec": "Synthetic example · specs come from your sources", "button": "See the range" } /* up to 3 */ ],
   "pack": { "summary": "A product hero on a coloured seamless backdrop …",
-            "layouts": ["panel-left", "panel-right", "panel-bottom", "stat", "compare", "closing"],
+            "layouts": ["panel-corner", "panel-left", "panel-right", "overlay-left", "stat", "compare", "closing"],
             "references": 0 }   // a count; reference image IDs are owner-only
 }
 ```
@@ -182,8 +198,8 @@ Owners get full profiles as before, now with the pack. People with generation ac
 {
   id, name, markdown, active,
   tokens: { background, foreground, accent, font: "sans" | "serif", footer,
-            panelShape?: "curve" | "straight" | "slant", accentStyle?: "benefit" | "button" | "both", headingCase?: "upper" },
-  examples: { heading, body, visualPrompt, layout, spec?, button? }[],   // at most 3; layout is any of the fourteen
+            panelShape?: "curve" | "straight" | "slant" | "arch", accentStyle?: "benefit" | "button" | "both", headingCase?: "upper" },
+  examples: { heading, body, visualPrompt, layout, spec?, button? }[],   // at most 3; layout is any of the seventeen
   pack?: {
     summary: string,                                   // 1 to 160 characters
     art: { framing, lighting, motifs, avoid },         // each 1 to 240 characters
@@ -232,8 +248,8 @@ The request goes to `POST /v1/images/edits` with the images as multipart `image[
 
 ## 7. Canva and Figma
 
-- **Canva deck file**: all fourteen layouts are drawn, with real text, from the same draw list as the browser. A full-bleed image is embedded when it is PNG or JPEG; a WebP or video is left out with the existing note, and the page shows the accent field. Nothing new is refused.
-- **Figma plugin**: all fourteen layouts build as auto-layout frames. The plugin download was rebuilt. A plugin downloaded before 6 December 2026 refuses decks that use the new layouts or fields (`Slide contains unsupported fields.` or `Unsupported slide layout.`); the new one says `Unsupported slide layout. Update the Maple Content plugin from Maple, then download the deck again.` for layouts added after it. Tell users to download the plugin again.
+- **Canva deck file**: all seventeen layouts are drawn, with real text, from the same draw list as the browser. A full-bleed image is embedded when it is PNG or JPEG; a WebP or video is left out with the existing note, and the page shows the accent field. Nothing new is refused.
+- **Figma plugin**: all seventeen layouts build as auto-layout frames. The plugin download was rebuilt. A plugin downloaded before 6 December 2026 refuses decks that use the new layouts or fields (`Slide contains unsupported fields.` or `Unsupported slide layout.`); the new one says `Unsupported slide layout. Update the Maple Content plugin from Maple, then download the deck again.` for layouts added after it. Tell users to download the plugin again.
 
 ## 8. What the editor needs to do
 
