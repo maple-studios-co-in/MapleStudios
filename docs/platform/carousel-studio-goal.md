@@ -40,3 +40,4 @@ The engine stream records the fields it adds in `docs/platform/carousel-engine-c
 | Date | What |
 | --- | --- |
 | 6 December 2026 | Goal set. Phase 1 sessions started. |
+| 6 December 2026 | Phase 1 branches: `dev/carousel-engine-bca5d3`, `dev/carousel-editor-007fc9`. Both running. |

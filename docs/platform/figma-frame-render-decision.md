@@ -47,3 +47,7 @@ Do these in order. Steps 1 to 5 need the owner's approval of wording; none of it
 ## Related change that is already on
 
 Independent of this decision, the branch adds a guard for Figma's one-grant-per-user rule. When Figma rejects a stored token as invalid, Maple now marks that person's connection **Reconnect needed** instead of continuing to show **Connected**, and stops sending the dead token. It does not change scopes or what is read.
+
+## Rollout record (5–6 December 2026)
+
+Steps 1 to 5, 7 and 8 above were carried out; see `releases/2026-12-05-figma-frame-attachment.md`. The first real attachment on the synthetic item returned two 1080×1350 JPEGs, and Figma's render host passed the allow-list. Step 6 (reviewer steps and walkthrough video) and the remaining review-pack rows in step 9 are still to do before the Figma listing is submitted. The owner was the only person with a Figma connection and has reconnected.
