@@ -212,7 +212,7 @@ There are thirteen built-in styles. Each is a complete pack: palette and type (b
 
 The first four existed before and keep their IDs, revision and colours, so saved decks and project defaults that name them are unaffected; they gained art direction, favoured layouts and examples. The names, palettes and wording are Maple's own. Example copy is synthetic and states no facts.
 
-A project still picks its default in Creative settings, now from a grid of every active style drawn in its own colours, and an owner can still save new styles. Revision, permission and import rules are unchanged: every save is an immutable revision, only owners edit, and people who generate see each style's colours, summary and favoured layouts but not its guidance, examples or reference image IDs. The style screen shows the style's example slides drawn by the real renderer.
+A project still picks its default in Creative settings, now from a grid of every active style drawn in its own colours, and an owner can still save new styles. Revision, permission and import rules are unchanged: every save is an immutable revision, only owners edit, and people who generate see each style's colours, summary, favoured layouts and example copy (so a picker can draw a real sample) but not its guidance, image prompts or reference image IDs. The style screen shows the style's example slides drawn by the real renderer.
 
 Type is still two families, a sans and a serif, because Maple's renderers embed no other fonts. A style cannot yet choose a specific typeface.
 

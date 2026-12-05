@@ -12,8 +12,10 @@ export type LayoutGeometry = {
   list?: { numberX: number; gap: number; after: number }; columns?: [LayoutBox, LayoutBox]; divider?: LayoutBox; columnGap?: number; columnsAfter?: number;
   follow?: { ruleGap: number; rule: LayoutBox; bodyGap: number }; mark?: LayoutBox;
 };
-export type LayoutEntry = { id: Layout; name: string; kind: "typographic" | "full-bleed"; media: "boxed" | "side" | "fills" | "standard"; slots: ("heading" | "body" | "spec" | "button")[]; body: "plain" | "lines" | "two-blocks"; summary: string };
+export type LayoutEntry = { id: Layout; name: string; kind: "typographic" | "full-bleed"; media: "none" | "optional" | "required"; placement: "boxed" | "side" | "fills" | "none"; slots: ("heading" | "body" | "spec" | "button")[]; body: "plain" | "lines" | "two-blocks"; description: string };
 export const layoutCatalog: LayoutEntry[];
+export const carouselLayouts: LayoutEntry[];
+export function footerGeometry(layout: Layout | undefined): { rule: LayoutBox; text: LayoutBox; right: number; baseline: number; countBaseline: number };
 export const layoutIds: Layout[];
 export const panelShapes: PanelShape[];
 export function isBleedLayout(layout: string | undefined): boolean;

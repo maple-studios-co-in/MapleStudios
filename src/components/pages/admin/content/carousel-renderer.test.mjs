@@ -134,10 +134,15 @@ test("the layout list is data: fourteen layouts, four that fill the slide with a
   assert.equal(layoutCatalog.length, 14); assert.equal(new Set(layoutCatalog.map(entry => entry.id)).size, 14);
   assert.deepEqual(layoutCatalog.filter(entry => entry.kind === "full-bleed").map(entry => entry.id), bleed);
   for (const entry of layoutCatalog) {
-    assert.ok(entry.name && entry.summary, entry.id);
+    assert.ok(entry.name && entry.description, entry.id);
     assert.deepEqual(entry.slots, entry.kind === "full-bleed" ? ["heading", "body", "spec", "button"] : ["heading", "body"], entry.id);
-    assert.equal(geometry.isBleedLayout(entry.id), entry.media === "fills", entry.id);
+    assert.equal(geometry.isBleedLayout(entry.id), entry.media === "required", entry.id); assert.equal(entry.media === "required", entry.placement === "fills", entry.id);
   }
+  // The editor's pickers read `carouselLayouts` and mark layouts whose media is "required" as needing an image.
+  assert.equal(geometry.carouselLayouts, layoutCatalog);
+  assert.deepEqual(layoutCatalog.filter(entry => entry.media === "none").map(entry => entry.id), typographic);
+  assert.deepEqual(geometry.footerGeometry("cover"), { rule: { x: 72, y: 1248, width: 936, height: 2, size: 0 }, text: { x: 72, y: 1270, width: 790, height: 60, size: 24 }, right: 1008, baseline: 1295, countBaseline: 1310 });
+  assert.deepEqual(geometry.footerGeometry("panel-right").rule, { x: 600, y: 1248, width: 408, height: 2, size: 0 }); assert.equal(geometry.footerGeometry("panel-right").text.width, 290);
   // A typographic layout that carries an image draws as the standard boxed-image composition.
   for (const layout of typographic) assert.deepEqual(geometry.layoutGeometry(layout, true), geometry.layoutGeometry("editorial", true));
 });

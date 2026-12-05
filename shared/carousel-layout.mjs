@@ -4,27 +4,30 @@ const WIDTH = 1080, HEIGHT = 1350;
 
 /**
  * Every layout Maple can draw, as data for pickers and for the copy generator.
- * `media` says what an image does on that layout: "fills" (full-bleed behind a text panel),
- * "side" or "boxed" (placed in a box), or "standard" (the layout is typographic; a slide that
- * carries an image is drawn with the standard boxed-image composition instead).
+ * `media` says whether the layout wants an image: "required" (full-bleed: without one the picture
+ * area is a flat field of the accent colour), "optional", or "none" (a slide that carries an image
+ * is drawn with the standard boxed-image composition instead). `placement` says where the image
+ * goes: "fills" the slide behind a text panel, "side", "boxed", or "none".
  * `slots` are the slide fields the layout draws; fields outside the list are kept but not drawn.
  */
 export const layoutCatalog = [
-  { id: "cover", name: "Cover", kind: "typographic", media: "boxed", slots: ["heading", "body"], body: "plain", summary: "Large opening headline with a short supporting line." },
-  { id: "split", name: "Split", kind: "typographic", media: "side", slots: ["heading", "body"], body: "plain", summary: "Copy on the left, image on the right." },
-  { id: "editorial", name: "Editorial", kind: "typographic", media: "boxed", slots: ["heading", "body"], body: "plain", summary: "Headline and a roomy paragraph. The fallback when copy runs long." },
-  { id: "quote", name: "Quote", kind: "typographic", media: "boxed", slots: ["heading", "body"], body: "plain", summary: "One emphasised line beside an accent bar." },
-  { id: "steps", name: "Steps", kind: "typographic", media: "boxed", slots: ["heading", "body"], body: "plain", summary: "Headline over an indented block of steps." },
-  { id: "closing", name: "Closing", kind: "typographic", media: "boxed", slots: ["heading", "body"], body: "plain", summary: "Takeaway and one next step between two rules." },
-  { id: "panel-left", name: "Side panel, left", kind: "full-bleed", media: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", summary: "Image fills the slide; copy sits on a shaped panel on the left." },
-  { id: "panel-right", name: "Side panel, right", kind: "full-bleed", media: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", summary: "Image fills the slide; copy sits on a shaped panel on the right." },
-  { id: "panel-bottom", name: "Bottom panel", kind: "full-bleed", media: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", summary: "Image fills the slide and fades into a solid panel of copy at the bottom." },
-  { id: "band-top", name: "Top band", kind: "full-bleed", media: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", summary: "A solid band of copy at the top with the image below." },
-  { id: "list", name: "Numbered list", kind: "typographic", media: "standard", slots: ["heading", "body"], body: "lines", summary: "Headline over numbered items. One item per line of the body." },
-  { id: "stat", name: "Big number", kind: "typographic", media: "standard", slots: ["heading", "body"], body: "plain", summary: "One figure set very large, with a sentence that explains it." },
-  { id: "compare", name: "Comparison", kind: "typographic", media: "standard", slots: ["heading", "body"], body: "two-blocks", summary: "Two columns. Separate them with a blank line; the first line of each is its label." },
-  { id: "testimonial", name: "Testimonial", kind: "typographic", media: "standard", slots: ["heading", "body"], body: "plain", summary: "A quotation under a large quotation mark, with the speaker in the body." },
+  { id: "cover", name: "Cover", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "Large opening headline with a short supporting line." },
+  { id: "split", name: "Split", kind: "typographic", media: "optional", placement: "side", slots: ["heading", "body"], body: "plain", description: "Copy on the left, image on the right." },
+  { id: "editorial", name: "Editorial", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "Headline and a roomy paragraph. The fallback when copy runs long." },
+  { id: "quote", name: "Quote", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "One emphasised line beside an accent bar." },
+  { id: "steps", name: "Steps", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "Headline over an indented block of steps." },
+  { id: "closing", name: "Closing", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "Takeaway and one next step between two rules." },
+  { id: "panel-left", name: "Side panel, left", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide; copy sits on a shaped panel on the left." },
+  { id: "panel-right", name: "Side panel, right", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide; copy sits on a shaped panel on the right." },
+  { id: "panel-bottom", name: "Bottom panel", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide and fades into a solid panel of copy at the bottom." },
+  { id: "band-top", name: "Top band", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "A solid band of copy at the top with the image below." },
+  { id: "list", name: "Numbered list", kind: "typographic", media: "none", placement: "none", slots: ["heading", "body"], body: "lines", description: "Headline over numbered items. One item per line of the body." },
+  { id: "stat", name: "Big number", kind: "typographic", media: "none", placement: "none", slots: ["heading", "body"], body: "plain", description: "One figure set very large, with a sentence that explains it." },
+  { id: "compare", name: "Comparison", kind: "typographic", media: "none", placement: "none", slots: ["heading", "body"], body: "two-blocks", description: "Two columns. Separate them with a blank line; the first line of each is its label." },
+  { id: "testimonial", name: "Testimonial", kind: "typographic", media: "none", placement: "none", slots: ["heading", "body"], body: "plain", description: "A quotation under a large quotation mark, with the speaker in the body." },
 ];
+/** The same list under the name the editor's pickers look for first. */
+export const carouselLayouts = layoutCatalog;
 export const layoutIds = layoutCatalog.map(entry => entry.id);
 const bleedIds = ["panel-left", "panel-right", "panel-bottom", "band-top"];
 const composedIds = [...bleedIds, "list", "stat", "compare", "testimonial"];
@@ -89,6 +92,11 @@ export function layoutGeometry(layout, hasMedia) {
   }
 }
 
+/** Where the footer sits for a layout: the rule, the footer text box and the right edge the page count aligns to. */
+export function footerGeometry(layout) {
+  const footer = isBleedLayout(layout) ? layoutGeometry(layout, true).footer : { x: 72, right: 1008, text: box(72, 1270, 790, 60, 24) };
+  return { rule: box(footer.x, 1248, footer.right - footer.x, 2), text: footer.text, right: footer.right, baseline: 1295, countBaseline: 1310 };
+}
 /** Numbered-list items: one per line, with any marker the writer typed ("1.", "2)", "-", "•") removed. */
 export function listItems(body) {
   return body.split("\n").map(line => line.trim().replace(/^(?:\d{1,2}[.)]|[-–•*])\s+/, "")).filter(Boolean);

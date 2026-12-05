@@ -12,7 +12,7 @@ export type CarouselSlide = {
   panelShape?: "curve" | "straight" | "slant"; accentStyle?: "benefit" | "button" | "both"; headingCase?: "upper";
 };
 /** The layout list and helpers, so pickers read layouts from data instead of a hard-coded list. */
-export { layoutCatalog, layoutIds, isBleedLayout, slideColors, listItems, compareColumns } from "../../../../../shared/carousel-layout.mjs";
+export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, slideColors, listItems, compareColumns, footerGeometry } from "../../../../../shared/carousel-layout.mjs";
 export type MediaLoader<A> = (asset: A) => Promise<HTMLImageElement | HTMLVideoElement>;
 type Box = { x: number; y: number; width: number; height: number; size: number };
 export type Composition = { heading: Box; body: Box; media?: Box };

@@ -93,7 +93,7 @@ export const copyLimits={heading:{aim:60,max:100},body:{aim:180,max:280}} as con
 /** The copy the full-bleed layouts add to a slide: one spec line and one button label. */
 export const extraLimits={spec:80,button:32} as const;
 const bleedLayouts=layoutIds.filter(isBleedLayout);
-const typographicOnly=layoutCatalog.filter(entry=>entry.media==='standard').map(entry=>entry.id);
+const typographicOnly=layoutCatalog.filter(entry=>entry.media==='none').map(entry=>entry.id);
 // Average glyph width in em for the renderer's bold headings and regular body text. These estimate
 // how large the type will be set; the renderer's own measurement stays authoritative for what fits at all.
 const headingEm=0.56,bodyEm=0.5;

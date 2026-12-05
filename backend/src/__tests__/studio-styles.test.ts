@@ -372,9 +372,10 @@ it('lists only active summaries for generators in the supported project',async()
  await expect(listStudioStyles(req)).rejects.toThrow(/permission/i);
  await AdminUser.updateOne({_id:actor},{$set:{accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
  const list=await listStudioStyles(req);expect(list).toHaveLength(14);
- // A picker needs colours, type and the pack summary. Guidance, examples and reference image IDs stay with owners.
- expect(Object.keys(list[0]!).sort()).toEqual(['active','id','name','pack','revision','tokens']);
- expect(JSON.stringify(list)).not.toMatch(/markdown|examples|visualPrompt/);
- expect(Object.keys(list.find(s=>s.id==='house-style')!).sort()).toEqual(['active','id','name','revision','tokens']);
+ // A picker needs colours, type, the pack summary and the example copy to draw a sample. Guidance, image prompts and reference image IDs stay with owners.
+ expect(Object.keys(list[0]!).sort()).toEqual(['active','examples','id','name','pack','revision','tokens']);
+ expect(JSON.stringify(list)).not.toMatch(/markdown|visualPrompt/);
+ expect(Object.keys((list[0] as unknown as {examples:object[]}).examples[1]!).sort()).toEqual(['body','button','heading','layout','spec']);
+ expect(Object.keys(list.find(s=>s.id==='house-style')!).sort()).toEqual(['active','examples','id','name','revision','tokens']);
 });
 it('does not flag ordinary schema token fields as leaked credentials',async()=>{expect((await previewStudioStyle(req,draft())).warnings).toEqual([]);});

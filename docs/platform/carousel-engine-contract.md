@@ -8,38 +8,41 @@ Nothing under `src/components/pages/admin/content/` was edited except `carousel-
 
 ### Where the list lives
 
-`shared/carousel-layout.mjs` exports `layoutCatalog`, and `carousel-renderer.ts` re-exports it. Read layouts from it; do not keep a list in the editor.
+`shared/carousel-layout.mjs` exports `carouselLayouts` (the name the editor's picker looks for first) and the same array as `layoutCatalog`; `carousel-renderer.ts` re-exports both. Read layouts from it; do not keep a list in the editor.
 
 ```ts
-import { layoutCatalog, layoutIds, isBleedLayout, slideColors, listItems, compareColumns,
+import { carouselLayouts, layoutIds, isBleedLayout, slideColors, listItems, compareColumns, footerGeometry,
          type CarouselSlide, type CarouselLayout } from "./carousel-renderer";
-// layoutCatalog: { id, name, kind: "typographic" | "full-bleed", media, slots, body, summary }[]
+// carouselLayouts: { id, name, kind: "typographic" | "full-bleed", media: "none" | "optional" | "required",
+//                    placement: "boxed" | "side" | "fills" | "none", slots, body, description }[]
 ```
 
-| `id` | `name` | `kind` | `media` | `slots` | `body` |
-| --- | --- | --- | --- | --- | --- |
-| `cover` | Cover | typographic | boxed | heading, body | plain |
-| `split` | Split | typographic | side | heading, body | plain |
-| `editorial` | Editorial | typographic | boxed | heading, body | plain |
-| `quote` | Quote | typographic | boxed | heading, body | plain |
-| `steps` | Steps | typographic | boxed | heading, body | plain |
-| `closing` | Closing | typographic | boxed | heading, body | plain |
-| `panel-left` | Side panel, left | full-bleed | fills | heading, body, spec, button | plain |
-| `panel-right` | Side panel, right | full-bleed | fills | heading, body, spec, button | plain |
-| `panel-bottom` | Bottom panel | full-bleed | fills | heading, body, spec, button | plain |
-| `band-top` | Top band | full-bleed | fills | heading, body, spec, button | plain |
-| `list` | Numbered list | typographic | standard | heading, body | lines |
-| `stat` | Big number | typographic | standard | heading, body | plain |
-| `compare` | Comparison | typographic | standard | heading, body | two-blocks |
-| `testimonial` | Testimonial | typographic | standard | heading, body | plain |
+`media` uses the vocabulary in the editor session's data contract, so the picker's "needs an image" mark works for the full-bleed layouts without a change. `footerGeometry(layout)` returns `{ rule, text, right, baseline, countBaseline }`: the footer rule, the footer text box and where the page count is right-aligned, for any layout. `layoutGeometry` still returns `heading` and `body` for every layout.
+
+| `id` | `name` | `kind` | `media` | `placement` | `slots` | `body` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `cover` | Cover | typographic | optional | boxed | heading, body | plain |
+| `split` | Split | typographic | optional | side | heading, body | plain |
+| `editorial` | Editorial | typographic | optional | boxed | heading, body | plain |
+| `quote` | Quote | typographic | optional | boxed | heading, body | plain |
+| `steps` | Steps | typographic | optional | boxed | heading, body | plain |
+| `closing` | Closing | typographic | optional | boxed | heading, body | plain |
+| `panel-left` | Side panel, left | full-bleed | required | fills | heading, body, spec, button | plain |
+| `panel-right` | Side panel, right | full-bleed | required | fills | heading, body, spec, button | plain |
+| `panel-bottom` | Bottom panel | full-bleed | required | fills | heading, body, spec, button | plain |
+| `band-top` | Top band | full-bleed | required | fills | heading, body, spec, button | plain |
+| `list` | Numbered list | typographic | none | none | heading, body | lines |
+| `stat` | Big number | typographic | none | none | heading, body | plain |
+| `compare` | Comparison | typographic | none | none | heading, body | two-blocks |
+| `testimonial` | Testimonial | typographic | none | none | heading, body | plain |
 
 The first six are unchanged and draw exactly as before. A slide with no `layout` is still the pre-layout "classic" composition.
 
-`media` says what an image does:
+`media` and `placement` say what an image does:
 
-- **fills**: the image covers the whole slide (scaled to cover, cropped from the centre) and the copy sits on a panel. Without an image the picture area is a flat field of the accent colour, so the layout is usable before an image exists.
-- **boxed**, **side**: the image sits in a box, as today.
-- **standard**: the layout has no place for an image. A slide that carries one is drawn with the same boxed-image composition every original layout uses (heading, image, body) and loses the list, column or figure treatment. Offer these layouts for slides without an image.
+- **required / fills**: the image covers the whole slide (scaled to cover, cropped from the centre) and the copy sits on a panel. "Required" means the layout is designed around an image, not that drawing fails without one: with no image the picture area is a flat field of the accent colour, so the layout is usable before an image exists.
+- **optional / boxed or side**: the image sits in a box, as today.
+- **none**: the layout has no place for an image. A slide that carries one is drawn with the same boxed-image composition every original layout uses (heading, image, body) and loses the list, column or figure treatment. Offer these layouts for slides without an image.
 
 `slots` are the fields a layout draws. `spec` and `button` are drawn only by the four full-bleed layouts. On any other layout they are stored and ignored.
 
@@ -156,20 +159,22 @@ Each reference image sent with a request adds 80,000. `GET /studio/settings` (ow
 
 ### `GET /studio/styles`
 
-Owners get full profiles as before, now with the pack. People with generation access used to get `{ id, name, revision, active }`; they now get what a visual picker needs:
+Owners get full profiles as before, now with the pack. People with generation access used to get `{ id, name, revision, active }`; they now get what a visual picker needs to draw a real sample, as the editor session's data contract asked:
 
 ```jsonc
 {
   "id": "maple-studio-product", "name": "Studio Product", "revision": 1, "active": true,
   "tokens": { "background": "#F7F4EF", "foreground": "#1B1B1F", "accent": "#C2410C", "font": "sans",
               "footer": "maplestudios.ai", "panelShape": "curve", "accentStyle": "both" },
+  "examples": [ { "heading": "Aurora desk lamp", "body": "Warm light that follows your day.", "layout": "panel-left",
+                  "spec": "Synthetic example · specs come from your sources", "button": "See the range" } /* up to 3 */ ],
   "pack": { "summary": "A product hero on a coloured seamless backdrop …",
             "layouts": ["panel-left", "panel-right", "panel-bottom", "stat", "compare", "closing"],
             "references": 0 }   // a count; reference image IDs are owner-only
 }
 ```
 
-`pack` is absent on styles saved before packs existed. Guidance (`markdown`), examples and reference IDs stay owner-only.
+`pack` is absent on styles saved before packs existed. Example slides come without their image prompt. Guidance (`markdown`), image prompts and reference image IDs stay owner-only. To draw a sample, pass an example through `renderSlide` with the style's tokens copied onto the slide (see "Slide fields").
 
 ### Style profile shape (owners; `POST /studio/styles/preview`, `POST /studio/styles`, `PUT /studio/styles/:id`)
 
@@ -234,10 +239,10 @@ The request goes to `POST /v1/images/edits` with the images as multipart `image[
 
 None of this is done; it is listed so the editor session can do it in its own files.
 
-1. Read layouts from `layoutCatalog` (the select in `CarouselStudio.tsx` lists six by hand). Group by `kind`; disable or warn on `media: "standard"` layouts when the slide has an image.
+1. Read layouts from `carouselLayouts` (the editor branch's picker already looks for that export). Group by `kind`; warn on `media: "none"` layouts when the slide has an image.
 2. Add `spec` and `button` inputs, shown when `isBleedLayout(slide.layout)`; limits 80 and 32, single line.
 3. Add `imageSize` and `imageQuality` to the generation options, the estimate query and the job `options`; raise the illustration count limit to 10; show `estimate.image`.
-4. Use `tokens` and `pack.summary` from `GET /studio/styles` for the style picker. When applying a style to slides, copy `panelShape`, `accentStyle` and `headingCase` with the colours.
+4. Use `tokens`, `examples` and `pack.summary` from `GET /studio/styles` for the style picker. When applying a style to slides, copy `panelShape`, `accentStyle` and `headingCase` with the colours.
 5. For a comparison, give the user two text areas and join them with a blank line; for a list, one item per line.
 6. Keep using `renderSlide` for preview, export and attachment; it handles every layout. Its signature is unchanged.
 7. Regenerating one image: pass `options: { imageSize, imageQuality }` in the job and the estimate.

@@ -452,7 +452,7 @@ function OwnerStyles() {
                       />
                       <span>
                         {entry.name}
-                        <span className="block text-xs font-normal text-muted-foreground">{entry.summary}</span>
+                        <span className="block text-xs font-normal text-muted-foreground">{entry.description}</span>
                       </span>
                     </Label>
                   );

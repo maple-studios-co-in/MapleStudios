@@ -166,8 +166,9 @@ export async function listStudioStyles(
     const profile = await current(id);
     if (profile) result.push(profile);
   }
-  // People who generate see what a picker needs: colours, type, the summary and favoured layouts. Guidance, examples and reference IDs stay with owners.
-  return full ? result : result.filter(p=>p.active).map(({id,name,revision,active,tokens,pack})=>({id,name,revision,active,tokens,...(pack?{pack:{summary:pack.summary,layouts:pack.layouts,references:pack.references.length}}:{})}));
+  // People who generate see what a picker needs to draw a real sample: colours, type, the summary, favoured layouts and the
+  // example slides' copy. Guidance, image prompts and reference image IDs stay with owners.
+  return full ? result : result.filter(p=>p.active).map(({id,name,revision,active,tokens,pack,examples})=>({id,name,revision,active,tokens,examples:examples.map(({visualPrompt:_prompt,...example})=>{void _prompt;return example;}),...(pack?{pack:{summary:pack.summary,layouts:pack.layouts,references:pack.references.length}}:{})}));
 }
 function warningsFor(value: z.infer<typeof styleInput>) {
   const text = [value.name,value.markdown,value.tokens.footer,...value.examples.flatMap(e=>[e.heading,e.body,e.visualPrompt,e.spec??"",e.button??""]),...(value.pack?[value.pack.summary,...Object.values(value.pack.art)]:[])].join("\n"),
