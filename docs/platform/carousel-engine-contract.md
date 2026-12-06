@@ -14,10 +14,10 @@ Nothing under `src/components/pages/admin/content/` was edited except `carousel-
 import { carouselLayouts, layoutIds, isBleedLayout, slideColors, listItems, compareColumns, footerGeometry,
          type CarouselSlide, type CarouselLayout } from "./carousel-renderer";
 // carouselLayouts: { id, name, kind: "typographic" | "full-bleed", media: "none" | "optional" | "required",
-//                    placement: "boxed" | "side" | "fills" | "none", slots, body, description }[]
+//                    placement: "boxed" | "side" | "fills" | "none", chrome: "full" | "none", slots, body, description }[]
 ```
 
-`media` uses the vocabulary in the editor session's data contract, so the picker's "needs an image" mark works for the full-bleed layouts without a change. `footerGeometry(layout)` returns `{ rule, text, right, baseline, countBaseline }`: the footer rule, the footer text box and where the page count is right-aligned. It returns `null` for the full-bleed layouts, which draw no footer. `layoutGeometry` still returns `heading` and `body` for every layout.
+`media` uses the vocabulary in the editor session's data contract, so the picker's "needs an image" mark works for the full-bleed layouts without a change. `footerGeometry(layout, hasMedia?)` returns `{ rule, text, right, baseline, countBaseline }`: the footer rule, the footer text box and where the page count is right-aligned. It returns `null` for every layout newer than the original six, which draw no footer; the exception is a newer typographic slide that carries an image (pass `hasMedia: true`), which is drawn the standard way and has one. `layoutGeometry` still returns `heading` and `body` for every layout.
 
 | `id` | `name` | `kind` | `media` | `placement` | `slots` | `body` |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -34,10 +34,14 @@ import { carouselLayouts, layoutIds, isBleedLayout, slideColors, listItems, comp
 | `band-top` | Top band | full-bleed | required | fills | heading, body, spec, button | plain |
 | `overlay-left` | Image with copy, left | full-bleed | required | fills | heading, body, spec, button | plain |
 | `overlay-right` | Image with copy, right | full-bleed | required | fills | heading, body, spec, button | plain |
+| `headline` | Headline | typographic | none | none | heading, body | plain |
 | `list` | Numbered list | typographic | none | none | heading, body | lines |
 | `stat` | Big number | typographic | none | none | heading, body | plain |
 | `compare` | Comparison | typographic | none | none | heading, body | two-blocks |
 | `testimonial` | Testimonial | typographic | none | none | heading, body | plain |
+| `cta` | Closing call | typographic | none | none | heading, body, button | plain |
+
+`chrome` is `"full"` for the first six and `"none"` for the other thirteen.
 
 The first six are unchanged and draw exactly as before. A slide with no `layout` is still the pre-layout "classic" composition.
 
@@ -47,7 +51,7 @@ The first six are unchanged and draw exactly as before. A slide with no `layout`
 - **optional / boxed or side**: the image sits in a box, as today.
 - **none**: the layout has no place for an image. A slide that carries one is drawn with the same boxed-image composition every original layout uses (heading, image, body) and loses the list, column or figure treatment. Offer these layouts for slides without an image.
 
-`slots` are the fields a layout draws. `spec` and `button` are drawn only by the seven full-bleed layouts. On any other layout they are stored and ignored.
+`slots` are the fields a layout draws. `spec` is drawn only by the seven full-bleed layouts, and `button` by those and by `cta`. On any other layout they are stored and ignored.
 
 `body` says how the body text is read:
 
@@ -56,7 +60,9 @@ The first six are unchanged and draw exactly as before. A slide with no `layout`
 
 ### What each new layout draws
 
-**Full-bleed layouts carry no header, accent rule, footer or page count.** After the owner's reference deck was reviewed on 6 December they were reworked to its standard: the slide is the image and four pieces of copy, set large. The slide's `footer` is stored and not drawn on these layouts.
+**No layout newer than the original six carries a header, footer rule or page count.** After the owner's reference deck was reviewed on 6 December the full-bleed layouts were reworked to its standard (the slide is the image and four pieces of copy, set large), and once the owner approved that look the newer typographic layouts were brought to the same standard. The slide's `footer` is drawn in one place only: as a single brand line at the bottom of a `headline` that is the first slide of the deck, and of a `cta`. Everywhere else on these layouts it is stored and not drawn.
+
+Full-bleed copy:
 
 | Part | How it is set |
 | --- | --- |
@@ -72,14 +78,16 @@ The first six are unchanged and draw exactly as before. A slide with no `layout`
 | `overlay-left`, `overlay-right` | No panel. Copy sits on the picture over a wash of the `background` colour that is solid for 440px and gone by 800px. 470px column. Best with dark or saturated backgrounds. |
 | `panel-bottom` | Image full-bleed, fading into a solid panel across the bottom. The panel is only as tall as the copy needs. |
 | `band-top` | A solid band across the top, only as tall as the copy needs; the image shows below it. |
-| `list` | Brand row and footer as on the original layouts. Heading, then numbered items with accent numerals. |
-| `stat` | The heading is the figure, set up to 240px in display weight and the accent colour, with a rule and one sentence below. |
-| `compare` | Heading, then two columns with bold accent labels and a divider as tall as the taller column. |
-| `testimonial` | A large quotation mark in the accent colour, the quotation as the heading, a short rule, the speaker as the body. |
+| `headline` | A short accent bar, one very large headline (display weight, from 132px, never below 56px) and a supporting line. Use it to open a deck or for a single statement inside one; the body may be empty. |
+| `list` | Display heading (from 84px), then numbered items with accent numerals in display weight. |
+| `stat` | The heading is the figure, set up to 280px in display weight and the accent colour, with a rule and one sentence below. |
+| `compare` | Display heading, then two columns with bold accent labels and a divider as tall as the taller column. |
+| `testimonial` | A large quotation mark in the accent colour, the quotation as the heading (bold), a short rule, the speaker as the body. |
+| `cta` | Centred: the takeaway in display weight (from 92px), one line, a button with an arrow, and the brand line. Last slide only in generation. |
 
-On the full-bleed layouts the copy is stacked and positioned from its real height. On the four newer typographic layouts the block is moved down so short copy sits a little above the middle. Do not assume fixed y positions; `layoutGeometry` gives the lowest position of each box and its maximum height, and for full-bleed copy boxes also `leading` (line spacing) and `min` (smallest size). `panelPath(slide)` returns the outline of a side or corner panel, or `null`.
+On the full-bleed layouts the copy is stacked and positioned from its real height. On the six newer typographic layouts the copy is stacked from the top of its area and then moved down as one block so it sits a little above the middle. Do not assume fixed y positions; `layoutGeometry` gives the lowest position of each box and its maximum height, and for full-bleed copy boxes also `leading` (line spacing) and `min` (smallest size). `panelPath(slide)` returns the outline of a side or corner panel, or `null`.
 
-**Typefaces.** The eleven newer layouts are set in Geist (the open-licence face the site already serves as "Geist Sans") in the browser, Noto Sans in the Canva deck file and Inter in Figma; serif styles use Georgia in the browser and Figma. The renderer waits for Geist before drawing where the browser allows it and falls back to a system sans otherwise. Line breaks can differ by a word between the three. The six original layouts are unchanged (Arial or Georgia).
+**Typefaces.** The thirteen newer layouts are set in Geist (the open-licence face the site already serves as "Geist Sans") in the browser, Noto Sans in the Canva deck file and Inter in Figma; serif styles use Georgia in the browser and Figma. The renderer waits for Geist before drawing where the browser allows it and falls back to a system sans otherwise. Line breaks can differ by a word between the three. The six original layouts are unchanged (Arial or Georgia).
 
 ### Colour rules (same in all three renderers)
 
@@ -104,9 +112,9 @@ On the full-bleed layouts the copy is stacked and positioned from its real heigh
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `layout` | one of the seventeen ids | was six |
+| `layout` | one of the nineteen ids | was six |
 | `spec` | string, one line, at most 80 | Spec line. Full-bleed layouts only. |
-| `button` | string, one line, at most 32 | Button label. Full-bleed layouts only. It is a drawn label, not a link. |
+| `button` | string, one line, at most 32 | Button label. Full-bleed layouts and `cta`. It is a drawn label, not a link. |
 | `panelShape` | `curve` \| `straight` \| `slant` \| `arch` | Edge of a side panel. Default `curve`. |
 | `accentStyle` | `benefit` \| `button` \| `both` | Where the accent is used on a full-bleed slide. Default `both`. |
 | `headingCase` | `upper` | Draw the heading in capitals. The stored text keeps its case. |
@@ -199,7 +207,7 @@ Owners get full profiles as before, now with the pack. People with generation ac
   id, name, markdown, active,
   tokens: { background, foreground, accent, font: "sans" | "serif", footer,
             panelShape?: "curve" | "straight" | "slant" | "arch", accentStyle?: "benefit" | "button" | "both", headingCase?: "upper" },
-  examples: { heading, body, visualPrompt, layout, spec?, button? }[],   // at most 3; layout is any of the seventeen
+  examples: { heading, body, visualPrompt, layout, spec?, button? }[],   // at most 3; layout is any of the nineteen
   pack?: {
     summary: string,                                   // 1 to 160 characters
     art: { framing, lighting, motifs, avoid },         // each 1 to 240 characters
@@ -242,21 +250,21 @@ The request goes to `POST /v1/images/edits` with the images as multipart `image[
 ## 6. Generation behaviour the editor will see
 
 - An illustrated slot may come back on a full-bleed layout with `spec` and `button`. A slot without an image never does: a full-bleed layout asked for there is replaced and `quality.warnings` says so.
-- First and last slides keep `cover` and `closing` unless they are illustrated and full-bleed.
-- `quality.warnings` may now contain: `Slide N asked for a full-bleed layout but has no image, so it uses the … layout.`, `Slide N carries an image, which the … layout cannot show, so it uses the editorial layout.`, `Slide N lost its spec line and button so that its copy stays readable.`, `N of this style's reference images was/were left out because you cannot open it/them.`
+- The first slide comes back as `headline` or `cover`, or a full-bleed layout when it is illustrated; the last as `cta` or `closing`, or full-bleed. `headline` may also appear in the middle. The built-in styles favour only the thirteen newer layouts, so a generated deck no longer mixes slides with and without a header and footer; the original six are still accepted and still drawn.
+- `quality.warnings` may now contain: `Slide N asked for a full-bleed layout but has no image, so it uses the … layout.`, `Slide N carries an image, which the … layout cannot show, so it uses the editorial layout.`, `Slide N asked for the closing layout, which belongs to the last slide, so it uses the headline layout.`, `Slide N lost its spec line and button so that its copy stays readable.`, `N of this style's reference images was/were left out because you cannot open it/them.`
 - Previews generated before this release cannot be applied after it (their context no longer matches). Apply or regenerate them.
 
 ## 7. Canva and Figma
 
-- **Canva deck file**: all seventeen layouts are drawn, with real text, from the same draw list as the browser. A full-bleed image is embedded when it is PNG or JPEG; a WebP or video is left out with the existing note, and the page shows the accent field. Nothing new is refused.
-- **Figma plugin**: all seventeen layouts build as auto-layout frames. The plugin download was rebuilt. A plugin downloaded before 6 December 2026 refuses decks that use the new layouts or fields (`Slide contains unsupported fields.` or `Unsupported slide layout.`); the new one says `Unsupported slide layout. Update the Maple Content plugin from Maple, then download the deck again.` for layouts added after it. Tell users to download the plugin again.
+- **Canva deck file**: all nineteen layouts are drawn, with real text, from the same draw list as the browser. A full-bleed image is embedded when it is PNG or JPEG; a WebP or video is left out with the existing note, and the page shows the accent field. Nothing new is refused.
+- **Figma plugin**: all nineteen layouts build as auto-layout frames. The plugin download was rebuilt. A plugin downloaded before 6 December 2026 refuses decks that use the new layouts or fields (`Slide contains unsupported fields.` or `Unsupported slide layout.`); the new one says `Unsupported slide layout. Update the Maple Content plugin from Maple, then download the deck again.` for layouts added after it. Tell users to download the plugin again.
 
 ## 8. What the editor needs to do
 
 None of this is done; it is listed so the editor session can do it in its own files.
 
-1. Read layouts from `carouselLayouts` (the editor branch's picker already looks for that export). Group by `kind`; warn on `media: "none"` layouts when the slide has an image.
-2. Add `spec` and `button` inputs, shown when `isBleedLayout(slide.layout)`; limits 80 and 32, single line.
+1. Read layouts from `carouselLayouts` (the editor branch's picker already looks for that export). Group by `kind`, and consider listing `chrome: "none"` layouts first: they are the current standard. Warn on `media: "none"` layouts when the slide has an image.
+2. Add `spec` and `button` inputs, shown when the layout's `slots` include them (full-bleed: both; `cta`: the button); limits 80 and 32, single line. Do not show a footer hit-area where `footerGeometry` returns `null`; on `headline` (first slide) and `cta` the footer text is the brand line at the bottom.
 3. Add `imageSize` and `imageQuality` to the generation options, the estimate query and the job `options`; raise the illustration count limit to 10; show `estimate.image`.
 4. Use `tokens`, `examples` and `pack.summary` from `GET /studio/styles` for the style picker. When applying a style to slides, copy `panelShape`, `accentStyle` and `headingCase` with the colours.
 5. For a comparison, give the user two text areas and join them with a blank line; for a list, one item per line.

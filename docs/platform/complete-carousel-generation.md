@@ -122,13 +122,13 @@ The wording quality of real output. Every test uses a stand-in provider, so noth
 
 ## Layouts
 
-Maple draws seventeen layouts. Text is always real text set by Maple; the image model is never asked for words.
+Maple draws nineteen layouts. Text is always real text set by Maple; the image model is never asked for words.
 
 | Kind | Layouts |
 |---|---|
 | Original, unchanged | cover, split, editorial, quote, steps, closing, and the layout-less "classic" slide |
 | Full-bleed image | panel-left and panel-right (a shaped side panel: curve, straight edge, slant or an arched window), panel-corner (a panel that sweeps away from the top left), panel-bottom (the image fades into a solid panel), band-top (a band of copy above the image), overlay-left and overlay-right (no panel: copy on the picture over a soft wash of the background colour) |
-| Typographic | list (numbered items), stat (one figure set very large), compare (two columns), testimonial (a quotation and its speaker) |
+| Typographic, to the same standard | headline (one very large headline; opens a deck or carries a statement), list (numbered items), stat (one figure set very large), compare (two columns), testimonial (a quotation and its speaker), cta (a centred closing slide with one button) |
 
 ### Held to the owner's reference deck
 
@@ -143,18 +143,20 @@ The first version of the full-bleed layouts was built from a written description
 | Copy set straight onto a calm part of the picture | The overlay layouts: copy on the image over a wash of the background colour |
 | A pale panel with one large sweeping curve, or a rounded window | The corner-sweep layout and the arch panel shape |
 
+After the owner approved the reworked full-bleed look, the typographic layouts were brought to the same standard so that a deck reads as one set: list, big number, comparison and testimonial lost their brand row and footer and gained display type, and two layouts were added, a headline that opens a deck and a centred closing call with a button. Maple is named once at each end of a deck: a single brand line (the style's footer text) on the opening headline and on the closing call.
+
 The standard is taken from the reference deck; its palette, wording and artwork are not, as the goal document requires. What is still different:
 
 - Some reference names are set in a heavy condensed face. Maple has one heavy sans (Geist in the browser, Noto Sans in the deck file, Inter in Figma), which is not condensed, so long names take more lines or a smaller size.
 - In the references the subject often overlaps the panel, which gives depth. A panel Maple draws over an image cannot do that; the overlay layouts are the closest.
 - The references have paper grain and soft gradients on their flat areas. Maple's panels are flat colour.
-- The reference cover (a collage of the deck) and its centred closing slide with a large keyword pill are not built.
-- The typographic layouts (list, stat, compare, testimonial and the six originals) still carry the brand row and footer and are set smaller than the full-bleed slides.
+- The reference cover (a collage of the deck) is not built. The reference's closing slide sets one keyword in a very large pill over a photograph; Maple's closing call is centred text with a button on a plain background.
+- The six original layouts (cover, split, editorial, quote, steps, closing) still carry the brand row and footer and smaller type. They are kept so existing decks do not change, and no built-in style favours them any more.
 - All of this was judged with the reference photographs as stand-in pictures on a local page. No image was generated.
 
 A full-bleed slide carries the same text grammar as the reference deck: a name or short claim, one line of benefit in the accent colour, an optional spec line and an optional button. The accent colour carries text only where it is readable on the panel (4.5:1 for the benefit line and labels, 3:1 for numerals, the big number and the quotation mark); otherwise the text colour is used. Heading against background must reach 4.5:1 as before.
 
-**The same in three places.** The browser renderer and the Canva deck file execute one shared draw list for the eleven new layouts, so they cannot drift apart. The Figma plugin builds the same slides as auto-layout frames; on a full-bleed slide the image and the panel shape or wash are pinned behind an auto-layout column of text. Nothing is refused in any of the three. Two things degrade, each with a message: the deck file leaves out a WebP image or a video with the existing note and shows the accent colour in its place, and a Figma plugin downloaded before this work refuses decks that use the new layouts until it is downloaded again.
+**The same in three places.** The browser renderer and the Canva deck file execute one shared draw list for the thirteen new layouts, so they cannot drift apart. The Figma plugin builds the same slides as auto-layout frames; on a full-bleed slide the image and the panel shape or wash are pinned behind an auto-layout column of text. Nothing is refused in any of the three. Two things degrade, each with a message: the deck file leaves out a WebP image or a video with the existing note and shows the accent colour in its place, and a Figma plugin downloaded before this work refuses decks that use the new layouts until it is downloaded again.
 
 **Existing decks.** The six original layouts and the classic slide draw exactly what they drew before. The browser renderer is locked by 42 recorded digests of its drawing calls taken from the previous commit; the deck file's page content was compared operator for operator with the previous commit for the same 42 slides and was identical.
 
@@ -260,13 +262,13 @@ Provider calls are mocked in automated tests; local checks do not spend API cred
 
 **Verified** on the branch, with every provider call a stand-in:
 
-- Geometry, fit and drawing of every layout in the browser renderer (62 frontend tests), the deck file (text extracted from the generated PDF) and the Figma plugin (32 tests against the Plugin API stand-in, including an untouched round trip).
+- Geometry, fit and drawing of every layout in the browser renderer (63 frontend tests), the deck file (text extracted from the generated PDF) and the Figma plugin (33 tests against the Plugin API stand-in, including an untouched round trip).
 - The original layouts draw exactly as before, in the browser renderer and the deck file.
 - Hold arithmetic for every size and quality; refusal at the per-run, daily and monthly caps before anything is sent; the recorded charge equals reported usage.
 - The exact provider requests: endpoint, size, quality and, with references, the multipart `image[]` files.
 - Reference validation and every permission denial described above.
 - All thirteen style packs pass the same validation as an owner's style, and their examples fit their layouts.
-- The eleven new layouts and the thirteen styles were rendered by the real browser renderer on a local page and looked at, first with synthetic pictures and then, after the rework, with the owner's reference photographs as stand-ins beside the reference slides.
+- The thirteen new layouts and the thirteen styles were rendered by the real browser renderer on a local page and looked at, first with synthetic pictures and then, after the rework, with the owner's reference photographs as stand-ins beside the reference slides.
 
 **Not verified:**
 
@@ -279,7 +281,7 @@ Provider calls are mocked in automated tests; local checks do not spend API cred
 **Left:**
 
 - The editor does not yet offer the new layouts, the spec line and button, or the size and quality choice. What it needs is in `carousel-engine-contract.md`.
-- A condensed display face and more typefaces generally; grain or gradient on panels; a subject that overlaps the panel; the collage cover and centred closing slide of the reference deck; bringing the typographic layouts up to the same standard.
+- A condensed display face and more typefaces generally; grain or gradient on panels; a subject that overlaps the panel; the collage cover of the reference deck; a decision on whether the six original layouts should be retired from the pickers.
 - A picker for a style's reference images; today an owner enters the project and asset IDs.
 - Exact 4:5 image sizes. The models accept custom sizes, which would avoid the crop, but no price is published for them.
 - Revisiting the holds after the first real runs.
