@@ -28,7 +28,7 @@ const steps: { id: GenerateStep; label: string; hint: string }[] = [
  * work from and what it will cost, then progress and results. Nothing is spent before the
  * reservation is confirmed, and nothing changes the deck before Apply.
  */
-export function GeneratePanel({ s, styleList }: { s: StudioController; styleList: StyleView[] }) {
+export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioController; styleList: StyleView[]; onCloseAutoFocus?: (event: Event) => void }) {
   const field = useId();
   const { studio, item, estimate, busy, pending, generationOptions, briefDraft, skillChoice, defaultsLoading, hasRunningJob, generationClean } = s;
   if (!studio) return null;
@@ -38,7 +38,7 @@ export function GeneratePanel({ s, styleList }: { s: StudioController; styleList
   const visible = steps.filter((entry) => s.canGenerate || entry.id === "results");
   return (
     <Dialog open={s.dialog === "generate"} onOpenChange={(open) => s.setDialog(open ? "generate" : null)}>
-      <DialogContent className="maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-4xl">
+      <DialogContent className="maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-4xl" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader className="border-b p-4 pr-12 sm:p-5 sm:pr-12">
           <DialogTitle className="flex items-center gap-2"><Sparkles className="size-5 text-primary" aria-hidden="true" />{s.canGenerate ? "Generate a carousel" : "Results and versions"}</DialogTitle>
           <DialogDescription>{s.canGenerate ? "Choose what to make, check the brief and the cost, then review the result before applying it. Approval is separate." : "Generated results and saved versions for this carousel."}</DialogDescription>

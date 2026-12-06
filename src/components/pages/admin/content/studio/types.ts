@@ -41,6 +41,11 @@ export type StudioProps = {
   onSaved: (channel?: Channel) => Promise<void>;
   reportDirty: (section: string, dirty: boolean) => void;
   onBusy: (busy: boolean) => void;
+  /**
+   * True while the item around the studio is busy with something else or is out of date. The studio
+   * then refuses every edit, save, shortcut and dialog action, wherever it was triggered from.
+   */
+  locked?: boolean;
 };
 
 export const selectClass =

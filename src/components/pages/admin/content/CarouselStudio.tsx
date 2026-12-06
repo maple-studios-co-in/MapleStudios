@@ -16,7 +16,8 @@ import { SlideRail } from "./studio/SlideRail";
 import { StudioAlerts } from "./studio/StudioAlerts";
 import type { EditField } from "./studio/canvas-geometry";
 import { fitFeedback } from "./studio/fit-feedback";
-import { editorCommand, isTypingTarget, shortcuts } from "./studio/keyboard-map";
+import { commandAllowedFrom, commandCanChange, editorCommand, isTypingTarget, shortcuts } from "./studio/keyboard-map";
+import { maxSlides, minSlides } from "./studio/slide-ops";
 import { layoutOptions, styleViews } from "./studio/picker-data";
 import type { StudioProps } from "./studio/types";
 import { useCarouselStudio } from "./studio/useCarouselStudio";
@@ -52,13 +53,32 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
   const layouts = useMemo(() => layoutOptions(layoutModule as unknown as Record<string, unknown>, usedLayouts.split(",")), [usedLayouts]);
   const report = useMemo(() => (slide ? fitFeedback(slide, fitChecks) : null), [slide]);
 
-  useEffect(() => { setEditing(null); }, [selected]);
-  useEffect(() => { if (!s.editable) setEditing(null); }, [s.editable]);
+  // The in-place editor closes only when editing is no longer possible at all. It stays open, and keeps
+  // focus, while the studio saves, and follows an undo or redo to the slide it lands on.
+  useEffect(() => { if (!s.mayEdit) setEditing(null); }, [s.mayEdit]);
   useEffect(() => {
     if (!refocus.current) return;
     refocus.current = false;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Never pull focus out of a field someone is typing in.
+    if (active && isTypingTarget({ tagName: active.tagName, type: active.getAttribute("type") ?? undefined, isContentEditable: active.isContentEditable, role: active.getAttribute("role") })) return;
     root.current?.querySelector<HTMLElement>('[data-rail-current="true"]')?.focus({ preventScroll: true });
   }, [selected, slides]);
+  // Remembers the last control used in the workspace, so focus returns to it when a dialog closes.
+  const lastFocus = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const area = root.current;
+    if (!area) return;
+    const remember = (event: FocusEvent) => { if (event.target instanceof HTMLElement && event.target !== area) lastFocus.current = event.target; };
+    area.addEventListener("focusin", remember);
+    return () => area.removeEventListener("focusin", remember);
+  }, [studio]);
+  const restoreFocus = useCallback((event: Event) => {
+    event.preventDefault();
+    const target = lastFocus.current;
+    const usable = target && target.isConnected && root.current?.contains(target) && !target.matches(":disabled");
+    (usable ? target : root.current)?.focus({ preventScroll: true });
+  }, []);
   const escape = useCallback(() => {
     if (editing) { setEditing(null); root.current?.focus({ preventScroll: true }); return true; }
     if (fullScreen) { onFullScreen?.(false); return true; }
@@ -70,35 +90,37 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
     return () => { if (escapeRef.current === escape) escapeRef.current = null; };
   }, [escapeRef, escape]);
 
-  // Shortcuts are heard on the document, so they keep working when focus falls back to a container
-  // around the studio (for example after the focused thumbnail is removed by undo or delete).
+  // Shortcuts are heard on the document, so Cmd/Ctrl shortcuts keep working when focus falls back to a
+  // container around the studio (for example after the focused thumbnail is removed by undo or delete).
   const keys = useRef<(event: globalThis.KeyboardEvent) => void>(() => {});
   keys.current = (event) => {
     const target = event.target instanceof HTMLElement ? event.target : null;
     const area = root.current;
     if (!props.active || dialog || help || event.defaultPrevented || !studio || !area || !target) return;
-    if (!area.contains(target) && !target.contains(area)) return;
     const typing = isTypingTarget({ tagName: target.tagName, type: target.getAttribute("type") ?? undefined, isContentEditable: target.isContentEditable, role: target.getAttribute("role") });
     const command = editorCommand(event, { typing });
     if (!command || (command === "escape" && escapeRef)) return;
+    if (!commandAllowedFrom(command, area.contains(target) ? "inside" : target.contains(area) ? "around" : "elsewhere")) return;
     if (command === "escape") { if (escape()) event.preventDefault(); return; }
     event.preventDefault();
-    // After a change that can remove or move the focused thumbnail, put focus back on the selected slide.
-    refocus.current = !typing && command !== "save" && !command.startsWith("zoom");
+    let changed = false;
     switch (command) {
-      case "undo": s.undoEdit(); break;
-      case "redo": s.redoEdit(); break;
+      case "undo": changed = s.undoEdit(); break;
+      case "redo": changed = s.redoEdit(); break;
       case "save": s.save(); break;
-      case "duplicate": s.duplicate(); break;
-      case "delete": s.remove(); break;
-      case "previous": s.step(-1); break;
-      case "next": s.step(1); break;
-      case "move-earlier": s.reorder(-1); break;
-      case "move-later": s.reorder(1); break;
+      case "duplicate": changed = s.duplicate(); break;
+      case "delete": changed = s.remove(); break;
+      case "previous": changed = s.step(-1); break;
+      case "next": changed = s.step(1); break;
+      case "move-earlier": changed = s.reorder(-1); break;
+      case "move-later": changed = s.reorder(1); break;
       case "zoom-in": stage.current?.zoomIn(); break;
       case "zoom-out": stage.current?.zoomOut(); break;
       case "zoom-fit": stage.current?.zoomFit(); break;
     }
+    // Focus follows the selected slide only after a command that did something, and never away from
+    // a field being typed in. A command that changed nothing must not leave a focus move pending.
+    refocus.current = changed && !typing && commandCanChange(command, { editable: s.editable, count: slides.length, index: s.index, canUndo: s.canUndo, canRedo: s.canRedo, maxSlides, minSlides });
   };
   useEffect(() => {
     const listener = (event: globalThis.KeyboardEvent) => keys.current(event);
@@ -180,17 +202,17 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
           />
           <CanvasStage
             ref={stage} slide={slide} index={s.index} total={slides.length} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export}
-            editable={s.editable} report={report} editing={editing} highlight={highlight} status={status} onEditing={setEditing} onChange={s.change}
+            editable={s.mayEdit} canType={s.editable} report={report} editing={editing} highlight={highlight} status={status} onEditing={setEditing} onChange={s.change}
           />
           <Inspector s={s} slide={slide} report={report} layouts={layouts} styleList={styleList} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} onHighlight={setHighlight} />
         </div>
       ) : (
         <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No carousel has been created for this item.</div>
       )}
-      <GeneratePanel s={s} styleList={styleList} />
-      <ExportPanel s={s} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} handoff={handoffNode} />
+      <GeneratePanel s={s} styleList={styleList} onCloseAutoFocus={restoreFocus} />
+      <ExportPanel s={s} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} handoff={handoffNode} onCloseAutoFocus={restoreFocus} />
       <Dialog open={help} onOpenChange={setHelp}>
-        <DialogContent className="maple-studio sm:max-w-md">
+        <DialogContent className="maple-studio sm:max-w-md" onCloseAutoFocus={restoreFocus}>
           <DialogHeader>
             <DialogTitle>Keyboard shortcuts</DialogTitle>
             <DialogDescription>Shortcuts work while the studio has focus. Plain keys are ignored while you type.</DialogDescription>

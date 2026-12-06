@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Asset } from "../api";
 import { SlideCanvas } from "./SlideCanvas";
+import { renderPriority } from "./render-queue";
 import { maxSlides, minSlides } from "./slide-ops";
 import type { MediaLoader, Slide } from "./types";
 
@@ -85,7 +86,8 @@ export function SlideRail({ slides, selected, editable, canEditDeck, previewAllo
                 onClick={() => onSelect(value.id)}
                 onDragStart={(event) => {
                   event.dataTransfer.effectAllowed = "move";
-                  event.dataTransfer.setData("text/plain", value.id);
+                  // A private type, so dropping a slide on a text field inserts nothing.
+                  event.dataTransfer.setData("application/x-maple-slide", value.id);
                   setDragging(value.id);
                 }}
                 onDragEnd={() => { setDragging(null); setDrop(null); }}
@@ -96,7 +98,7 @@ export function SlideRail({ slides, selected, editable, canEditDeck, previewAllo
                 )}
               >
                 <span className="pointer-events-none block overflow-hidden rounded-md border bg-muted">
-                  <SlideCanvas slide={value} index={n} total={slides.length} asset={assetFor(value)} loadMedia={loadMedia} previewAllowed={previewAllowed} size="thumb" delay={350} />
+                  <SlideCanvas slide={value} index={n} total={slides.length} asset={assetFor(value)} loadMedia={loadMedia} previewAllowed={previewAllowed} size="thumb" delay={350} priority={renderPriority.rail} />
                 </span>
                 <span className="mt-1 flex items-center justify-between gap-1 px-0.5 text-[11px] tabular-nums text-muted-foreground">
                   <span className={cn(current && "font-semibold text-foreground")}>{n + 1}</span>

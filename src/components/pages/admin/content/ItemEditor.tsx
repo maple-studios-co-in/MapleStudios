@@ -14,6 +14,7 @@ import Image from "next/image";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { HostedNode } from "./studio/ExportPanel";
+import { holdDeckThumbnails } from "./studio/DeckThumbnail";
 import { Archive, ChevronDown, ChevronUp, Eye, History, Link2, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -557,7 +558,15 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   const [tab, setTab] = useState<string>(initial?.variant?.channel ?? "brief");
   const [stage,setStage]=useState<CreativeStage>(initialCreativeStage(initial?.variant?.status));
   const [selectedChannel,setSelectedChannel]=useState<Channel>(initial?.variant?.channel??initial?.item.variants[0]?.channel??'instagram');
-  const [working, setWorking] = useState(false);
+  // Work started by this editor itself (saving a section, an upload).
+  const [ownWorking, setWorking] = useState(false);
+  // Work reported by the carousel studio and the design-tool handoff, kept per source so that one
+  // finishing never clears the lock while the other is still running.
+  const [busySources, setBusySources] = useState<Record<string, boolean>>({});
+  const reportBusy = useCallback((source: string, busy: boolean) => setBusySources(previous => !!previous[source] === busy ? previous : { ...previous, [source]: busy }), []);
+  const studioBusy = useCallback((busy: boolean) => reportBusy("studio", busy), [reportBusy]);
+  const handoffBusy = useCallback((busy: boolean) => reportBusy("handoff", busy), [reportBusy]);
+  const working = ownWorking || Object.values(busySources).some(Boolean);
   const [studioOpened, setStudioOpened] = useState(false);
   const [studioFull, setStudioFull] = useState(false);
   const studioEscape = useRef<(() => boolean) | null>(null);
@@ -580,6 +589,8 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   const [savedChannels, setSavedChannels] = useState<Partial<Record<Channel, number>>>({});
 
   useEffect(()=>()=>{const task=activeUpload.current;activeUpload.current=null;task?.controller?.abort();task?.resolve(null);},[]);
+  // Board thumbnails behind this sheet stand down while it is open, so they never compete with the editor.
+  useEffect(()=>holdDeckThumbnails(),[]);
   useEffect(()=>{const guard=protectContentNavigation(window,document);navigationGuard.current=guard;return()=>{guard.dispose();navigationGuard.current=null;};},[]);
   useEffect(()=>{navigationGuard.current?.update({dirty:hasUnsaved||!!uploadView,busy:working&&!canLeaveUpload});},[hasUnsaved,uploadView,working,canLeaveUpload]);
 
@@ -723,7 +734,8 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
             </div>
             <p className="text-xs text-muted-foreground">Only a completed upload can be attached for review. Videos can resume here, or by selecting the same file again within 24 hours.</p>
           </section>}
-          <fieldset className={immersive ? "flex min-h-0 min-w-0 flex-1 flex-col" : "min-w-0"} disabled={working || stale}>
+          {/* The carousel studio applies the same lock itself (see `locked` below), to its shortcuts and dialogs as well, and keeps a field focused while it saves; every other section relies on this fieldset. */}
+          <fieldset className={immersive ? "flex min-h-0 min-w-0 flex-1 flex-col" : "min-w-0"} disabled={(working || stale) && tab !== "studio"}>
             {initialLoading ? (
               <div className="space-y-3" role="status">
                 <span className="sr-only">Loading item details</span>
@@ -736,7 +748,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                 onSubmit={(fields) => void mutate(() => contentApi(path, "POST", fields), "Content item created.")} />
             ) : (
               <Tabs value={tab} className={immersive ? "min-h-0 flex-1 gap-0" : "gap-4"}>
-                <div className="space-y-3" hidden={immersive}>
+                <fieldset className="min-w-0 space-y-3" hidden={immersive} disabled={working || stale}>
                   <div className="flex flex-wrap items-end gap-3">
                     <Choice label="Platform" className="w-40" value={selectedChannel} onChange={channel=>navigateStage(stage,channel as Channel)} options={channelKeys.filter(channel=>canEdit||item.variants.some(v=>v.channel===channel)).map(channel=>option(channel,channels[channel]))}/>
                     <div className="min-w-0 flex-1 basis-80"><CreativeFlow compact value={tab==='activity'?null:stage} facts={creativeStageFacts(item,item.variants.find(v=>v.channel===selectedChannel))} onChange={next=>navigateStage(next)}/></div>
@@ -747,7 +759,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                     {stage==='design'&&item.format==='carousel'&&<div className="studio-segments flex gap-1 rounded-lg p-1" role="group" aria-label="Design method"><Button type="button" size="sm" variant={tab==='studio'?'secondary':'ghost'} aria-pressed={tab==='studio'} onClick={()=>{setTab('studio');setStudioOpened(true);}}>Carousel designer</Button><Button type="button" size="sm" variant={tab===selectedChannel?'secondary':'ghost'} aria-pressed={tab===selectedChannel} onClick={()=>setTab(selectedChannel)}>Upload finished assets</Button></div>}
                     {nextStage && <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => navigateStage(nextStage.id)}>{nextStage.action} →</Button>}
                   </div>}
-                </div>
+                </fieldset>
                 <TabsContent value="brief" forceMount className="space-y-5 data-[state=inactive]:hidden">
                   <BriefForm projectId={project.id}
                     key={`${reloadKey}:${briefKey}`}
@@ -824,11 +836,11 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                   );
                 })}
                 {item.format==='reel'&&<div hidden={stage!=='design'||tab==='activity'}><ReelStudio key={`${item.id}:${selectedChannel}:${reloadKey}`} item={item} projectId={project.id} channel={selectedChannel} active={stage==='design'&&tab!=='activity'} canEdit={canEdit} otherDirty={Object.entries(dirtySections).some(([section,dirty])=>section!=='reel'&&dirty)} reportDirty={reportDirty} onBusy={setWorking} onSaved={async channel=>{accept(await contentApi<{item:Item}>(path));if(channel)setSavedChannels(current=>({...current,[channel]:(current[channel]??0)+1}));}}/></div>}
-                {handoffNode&&createPortal(<CreativeHandoff projectId={project.id} itemId={item.id} revision={item.revision} resetKey={reloadKey} channel={selectedChannel} disabled={working||stale||Object.entries(dirtySections).some(([section,dirty])=>section!=='handoff'&&dirty)} reportDirty={reportDirty} onBusy={setWorking} onSaved={async(message)=>{accept(await contentApi<{item:Item}>(path));if(message)setNotice(message);}}/>,handoffNode)}
+                {handoffNode&&createPortal(<CreativeHandoff projectId={project.id} itemId={item.id} revision={item.revision} resetKey={reloadKey} channel={selectedChannel} disabled={working||stale||Object.entries(dirtySections).some(([section,dirty])=>section!=='handoff'&&dirty)} reportDirty={reportDirty} onBusy={handoffBusy} onSaved={async(message)=>{accept(await contentApi<{item:Item}>(path));if(message)setNotice(message);}}/>,handoffNode)}
                 {/* In the carousel designer the handoff panel lives in the studio's Export dialog; everywhere else it sits here as before. */}
                 <div hidden={stage!=='design'||tab==='activity'||tab==='studio'}>{tab!=='studio'&&<HostedNode node={handoffNode}/>}</div>
                 <TabsContent value="studio" forceMount className={`data-[state=inactive]:hidden ${immersive ? "min-h-0 flex-1" : ""}`}>
-                  {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} fullScreen={immersive} onFullScreen={setStudioFull} escapeRef={studioEscape} handoffNode={handoffNode} item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={setWorking} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
+                  {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} fullScreen={immersive} onFullScreen={setStudioFull} escapeRef={studioEscape} handoffNode={handoffNode} item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={studioBusy} locked={stale || ownWorking || Object.entries(busySources).some(([source, busy]) => source !== "studio" && busy)} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
                 </TabsContent>
                 <TabsContent value="activity" forceMount className="space-y-6 data-[state=inactive]:hidden">
                   <section className="space-y-3">

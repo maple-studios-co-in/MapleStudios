@@ -45,7 +45,8 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
   const field = useId();
   const [section, setSection] = useState("content");
   const [look, setLook] = useState<string>();
-  const { studio, editable } = s;
+  // Fields stay enabled, and keep focus, while the studio saves; they are disabled only when editing is not allowed.
+  const { studio, mayEdit: editable } = s;
   if (!studio) return null;
   const lookStyle = styleList.find((style) => style.id === look && style.sample);
   // Extra copy fields and the way the body is read come from the chosen layout's own description.
