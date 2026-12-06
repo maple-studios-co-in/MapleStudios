@@ -134,8 +134,8 @@ with a new style, each show up with no editor change.
 
 ## With the engine branch
 
-The engine stream answered on `refs/heads/dev/carousel-engine-bca5d3` (checked at `7c9d0e6` and again
-at `eaacf2c`, not merged): it exports `carouselLayouts` (seventeen layouts at `eaacf2c`) and
+The engine stream answered on `refs/heads/dev/carousel-engine-bca5d3` (checked at `7c9d0e6`, `eaacf2c`
+and `4f9802c`, not merged): it exports `carouselLayouts` (nineteen layouts at `4f9802c`) and
 `footerGeometry`, sends style `tokens`, `examples` and `pack` to non-owners, and adds the slide fields
 `spec`, `button`, `panelShape`, `accentStyle` and `headingCase`.
 Its contract is `docs/platform/carousel-engine-contract.md` on that branch.
@@ -145,8 +145,9 @@ This branch reads all of that from data and behaves the same as before against t
 - **Layout picker.** Groups layouts by the `kind` the shared module gives, and marks a layout "Made for
   an image" (`media: "required"`, slide has none) or "No place for the image" (`media: "none"`, slide
   has one).
-- **Spec line and button label.** The Content section shows these two inputs when the chosen layout's
-  `slots` include them, with the engine's limits (80 and 32, one line).
+- **Spec line and button label.** The Content section shows each input when the chosen layout's
+  `slots` include it (so the button also appears on the closing-call layout), with the engine's limits
+  (80 and 32, one line).
 - **Body hints.** A layout whose `body` is `lines` or `two-blocks` says how to write the body.
 - **Styles.** A sample carries the style's optional `panelShape`, `accentStyle` and `headingCase` and
   its example's spec line and button. Applying a style copies those three and clears any the style
@@ -154,20 +155,22 @@ This branch reads all of that from data and behaves the same as before against t
 - **Fit feedback.** Any issue the renderer's check reports is shown, including the spec line, button
   label and footer, and a slide that is not moved to Editorial because it has a spec line or button
   says so.
-- **Footer.** Its editable area comes from `footerGeometry` when the shared module exports it. Where
-  that returns nothing for a layout (the full-bleed layouts draw no footer), the canvas offers no
-  footer area and the inspector hides the footer input.
+- **Footer.** Its editable area comes from `footerGeometry(layout, hasMedia)` when the shared module
+  exports it. Where that returns nothing, the canvas offers no footer area. The inspector then reads
+  the layout's geometry: a layout that draws the footer text as its one brand line (a first-slide
+  headline, a closing call) keeps the field, labelled "Brand line"; a layout that does not draw the
+  text at all hides it.
 - **Editing on the canvas.** Layouts that place copy from its own height (the full-bleed layouts and
   list, big number, comparison, testimonial) are edited in the inspector; the canvas says so. The
   six original layouts and Classic keep click-to-edit.
 
-Checked twice by merging both branches in a throwaway worktree (nothing committed, worktree removed),
-at engine commits `7c9d0e6` and `eaacf2c`: the merge applied without conflicts, `tsc --noEmit` and
-`eslint` were clean, and all 110 tests of the combined tree passed. Seen in a browser with fixture
+Checked three times by merging both branches in a throwaway worktree (nothing committed, worktree
+removed), at engine commits `7c9d0e6`, `eaacf2c` and `4f9802c`: each merge applied without conflicts,
+`tsc --noEmit` and `eslint` were clean, and every test of the combined tree passed (111 at `4f9802c`). Seen in a browser with fixture
 data at `7c9d0e6` only: a `panel-left` slide with its spec line and button, the grouped layout picker
 with all fourteen layouts then listed, and a style sample using a slanted panel. The reworked
-full-bleed layouts at `eaacf2c` (three new ones, no footer, larger type) were not looked at in a
-browser from this branch.
+full-bleed layouts at `eaacf2c` and the reworked typographic layouts at `4f9802c` (no header, footer
+or page count; `headline` and `cta` added) were not looked at in a browser from this branch.
 
 ### Still to wire after the merge
 
