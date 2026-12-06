@@ -1,6 +1,6 @@
 import {creativeGenerationContext} from './creative-settings.js';
 import {studioEditorialRules} from './learning.js';
-import {carouselOptionsSchema,carouselSlots,carouselDraft,carouselCheck,carouselFinish,carouselRepairPrompt,applyCarouselRepair,carouselStructure,carouselImagePrompt,portableStyle,carouselSystemInstructions,resolveCarouselBrief,briefWire,repairPromptLimit,promptCheckLayouts,type CarouselOptions,type CarouselNotes,type ResolvedCarouselBrief} from './studio-carousel.js';
+import {carouselOptionsSchema,carouselSlots,carouselDraft,carouselCheck,carouselFinish,carouselRepairPrompt,applyCarouselRepair,carouselStructure,carouselImagePrompt,portableStyle,carouselSystemInstructions,resolveCarouselBrief,briefWire,repairPromptLimit,promptCheckLayouts,largestVisualPrompt,type CarouselOptions,type CarouselNotes,type ResolvedCarouselBrief} from './studio-carousel.js';
 import {readableReferences,loadReferenceImages} from './studio-references.js';
 import {layoutIds,isBleedLayout} from '../../../../shared/carousel-layout.mjs';
 import {approvedSkillContext} from './copywriting.js';
@@ -64,9 +64,9 @@ async function context(req:PolicyRequest,projectId:string,itemId:string,kind:'st
  const structure=kind==='carousel'?carouselStructure(slides,selectedOptions!,style):undefined;
  // Size and quality are a costed choice per run. A single-image request takes them from its own options or the project defaults.
  const imageOptions=imageOptionsSchema.parse({size:selectedOptions?.imageSize??options?.imageSize??creative.profile.defaults.imageSize,quality:selectedOptions?.imageQuality??options?.imageQuality??creative.profile.defaults.imageQuality});
- // A style's approved reference images travel with every image request, but only those this person may open.
+ // A style's approved reference images travel with every image request, but only those that belong to this project and that this person may open.
  const wantsImages=kind==='image'||(kind==='carousel'&&selectedOptions!.imageCount>0);
- const styleReferences=wantsImages&&style?.pack?.references.length?await readableReferences(req,style.pack.references):{usable:[],skipped:0};
+ const styleReferences=wantsImages&&style?.pack?.references.length?await readableReferences(req,style.pack.references,projectId):{usable:[],skipped:0};
  const imageHold=imageHoldMicros(imageOptions,styleReferences.usable.length),imageRequest={size:imageOptions.size,references:styleReferences.usable.length};
  const skillUse:SkillUse[]=skillSet?.skills.map(({id,name,version,truncated})=>({id,name,version,...(truncated?{shortened:true as const}:{})}))??[];
  const base={creative,...(style?{style:portableStyle(style)}:{}),...(selectedOptions?{options:selectedOptions}:{}),...(skillSet?{skills:skillSet.skills,libraryRevision:skillSet.libraryRevision}:{}),...(resolvedBrief?{resolvedBrief}:{}),...(project?{project}:{}),...(structure?{structure}:{}),documentSources,title:item.title,brief:item.brief,audience:item.audience,slides,evidence,brand,editorialRules,editorialRevision:editorial.revision,settingsRevision:config.revision,imageRevision:ic.revision};
@@ -76,11 +76,15 @@ INPUT_DATA\n${JSON.stringify(base)}`;
  let reservation:number,model:string,repairReserve=0;const repairTokens=Math.min(generation.maxOutputTokens,2048);
  if(kind==='image'){
   await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});
-  const selected=slides.find(s=>s.id===slideId);if(!selected||selected.locked||selected.type!=='image')throw AppError.conflict('Choose an unlocked image slide.');if(!item.studio?.storyboardApproved)throw AppError.conflict('Confirm the storyboard before generating visuals.');if(!selected.visualPrompt.trim())throw AppError.badRequest('Add a visual prompt.');if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation=imageHold;model=ic.imageModel;if(style)prompt=carouselImagePrompt(selected,style,imagePreferences,imageRequest);
+  const selected=slides.find(s=>s.id===slideId);if(!selected||selected.locked||selected.type!=='image')throw AppError.conflict('Choose an unlocked image slide.');if(!item.studio?.storyboardApproved)throw AppError.conflict('Confirm the storyboard before generating visuals.');if(!selected.visualPrompt.trim())throw AppError.badRequest('Add a visual prompt.');if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation=imageHold;model=ic.imageModel;
+  // A full-bleed slide is composed for its panel whether or not the deck has a style.
+  if(style||isBleedLayout(selected.layout))prompt=carouselImagePrompt(selected,style,imagePreferences,imageRequest);
  }else{const measuredPrompt=kind==='carousel'?carouselSystemInstructions+'\n'+prompt:prompt;const m=preflight(config.provider,measuredPrompt,{model:generation.scriptModel,maxOutputTokens:generation.maxOutputTokens,effort:generation.effort});reservation=reservationMicros(m,Buffer.byteLength(measuredPrompt),generation.maxOutputTokens);model=m.id;
   // One repair pass is held inside the same reservation. It is sent only if the self-check finds something to fix.
   if(kind==='carousel'){repairReserve=reservationMicros(m,repairPromptLimit,repairTokens);reservation+=repairReserve;}
-  if(selectedOptions?.imageCount){await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation+=selectedOptions.imageCount*imageHold;for(const layout of promptCheckLayouts)carouselImagePrompt({...slides[0]!,layout,visualPrompt:'X'.repeat(1000)},style!,imagePreferences,imageRequest);}}
+  if(selectedOptions?.imageCount){await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation+=selectedOptions.imageCount*imageHold;
+   // Checked with the largest illustration direction the plan may return, in bytes, so the prompt cannot outgrow its limit after the writing call is paid.
+   for(const layout of promptCheckLayouts)carouselImagePrompt({...slides[0]!,layout,visualPrompt:largestVisualPrompt},style!,imagePreferences,imageRequest);}}
  if(reservation>Math.round(generation.perRunUsd*1000000))throw AppError.conflict('The conservative reservation exceeds the saved per-run cap.');
  return {item,config,generation,imagePreferences,prompt,reservation,model,style,plannedSlides:slides,options:selectedOptions,brief:resolvedBrief,skillUse,repairReserve,repairTokens,brand:{name:creative.profile.brand.name,voice:creative.profile.brand.voice},direction:[item.title,item.brief,...Object.values(selectedOptions?.brief??{})].join('\n'),statedCallToAction:resolvedBrief&&resolvedBrief.fields.callToAction.source!=='assumed'?resolvedBrief.fields.callToAction.value:'',guidance:{brandVoice:!!creative.profile.brand.voice.trim(),preferences:creative.guidance.length,references:brand.length,learnedRules:editorialRules.length,skillsReadable:skillSet?.canRead??false},imageModel:ic.imageModel,imageRevision:ic.revision,imageOptions,imageHold,imageRequest,references:styleReferences.usable,referencesSkipped:styleReferences.skipped,hash:digest({actor:req.admin!.id,kind,slideId,base,model,...(wantsImages?{image:{...imageOptions,references:styleReferences.usable}}:{})}),evidenceIds:new Set([...evidence.flatMap(e=>(e as {sources:{id:string}[]}).sources.map(s=>s.id)),...documentSources.filter(s=>s.purpose==='factual_evidence').flatMap(s=>s.sections.map(section=>s.id+':'+section.id))])};
 }
@@ -132,7 +136,7 @@ export async function processStudioJob(key:string,deps={generate,generateImage})
  await studioJobs().updateOne({_id:key,state:'running',phase:'preparing',recoveryPending:{$ne:true}},{$set:{reservationMicros:c.reservation,model:c.model}});
  const boundary=await context(await actorRequest(job),job.projectId,job.itemId,job.kind,job.slideId,job.options);if(boundary.item.revision!==job.revision||boundary.hash!==job.contextHash)throw AppError.conflict('Generation permissions, deck or settings changed.');
  // Read from Maple's own storage, as the requester, before the send boundary: a failure here releases the hold unspent.
- const referenceImages=job.kind==='image'&&boundary.references.length?await loadReferenceImages(await actorRequest(job),boundary.references):[];
+ const referenceImages=job.kind==='image'&&boundary.references.length?await loadReferenceImages(await actorRequest(job),boundary.references,job.projectId):[];
  // Persist the ambiguity boundary before network I/O. A lost acknowledgement must retain the hold.
  const sent=await studioJobs().updateOne({_id:key,state:'running',phase:'preparing',cancelRequested:{$ne:true},recoveryPending:{$ne:true}},{$set:{phase:'sent'}});
  if(!sent.modifiedCount)throw AppError.conflict('Generation was cancelled or is being recovered.');
@@ -192,7 +196,7 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
   await prepareStudioCall({jobId:key,projectId:job.projectId,model:c.model,month:day.slice(0,7),day,amount:c.reservation,monthlyLimit:Math.round(c.config.monthlyUsd*1000000),dailyLimit:Math.round(c.generation.dailyUsd*1000000)});
   await studioJobs().updateOne(activeFilter(),{$set:{reservationMicros:c.reservation,model:c.model,pipelineCostMicros:0,callInFlight:false,heartbeatAt:new Date().toISOString(),resultStyle:{id:c.style!.id,revision:c.style!.revision,name:c.style!.name},progress:{stage:'Planning and writing',completedImages:0,totalImages:c.options!.imageCount}}});
   // Reference images are read as the requester before anything is sent, so an unreadable one stops the run with the hold released.
-  const referenceImages=c.options!.imageCount&&c.references.length?await loadReferenceImages(await actorRequest(job),c.references):[];
+  const referenceImages=c.options!.imageCount&&c.references.length?await loadReferenceImages(await actorRequest(job),c.references,job.projectId):[];
   const text=await trackedCall('storyboard',c.model,()=>deps.generate(c.config.provider,c.prompt,{model:c.generation.scriptModel,maxOutputTokens:c.generation.maxOutputTokens,effort:c.generation.effort,systemInstructions:carouselSystemInstructions,beforeSend:async()=>{await recheck();}}));
   const draft=carouselDraft(text.output,c.plannedSlides,c.evidenceIds,c.options!);
   let check=carouselCheck(draft.slides,draft.imageIndices,c.direction,c.statedCallToAction);
@@ -221,7 +225,7 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
   const composed=carouselFinish(draft,check,{brief:c.brief,repaired,notices});
   if(portableStyle(c.style!).truncated)composed.quality.warnings.push('Style guidance was limited to the first 6,000 bytes; keep your key aesthetic rules near the top.');
   // Validate every complete image prompt before starting the image stage.
-  if(c.referencesSkipped)composed.quality.warnings.push(`${c.referencesSkipped} of this style's reference images ${c.referencesSkipped===1?'was':'were'} left out because you cannot open ${c.referencesSkipped===1?'it':'them'}.`);
+  if(c.referencesSkipped)composed.quality.warnings.push(`${c.referencesSkipped} of this style's reference images ${c.referencesSkipped===1?'was':'were'} left out because ${c.referencesSkipped===1?'it is':'they are'} not available to you in this project.`);
   const prompts=composed.imageIndices.map(i=>carouselImagePrompt(composed.slides[i]!,c.style!,c.imagePreferences,c.imageRequest));
   await recheck();
   await studioJobs().updateOne(activeFilter(),{$set:{result:composed.slides,quality:composed.quality,...(composed.notes?{notes:composed.notes}:{}),...(c.brief?{brief:c.brief}:{}),skills:c.skillUse}});

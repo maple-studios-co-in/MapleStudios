@@ -22,6 +22,22 @@ export type ImageQuality=typeof imageQualities[number];
 export const imageOptionsSchema=z.object({size:z.enum(['square','portrait']).default('square'),quality:z.enum(imageQualities).default('low')}).strict();
 export type ImageOptions=z.infer<typeof imageOptionsSchema>;
 export const defaultImageOptions:ImageOptions={size:'square',quality:'low'};
+/**
+ * `complexity` is pinned rather than left to the provider's default. Read on 6 December 2026 from the same reference and guide:
+ * it takes low, medium or high, is "computation spent planning the image, independently of rendering quality", and "uses the
+ * image model's configured default when omitted"; the guide says that default is high, that "adjusting complexity has no
+ * separate fee", and that higher complexity "can increase latency and introduce unwanted changes". Nothing published relates it
+ * to output tokens. Maple's images carry no text and one subject, so it asks for medium, which is at or below the default and
+ * therefore inside every hold below. The guide describes the field under GPT-Image-2.6 and does not name the 2.5 models for
+ * it; the reference lists it for both endpoints without restricting it by model. Not verified against a live request.
+ */
+export const imageComplexity='medium' as const;
+/**
+ * How long Maple waits for one image. The guide says "complex prompts may take up to 2 minutes to process" and gives no figure
+ * by quality or for requests with input images. Three minutes covers the stated case; high quality and any request carrying
+ * reference images get five, because a timeout leaves the run's whole hold retained as uncertain.
+ */
+export const imageTimeoutMs=(options:{quality:ImageQuality},references:number)=>options.quality==='high'||references>0?300000:180000;
 /** Micro-dollars per token, both models, standard processing. Read from OpenAI's pricing page on 6 December 2026. */
 export const imageRates={textInput:5,imageInput:8,imageOutput:30} as const;
 /**
@@ -40,9 +56,10 @@ export const imageRates={textInput:5,imageInput:8,imageOutput:30} as const;
  *                 $0.33, $0.495 and $0.66), because a 1024x1536 image has one and a half times the pixels; that is
  *                 at least three and a half times the highest published portrait price for the same quality.
  *
- * Reference image: OpenAI publishes no token count for an input image on these models either. The last published rule
- * (GPT Image 1 at high fidelity) gives at most 65 + 129 per tile + 6,240, about 6,700 tokens for the shapes Maple accepts.
- * Each reference holds 10,000 image input tokens at $8 per million: $0.08.
+ * Reference image: OpenAI publishes no token count for an input image on these models, and no pixel limits for one. The last
+ * published rule (GPT Image 1 at high fidelity) gives at most 65 + 129 per tile + 6,240, about 6,700 tokens for the shapes
+ * Maple accepts (see referenceImageBounds). The allowance assumed per reference is 10,000 image input tokens at $8 per
+ * million: $0.08.
  *
  * The charge recorded is always the provider's reported usage, whatever the hold.
  */
@@ -50,6 +67,8 @@ export const imagePromptHoldMicros=80000;
 const imageOutputHoldMicros:Record<ImageSize,Record<ImageQuality,number>>={square:{low:220000,medium:330000,high:440000},portrait:{low:330000,medium:495000,high:660000}};
 export const referenceImageHoldMicros=80000;
 export const referenceImageLimit=3;
+/** What Maple accepts as a reference image: PNG, JPEG or WebP, at most 4 MiB, 64 to 4,096 pixels on each side, no more than three times as long as it is wide. */
+export const referenceImageBounds={bytes:4*1024*1024,minSide:64,maxSide:4096,maxRatio:3} as const;
 export function imageHoldMicros(options:ImageOptions=defaultImageOptions,references=0){
  if(!Number.isInteger(references)||references<0||references>referenceImageLimit)throw AppError.badRequest(`Use at most ${referenceImageLimit} reference images.`);
  return imagePromptHoldMicros+imageOutputHoldMicros[options.size][options.quality]+references*referenceImageHoldMicros;

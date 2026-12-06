@@ -33,6 +33,8 @@ export function compareColumns(body: string): { label: string; text: string }[];
 type FitSlide = { heading: string; body: string; assetId?: string; layout?: Layout; spec?: string; button?: string; footer?: string; headingCase?: "upper" };
 export function headingText(slide: { heading: string; headingCase?: "upper" }): string;
 export function checkCarouselFit(slide: FitSlide): { layout: Layout | undefined; valid: boolean; issues: string[] };
+/** Whether a slide's spec line and button label fit the space its own layout gives them. */
+export function extrasFit(slide: FitSlide): { spec: boolean; button: boolean };
 
 export function contrastRatio(a:string,b:string):number;
 type ColorSlide = { background: string; textColor: string; accent?: string; accentStyle?: AccentStyle };

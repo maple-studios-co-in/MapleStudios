@@ -124,6 +124,20 @@ test("the original layouts draw exactly what they drew before the new layouts ex
   assert.equal(checked, Object.keys(recorded).length);
 });
 
+test("a style's capital headings are drawn on the original layouts as the fit check measures them", async () => {
+  stage();
+  const base = { id: "s1", type: "image", visualPrompt: "", sourceIds: [], locked: false, background: "#FBF0F3", textColor: "#48232E", heading: "Ideas with room to grow", body: "Make room for what matters." };
+  for (const layout of [undefined, "cover", "split", "editorial", "quote", "steps", "closing"]) for (const assetId of [undefined, "asset"]) {
+    const text = async extra => (await renderSlide({ ...base, layout, assetId, ...extra }, 0, 6, {}, async () => ({ naturalWidth: 400, naturalHeight: 300 }))).getContext().calls.filter(call => call[0] === "text").map(call => call[1]).join(" ");
+    const upper = await text({ headingCase: "upper" }), typed = await text({});
+    assert.ok(upper.includes("IDEAS WITH ROOM") && !upper.includes("Ideas with room"), `${layout}: ${upper}`); assert.ok(upper.includes("Make room for what matters."), "the body keeps its case");
+    assert.ok(typed.includes("Ideas with room") && !typed.includes("IDEAS"), layout);
+  }
+  // The check and the drawing agree: both measure the capitals.
+  const wide = { ...base, layout: "cover", heading: "ß".repeat(60), headingCase: "upper" };
+  assert.equal(geometry.headingText(wide), "SS".repeat(60));
+});
+
 // ---- Full-bleed and newer typographic layouts.
 const tokens = { id: "s1", type: "image", visualPrompt: "", sourceIds: [], locked: false, background: "#F5E8EC", textColor: "#321F2B", accent: "#8D425F", font: "sans", footer: "Maple Studios" };
 const product = { heading: "Aurora desk lamp", body: "Warm light that follows your day.", spec: "2700–5000 K · USB-C · 3-year warranty", button: "See the range" };

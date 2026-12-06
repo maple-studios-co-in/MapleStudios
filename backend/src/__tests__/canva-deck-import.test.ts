@@ -55,6 +55,12 @@ it('carries supported slide images and says what it could not carry',async()=>{
  expect(count(deck.bytes)).toBeGreaterThan(count(plain.bytes));
  expect(deck.notes).toEqual([expect.stringMatching(/Slide 3: its image was not carried over/),expect.stringMatching(/Serif slides/)]);
 });
+it('draws a style\'s capital headings on the original layouts, as the fit check measures them',async()=>{
+ const upper=slides().map(slide=>({...slide,headingCase:'upper' as const}));
+ const text=await pdfText((await carouselDeckPdf({title:'Deck',slides:upper,images:new Map()})).bytes);
+ expect(text.pages[0]).toMatch(/WHERE AUTOMATION SAVES A SMALL\s+TEAM TIME/);expect(text.pages[0]).not.toContain('Where automation');expect(text.pages[0]).toContain('Five places to look before you buy another tool.');
+ expect(text.pages[1]).toContain('A SIMPLE ORDER OF WORK');expect(text.pages[2]).toContain('TRY STEP 1 THIS WEEK');
+});
 it('refuses copy it cannot draw or fit instead of sending a damaged deck',async()=>{
  const emoji=slides();emoji[0]={...emoji[0]!,heading:'Launch day 🚀'};
  expect(unsupportedDeckCharacters(emoji)).toEqual(['🚀']);

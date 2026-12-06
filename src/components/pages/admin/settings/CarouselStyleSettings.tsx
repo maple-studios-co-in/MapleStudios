@@ -466,7 +466,7 @@ function OwnerStyles() {
             <div className="space-y-2">
               <p className="text-sm font-medium">Approved reference images ({draft.pack.references.length}/3)</p>
               <p className="text-xs text-muted-foreground">
-                Images already stored in Maple, sent with each image request so a deck looks like one set. Open the image in Content, then copy the project ID and the asset ID from its address (…/projects/<em>project</em>/assets/<em>asset</em>). PNG, JPEG or WebP, 4 MiB at most. Each one adds to the budget hold. People who cannot open an image generate without it.
+                Images already stored in Maple, sent with each image request so a deck looks like one set. Open the image in Content, then copy the project ID and the asset ID from its address (…/projects/<em>project</em>/assets/<em>asset</em>). All of a style&apos;s reference images must be in the one project that generates with it; an image from another project is refused. PNG, JPEG or WebP, 4 MiB at most, 64 to 4,096 pixels on each side and no more than three times as long as it is wide. Each one adds to the budget hold. People who cannot open an image generate without it.
               </p>
               {draft.pack.references.map((reference, index) => (
                 <div key={index} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">

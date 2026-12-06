@@ -178,3 +178,12 @@ test("the new layouts keep worst-case copy inside the slide and follow Maple's c
     if (layout === "list") assert.equal(one("body").x, plan.body.x);
   }
 });
+
+test("a style's capital headings are set on the original layouts too", () => {
+  const headings = spec => spec.role === "heading" ? [spec] : (spec.children || []).flatMap(headings);
+  for (const layout of [undefined, "cover", "split", "editorial", "quote", "steps", "closing"]) for (const media of [false, true]) {
+    const upper = headings(api.blueprint(layout, media, { headingCase: "upper" }, 0)), plain = headings(api.blueprint(layout, media, {}, 0));
+    assert.equal(upper.length, 1, `${layout} ${media}`); assert.equal(upper[0].upper, true, `${layout} ${media}`);
+    assert.equal(plain.length, 1); assert.equal(plain[0].upper, undefined, `${layout} ${media}`);
+  }
+});

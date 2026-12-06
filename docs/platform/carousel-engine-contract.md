@@ -104,6 +104,8 @@ On the full-bleed layouts the copy is stacked and positioned from its real heigh
 
 - A slide whose copy does not fit its layout still falls back to `editorial` for free, for every new layout too.
 - **Exception:** a full-bleed slide that has a `spec` or `button` is not moved, because the editorial layout would drop them. It returns `valid: false` with the issues (`Heading exceeds readable space.`, `Body exceeds readable space.`, `Spec line exceeds readable space.`, `Button label is too long.`). The renderer throws `… Shorten the copy before exporting.` Show the message; the user shortens the copy or removes the spec line and button.
+- Generation settles the spec line and button before the fit check, for free: see "Generation behaviour the editor will see". The editor's own saves are not changed for it; `PUT …/studio` still rejects an over-length line and `checkCarouselFit` still reports one that does not fit.
+- `extrasFit(slide)` (shared module, re-exported by `carousel-renderer.ts`) answers `{ spec, button }`: whether the slide's spec line and button label fit the space its own layout gives them. Use it to tell the user which of the two is too long.
 - Because the type is large, a full-bleed slide holds little copy at full size: in a side column about 17 characters of heading, 40 of body, 73 of spec line and a 22-character button label; across the slide (`panel-bottom`, `band-top`) about 30 and 64. Longer copy is set smaller, down to the minimum, before it is refused. Exact figures per layout are in the estimate's request data (`structure.layoutCapacity`), not in a route.
 
 ## 2. Slide fields
@@ -149,7 +151,7 @@ A single-image job (`kind: "image"`) takes `options: { imageSize, imageQuality }
     "size": "portrait", "quality": "high", "pixels": "1024x1536",
     "count": 2,               // images this run will generate
     "references": 1,          // style reference images sent with each one
-    "referencesSkipped": 1,   // only present when some were left out because the requester cannot open them
+    "referencesSkipped": 1,   // only present when some were left out: not in this project, or not ones the requester can open
     "holdMicros": 820000,     // per image; only for people with generation.costs
     "totalHoldMicros": 1640000
   },
@@ -167,7 +169,16 @@ A single-image job (`kind: "image"`) takes `options: { imageSize, imageQuality }
 | square 1024×1024 | 300,000 | 410,000 | 520,000 |
 | portrait 1024×1536 | 410,000 | 575,000 | 740,000 |
 
-Each reference image sent with a request adds 80,000. `GET /studio/settings` (owners) returns the same table as `imageOptions: { default, choices: [{ size, quality, pixels, holdMicros }], referenceHoldMicros, referenceLimit }`. The derivation and the prices read are in `complete-carousel-generation.md`.
+Each reference image sent with a request adds 80,000: an allowance of 10,000 image input tokens at $8 per million, for an image of 64 to 4,096 pixels a side. `GET /studio/settings` (owners) returns the same table as `imageOptions: { default, choices: [{ size, quality, pixels, holdMicros }], referenceHoldMicros, referenceLimit }`. The derivation and the prices read are in `complete-carousel-generation.md`.
+
+**Worst case per run.** The illustration limit rose from six to ten. The largest image hold one run can ask for is ten portrait, high-quality images with three references each: 10 × (740,000 + 3 × 80,000) = 9,800,000, $9.80, before the writing hold. The default per-run cap is $5, so the estimate refuses such a run unless an owner has raised the cap. The largest before was six images at 300,000: $1.80. Show the total before the user confirms, and expect the 409 below for large choices.
+
+### Provider request
+
+Every field that can change what is generated or what it costs is stated in the request; none is left to a provider default: `model`, `n: 1`, `size`, `quality`, `complexity: "medium"`, `output_format: "png"`.
+
+- `complexity` is pinned to `medium` (`imageComplexity` in `studio-settings.ts`). Read on 6 December 2026 from OpenAI's image API reference and image generation guide: it takes low, medium or high; it is "computation spent planning the image, independently of rendering quality"; the model's default is used when it is omitted, and the guide gives that default as high; "adjusting complexity has no separate fee"; higher complexity "can increase latency and introduce unwanted changes". Nothing published relates it to output tokens. Medium is at or below the default, so it is inside every hold. The guide describes the field under GPT-Image-2.6 and does not name the 2.5 models for it; the reference lists it for both endpoints without restricting it by model. **Not verified against a live request**: if the configured model rejects the field, every image request fails with the provider's 400 and no image is charged. That is the first thing the owner-run test should show.
+- Maple waits 180 seconds for one image, and 300 seconds when the quality is high or the request carries reference images (`imageTimeoutMs`). The guide says "complex prompts may take up to 2 minutes to process" and gives no figure by quality or for requests with input images. A timeout leaves the run uncertain with its hold retained, so the longer wait is the cheaper mistake.
 
 ### Errors (all before any spend)
 
@@ -217,7 +228,17 @@ Owners get full profiles as before, now with the pack. People with generation ac
 }
 ```
 
-Revision, preview-token, owner-only and import rules are unchanged. A reference must be a PNG, JPEG or WebP asset of at most 4 MiB that the saving owner can open, or preview and save are refused (403 `A reference image is missing or is not one you can open.`, 400 for type or size).
+Revision, preview-token, owner-only and import rules are unchanged.
+
+A style is shared by the whole company, so its reference images are tied to one project. At preview and at save, every reference must:
+
+- sit in a project generation is allowed for (today only Maple Studios Marketing), and all in the same one: 403 `A reference image must belong to the project the image is generated for.`;
+- be one the saving owner can open: 403 `A reference image is missing or is not one you can open.`;
+- be a PNG, JPEG or WebP of at most 4 MiB, 64 to 4,096 pixels on each side and no more than three times as long as it is wide, read from the file itself: 400.
+
+The same project rule is applied again when a run is estimated and again just before anything is sent, against the project of the run. So a style stored with a reference to another project's image (an older or altered record) never uploads it: the reference is left out and the estimate and result say so.
+
+**What people with generation access now see of every style.** Before this work they saw a style's name, revision and whether it is active. They now also see its tokens (colours, font, footer text, panel shape, accent treatment, heading case), its one-line summary, its favoured layouts, the copy of its example slides (heading, body, layout, spec line, button) and how many reference images it has. Guidance, image prompts and reference image IDs remain owner-only. An owner who has put anything into a style's summary or examples that should not be read by everyone who can generate should edit it before release.
 
 ### Built-in styles
 
@@ -230,29 +251,43 @@ Thirteen, all revision 1: `maple-editorial`, `maple-retro-editorial`, `maple-cin
 ```ts
 type AssetReference = { projectId: string; assetId: string };          // a stored content asset; never a URL
 
-generateReferencedImage(req, { prompt, references, size?, quality? }, expected?)
-  // -> { bytes: Buffer (PNG), costMicros, usage, model }
-referencedImageHoldMicros({ size?, quality? }, referenceCount)           // reserve this first
-assertReferences(req, references)        // validate a list when saving it; throws 403 / 400
-readableReferences(req, references)      // -> { usable, skipped } for lists chosen by someone else
-loadReferenceImages(req, references)     // -> { mime, bytes }[]
+generateReferencedImage(req, { projectId, requestId, prompt, references, size?, quality? })
+  // -> { bytes: Buffer (PNG), costMicros, usage, model, reservationMicros }
+referencedImageHoldMicros({ size?, quality? }, referenceCount)           // what the call will hold, to show first
+assertReferences(req, references, projectId, { pixels? })  // validate a list for a run in projectId; throws 403 / 400
+assertStoredReferences(req, references)   // validate a list saved without a run (a style's, a character's)
+readableReferences(req, references, projectId)   // -> { usable, skipped } for lists chosen by someone else
+loadReferenceImages(req, references, projectId)  // -> { mime, bytes }[]
 ```
 
-- At most three references per request. PNG, JPEG or WebP, at most 4 MiB each, checked against the stored type, size and file signature.
+**A reference is only ever sent for a run in the project it belongs to.** Every function that can lead to an upload takes the project of the run and refuses, or leaves out, a reference whose `projectId` differs: 403 `A reference image must belong to the project the image is generated for.` The rule is applied when a list is saved (`assertStoredReferences`: all in one project, and that project one generation is allowed for), when a run is estimated, when the bytes are loaded and again at the send boundary.
+
+`generateReferencedImage` is complete on its own; a caller cannot use it to step around a check:
+
+- It refuses unless generation is allowed for the project (`assertScope`, today only Maple Studios Marketing), the person holds `generation.run` there, content generation is enabled for the project and the image connector is on. All of these are checked before any hold and again at the send boundary.
+- It takes its own budget hold, `referencedImageHoldMicros`, under the project's per-run, daily and monthly caps, before anything is sent, and records the provider's reported usage afterwards. The caller reserves and settles nothing.
+- `requestId` is a UUID the caller makes for the request. It names the hold (`studio:<person>:reference:<requestId>`), so a repeat with the same id cannot hold twice. Use a new one for each new image.
+- Outcomes: refused before sending, the hold is released and the error is thrown; rejected by the provider or returned unusable, the reported cost is settled and the error is thrown; outcome unknown (a timeout, a dropped connection), the hold stays for reconciliation and the error is thrown. Nothing is retried.
+- Errors before any spend: 403 for scope, permission, or a reference that is in another project, missing or not one the person can open; 409 `Enable content generation in Settings first.`, `Enable the OpenAI image connector in Settings.`, `The conservative reservation exceeds the saved per-run cap.` and the daily and monthly messages; 400 for a reference of the wrong type, size or pixel size, more than three, or a prompt over 16,000 bytes.
+
+What a reference may be:
+
+- At most three per request. PNG, JPEG or WebP, at most 4 MiB, 64 to 4,096 pixels on each side, no more than three times as long as it is wide (`referenceImageBounds`). Type, byte size, file signature and pixel size are read from the stored file itself, when a list is saved and again before sending.
+- The pixel bounds are Maple's own. OpenAI publishes no pixel limits for an input image on these models and no token count for one. The hold assumes 10,000 image input tokens per reference ($0.08); the last published rule, for an earlier model at high fidelity, gives about 6,700 for an image within these bounds.
 - Bytes are read from Maple's asset store only. No function takes a URL and nothing is fetched from the internet.
 - The requester must hold `content.read` and `content.download` on the creative the asset belongs to, the same rule as downloading it. A missing asset and a forbidden one give the same answer.
-- Permission is checked before loading and again at the send boundary.
-- The caller owns the budget: reserve `referencedImageHoldMicros`, call, settle with the returned `costMicros`. A refusal before sending throws `ProviderResultError` with `usage.notSent === true`, so the hold can be released.
-- `expected` is `{ model, revision, beforeSend? }` from `imageConfig()`, as `generateImage` takes it.
 
-The request goes to `POST /v1/images/edits` with the images as multipart `image[]` files. `generateImage(prompt, expected?, { size?, quality?, references? })` in `studio-provider.ts` is the lower-level call.
+The request goes to `POST /v1/images/edits` with the images as multipart `image[]` files. `generateImage(prompt, expected?, { size?, quality?, references? })` in `studio-provider.ts` is the lower-level call the carousel job uses inside its own hold; it checks type, size and pixel size again but knows nothing of projects or budgets, so other modules should call `generateReferencedImage`.
 
 ## 6. Generation behaviour the editor will see
 
 - An illustrated slot may come back on a full-bleed layout with `spec` and `button`. A slot without an image never does: a full-bleed layout asked for there is replaced and `quality.warnings` says so.
 - The first slide comes back as `headline` or `cover`, or a full-bleed layout when it is illustrated; the last as `cta` or `closing`, or full-bleed. `headline` may also appear in the middle. The built-in styles favour only the thirteen newer layouts, so a generated deck no longer mixes slides with and without a header and footer; the original six are still accepted and still drawn.
-- `quality.warnings` may now contain: `Slide N asked for a full-bleed layout but has no image, so it uses the … layout.`, `Slide N carries an image, which the … layout cannot show, so it uses the editorial layout.`, `Slide N asked for the closing layout, which belongs to the last slide, so it uses the headline layout.`, `Slide N lost its spec line and button so that its copy stays readable.`, `N of this style's reference images was/were left out because you cannot open it/them.`
-- Previews generated before this release cannot be applied after it (their context no longer matches). Apply or regenerate them.
+- A paid draft is never discarded over optional copy. A `spec` or `button` the plan returns as null, missing or the wrong type is treated as absent. A spec line over 80 characters, or one too long for the panel it lands on, is cut at a clause or a word until it fits; one with nothing to cut at is left out. A button label over 32 characters, or too wide for its layout, is left out whole, because a clipped label reads as nonsense. An illustration direction is cleaned of control characters and cut to 1,000 characters. Each change is listed in `quality.warnings`, and none of them costs a repair call.
+- `quality.warnings` may now contain: `Slide N asked for a full-bleed layout but has no image, so it uses the … layout.`, `Slide N carries an image, which the … layout cannot show, so it uses the editorial layout.`, `Slide N asked for the closing layout, which belongs to the last slide, so it uses the headline layout.`, `Slide N's spec line was too long for its layout and was shortened.` (or `… was left out.`), `Slide N's button label was too long for its layout and was left out.`, `Slide N lost its spec line and button so that its copy stays readable.`, `N of this style's reference images was left out because it is not available to you in this project.` (or `… were left out because they are not available …`).
+- Regenerating one image on a full-bleed slide sends the composition for that slide's panel whether or not the deck has a style. Without a style the prompt carries no style data, and the overlay layouts describe the wash by the slide's own background colour.
+- A style's capital headings (`headingCase: "upper"`) are drawn in capitals on all nineteen layouts and on decks saved before layouts existed, in the browser, the deck file and the Figma plugin, which is how the fit check has always measured them. Before, the six original layouts drew the heading as typed. Slides without the field are drawn exactly as before. The plugin download was rebuilt for this.
+- **Everything estimated or generated before the release and not yet applied stops working at the release.** The context a run is checked against now includes the image size and quality, the reference images and the larger style data, so it no longer matches: every estimate made before the release is refused when queued (`The carousel estimate changed. Estimate again before generating.`), every generated preview that has not been applied can no longer be applied (`This preview is no longer available …`), and a run that is queued or in progress across the release is stopped by the same check. Estimates cost nothing to repeat. An unapplied generated result has to be generated again, which is a new paid run. Apply what is worth keeping, and release when no run is in progress. Applied decks are not affected.
 
 ## 7. Canva and Figma
 
@@ -264,7 +299,7 @@ The request goes to `POST /v1/images/edits` with the images as multipart `image[
 None of this is done; it is listed so the editor session can do it in its own files.
 
 1. Read layouts from `carouselLayouts` (the editor branch's picker already looks for that export). Group by `kind`, and consider listing `chrome: "none"` layouts first: they are the current standard. Warn on `media: "none"` layouts when the slide has an image.
-2. Add `spec` and `button` inputs, shown when the layout's `slots` include them (full-bleed: both; `cta`: the button); limits 80 and 32, single line. Do not show a footer hit-area where `footerGeometry` returns `null`; on `headline` (first slide) and `cta` the footer text is the brand line at the bottom.
+2. Add `spec` and `button` inputs, shown when the layout's `slots` include them (full-bleed: both; `cta`: the button); limits 80 and 32, single line. Those limits are the most any layout holds; a side panel holds less (use `extrasFit`). Do not show a footer hit-area where `footerGeometry` returns `null`; on `headline` (first slide) and `cta` the footer text is the brand line at the bottom.
 3. Add `imageSize` and `imageQuality` to the generation options, the estimate query and the job `options`; raise the illustration count limit to 10; show `estimate.image`.
 4. Use `tokens`, `examples` and `pack.summary` from `GET /studio/styles` for the style picker. When applying a style to slides, copy `panelShape`, `accentStyle` and `headingCase` with the colours.
 5. For a comparison, give the user two text areas and join them with a blank line; for a list, one item per line.

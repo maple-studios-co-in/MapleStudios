@@ -183,6 +183,13 @@ function fits(value, bounds, minimum, gap = 0, leading = 1.25) {
 }
 // A button label is one line. Latin and similar scripts are narrower than the 1.2em used for wrapped copy.
 const labelWidth = (label, size) => Array.from(label).reduce((sum, char) => sum + (char.codePointAt(0) < 0x2E80 ? 0.64 : 1.05), 0) * size;
+const specFits = (plan, slide) => !(plan.spec && slide.spec) || fits(slide.spec, plan.spec, plan.spec.min, 0, plan.spec.leading);
+const buttonFits = (plan, slide) => !(plan.button && slide.button) || labelWidth(slide.button, BUTTON.min) + BUTTON.padX * 2 + BUTTON.arrowGap + BUTTON.arrow <= plan.button.width;
+/** Whether a slide's spec line and button label fit the space its own layout gives them. A layout that draws neither answers true for both. */
+export function extrasFit(slide) {
+  const plan = layoutGeometry(slide.layout, !!slide.assetId);
+  return { spec: specFits(plan, slide), button: buttonFits(plan, slide) };
+}
 export function checkCarouselFit(slide) {
   const hasMedia = !!slide.assetId;
   const inspect = layout => {
@@ -191,8 +198,8 @@ export function checkCarouselFit(slide) {
     const body = plan.columns ? compareColumns(slide.body).every((column, i) => fits([column.label, column.text].filter(Boolean).join("\n"), plan.columns[i], 24, plan.columnGap))
       : plan.list ? fits(listItems(slide.body).join("\n"), plan.body, 24, plan.list.gap) : fits(slide.body, plan.body, plan.body.min ?? 24, 0, plan.body.leading);
     if (!body) issues.push("Body exceeds readable space.");
-    if (plan.spec && slide.spec && !fits(slide.spec, plan.spec, plan.spec.min, 0, plan.spec.leading)) issues.push("Spec line exceeds readable space.");
-    if (plan.button && slide.button && labelWidth(slide.button, BUTTON.min) + BUTTON.padX * 2 + BUTTON.arrowGap + BUTTON.arrow > plan.button.width) issues.push("Button label is too long.");
+    if (!specFits(plan, slide)) issues.push("Spec line exceeds readable space.");
+    if (!buttonFits(plan, slide)) issues.push("Button label is too long.");
     if (plan.poster?.brand && labelWidth(slide.footer ?? "Maple Studios", 16) > plan.heading.width) issues.push("Footer exceeds readable space.");
     return issues;
   };

@@ -196,7 +196,7 @@ const MapleDeck = (() => {
     const label = meta("label", "Page label", "Regular", 24, layout ? 140 : 400, { opacity: 0.7 });
     // Decks saved before layouts existed keep their original stacked composition, media area included.
     if (!layout) return stack("Slide", "VERTICAL", { width: 1080, height: 1350, padding: [72, 80, 48, 80], justify: "SPACE_BETWEEN" }, [
-      stack("Content", "VERTICAL", { gap: 30 }, [copy("heading", LEGACY.heading, true), copy("body", LEGACY.body, true), mediaBox(LEGACY.media)]),
+      stack("Content", "VERTICAL", { gap: 30 }, [Object.assign(copy("heading", LEGACY.heading, true), slide.headingCase === "upper" ? { upper: true } : {}), copy("body", LEGACY.body, true), mediaBox(LEGACY.media)]),
       stack("Footer", "HORIZONTAL", {}, [label]),
     ]);
     const plan = layoutGeometry(layout, hasMedia), upper = slide.headingCase === "upper";
