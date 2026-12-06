@@ -41,3 +41,4 @@ The engine stream records the fields it adds in `docs/platform/carousel-engine-c
 | --- | --- |
 | 6 December 2026 | Goal set. Phase 1 sessions started. |
 | 6 December 2026 | Phase 1 branches: `dev/carousel-engine-bca5d3`, `dev/carousel-editor-007fc9`. Both running. |
+| 6 December 2026 | Phase 1 reviewed, merged and released as `0ea9e79` (07:17 UTC): new editor and Content page, twenty layouts, thirteen styles, costed image options, reference images, reel production record. See `releases/2026-12-06-carousel-studio-phase-1.md`. Done-means items 1, 3, 5 and 6 are released but not yet proven by a real deck; item 2 is released without an editor control; item 4 (characters) and item 7 (proof) are open. |
