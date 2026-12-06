@@ -36,6 +36,8 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const drawn = useRef(false);
+  // Which slide the bitmap on screen shows. An error for another slide must not be laid over it.
+  const drawnFor = useRef<string | null>(null);
   const report = useRef(onError);
   report.current = onError;
   const [error, setError] = useState("");
@@ -57,6 +59,7 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
           target.height = height;
           target.getContext("2d")?.drawImage(canvas, 0, 0, width, height);
           drawn.current = true;
+          drawnFor.current = slide.id;
           setError("");
           setLoading(false);
           report.current?.("");
@@ -85,14 +88,15 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
       if (canvas) { canvas.width = 0; canvas.height = 0; }
     };
   }, []);
-  const stale = !!error && drawn.current;
+  const shown = drawn.current && drawnFor.current === slide.id;
+  const stale = !!error && shown;
   return (
     <div className={cn("relative w-full", className)}>
       <canvas
         ref={ref}
         width={width}
         height={height}
-        className={cn("block aspect-[4/5] w-full rounded-[inherit]", (loading && !drawn.current) || (error && !drawn.current) ? "invisible" : "", stale && "opacity-40")}
+        className={cn("block aspect-[4/5] w-full rounded-[inherit]", (loading && !drawn.current) || (error && !shown) ? "invisible" : "", stale && "opacity-40")}
         role="img"
         aria-label={label ?? `Slide ${index + 1}: ${slide.heading || "Untitled slide"}. ${slide.body}`}
       />
