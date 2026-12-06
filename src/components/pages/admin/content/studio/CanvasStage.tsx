@@ -79,7 +79,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
     try {
       const plan = composition(drawnLayout as Slide["layout"], hasMedia);
       // The footer's place, or its absence, comes from the shared module once it says.
-      return { regions: editRegions(plan, styled, footerTextBox(drawnLayout)), inPlace: hasFixedText(plan) };
+      return { regions: editRegions(plan, styled, footerTextBox(drawnLayout, hasMedia)), inPlace: hasFixedText(plan) };
     } catch {
       return { regions: [], inPlace: false };
     }

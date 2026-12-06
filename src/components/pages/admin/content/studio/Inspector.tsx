@@ -15,7 +15,7 @@ import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
 import type { LayoutOption, StyleView } from "./picker-data";
 import { AssistedCreation } from "./AssistedCreation";
-import { footerTextBox } from "./layout-module";
+import { footerUse } from "./layout-module";
 import { selectClass, type Slide } from "./types";
 import type { StudioController } from "./useCarouselStudio";
 
@@ -51,6 +51,7 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
   // Extra copy fields and the way the body is read come from the chosen layout's own description.
   const layout = layouts.find((option) => option.id === (slide.layout ?? ""));
   const extra = slide as Slide & { spec?: string; button?: string };
+  const footer = footerUse(report.drawnLayout ?? slide.layout, !!slide.assetId, s.index);
   const bodyHint = layout?.body === "lines" ? "One item per line. Numbers are added for you." : layout?.body === "two-blocks" ? "Two blocks separated by a blank line. The first line of each is its label." : "";
   const withSamples = styleList.filter((style) => style.sample);
   const text = (key: "heading" | "body", rows: number) => {
@@ -108,10 +109,11 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
                 <FieldNotes report={report} field={key} id={`${field}-${key}-notes`} />
               </div>
             ))}
-            {slide.layout && footerTextBox(report.drawnLayout ?? slide.layout) !== null && (
+            {slide.layout && footer !== "none" && (
               <div className="space-y-1.5">
-                <Label htmlFor={`${field}-footer`}>Footer</Label>
+                <Label htmlFor={`${field}-footer`}>{footer === "brand" ? "Brand line" : "Footer"}</Label>
                 <Input id={`${field}-footer`} value={slide.footer ?? "Maple Studios"} maxLength={60} onFocus={() => onHighlight("footer")} onBlur={() => onHighlight(null)} onChange={(event) => s.change({ footer: event.target.value }, "footer")} />
+                {footer === "brand" && <p className="text-xs leading-4 text-muted-foreground">Drawn once at the bottom of this slide. This layout has no footer rule or page count.</p>}
                 <FieldNotes report={report} field="footer" id={`${field}-footer-notes`} />
               </div>
             )}
