@@ -1,31 +1,40 @@
 import mongoose from 'mongoose';
 import {z} from 'zod';
 import {AppError} from '../../lib/AppError.js';
-import {can,type PolicyRequest} from '../access/policy.js';
-import {assets} from './storage.js';
+import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
+import {assets,withWrite} from './storage.js';
 import {imageBytes} from './assets.js';
 import {id} from './workflow.js';
 import {studioItems,accessContext} from './studio.js';
-import {generateImage,referenceImageBytes,type ReferenceImage} from './studio-provider.js';
+import {generateImage,referenceImageBytes,referenceProblem,type ReferenceImage} from './studio-provider.js';
 import {ProviderResultError} from './automation-provider.js';
-import {imageHoldMicros,imageOptionsSchema,referenceImageLimit,type ImageOptions} from './studio-settings.js';
+import {assertScope,settings} from './automation.js';
+import {normalizeGeneration} from './generation-settings.js';
+import {prepareStudioCall,releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
+import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imagePromptLimit,referenceImageLimit,type ImageOptions} from './studio-settings.js';
 /**
  * Reference images for image generation: a style's approved references today, a character's later.
  * A reference is always an image already stored in Maple (a content asset), named by project and asset ID.
  * Nothing here takes a URL, and nothing is read from the internet.
+ *
+ * A reference is only ever sent for a run in the project it belongs to. A style is shared by the whole company,
+ * so without that rule an image stored under one client's project could be uploaded to the image provider by a
+ * run for another. The rule is applied when a list is saved and again before anything is sent.
  */
 export const assetReferenceSchema=z.object({projectId:id,assetId:id}).strict();
 export type AssetReference=z.infer<typeof assetReferenceSchema>;
 export const assetReferencesSchema=z.array(assetReferenceSchema).max(referenceImageLimit).refine(v=>new Set(v.map(r=>r.projectId+':'+r.assetId)).size===v.length,'Use each reference image once.');
 const mimes=['image/png','image/jpeg','image/webp'];
-type Inspection={ok:true;itemId:string;mime:ReferenceImage['mime'];size:number}|{ok:false;reason:'unavailable'|'type'|'size'};
+type Inspection={ok:true;itemId:string;mime:ReferenceImage['mime'];size:number}|{ok:false;reason:'project'|'unavailable'|'type'|'size'};
 /**
- * Whether one stored asset can be sent as a reference by this person. The rule is the one the asset download route applies:
- * content read and download on the creative the asset belongs to. A missing asset and one the person may not read answer
- * the same way, so the check cannot be used to discover what exists. Reads metadata only.
+ * Whether one stored asset can be sent as a reference by this person, for a run in `projectId`.
+ * The asset must belong to that project, and the person must be able to open it under the rule the asset download
+ * route applies: content read and download on the creative the asset belongs to. A missing asset and one the person
+ * may not read answer the same way, so the check cannot be used to discover what exists. Reads metadata only.
  */
-export async function inspectReference(req:PolicyRequest,reference:AssetReference):Promise<Inspection>{
+export async function inspectReference(req:PolicyRequest,reference:AssetReference,projectId:string):Promise<Inspection>{
  const parsed=assetReferenceSchema.parse(reference),oid=(value:string)=>new mongoose.mongo.ObjectId(value);
+ if(parsed.projectId!==projectId)return {ok:false,reason:'project'};
  const asset=await assets().findOne({_id:oid(parsed.assetId),projectId:parsed.projectId});
  if(!asset)return {ok:false,reason:'unavailable'};
  const item=await studioItems().findOne({_id:oid(asset.itemId),projectId:parsed.projectId,deleted:{$ne:true}});
@@ -36,43 +45,97 @@ export async function inspectReference(req:PolicyRequest,reference:AssetReferenc
  if(!Number.isSafeInteger(asset.size)||asset.size<=0||asset.size>referenceImageBytes)return {ok:false,reason:'size'};
  return {ok:true,itemId:asset.itemId,mime:asset.mime as ReferenceImage['mime'],size:asset.size};
 }
-const refusal={unavailable:'A reference image is missing or is not one you can open.',type:'Reference images must be PNG, JPEG or WebP images.',size:'Reference images must be 4 MiB or smaller.'} as const;
-/** The references this person could send, in order, and how many were left out. Used where a list was chosen by someone else (a style's references). */
-export async function readableReferences(req:PolicyRequest,references:AssetReference[]){
+const refusal={project:'A reference image must belong to the project the image is generated for.',unavailable:'A reference image is missing or is not one you can open.',type:'Reference images must be PNG, JPEG or WebP images.',size:'Reference images must be 4 MiB or smaller.'} as const;
+const refuse=(reason:keyof typeof refusal)=>reason==='project'||reason==='unavailable'?AppError.forbidden(refusal[reason]):AppError.badRequest(refusal[reason]);
+/** The references this person could send for a run in `projectId`, in order, and how many were left out. Used where the list was chosen by someone else (a style's references). */
+export async function readableReferences(req:PolicyRequest,references:AssetReference[],projectId:string){
  const usable:AssetReference[]=[];
- for(const reference of references.slice(0,referenceImageLimit))if((await inspectReference(req,reference)).ok)usable.push({projectId:reference.projectId,assetId:reference.assetId});
+ for(const reference of references.slice(0,referenceImageLimit))if((await inspectReference(req,reference,projectId)).ok)usable.push({projectId:reference.projectId,assetId:reference.assetId});
  return {usable,skipped:references.length-usable.length};
 }
-/** Refuses the whole list if any reference cannot be sent by this person. Used when saving a list and before sending one. */
-export async function assertReferences(req:PolicyRequest,references:unknown){
+/** Reads one reference's bytes from Maple's own storage and checks what the file really is, including its pixel size. */
+async function readReference(reference:AssetReference,found:Extract<Inspection,{ok:true}>):Promise<ReferenceImage>{
+ const image=await imageBytes(reference.projectId,found.itemId,reference.assetId,referenceImageBytes);
+ if(!image||image.mime!==found.mime)throw refuse('unavailable');
+ const loaded:ReferenceImage={mime:found.mime,bytes:image.bytes},problem=referenceProblem(loaded);
+ if(problem)throw AppError.badRequest(problem);
+ return loaded;
+}
+/**
+ * Refuses the whole list if any reference cannot be sent by this person for a run in `projectId`.
+ * With `pixels`, each file is also read and its pixel size checked; used when a list is saved.
+ */
+export async function assertReferences(req:PolicyRequest,references:unknown,projectId:string,options:{pixels?:boolean}={}){
  const list=assetReferencesSchema.parse(references);
- for(const reference of list){const found=await inspectReference(req,reference);if(!found.ok)throw found.reason==='unavailable'?AppError.forbidden(refusal.unavailable):AppError.badRequest(refusal[found.reason]);}
+ for(const reference of list){
+  const found=await inspectReference(req,reference,projectId);
+  if(!found.ok)throw refuse(found.reason);
+  if(options.pixels)await readReference(reference,found);
+ }
  return list;
 }
+/**
+ * For a list that is saved without a run, such as a style's references: every image must sit in a project that
+ * generation is allowed for, and all in the same one, so the list can be used by that project's runs and by no other.
+ */
+export async function assertStoredReferences(req:PolicyRequest,references:unknown){
+ const list=assetReferencesSchema.parse(references);
+ if(!list.length)return list;
+ try{for(const reference of list)assertScope(reference.projectId);}catch{throw refuse('project');}
+ if(new Set(list.map(reference=>reference.projectId)).size>1)throw refuse('project');
+ return assertReferences(req,list,list[0]!.projectId,{pixels:true});
+}
 /** Reads the image bytes from Maple's own storage after checking every reference again. Integrity is verified by the asset store. */
-export async function loadReferenceImages(req:PolicyRequest,references:unknown):Promise<ReferenceImage[]>{
+export async function loadReferenceImages(req:PolicyRequest,references:unknown,projectId:string):Promise<ReferenceImage[]>{
  const list=assetReferencesSchema.parse(references),out:ReferenceImage[]=[];
  for(const reference of list){
-  const found=await inspectReference(req,reference);
-  if(!found.ok)throw found.reason==='unavailable'?AppError.forbidden(refusal.unavailable):AppError.badRequest(refusal[found.reason]);
-  const image=await imageBytes(reference.projectId,found.itemId,reference.assetId,referenceImageBytes);
-  if(!image||image.mime!==found.mime)throw AppError.forbidden(refusal.unavailable);
-  out.push({mime:found.mime,bytes:image.bytes});
+  const found=await inspectReference(req,reference,projectId);
+  if(!found.ok)throw refuse(found.reason);
+  out.push(await readReference(reference,found));
  }
  return out;
 }
-/** The budget hold for one image with this many references. Callers reserve this amount before calling generateReferencedImage. */
+/** The budget hold for one image with this many references. */
 export const referencedImageHoldMicros=(options:Partial<ImageOptions>,references:number)=>imageHoldMicros(imageOptionsSchema.parse(options),references);
+const referencedInput=z.object({projectId:id,requestId:z.string().uuid(),prompt:z.string().min(1).refine(v=>Buffer.byteLength(v)<=imagePromptLimit,'Image prompt is too large.'),references:assetReferencesSchema,size:z.enum(['square','portrait']).optional(),quality:z.enum(['low','medium','high']).optional()}).strict();
 /**
- * One image generated from a prompt and up to three stored reference images.
- * For other modules: pass the requester, the prompt and a list of {projectId, assetId}. The caller owns the budget
- * (reserve referencedImageHoldMicros first, settle with the returned costMicros) and the provider settings check
- * (`expected`). Permission to read every reference is checked here before loading and again just before sending.
+ * One image generated from a prompt and up to three stored reference images, for a module that is not the carousel job
+ * (the characters feature). It is complete on its own: it checks that generation is allowed for the project and for this
+ * person, that the image connector is on, and that every reference belongs to the project and can be opened by them;
+ * it takes its own budget hold under the project's per-run, daily and monthly caps before anything is sent; and it
+ * records the provider's reported usage afterwards. `requestId` makes the hold idempotent: reuse it only to ask about
+ * the same request.
+ *
+ * Outcomes: a refusal before sending releases the hold and throws; a provider rejection or an unusable image settles
+ * the reported cost and throws; a request whose outcome is unknown keeps its hold for reconciliation and throws.
+ * Nothing is retried.
  */
-export async function generateReferencedImage(req:PolicyRequest,input:{prompt:string;references:AssetReference[];size?:ImageOptions['size'];quality?:ImageOptions['quality']},expected?:{model:string;revision:number;beforeSend?:()=>Promise<void>},deps={generateImage}){
- const list=assetReferencesSchema.parse(input.references);
- let images:ReferenceImage[];
- // A refusal here is before any spend, so it is reported as not sent and the caller can release its hold.
- try{images=await loadReferenceImages(req,list);}catch(error){throw new ProviderResultError(error instanceof AppError?error.message:'Reference images could not be read. No image request was sent.',0,{notSent:true});}
- return deps.generateImage(input.prompt,{...(expected?{model:expected.model,revision:expected.revision}:{}),beforeSend:async()=>{await assertReferences(req,list);await expected?.beforeSend?.();}},{size:input.size,quality:input.quality,references:images});
+export async function generateReferencedImage(req:PolicyRequest,value:{projectId:string;requestId:string;prompt:string;references:AssetReference[];size?:ImageOptions['size'];quality?:ImageOptions['quality']},deps={generateImage}){
+ const input=referencedInput.parse(value),projectId=input.projectId;
+ const allowed=async()=>{
+  assertScope(projectId);await assertPermission(req,'generation','run',{projectId});
+  const config=await settings().findOne({_id:projectId});if(!config?.enabled)throw AppError.conflict('Enable content generation in Settings first.');
+  const ic=await imageConfig();if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');
+  return {config,generation:normalizeGeneration(config),ic,references:await assertReferences(req,input.references,projectId)};
+ };
+ return withWrite(async()=>{
+  const c=await allowed(),options=imageOptionsSchema.parse({size:input.size,quality:input.quality}),hold=imageHoldMicros(options,c.references.length);
+  if(hold>Math.round(c.generation.perRunUsd*1000000))throw AppError.conflict('The conservative reservation exceeds the saved per-run cap.');
+  const images=await loadReferenceImages(req,c.references,projectId);
+  const jobId='studio:'+req.admin!.id+':reference:'+input.requestId,day=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+  const receipt=await prepareStudioCall({jobId,projectId,model:c.ic.imageModel,month:day.slice(0,7),day,amount:hold,monthlyLimit:Math.round(c.config.monthlyUsd*1000000),dailyLimit:Math.round(c.generation.dailyUsd*1000000)});
+  try{
+   // Scope, permission, connector and every reference are checked again at the send boundary.
+   const result=await deps.generateImage(input.prompt,{model:c.ic.imageModel,revision:c.ic.revision,beforeSend:async()=>{await allowed();}},{...options,references:images});
+   await settleStudioCall(receipt,result.costMicros,result.usage);
+   return {...result,reservationMicros:hold};
+  }catch(error){
+   if(error instanceof ProviderResultError){
+    const unsent=!!error.usage&&typeof error.usage==='object'&&'notSent'in error.usage;
+    if(unsent)await releaseUnsentStudioCall(jobId);else await settleStudioCall(receipt,error.costMicros,error.usage);
+   }
+   // Anything else has no known outcome: the hold stays in place for reconciliation.
+   throw error;
+  }
+ });
 }

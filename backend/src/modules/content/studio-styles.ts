@@ -18,7 +18,7 @@ import {
 import { ownerSettings } from "./studio-settings.js";
 import { db, withWrite } from "./storage.js";
 import { layoutSchema, slideStyleFields } from "./studio.js";
-import { assetReferencesSchema, assertReferences } from "./studio-references.js";
+import { assetReferencesSchema, assertStoredReferences } from "./studio-references.js";
 import { builtinStyles } from "./studio-style-library.js";
 export { mapleEditorial, referenceStyles } from "./studio-style-library.js";
 
@@ -208,8 +208,9 @@ export async function previewStudioStyle(req: PolicyRequest, value: unknown) {
   await owner(req);
   const input = previewInput.parse(value),
     old = await current(input.id);
-  // Reference images must be stored images the owner can open; nothing is fetched and no bytes are read here.
-  if (input.pack?.references.length) await assertReferences(req, input.pack.references);
+  // Reference images must be stored images the owner can open, all in the one project that generates with this style.
+  // Nothing is fetched from outside Maple.
+  if (input.pack?.references.length) await assertStoredReferences(req, input.pack.references);
   if (input.revision !== undefined && input.revision !== old?.revision)
     throw AppError.conflict("Style changed. Reload before previewing.");
   if (input.revision === undefined && old)
@@ -259,7 +260,7 @@ export async function saveStudioStyle(
     const old = await current(input.id);
     if (input.revision !== undefined ? old?.revision !== input.revision : !!old)
       throw AppError.conflict("Style changed. Reload before saving.");
-    if (input.pack?.references.length) await assertReferences(req, input.pack.references);
+    if (input.pack?.references.length) await assertStoredReferences(req, input.pack.references);
     const profile = plain({ ...input, revision: (old?.revision ?? 0) + 1 });
     // Append before activating. Interrupted/losing candidates remain inert audit evidence.
     // The active CAS points to exactly one durable immutable record, including on standalone Mongo.
