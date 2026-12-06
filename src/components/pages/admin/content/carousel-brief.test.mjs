@@ -59,3 +59,27 @@ test("the estimate names skills and other guidance without their text", () => {
   assert.equal(guidanceSummary({ brandVoice: true, preferences: 2, references: 1, learnedRules: 3, skillsReadable: true, style: { id: "maple-editorial", name: "Maple Editorial", revision: 4 } }), "Also shaping the copy: the Maple Editorial style, the brand voice in creative settings, 1 brand reference, 3 learned editorial rules, 2 approved preferences.");
   assert.equal(guidanceSummary({ brandVoice: false, preferences: 0, references: 0, learnedRules: 0, skillsReadable: true }), "");
 });
+
+test("image size and quality are part of the request only when the run generates illustrations", () => {
+  const choice = { imageSize: "portrait", imageQuality: "high" };
+  const illustrated = carouselRequest({ ...options, ...choice }, {}, automatic);
+  assert.deepEqual(illustrated, { ...options, ...choice });
+  const query = new URLSearchParams(estimateQuery(illustrated));
+  assert.equal(query.get("imageSize"), "portrait");
+  assert.equal(query.get("imageQuality"), "high");
+  const typography = carouselRequest({ ...options, imageCount: 0, ...choice }, {}, automatic);
+  assert.equal("imageSize" in typography, false);
+  assert.equal("imageQuality" in typography, false);
+  assert.equal(new URLSearchParams(estimateQuery(typography)).has("imageSize"), false);
+  assert.equal(new URLSearchParams(estimateQuery(carouselRequest(options, {}, automatic))).has("imageQuality"), false, "a request without a choice leaves the server's default in place");
+});
+
+test("changing the image size or quality makes the estimate on screen stale", () => {
+  const estimated = carouselRequest({ ...options, imageSize: "square", imageQuality: "low" }, {}, automatic);
+  assert.equal(sameRequest(estimated, carouselRequest({ ...options, imageSize: "square", imageQuality: "low" }, {}, automatic)), true);
+  assert.equal(sameRequest(estimated, carouselRequest({ ...options, imageSize: "portrait", imageQuality: "low" }, {}, automatic)), false);
+  assert.equal(sameRequest(estimated, carouselRequest({ ...options, imageSize: "square", imageQuality: "medium" }, {}, automatic)), false);
+  // With no illustrations the choice is not part of the request, so changing it does not invalidate anything.
+  const plain = { ...options, imageCount: 0 };
+  assert.equal(sameRequest(carouselRequest({ ...plain, imageSize: "square", imageQuality: "low" }, {}, automatic), carouselRequest({ ...plain, imageSize: "portrait", imageQuality: "high" }, {}, automatic)), true);
+});

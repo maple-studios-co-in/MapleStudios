@@ -5,7 +5,11 @@ export type BriefQuestion = { field: "audience" | "takeaway"; question: string; 
 export type ResolvedBrief = { fields: Record<"audience" | "takeaway" | "goal" | "callToAction" | "platform" | "proof", BriefField>; gaps: string[]; questions?: BriefQuestion[] };
 export type SkillUse = { id: string; name: string; version: number; shortened?: boolean };
 export type SkillChoice = { automatic: boolean; selected: string[] };
-export type CarouselRequestOptions = { slideCount: number; imageCount: number; styleId: string; brief?: CarouselBrief; skillIds?: string[] };
+export type ImageSize = "square" | "portrait";
+export type ImageQuality = "low" | "medium" | "high";
+/** The size and quality of generated illustrations. Sent only for a run that generates at least one. */
+export type ImageChoice = { imageSize: ImageSize; imageQuality: ImageQuality };
+export type CarouselRequestOptions = { slideCount: number; imageCount: number; styleId: string; brief?: CarouselBrief; skillIds?: string[] } & Partial<ImageChoice>;
 export type Guidance = { brandVoice: boolean; preferences: number; references: number; learnedRules: number; skillsReadable: boolean; style?: { id: string; name: string; revision: number } };
 
 export const editableBrief: [keyof CarouselBrief, string, string][] = [
@@ -22,14 +26,17 @@ export function cleanBrief(brief: CarouselBrief): CarouselBrief | undefined {
 }
 
 /** Exactly what an estimate and the generation that follows it are asked for. Automatic skill selection sends no list. */
-export function carouselRequest(options: { slideCount: number; imageCount: number; styleId: string }, draft: CarouselBrief, skills: SkillChoice): CarouselRequestOptions {
+export function carouselRequest(options: { slideCount: number; imageCount: number; styleId: string } & Partial<ImageChoice>, draft: CarouselBrief, skills: SkillChoice): CarouselRequestOptions {
   const brief = cleanBrief(draft);
-  return { slideCount: options.slideCount, imageCount: options.imageCount, styleId: options.styleId, ...(brief ? { brief } : {}), ...(skills.automatic ? {} : { skillIds: [...skills.selected] }) };
+  // A typography-only run names no image size or quality: nothing is generated, so nothing is held for it.
+  const image = options.imageCount > 0 && options.imageSize && options.imageQuality ? { imageSize: options.imageSize, imageQuality: options.imageQuality } : {};
+  return { slideCount: options.slideCount, imageCount: options.imageCount, styleId: options.styleId, ...image, ...(brief ? { brief } : {}), ...(skills.automatic ? {} : { skillIds: [...skills.selected] }) };
 }
 
 export function estimateQuery(request: CarouselRequestOptions) {
   return new URLSearchParams({
     slideCount: String(request.slideCount), imageCount: String(request.imageCount), styleId: request.styleId,
+    ...(request.imageSize && request.imageQuality ? { imageSize: request.imageSize, imageQuality: request.imageQuality } : {}),
     ...(request.brief ?? {}),
     // An explicit empty choice must stay distinguishable from automatic selection.
     ...(request.skillIds ? { skillIds: request.skillIds.length ? request.skillIds.join(",") : "none" } : {}),
@@ -38,7 +45,7 @@ export function estimateQuery(request: CarouselRequestOptions) {
 
 /** True when the estimate on screen still describes what would be generated. */
 export function sameRequest(estimated: CarouselRequestOptions | undefined, current: CarouselRequestOptions) {
-  const key = (r: CarouselRequestOptions) => JSON.stringify([r.slideCount, r.imageCount, r.styleId, Object.entries(r.brief ?? {}).sort(([a], [b]) => a.localeCompare(b)), r.skillIds ?? null]);
+  const key = (r: CarouselRequestOptions) => JSON.stringify([r.slideCount, r.imageCount, r.styleId, r.imageSize ?? null, r.imageQuality ?? null, Object.entries(r.brief ?? {}).sort(([a], [b]) => a.localeCompare(b)), r.skillIds ?? null]);
   return !!estimated && key(estimated) === key(current);
 }
 

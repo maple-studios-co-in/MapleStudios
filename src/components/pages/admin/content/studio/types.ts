@@ -1,5 +1,6 @@
 import type { Asset, Channel, Item } from "../api";
-import type { CarouselRequestOptions, Guidance, ResolvedBrief, SkillUse } from "../carousel-brief";
+import type { CarouselRequestOptions, Guidance, ImageChoice, ResolvedBrief, SkillUse } from "../carousel-brief";
+import type { ImageEstimate } from "./image-options";
 import type { CarouselSlide, MediaLoader as CarouselMediaLoader } from "../carousel-renderer";
 
 export type Slide = CarouselSlide;
@@ -27,8 +28,12 @@ export type Estimate = {
   brief?: ResolvedBrief; ready?: boolean; guidance?: Guidance; repairReserveMicros?: number; skills?: SkillUse[];
   options?: CarouselOptions; contextToken?: string; slideCount?: number; imageCount?: number; stages?: string[];
   reservationMicros?: number; model: string; revision: number; kind: JobKind; slideId?: string;
+  /** What the run will generate as images and what is held for them. Carousel and single-image estimates only. */
+  image?: ImageEstimate;
+  /** The size and quality a single-image estimate was made for. */
+  imageOptions?: ImageChoice;
 };
-export type GenerationRequest = { options?: CarouselOptions; contextToken?: string; revision: number; eventId: string; kind: JobKind; slideId?: string };
+export type GenerationRequest = { options?: CarouselOptions | ImageChoice; contextToken?: string; revision: number; eventId: string; kind: JobKind; slideId?: string };
 export type StudioProps = {
   item: Item;
   projectId: string;

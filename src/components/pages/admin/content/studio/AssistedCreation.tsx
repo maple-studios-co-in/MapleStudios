@@ -4,6 +4,8 @@ import { Check, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { ImageChoiceFields } from "./ImageChoiceFields";
+import { imageEstimateLines } from "./image-options";
 import { usd } from "./types";
 import type { StudioController } from "./useCarouselStudio";
 
@@ -26,6 +28,10 @@ export function AssistedCreation({ s, className }: { s: StudioController; classN
         <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || studio.deck.storyboardApproved} onClick={s.approveStoryboard}><Check className="size-4" aria-hidden="true" />Approve storyboard</Button>
         <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || !studio.deck.storyboardApproved || !slide || slide.locked || slide.type !== "image" || !slide.visualPrompt.trim() || s.requestInProgress("image", slide.id)} onClick={() => void s.getEstimate("image")}>Estimate this image{slide ? ` (slide ${s.index + 1})` : ""}</Button>
       </div>
+      <div className="space-y-1.5">
+        <ImageChoiceFields value={s.imageChoice} disabled={!!busy || !!pending} onChange={s.setImageChoice} />
+        <p className="text-xs leading-4 text-muted-foreground">Used for “Estimate this image”. Changing either needs a new estimate.</p>
+      </div>
       {s.hasRunningJob && <p className="text-xs text-muted-foreground">An active request disables another request of the same kind for that slide. Wait for it to finish or cancel it in Generation history.</p>}
       {!clean && <p className="text-xs text-muted-foreground">Save all edits before requesting a generation estimate.</p>}
       {estimate && estimate.kind !== "carousel" && !pending && (
@@ -34,7 +40,8 @@ export function AssistedCreation({ s, className }: { s: StudioController; classN
           <p className="text-xs leading-5">{estimate.reservationMicros === undefined
             ? "Your role cannot view cost estimates. Ask an owner to review this request."
             : `Conservative reservation: ${usd(estimate.reservationMicros)}. Actual provider charges may differ; this uses the existing project budget.`}</p>
-          <Button size="sm" disabled={!!busy || !clean || estimate.reservationMicros === undefined || s.requestInProgress(estimate.kind, estimate.slideId)} onClick={() => void s.queue()}>
+          {imageEstimateLines(estimate.image, usd).map((line) => <p key={line} className="text-xs leading-5">{line}</p>)}
+          <Button size="sm" disabled={!!busy || !clean || !s.imageEstimateCurrent || estimate.reservationMicros === undefined || s.requestInProgress(estimate.kind, estimate.slideId)} onClick={() => void s.queue()}>
             Generate {estimate.kind === "image" ? "image" : "storyboard"}{estimate.reservationMicros !== undefined ? ` · reserve ${usd(estimate.reservationMicros)}` : ""}
           </Button>
         </div>

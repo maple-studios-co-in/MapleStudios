@@ -9,6 +9,8 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { briefFieldValue, briefSourceLabel, editableBrief, guidanceSummary, skillSummary } from "../carousel-brief";
 import { AssistedCreation } from "./AssistedCreation";
+import { ImageChoiceFields } from "./ImageChoiceFields";
+import { illustrationChoices, imageEstimateLines } from "./image-options";
 import { ResultsPanel } from "./ResultsPanel";
 import { StudioAlerts } from "./StudioAlerts";
 import { StylePicker } from "./StylePicker";
@@ -36,6 +38,7 @@ export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioCon
   const locked = defaultsLoading || !!busy || !!pending || hasRunningJob;
   const carousel = estimate?.kind === "carousel" && !pending ? estimate : null;
   const visible = steps.filter((entry) => s.canGenerate || entry.id === "results");
+  const imageLines = imageEstimateLines(carousel?.image, usd);
   return (
     <Dialog open={s.dialog === "generate"} onOpenChange={(open) => s.setDialog(open ? "generate" : null)}>
       <DialogContent className="maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-4xl" onCloseAutoFocus={onCloseAutoFocus}>
@@ -74,10 +77,16 @@ export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioCon
                 <div className="space-y-2">
                   <Label htmlFor={`${field}-image-count`}>Generated illustrations</Label>
                   <select id={`${field}-image-count`} className={selectClass} value={generationOptions.imageCount} onChange={(event) => s.setGeneration({ imageCount: Number(event.target.value) })}>
-                    {Array.from({ length: Math.min(6, generationOptions.slideCount) + 1 }, (_, n) => n).map((n) => <option key={n} value={n}>{n === 0 ? "None · reuse / typography" : `${n} illustration${n === 1 ? "" : "s"}`}</option>)}
+                    {illustrationChoices(generationOptions.slideCount).map((n) => <option key={n} value={n}>{n === 0 ? "None · reuse / typography" : `${n} illustration${n === 1 ? "" : "s"}`}</option>)}
                   </select>
                 </div>
               </fieldset>
+              {generationOptions.imageCount > 0 && (
+                <div className="space-y-2 rounded-lg border bg-background p-3">
+                  <ImageChoiceFields value={s.imageChoice} disabled={locked} onChange={s.setImageChoice} />
+                  <p className="text-xs leading-5 text-muted-foreground">Larger and higher-quality illustrations hold more of the budget. The estimate shows the hold for each one and in total before anything is reserved.</p>
+                </div>
+              )}
               <StylePicker styles={styleList} value={generationOptions.styleId} legend="Carousel style" columns={4} disabled={locked} onChoose={(style) => s.setGeneration({ styleId: style.id })} />
               {s.stylesError && <p role="alert" className="text-xs text-destructive">Styles could not load: {s.stylesError} Reload to try again.</p>}
               <details className="rounded-lg border bg-background p-3">
@@ -132,6 +141,7 @@ export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioCon
               <div className="rounded-lg border bg-background p-4">
                 <p className="text-sm font-medium">{carousel.slideCount ?? carousel.options?.slideCount} slides · {carousel.imageCount ?? carousel.options?.imageCount} illustrations · {carousel.model}</p>
                 <p className="mt-2 text-sm leading-6">{carousel.reservationMicros === undefined ? "Your role cannot view cost estimates. Ask an owner to review this request." : <>Full-run reservation: <strong>{usd(carousel.reservationMicros)}</strong>. Includes all slide copy, selected illustrations{carousel.repairReserveMicros ? <> and up to {usd(carousel.repairReserveMicros)} for one repair pass, sent only if the self-check finds a problem</> : null}. Actual charges may differ; unused reservation is released.</>}</p>
+                {imageLines.length > 0 && <ul className="mt-2 space-y-0.5 text-sm leading-6" aria-label="Illustrations in this run">{imageLines.map((line) => <li key={line}>{line}</li>)}</ul>}
                 <p className="mt-2 text-xs text-muted-foreground">Uses the existing project budget. {(carousel.stages ?? ["Plan and write", "Create illustrations", "Compose layouts"]).join(" → ")}</p>
               </div>
               {carousel.brief && (
