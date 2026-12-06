@@ -11,7 +11,9 @@ const revision=z.number().int().min(0).max(Number.MAX_SAFE_INTEGER-1);
 const https=z.string().trim().max(1000).url().refine(v=>{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password;},'Use an HTTPS link without embedded credentials.');
 export const creativeProfileInput=z.object({
  brand:z.object({name:z.string().trim().min(1).max(100),voice:z.string().trim().max(800),website:z.union([z.literal(''),https]),assets:z.array(z.object({name:z.string().trim().min(1).max(80),kind:z.enum(['logo','font','reference','asset']),url:https}).strict()).max(12)}).strict(),
- defaults:z.object({format:z.enum(['carousel','image','reel','story','text']),slideCount:z.number().int().min(2).max(10),captionLength:z.enum(['short','medium','long']),imageTreatment:z.enum(['illustration','photographic','minimal','mixed']),styleId:z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),imageCount:z.number().int().min(0).max(6),reuseFirst:z.boolean()}).strict().refine(v=>v.imageCount<=v.slideCount,'New illustrations cannot exceed the number of slides.'),
+ defaults:z.object({format:z.enum(['carousel','image','reel','story','text']),slideCount:z.number().int().min(2).max(10),captionLength:z.enum(['short','medium','long']),imageTreatment:z.enum(['illustration','photographic','minimal','mixed']),styleId:z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),imageCount:z.number().int().min(0).max(10),reuseFirst:z.boolean(),
+  // The project's default image size and quality. Optional so profiles saved before the choice existed keep today's values.
+  imageSize:z.enum(['square','portrait']).default('square'),imageQuality:z.enum(['low','medium','high']).default('low')}).strict().refine(v=>v.imageCount<=v.slideCount,'New illustrations cannot exceed the number of slides.'),
  learningEnabled:z.boolean(),
 }).strict();
 export type CreativeProfile=z.infer<typeof creativeProfileInput>;
@@ -23,7 +25,7 @@ const records=()=>db().collection<Stored>('content_studio_settings');
 const key=(projectId:string)=>'creative:'+projectId;
 const marketing='6b0edcdd63642319d8242c9b';
 const mutate=<T>(projectId:string,work:()=>Promise<T>)=>projectId===marketing?withEditorialMutation(projectId,work):withWrite(work);
-function initial(projectId:string,title:string):Stored{return {_id:key(projectId),projectId,revision:0,profile:{brand:{name:projectId===marketing?'Maple Studios':title,voice:'Clear, useful and measured. Preserve factual qualifiers; avoid hype.',website:projectId===marketing?'https://maplestudios.ai':'',assets:[]},defaults:{format:'carousel',slideCount:5,captionLength:'short',imageTreatment:'illustration',styleId:'maple-retro-editorial',imageCount:0,reuseFirst:true},learningEnabled:true},guidance:[],history:[]};}
+function initial(projectId:string,title:string):Stored{return {_id:key(projectId),projectId,revision:0,profile:{brand:{name:projectId===marketing?'Maple Studios':title,voice:'Clear, useful and measured. Preserve factual qualifiers; avoid hype.',website:projectId===marketing?'https://maplestudios.ai':'',assets:[]},defaults:{format:'carousel',slideCount:5,captionLength:'short',imageTreatment:'illustration',styleId:'maple-retro-editorial',imageCount:0,reuseFirst:true,imageSize:'square',imageQuality:'low'},learningEnabled:true},guidance:[],history:[]};}
 async function project(req:PolicyRequest,projectId:string,action='read',write=false,resource='generation'){
  projectIdInput.parse(projectId);await assertPermission(req,resource,action,{projectId});
  const p=await Project.findOne({_id:projectId,deleted:{$ne:true}}).select('title status');if(!p)throw AppError.notFound('Project not found.');

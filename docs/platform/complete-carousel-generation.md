@@ -2,7 +2,9 @@
 
 Open Content → Production → a carousel creative → Carousel studio. Choose the slide count, illustrations and style, then **Estimate full carousel**. Confirm the displayed reservation to generate the complete draft. Review the result gallery and **Apply** it; render/attach the final slides to the intended channel, then submit for normal review. Generation never approves or publishes a post.
 
-The default is six slides and two generated illustrations. Typography-only decks are supported. The current saved per-run, daily and monthly limits remain in force. Each new illustration holds $0.30, so six illustrations hold $1.80 on top of the writing request. A request whose hold exceeds the per-run cap is rejected by the estimate before spending. A reservation is a conservative hold, not a quoted final charge.
+The default is six slides and two generated illustrations. Typography-only decks are supported. The current saved per-run, daily and monthly limits remain in force. At the default size and quality each new illustration holds $0.30, so six illustrations hold $1.80 on top of the writing request; larger or higher-quality images hold more (see "Image size, quality and holds"). A request whose hold exceeds the per-run cap is rejected by the estimate before spending. A reservation is a conservative hold, not a quoted final charge.
+
+The sections "Layouts", "Image size, quality and holds", "Reference images" and "Style library" below describe the engine work of 6 December 2026 on branch `dev/carousel-engine-bca5d3`. It is not released. The fields and routes are listed in `carousel-engine-contract.md`.
 
 Locked and video slides retain their positions and content. To replace protected slides, explicitly unlock them; videos remain protected. Existing manual edits must be saved before generating. A result based on older sources, settings, style or deck edits cannot be applied. A failed or interrupted provider request is never automatically retried. Known completed usage is recorded; ambiguous calls retain their reservation pending reconciliation.
 
@@ -118,6 +120,126 @@ That is an owner decision and none of it is done here.
 
 The wording quality of real output. Every test uses a stand-in provider, so nothing here shows that the copy reads well, that the structure data improves it, or how often the repair pass fires on real drafts and what it costs. That needs an owner-run generation. After release the second-pass estimate was seen live as owner: the resolved brief with values from the project settings, the Writing skills picker, and a five-illustration reservation of $1.6447 under the $5 per-run cap. Editing a brief line, choosing specific skills, the one-word-topic refusal and the masked view for restricted users were not clicked through live.
 
+## Layouts
+
+Maple draws nineteen layouts. Text is always real text set by Maple; the image model is never asked for words.
+
+| Kind | Layouts |
+|---|---|
+| Original, unchanged | cover, split, editorial, quote, steps, closing, and the layout-less "classic" slide |
+| Full-bleed image | panel-left and panel-right (a shaped side panel: curve, straight edge, slant or an arched window), panel-corner (a panel that sweeps away from the top left), panel-bottom (the image fades into a solid panel), band-top (a band of copy above the image), overlay-left and overlay-right (no panel: copy on the picture over a soft wash of the background colour) |
+| Typographic, to the same standard | headline (one very large headline; opens a deck or carries a statement), list (numbered items), stat (one figure set very large), compare (two columns), testimonial (a quotation and its speaker), cta (a centred closing slide with one button) |
+
+### Held to the owner's reference deck
+
+The first version of the full-bleed layouts was built from a written description of the reference deck and fell short of it. On 6 December the owner supplied the ten reference slides and the layouts were reworked against them. What the references do, and what Maple now does:
+
+| In the reference slides | In Maple's full-bleed layouts now |
+|---|---|
+| Nothing on the slide but the name, the benefit, a spec line and a button. No logo row, rule, footer or page number | The same. Full-bleed slides draw no header, rule, footer or page count |
+| The name set very large and heavy, 110 to 150px | Display weight (800), from 104px in a side column and 92px across the slide, never below 48px, and never broken inside a word |
+| The benefit bold, about 60 to 70px, in the accent colour | Bold, from 56px, in the accent colour where it is readable |
+| A block button with an arrow | The same: 12px corners, bold label, arrow, filled or outlined by the style |
+| Copy set straight onto a calm part of the picture | The overlay layouts: copy on the image over a wash of the background colour |
+| A pale panel with one large sweeping curve, or a rounded window | The corner-sweep layout and the arch panel shape |
+
+After the owner approved the reworked full-bleed look, the typographic layouts were brought to the same standard so that a deck reads as one set: list, big number, comparison and testimonial lost their brand row and footer and gained display type, and two layouts were added, a headline that opens a deck and a centred closing call with a button. Maple is named once at each end of a deck: a single brand line (the style's footer text) on the opening headline and on the closing call.
+
+The standard is taken from the reference deck; its palette, wording and artwork are not, as the goal document requires. What is still different:
+
+- Some reference names are set in a heavy condensed face. Maple has one heavy sans (Geist in the browser, Noto Sans in the deck file, Inter in Figma), which is not condensed, so long names take more lines or a smaller size.
+- In the references the subject often overlaps the panel, which gives depth. A panel Maple draws over an image cannot do that; the overlay layouts are the closest.
+- The references have paper grain and soft gradients on their flat areas. Maple's panels are flat colour.
+- The reference cover (a collage of the deck) is not built. The reference's closing slide sets one keyword in a very large pill over a photograph; Maple's closing call is centred text with a button on a plain background.
+- The six original layouts (cover, split, editorial, quote, steps, closing) still carry the brand row and footer and smaller type. They are kept so existing decks do not change, and no built-in style favours them any more.
+- All of this was judged with the reference photographs as stand-in pictures on a local page. No image was generated.
+
+A full-bleed slide carries the same text grammar as the reference deck: a name or short claim, one line of benefit in the accent colour, an optional spec line and an optional button. The accent colour carries text only where it is readable on the panel (4.5:1 for the benefit line and labels, 3:1 for numerals, the big number and the quotation mark); otherwise the text colour is used. Heading against background must reach 4.5:1 as before.
+
+**The same in three places.** The browser renderer and the Canva deck file execute one shared draw list for the thirteen new layouts, so they cannot drift apart. The Figma plugin builds the same slides as auto-layout frames; on a full-bleed slide the image and the panel shape or wash are pinned behind an auto-layout column of text. Nothing is refused in any of the three. Two things degrade, each with a message: the deck file leaves out a WebP image or a video with the existing note and shows the accent colour in its place, and a Figma plugin downloaded before this work refuses decks that use the new layouts until it is downloaded again.
+
+**Existing decks.** The six original layouts and the classic slide draw exactly what they drew before. The browser renderer is locked by 42 recorded digests of its drawing calls taken from the previous commit; the deck file's page content was compared operator for operator with the previous commit for the same 42 slides and was identical.
+
+**Fit.** Copy that does not fit a layout at readable size moves to the editorial layout for free, as before. A full-bleed slide that has a spec line or a button is not moved, because the editorial layout would drop them: in the editor it is refused with the reason, and in generation it is sent to the one repair pass. If the copy is still too long after the repair, the paid draft is kept: the slide moves to the editorial layout, loses its spec line and button, and the result says so.
+
+**Generation.** The writing request names every layout, says what each is for, and lists how much each holds. Because full-bleed type is large, the request tells the generator that a full-bleed name is a few words (about 17 characters at full size in a side column). Slots that will carry an image are offered the full-bleed layouts first; slots without one never get a full-bleed layout (the request is corrected and reported if the model asks for one). A big-number slide may state a figure only when a supplied source gives it, and a testimonial may quote only a supplied source; the existing self-check still flags any figure or quotation without one. The illustration count may now be up to ten, so every slide of a deck can be full-bleed.
+
+**Image prompts.** For a full-bleed slide the prompt tells the image model which part of the frame the panel covers and where the subject belongs (for a left panel: the panel covers the left 55%, the subject goes in the right 40%; for an overlay: large text sits over the left 45% on a wash of the background colour, and the subject goes in the right half), asks for quiet background under the panel, explains the crop to 4:5, and forbids words, letters, numbers, logos, signage, labels and interface text. A boxed illustration keeps its previous prompt word for word.
+
+## Image size, quality and holds
+
+Each run chooses a size, square (1024×1024) or portrait (1024×1536), and a quality, low, medium or high. The default is unchanged: square, low. A project can save its own default in Creative settings → Creative defaults. The estimate shows the choice, the hold per image and the total, to people who may see costs. Per-run, daily and monthly caps and refusal before any spend work as before, and the charge recorded is the provider's reported usage.
+
+### What was read, and when
+
+Read on 6 December 2026 from OpenAI's documentation, which now lives at developers.openai.com (the platform.openai.com addresses redirect there): the image API reference (`/api/reference/resources/images`), the image generation guide (`/api/docs/guides/image-generation`), the images and vision guide (`/api/docs/guides/images-vision`), the pricing page (`/api/docs/pricing`) and the two model pages.
+
+- Both configured models, `gpt-image-2.5-flare` and `gpt-image-2.5-sunburst`, are documented. A newer family, GPT-Image-2.6, is also listed; Maple does not use it.
+- `POST /v1/images/generations`: `size` accepts 1024x1024, 1536x1024, 1024x1536 and `auto`, and for these models custom sizes too (sides divisible by 16, ratio between 1:3 and 3:1, at most 3840×2160). `quality` accepts low, medium, high, xhigh, max and auto. `n` is 1 to 10. `output_format` is png, webp, jpeg, gif or svg. The prompt may be up to 32,000 characters. The response is always base64. `usage` reports `input_tokens`, `input_tokens_details` (`text_tokens`, `image_tokens`), `output_tokens` and `total_tokens`. Maple requests only the two sizes and three qualities above, one PNG per request, and never `auto`.
+- `POST /v1/images/edits`: accepts up to 16 input images for GPT image models, as multipart `image[]` files or as a JSON `images` array; PNG, JPEG or WebP; `size`, `quality` and `output_format` as for generations. No per-file size limit is stated for ordinary inputs (50 MB is stated for a mask). `input_fidelity` is not listed for these models.
+- Prices, standard processing, per million tokens, the same for both models: text input $5.00, image input $8.00, image output $30.00. Cached-input prices do not apply to the Images API.
+- **Not published:** a per-image price or token count for GPT-Image-2.5 at any size or quality, and a token count for an input image. The guide points to an interactive calculator instead. The published figures are for earlier models: per image, square / portrait, $0.006 / $0.005 at low, $0.053 / $0.041 at medium, $0.211 / $0.165 at high for gpt-image-2; and 272 / 408, 1,056 / 1,584, 4,160 / 6,240 output tokens for the models before it.
+
+### The holds
+
+Because the per-image cost of these models is not published, each hold is a bound chosen above the published figures for earlier models, in the same way the $0.30 hold was set on 4 December. Every hold is $0.08 for the largest prompt (16,000 bytes at $5 per million) plus an image bound:
+
+| Size | Quality | Image bound | Hold | Against the highest published figure for an earlier model |
+|---|---|---|---|---|
+| Square | low | 7,333 tokens, $0.22 | $0.30 | above the published high-quality price ($0.211); unchanged |
+| Square | medium | 11,000 tokens, $0.33 | $0.41 | six times the published medium price ($0.053) |
+| Square | high | 14,667 tokens, $0.44 | $0.52 | twice the published high price ($0.211) |
+| Portrait | low | 11,000 tokens, $0.33 | $0.41 | above the published high price for portrait ($0.187) |
+| Portrait | medium | 16,500 tokens, $0.495 | $0.575 | ten times the published medium price ($0.048) |
+| Portrait | high | 22,000 tokens, $0.66 | $0.74 | three and a half times the published high price ($0.187) |
+
+Portrait bounds are one and a half times the square ones because the image has one and a half times the pixels. Each reference image sent with a request holds a further $0.08: 10,000 image input tokens at $8 per million, against about 6,700 under the last published rule for input images (GPT Image 1 at high fidelity).
+
+Examples at the default $5 per-run cap, before the writing request: six square low images hold $1.80; six portrait high images hold $4.44, which leaves little room for the writing hold, so such a run may be refused until the cap is raised or fewer images are requested; ten portrait high images hold $7.40 and are refused.
+
+These are holds, not prices. The first real runs will show what the provider actually reports, and the bounds should be revisited then.
+
+### Recorded cost
+
+Text input is costed at $5 per million tokens, image input at $8 and output at $30, from the usage the provider reports. If a response to a request that carried reference images does not split its input tokens, all of them are costed at the image rate.
+
+## Reference images
+
+An image request can carry up to three reference images so that a deck looks like one set. Today they come from a style's approved reference images; the characters feature will use the same function for a character's references.
+
+- A reference is an image already stored in Maple, named by project and asset. There is no URL field, and nothing is fetched from the internet.
+- Type (PNG, JPEG, WebP), size (4 MiB at most) and the file signature are checked. More than three is refused.
+- A reference is sent only if the person generating may open it: content read and download on the creative it belongs to, the rule the asset download uses. This is checked at the estimate, before loading and again just before sending. A missing image and a forbidden one give the same answer.
+- When a style's reference is not available to the requester, it is left out, the hold shrinks accordingly, and both the estimate and the result say how many were left out. If that changes between the estimate and the run, the run stops before anything is sent.
+- Reference image IDs are never part of the writing request.
+- Requests with references go to the edits endpoint. The prompt asks the model to match palette, lighting and rendering style, and not to copy subjects or any text in the references.
+
+## Style library
+
+There are thirteen built-in styles. Each is a complete pack: palette and type (background, text and accent colours, sans or serif, optional capital headings), panel shape, accent treatment, image art direction (subject framing, lighting, motifs, what to avoid), the layouts it favours, written guidance and three example slides.
+
+| Style | In one line |
+|---|---|
+| Maple Editorial | Warm rose and plum, generous margins, one calm idea per slide |
+| Retro Editorial | Cream paper, outlined retro illustration and maroon accents |
+| Cinematic Big Caption | Dark maroon atmosphere with oversized cream captions |
+| Minimal Explainer | Near-white canvas, black type, one soft object or diagram |
+| Bold Signal | Saturated cobalt with a signal-yellow accent and capital headlines |
+| Soft Pastel | Peach cream, rounded shapes and diffused daylight |
+| Night Neon | Deep indigo night with a mint neon accent |
+| Paper Craft | Cut-paper collage on kraft cream with a terracotta accent, serif |
+| Clean Corporate | White space, navy type and a confident blue |
+| Field Organic | Sage paper, deep green serif type, morning light on natural materials |
+| Blueprint | Navy drafting paper, pale blue line work, capital headings |
+| Atelier Serif | Warm black, ivory serif type and a brass accent |
+| Studio Product | A product hero on a seamless backdrop beside a curved panel: name, benefit, spec, button |
+
+The first four existed before and keep their IDs, revision and colours, so saved decks and project defaults that name them are unaffected; they gained art direction, favoured layouts and examples. The names, palettes and wording are Maple's own. Example copy is synthetic and states no facts.
+
+A project still picks its default in Creative settings, now from a grid of every active style drawn in its own colours, and an owner can still save new styles. Revision, permission and import rules are unchanged: every save is an immutable revision, only owners edit, and people who generate see each style's colours, summary, favoured layouts and example copy (so a picker can draw a real sample) but not its guidance, image prompts or reference image IDs. The style screen shows the style's example slides drawn by the real renderer.
+
+Type is still two families, a sans and a serif. The newer layouts set the sans in Geist (browser), Noto Sans (deck file) and Inter (Figma), with a heavy display cut for names and figures; a style cannot yet choose a specific typeface.
+
 ## Maple style and Markdown imports
 
 Owners manage **Settings → Carousel styles**. The built-in Maple Editorial profile supplies warm rose/plum colors, logo, footer and varied cover, split, editorial, quote, steps and closing layouts.
@@ -135,3 +257,32 @@ Copy and branding remain separate from generated images so text stays editable. 
 ## Verification
 
 Provider calls are mocked in automated tests; local checks do not spend API credits. A real provider-generated carousel still needs a user-initiated first run to assess aesthetic quality and the configured account/model availability. Publishing connectivity is a separate operational check.
+
+### Engine work of 6 December 2026: verified, not verified, left
+
+**Verified** on the branch, with every provider call a stand-in:
+
+- Geometry, fit and drawing of every layout in the browser renderer (63 frontend tests), the deck file (text extracted from the generated PDF) and the Figma plugin (33 tests against the Plugin API stand-in, including an untouched round trip).
+- The original layouts draw exactly as before, in the browser renderer and the deck file.
+- Hold arithmetic for every size and quality; refusal at the per-run, daily and monthly caps before anything is sent; the recorded charge equals reported usage.
+- The exact provider requests: endpoint, size, quality and, with references, the multipart `image[]` files.
+- Reference validation and every permission denial described above.
+- All thirteen style packs pass the same validation as an owner's style, and their examples fit their layouts.
+- The thirteen new layouts and the thirteen styles were rendered by the real browser renderer on a local page and looked at, first with synthetic pictures and then, after the rework, with the owner's reference photographs as stand-ins beside the reference slides.
+
+**Not verified:**
+
+- No real image or text generation was run, so nothing shows that the image model keeps its subject clear of the panel, keeps text out of the picture, or follows reference images; nor what a portrait or high-quality image actually costs. Composition by prompt is a request, not a guarantee: expect some images to need regenerating.
+- The holds are bounds from published figures for earlier models, not measurements.
+- The Canva deck file was not imported into Canva. In particular, how Canva treats the curved panel, the gradient fade and an image larger than the page is not known.
+- The plugin was not run inside Figma. Pinned layers inside an auto-layout frame, the vector panel, the gradient fade and Figma's numbered list were exercised only against the stand-in.
+- The settings screens were type-checked and linted but not opened against a running backend.
+
+**Left:**
+
+- The editor does not yet offer the new layouts, the spec line and button, or the size and quality choice. What it needs is in `carousel-engine-contract.md`.
+- A condensed display face and more typefaces generally; grain or gradient on panels; a subject that overlaps the panel; the collage cover of the reference deck; a decision on whether the six original layouts should be retired from the pickers.
+- A picker for a style's reference images; today an owner enters the project and asset IDs.
+- Exact 4:5 image sizes. The models accept custom sizes, which would avoid the crop, but no price is published for them.
+- Revisiting the holds after the first real runs.
+- Characters, which will call the reference-image function.

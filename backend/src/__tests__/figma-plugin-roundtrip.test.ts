@@ -63,6 +63,34 @@ describe('Figma plugin round trip against the Maple deck routes',()=>{
   expect(deck.map(s=>s.layout)).toEqual(['cover','editorial','split','quote','steps','closing']);
   expect(deck[2]!.sourceIds).toEqual(['source-1']);
  });
+ it('carries the full-bleed and newer typographic layouts through both real routes, with spec line and button edits',async()=>{
+  const style={type:'image',visualPrompt:'',sourceIds:[],locked:false,background:'#F7F4EF',textColor:'#1B1B1F',accent:'#C2410C',font:'sans',footer:'maplestudios.ai',panelShape:'curve',accentStyle:'both'};
+  const slides=[
+   {...style,id:'n1',layout:'panel-left',heading:'Aurora desk lamp',body:'Warm light that follows your day.',spec:'Synthetic spec',button:'See the range'},
+   {...style,id:'n2',layout:'panel-bottom',heading:'Built for small teams',body:'Automate the hand-offs.',button:'Book a walkthrough',headingCase:'upper'},
+   {...style,id:'n3',layout:'band-top',heading:'Meet the field kit',body:'Everything a site visit needs.',spec:'Synthetic spec'},
+   {...style,id:'n4',layout:'list',heading:'Three checks first',body:'Write the steps down\nRemove what nobody needs\nGive it one owner'},
+   {...style,id:'n5',layout:'stat',heading:'One',body:'idea per slide.'},
+   {...style,id:'n6',layout:'compare',heading:'Before and after',body:'Before\nThree people chase one update\n\nAfter\nOne person owns the hand-off'},
+   {...style,id:'n7',layout:'testimonial',heading:'We got our Fridays back.',body:'Synthetic example'},
+  ] as unknown as Slide[];
+  const {figma,deck,frames}=await exported(slides);
+  expect(deck.slides[0]).toMatchObject({layout:'panel-left',spec:'Synthetic spec',button:'See the range',panelShape:'curve',accentStyle:'both'});
+  // Untouched, everything returns as it was sent, and only the lock changes.
+  const untouched=await returned(figma);expect(untouched.type,JSON.stringify(untouched)).toBe('manifest');expect(untouched.notes).toEqual([]);
+  figma.role(frames[0],'spec')[0].characters='Now with a dimmer';figma.role(frames[1],'button')[0].parent.remove();figma.role(frames[2],'spec')[0].characters='';
+  figma.role(frames[5],'body-right')[0].characters='One owner\nOne place for decisions';
+  const edited=await returned(figma);expect(edited.type,JSON.stringify(edited)).toBe('manifest');
+  const saved=await post(edited.manifest);expect(saved.status,JSON.stringify(saved.body)).toBe(200);
+  const result=saved.body.deck.slides as (Slide&{spec?:string;button?:string})[];
+  expect(result.map(s=>s.layout)).toEqual(slides.map(s=>s.layout));
+  expect(result[0]).toMatchObject({spec:'Now with a dimmer',button:'See the range',panelShape:'curve',accentStyle:'both',locked:true});
+  // A deleted button and an emptied spec line are removed from the slide.
+  expect(result[1]).not.toHaveProperty('button');expect(result[1]).toMatchObject({headingCase:'upper'});expect(result[2]).not.toHaveProperty('spec');
+  expect(result[3]!.body).toBe(slides[3]!.body);expect(result[5]!.body).toBe('Before\nThree people chase one update\n\nAfter\nOne owner\nOne place for decisions');
+  // Maple refuses a return that puts a line break in a single-line field.
+  const bad=await request(app).put(base).set('Authorization',auth()).send({revision:2,slides:result.map((s,i)=>i?s:{...s,spec:'two\nlines'})});expect(bad.status).toBe(400);
+ });
  it('rejects a return once the Maple draft has moved on, and a manifest that omits a slide',async()=>{
   const slides=generated(3),{figma,frames}=await exported(slides);
   const result=await returned(figma);

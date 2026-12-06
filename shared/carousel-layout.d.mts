@@ -1,7 +1,55 @@
-export type Layout = "cover" | "split" | "editorial" | "quote" | "steps" | "closing";
-export type LayoutBox = { x: number; y: number; width: number; height: number; size: number };
-export type LayoutGeometry = { heading: LayoutBox; body: LayoutBox; media?: LayoutBox };
+export type Layout = "cover" | "split" | "editorial" | "quote" | "steps" | "closing" | "panel-left" | "panel-right" | "panel-corner" | "panel-bottom" | "band-top" | "overlay-left" | "overlay-right" | "headline" | "list" | "stat" | "compare" | "testimonial" | "cta";
+export type PanelShape = "curve" | "straight" | "slant" | "arch";
+export type AccentStyle = "benefit" | "button" | "both";
+/** `leading` (line spacing) and `min` (smallest type size) are set on the copy boxes of full-bleed layouts; elsewhere they are 1.25 and 36 (heading) or 24 (body). */
+export type LayoutBox = { x: number; y: number; width: number; height: number; size: number; leading?: number; min?: number };
+export type LayoutGeometry = {
+  heading: LayoutBox; body: LayoutBox; media?: LayoutBox;
+  /** Full-bleed layouts only. They draw no header, rule or footer. */
+  bleed?: true; panel?: "side" | "corner" | "bottom" | "band" | "scrim"; side?: "left" | "right"; spec?: LayoutBox; button?: LayoutBox;
+  flow?: { top: number; bottom: number; align: "top" | "center" | "bottom"; gaps: { body: number; spec: number; button: number } };
+  /** Newer typographic layouts only. They draw no header or footer; `poster` is their vertical area and whether they carry the one brand line. */
+  poster?: { top: number; bottom: number; brand?: "first" | "always" }; lead?: { rule: LayoutBox; gap: number }; centre?: true; bodyGap?: number; buttonGap?: number;
+  list?: { numberX: number; gap: number; after: number }; columns?: [LayoutBox, LayoutBox]; divider?: LayoutBox; columnGap?: number; columnsAfter?: number;
+  follow?: { ruleGap: number; rule: LayoutBox }; mark?: LayoutBox;
+};
+export type LayoutEntry = { id: Layout; name: string; kind: "typographic" | "full-bleed"; media: "none" | "optional" | "required"; placement: "boxed" | "side" | "fills" | "none"; chrome: "full" | "none"; slots: ("heading" | "body" | "spec" | "button")[]; body: "plain" | "lines" | "two-blocks"; description: string };
+export const layoutCatalog: LayoutEntry[];
+export const carouselLayouts: LayoutEntry[];
+export function footerGeometry(layout: Layout | undefined, hasMedia?: boolean): { rule: LayoutBox; text: LayoutBox; right: number; baseline: number; countBaseline: number } | null;
+export const layoutIds: Layout[];
+export const panelShapes: PanelShape[];
+export function isBleedLayout(layout: string | undefined): boolean;
+export type PathCommand = ["M" | "L", number, number] | ["Q", number, number, number, number] | ["C", number, number, number, number, number, number] | ["Z"];
+export function sidePanelPath(side: "left" | "right", shape?: PanelShape): PathCommand[];
+export function cornerPanelPath(): PathCommand[];
+export function panelPath(slide: { layout?: Layout; panelShape?: PanelShape }): PathCommand[] | null;
+export function pathContains(commands: PathCommand[], x: number, y: number): boolean;
+export const BUTTON: { height: number; size: number; min: number; padX: number; radius: number; arrow: number; arrowGap: number };
+export function arrangeFlow(plan: LayoutGeometry, heights: { heading: number; body: number; spec: number; button: number }): { top: number; bottom: number; heading?: number; body?: number; spec?: number; button?: number };
 export function layoutGeometry(layout: Layout | undefined, hasMedia: boolean): LayoutGeometry;
-export function checkCarouselFit(slide: { heading: string; body: string; assetId?: string; layout?: Layout }): { layout: Layout | undefined; valid: boolean; issues: string[] };
+export function listItems(body: string): string[];
+export function compareColumns(body: string): { label: string; text: string }[];
+type FitSlide = { heading: string; body: string; assetId?: string; layout?: Layout; spec?: string; button?: string; footer?: string; headingCase?: "upper" };
+export function headingText(slide: { heading: string; headingCase?: "upper" }): string;
+export function checkCarouselFit(slide: FitSlide): { layout: Layout | undefined; valid: boolean; issues: string[] };
 
 export function contrastRatio(a:string,b:string):number;
+type ColorSlide = { background: string; textColor: string; accent?: string; accentStyle?: AccentStyle };
+export function slideColors(slide: ColorSlide): { accent: string; benefit: string; label: string; display: string; buttonFilled: boolean; buttonText: string };
+export type TextFamily = "slide" | "display" | "ui";
+export type TextWeight = 400 | 700 | 800;
+export type SlideMeasure = { wrap(text: string, width: number, size: number, weight: TextWeight, family: TextFamily): string[]; width(text: string, size: number, weight: TextWeight, family: TextFamily): number };
+export type DrawOp =
+  | { op: "fill"; color: string }
+  | { op: "rect"; color: string; x: number; y: number; width: number; height: number }
+  /** A gradient of one colour: opaque at the `solid` edge, following `stops` ([distance from that edge 0..1, opacity]). */
+  | { op: "fade"; color: string; x: number; y: number; width: number; height: number; solid: "bottom" | "left" | "right"; stops: [number, number][] }
+  | { op: "path"; color: string; commands: PathCommand[] }
+  | { op: "pill"; color: string; filled: boolean; radius: number; x: number; y: number; width: number; height: number }
+  /** A right-pointing arrow: a line `width` long centred on `y`, with a chevron head. */
+  | { op: "arrow"; color: string; x: number; y: number; width: number; weight: number }
+  | { op: "image"; mode: "cover"; x: number; y: number; width: number; height: number }
+  | { op: "logo"; x: number; y: number; size: number }
+  | { op: "text"; text: string; x: number; y: number; size: number; weight: TextWeight; color: string; baseline: "top" | "middle" | "alphabetic"; align: "left" | "right" | "center"; family: TextFamily };
+export function composeSlide(slide: FitSlide & ColorSlide & { panelShape?: PanelShape }, index: number, total: number, hasMedia: boolean, measure: SlideMeasure): { layout: Layout; ops: DrawOp[] } | null;

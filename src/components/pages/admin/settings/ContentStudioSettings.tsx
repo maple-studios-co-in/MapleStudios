@@ -23,7 +23,15 @@ type Settings = {
   imageReservationMicros: number;
   quality: string;
   size: string;
+  imageOptions?: {
+    default: { size: string; quality: string };
+    choices: { size: string; quality: string; pixels: string; holdMicros: number }[];
+    referenceHoldMicros: number;
+    referenceLimit: number;
+  };
 };
+const usd = (micros: number) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(micros / 1_000_000);
 export default function ContentStudioSettings() {
   const { account } = useAdmin();
   return account?.role === "owner" ? <OwnerStudioSettings /> : null;
@@ -180,17 +188,44 @@ function OwnerStudioSettings() {
                   ))}
                 </select>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  Provider image: {saved.size}, {saved.quality} quality. The
-                  studio composes text and media into a 1080 × 1350 slide.
+                  Size and quality are chosen per run; the default is{" "}
+                  {saved.size}, {saved.quality} quality. The studio composes
+                  text and media into a 1080 × 1350 slide.
                 </p>
+                {saved.imageOptions ? (
+                  <table className="w-full text-left text-xs">
+                    <caption className="pb-1 text-left text-muted-foreground">
+                      Hold per image, before any spend
+                    </caption>
+                    <thead>
+                      <tr className="border-b">
+                        <th scope="col" className="py-1 font-medium">Size</th>
+                        <th scope="col" className="py-1 font-medium">Quality</th>
+                        <th scope="col" className="py-1 text-right font-medium">Hold</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {saved.imageOptions.choices.map((choice) => (
+                        <tr key={choice.size + choice.quality} className="border-b last:border-0">
+                          <td className="py-1 capitalize">{choice.size} · {choice.pixels}</td>
+                          <td className="py-1 capitalize">{choice.quality}</td>
+                          <td className="py-1 text-right tabular-nums">{usd(choice.holdMicros)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    Conservative reservation: {usd(saved.imageReservationMicros)} per image.
+                  </p>
+                )}
                 <p className="text-xs leading-5 text-muted-foreground">
-                  Conservative reservation:{" "}
-                  {new Intl.NumberFormat("en-US", {
-                    style: "currency",
-                    currency: "USD",
-                  }).format(saved.imageReservationMicros / 1_000_000)}{" "}
-                  per image. Image requests share the existing project per-run,
-                  daily and monthly generation caps.
+                  {saved.imageOptions
+                    ? `Each style reference image sent with a request (up to ${saved.imageOptions.referenceLimit}) holds ${usd(saved.imageOptions.referenceHoldMicros)} more. `
+                    : ""}
+                  A hold is a conservative allowance, not a price: the charge
+                  recorded is the provider&apos;s reported usage. Image requests
+                  share the project per-run, daily and monthly generation caps.
                 </p>
               </div>
               <div className="space-y-3">

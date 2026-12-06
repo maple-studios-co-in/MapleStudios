@@ -1,5 +1,6 @@
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
+import {inflateSync} from 'node:zlib';
 import {Readable} from 'node:stream';
 import type {Request} from 'express';
 import request from 'supertest';
@@ -61,6 +62,64 @@ it('refuses copy it cannot draw or fit instead of sending a damaged deck',async(
  const long=slides();long[1]={...long[1]!,body:'word '.repeat(160)};
  await expect(carouselDeckPdf({title:'Deck',slides:long,images:new Map()})).rejects.toThrow(/Slide 2: .*Shorten/);
  await expect(carouselDeckPdf({title:'Deck',slides:slides().slice(0,1),images:new Map()})).rejects.toThrow(/two to ten/);
+});
+
+// Full-bleed and newer typographic layouts: the deck file runs the same draw list as the browser canvas.
+const studioSlides=():Slide[]=>[
+ {...base,id:'n1',layout:'panel-left',heading:'Aurora desk lamp',body:'Warm light that follows your day.',spec:'2700–5000 K · USB-C',button:'See the range',assetId:'a00000000000000000000001'},
+ {...base,id:'n2',layout:'panel-right',heading:'A calmer week',body:'One page, three priorities.',button:'Try it',accentStyle:'benefit',panelShape:'slant',headingCase:'upper'},
+ {...base,id:'n3',layout:'panel-bottom',heading:'Built for small teams',body:'Automate the hand-offs.',spec:'Setup in an afternoon',assetId:'a00000000000000000000002'},
+ {...base,id:'n4',layout:'band-top',heading:'Meet the field kit',body:'Everything a site visit needs.',button:'Swipe for details'},
+ {...base,id:'n5',layout:'list',heading:'Three checks first',body:'1. Write the steps down\n2. Remove what nobody needs\nGive it one owner'},
+ {...base,id:'n6',layout:'stat',heading:'3 in 4',body:'teams repeat the same hand-off every week.'},
+ {...base,id:'n7',layout:'compare',heading:'Before and after',body:'Before\nThree people chase one update\n\nAfter\nOne person owns the hand-off'},
+ {...base,id:'n8',layout:'testimonial',heading:'We got our Fridays back.',body:'Operations lead, 12-person studio'},
+];
+const drawing=(bytes:Buffer)=>{const out:string[]=[],text=bytes.toString('latin1');let at=0;for(;;){const start=text.indexOf('stream\n',at);if(start<0)break;const end=text.indexOf('\nendstream',start);try{out.push(inflateSync(bytes.subarray(start+7,end)).toString('latin1'));}catch{/* fonts and images are not drawing operators */}at=end+10;}return out.join('\n');};
+it('builds every new layout with real text, the panel shapes and the full-bleed image',async()=>{
+ const images=new Map([['a00000000000000000000001',{mime:'image/png',bytes:png}],['a00000000000000000000002',{mime:'image/webp',bytes:Buffer.from('RIFF')}]]);
+ const deck=await carouselDeckPdf({title:'Deck',slides:studioSlides(),images});
+ expect(deck.pages).toBe(8);expect(deck.notes).toEqual([expect.stringMatching(/Slide 3: its image was not carried over/)]);
+ const text=await pdfText(deck.bytes);expect(text.pages).toHaveLength(8);expect([text.size.width,text.size.height]).toEqual([810,1012.5]);
+ // Name, benefit, spec line and button label are all selectable text on every full-bleed page that has them.
+ expect(text.pages[0]).toMatch(/Aurora\s+desk\s+lamp/);expect(text.pages[0]).toMatch(/Warm\s+light\s+that\s+follows\s+your\s+day\./);expect(text.pages[0]).toContain('2700–5000 K · USB-C');expect(text.pages[0]).toContain('See the range');
+ expect(text.pages[1]).toMatch(/A CALMER\s+WEEK/);expect(text.pages[1]).toContain('Try it');expect(text.pages[2]).toContain('Setup in an afternoon');expect(text.pages[3]).toContain('Swipe for details');
+ // None of these pages carries a brand row, footer or page count: only its copy.
+ for(const [n,page] of text.pages.entries()){expect(page).not.toContain('MAPLE STUDIOS');expect(page).not.toContain(`${n+1} / 8`);expect(page).not.toContain('Maple Studios');}
+ // Typed list markers are replaced by Maple's own numerals; both comparison columns and the quotation mark are text too.
+ expect(text.pages[4]).toMatch(/01\s+Write the steps down\s+02\s+Remove what nobody needs\s+03\s+Give it one owner/);expect(text.pages[4]).not.toContain('1.');
+ expect(text.pages[5]).toContain('3 in 4');expect(text.pages[6]).toMatch(/Before\s+Three people chase one\s+update/);expect(text.pages[6]).toMatch(/After\s+One person owns the hand-\s*off/);
+ expect(text.pages[7]).toContain('\u201C');expect(text.pages[7]).toContain('Operations lead, 12-person studio');
+ // The carried image is in the file, and the side panel curve, the bottom fade, the button outline and its arrow are vector drawing.
+ const plain=await carouselDeckPdf({title:'Deck',slides:studioSlides().map(({assetId:_asset,...slide})=>{void _asset;return slide;}),images:new Map()});
+ const count=(bytes:Buffer)=>bytes.toString('latin1').split('/Subtype /Image').length;expect(count(deck.bytes)).toBeGreaterThan(count(plain.bytes));expect(plain.notes).toEqual([]);
+ const ops=drawing(deck.bytes);expect(ops).toMatch(/ c\n/);expect(ops).toMatch(/\/Sh\d+ sh|\/P\d+ scn|\/Pattern cs/);expect(ops).toMatch(/\nS\n|\nS /);
+});
+it('opens with a headline and closes with a centred call, each with one brand line',async()=>{
+ const deck=await carouselDeckPdf({title:'Deck',slides:[
+  {...base,id:'h1',layout:'headline',heading:'Automation that keeps people in charge',body:'Five places a small team wins back its week.',footer:'maplestudios.ai'},
+  {...base,id:'h2',layout:'headline',heading:'One owner per hand-off',body:'',footer:'maplestudios.ai'},
+  {...base,id:'h3',layout:'cta',heading:'Start with one hand-off',body:'Write its steps down today.',button:'Send this to your team',footer:'maplestudios.ai'},
+ ],images:new Map()});
+ expect(deck.pages).toBe(3);expect(deck.notes).toEqual([]);
+ const text=await pdfText(deck.bytes);
+ expect(text.pages[0]).toMatch(/Automation\s+that\s+keeps\s+people\s+in\s+charge/);expect(text.pages[0]).toContain('Five places a small team wins back its week.');
+ // The brand line is on the opening headline and the closing call only.
+ expect(text.pages[0]).toContain('maplestudios.ai');expect(text.pages[1]).not.toContain('maplestudios.ai');expect(text.pages[2]).toContain('maplestudios.ai');
+ expect(text.pages[2]).toContain('Start with one hand-off');expect(text.pages[2]).toContain('Send this to your team');
+ for(const page of text.pages){expect(page).not.toContain('MAPLE STUDIOS');expect(page).not.toMatch(/\d \/ 3/);}
+});
+it('refuses new-layout copy it cannot draw or fit, naming the slide',async()=>{
+ const emoji=studioSlides();emoji[0]={...emoji[0]!,button:'Go 🚀'};
+ expect(unsupportedDeckCharacters(emoji)).toEqual(['🚀']);
+ await expect(carouselDeckPdf({title:'Deck',slides:emoji,images:new Map()})).rejects.toThrow(/cannot carry these characters yet: 🚀/);
+ // Overlong copy on a slide with a button is refused, not moved to a layout that would drop the button.
+ const long=studioSlides();long[1]={...long[1]!,heading:'word '.repeat(31).trim()};
+ await expect(carouselDeckPdf({title:'Deck',slides:long,images:new Map()})).rejects.toThrow(/Slide 2: .*Shorten/);
+ // Without a spec line or button the same copy moves to the editorial layout, as the original layouts do.
+ const roomy=studioSlides();roomy[4]={...roomy[4]!,body:Array.from({length:15},(_,i)=>`Line ${i+1}`).join('\n')};
+ const moved=await carouselDeckPdf({title:'Deck',slides:roomy,images:new Map()});expect(moved.pages).toBe(8);
+ const page=(await pdfText(moved.bytes)).pages[4]!;expect(page).toContain('Line 15');expect(page).not.toMatch(/\b01\b/);
 });
 
 it('sends the saved deck through the caller\'s own connection and links the design when Canva finishes',async()=>{

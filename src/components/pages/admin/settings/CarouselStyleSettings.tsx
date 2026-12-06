@@ -10,13 +10,92 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { renderSlide, layoutCatalog, isBleedLayout, type CarouselLayout, type CarouselSlide } from "../content/carousel-renderer";
 
 type Example = {
   heading: string;
   body: string;
   visualPrompt: string;
-  layout: "cover" | "split" | "editorial" | "quote" | "steps" | "closing";
+  layout: CarouselLayout;
+  spec?: string;
+  button?: string;
 };
+type Reference = { projectId: string; assetId: string };
+type Pack = {
+  summary: string;
+  art: { framing: string; lighting: string; motifs: string; avoid: string };
+  layouts: CarouselLayout[];
+  references: Reference[];
+};
+const artFields = [
+  ["framing", "Subject and framing"],
+  ["lighting", "Lighting"],
+  ["motifs", "Motifs and materials"],
+  ["avoid", "What to avoid"],
+] as const;
+const emptyPack: Pack = {
+  summary: "",
+  art: { framing: "", lighting: "", motifs: "", avoid: "" },
+  layouts: ["cover", "editorial", "closing"],
+  references: [],
+};
+const selectClass = "w-full rounded-md border bg-background p-2 text-sm";
+// Shown when a style has no examples of its own, so every style can be seen on real slides.
+const sampleSlides: Example[] = [
+  { heading: "A short name", body: "One line of benefit.", spec: "One supporting detail", button: "Next step", visualPrompt: "", layout: "panel-left" },
+  { heading: "Three things to remember", body: "Lead with the point\nKeep one idea per slide\nEnd with one next step", visualPrompt: "", layout: "list" },
+  { heading: "One clear idea, set large", body: "A short supporting line.", visualPrompt: "", layout: "headline" },
+];
+/** Draws a style's example slides with the same renderer the studio uses, so the preview is the real thing. */
+function StylePreview({ profile }: { profile: Profile }) {
+  const [frames, setFrames] = useState<{ src: string; layout: string }[]>([]);
+  const [problem, setProblem] = useState("");
+  const signature = JSON.stringify([profile.tokens, profile.examples]);
+  useEffect(() => {
+    let live = true;
+    const [tokens, examples] = JSON.parse(signature) as [Profile["tokens"], Example[]];
+    const slides = examples.length ? examples : sampleSlides;
+    void (async () => {
+      const out: { src: string; layout: string }[] = [];
+      for (const [index, example] of slides.entries()) {
+        const slide: CarouselSlide = {
+          id: `preview-${index}`, type: "image", heading: example.heading, body: example.body, visualPrompt: "", sourceIds: [], locked: false,
+          background: tokens.background, textColor: tokens.foreground, accent: tokens.accent, font: tokens.font, footer: tokens.footer, layout: example.layout,
+          ...(tokens.panelShape ? { panelShape: tokens.panelShape } : {}), ...(tokens.accentStyle ? { accentStyle: tokens.accentStyle } : {}), ...(tokens.headingCase ? { headingCase: tokens.headingCase } : {}),
+          ...(example.spec ? { spec: example.spec } : {}), ...(example.button ? { button: example.button } : {}),
+        };
+        const canvas = await renderSlide(slide, index, slides.length, undefined, async () => { throw new Error("No media in a style preview."); });
+        out.push({ src: canvas.toDataURL("image/jpeg", 0.85), layout: example.layout });
+      }
+      return out;
+    })().then(
+      (out) => { if (live) { setFrames(out); setProblem(""); } },
+      (e) => { if (live) { setFrames([]); setProblem(message(e)); } },
+    );
+    return () => { live = false; };
+  }, [signature]);
+  return (
+    <div className="space-y-2">
+      <h3 className="font-medium">Slides in this style</h3>
+      {problem ? (
+        <p role="alert" className="text-sm text-destructive">{problem}</p>
+      ) : (
+        <div className="grid grid-cols-3 gap-3">
+          {frames.map((frame, index) => (
+            <figure key={index} className="space-y-1">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a data URL drawn in this browser, not a remote image */}
+              <img src={frame.src} alt={`Example slide ${index + 1} in the ${frame.layout} layout`} className="w-full rounded-md border" />
+              <figcaption className="text-xs text-muted-foreground">{frame.layout}</figcaption>
+            </figure>
+          ))}
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Drawn by the studio renderer from the examples below{profile.examples.length ? "" : " (sample copy until you add your own)"}. Full-bleed layouts show the accent colour where the image will be; they carry no header or footer, only the copy and its button.
+      </p>
+    </div>
+  );
+}
 type Profile = {
   id: string;
   revision?: number;
@@ -29,8 +108,12 @@ type Profile = {
     accent: string;
     font: "sans" | "serif";
     footer: string;
+    panelShape?: "curve" | "straight" | "slant" | "arch";
+    accentStyle?: "benefit" | "button" | "both";
+    headingCase?: "upper";
   };
   examples: Example[];
+  pack?: Pack;
 };
 type Preview = { preview: Profile; warnings: string[]; previewToken: string };
 const empty: Profile = {
@@ -131,6 +214,12 @@ function OwnerStyles() {
       setError(message(e));
     }
   }
+  const pack = (value: Partial<Pack>) => change({ ...draft, pack: { ...(draft.pack ?? emptyPack), ...value } });
+  const token = (key: "panelShape" | "accentStyle" | "headingCase", value: string) => {
+    const tokens = { ...draft.tokens } as Record<string, unknown>;
+    if (value) tokens[key] = value; else delete tokens[key];
+    change({ ...draft, tokens: tokens as Profile["tokens"] });
+  };
   function example(index: number, value: Example) {
     change({
       ...draft,
@@ -147,9 +236,11 @@ function OwnerStyles() {
           Carousel styles
         </h2>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Adapt Maple carousels using versioned guidance and up to three
-          approved examples. This guides generation; it does not train a custom
-          model.
+          Each style is a pack: colours and type, panel shape and accent
+          treatment, image art direction, the layouts it favours, up to three
+          approved examples and up to three approved reference images. Every
+          save is a new revision. This guides generation; it does not train a
+          custom model.
         </p>
       </div>
       {error && (
@@ -299,6 +390,111 @@ function OwnerStyles() {
             />
           </div>
         </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="space-y-2">
+            <Label htmlFor={`${field}-panel`}>Panel shape</Label>
+            <select id={`${field}-panel`} className={selectClass} value={draft.tokens.panelShape ?? ""} onChange={(e) => token("panelShape", e.target.value)}>
+              <option value="">Default (curve)</option>
+              <option value="curve">Curve</option>
+              <option value="straight">Straight edge</option>
+              <option value="slant">Slant</option>
+              <option value="arch">Arched window</option>
+            </select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={`${field}-accent-style`}>Accent treatment</Label>
+            <select id={`${field}-accent-style`} className={selectClass} value={draft.tokens.accentStyle ?? ""} onChange={(e) => token("accentStyle", e.target.value)}>
+              <option value="">Default (both)</option>
+              <option value="both">Benefit line and filled button</option>
+              <option value="benefit">Benefit line, outlined button</option>
+              <option value="button">Filled button only</option>
+            </select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={`${field}-case`}>Headings</Label>
+            <select id={`${field}-case`} className={selectClass} value={draft.tokens.headingCase ?? ""} onChange={(e) => token("headingCase", e.target.value)}>
+              <option value="">As written</option>
+              <option value="upper">Capitals</option>
+            </select>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          The accent carries text only where it is readable on the background; otherwise the text colour is used.
+        </p>
+        {draft.pack ? (
+          <fieldset className="space-y-4 rounded-lg border p-3">
+            <legend className="px-1 text-sm font-medium">Art direction and layouts</legend>
+            <div className="space-y-1">
+              <Label htmlFor={`${field}-summary`}>Summary for the style picker</Label>
+              <Input id={`${field}-summary`} maxLength={160} value={draft.pack.summary} onChange={(e) => pack({ summary: e.target.value })} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {artFields.map(([key, label]) => (
+                <div key={key} className="space-y-1">
+                  <Label htmlFor={`${field}-art-${key}`}>{label}</Label>
+                  <Textarea id={`${field}-art-${key}`} rows={2} maxLength={240} value={draft.pack!.art[key]} onChange={(e) => pack({ art: { ...draft.pack!.art, [key]: e.target.value } })} />
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Sent with every image request as style data. Describe pictures, not words: Maple always forbids text in generated images.
+            </p>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Layouts this style favours ({draft.pack.layouts.length}/8)</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {layoutCatalog.map((entry) => {
+                  const chosen = draft.pack!.layouts.includes(entry.id);
+                  return (
+                    <Label key={entry.id} className="items-start">
+                      <Checkbox
+                        checked={chosen}
+                        disabled={!chosen && draft.pack!.layouts.length >= 8}
+                        onCheckedChange={(v) => pack({ layouts: v === true ? [...draft.pack!.layouts, entry.id] : draft.pack!.layouts.filter((id) => id !== entry.id) })}
+                      />
+                      <span>
+                        {entry.name}
+                        <span className="block text-xs font-normal text-muted-foreground">{entry.description}</span>
+                      </span>
+                    </Label>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                The generator prefers these, in the order ticked, and may still use any layout when the copy needs it.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Approved reference images ({draft.pack.references.length}/3)</p>
+              <p className="text-xs text-muted-foreground">
+                Images already stored in Maple, sent with each image request so a deck looks like one set. Open the image in Content, then copy the project ID and the asset ID from its address (…/projects/<em>project</em>/assets/<em>asset</em>). PNG, JPEG or WebP, 4 MiB at most. Each one adds to the budget hold. People who cannot open an image generate without it.
+              </p>
+              {draft.pack.references.map((reference, index) => (
+                <div key={index} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                  {(["projectId", "assetId"] as const).map((key) => (
+                    <Input
+                      key={key}
+                      aria-label={`Reference ${index + 1} ${key === "projectId" ? "project ID" : "asset ID"}`}
+                      placeholder={key === "projectId" ? "Project ID" : "Asset ID"}
+                      maxLength={24}
+                      value={reference[key]}
+                      onChange={(e) => pack({ references: draft.pack!.references.map((item, i) => (i === index ? { ...item, [key]: e.target.value.trim() } : item)) })}
+                    />
+                  ))}
+                  <Button type="button" variant="outline" onClick={() => pack({ references: draft.pack!.references.filter((_, i) => i !== index) })}>
+                    Remove
+                  </Button>
+                </div>
+              ))}
+              <Button type="button" variant="outline" disabled={draft.pack.references.length >= 3} onClick={() => pack({ references: [...draft.pack!.references, { projectId: "", assetId: "" }] })}>
+                Add reference image
+              </Button>
+            </div>
+          </fieldset>
+        ) : (
+          <Button type="button" variant="outline" onClick={() => pack({})}>
+            Add art direction, layouts and reference images
+          </Button>
+        )}
         <div className="space-y-3">
           <h3 className="font-medium">
             Approved examples ({draft.examples.length}/3)
@@ -338,23 +534,37 @@ function OwnerStyles() {
                 className="w-full rounded-md border bg-background p-2 text-sm"
                 value={item.layout}
                 onChange={(e) =>
-                  example(index, {
-                    ...item,
-                    layout: e.target.value as Example["layout"],
-                  })
+                  {
+                    // Spec line and button exist only on full-bleed layouts.
+                    const { spec, button, ...rest } = item;
+                    const layout = e.target.value as Example["layout"];
+                    example(index, isBleedLayout(layout) ? { ...rest, ...(spec ? { spec } : {}), ...(button ? { button } : {}), layout } : { ...rest, layout });
+                  }
                 }
               >
-                {[
-                  "cover",
-                  "split",
-                  "editorial",
-                  "quote",
-                  "steps",
-                  "closing",
-                ].map((layout) => (
-                  <option key={layout}>{layout}</option>
+                {layoutCatalog.map((entry) => (
+                  <option key={entry.id} value={entry.id}>{entry.name}</option>
                 ))}
               </select>
+              {isBleedLayout(item.layout) && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {([["spec", "Spec line", 80], ["button", "Button label", 32]] as const).map(([key, label, max]) => (
+                    <div key={key} className="space-y-1">
+                      <Label htmlFor={`${field}-example-${index}-${key}`}>{label}</Label>
+                      <Input
+                        id={`${field}-example-${index}-${key}`}
+                        maxLength={max}
+                        value={item[key] ?? ""}
+                        onChange={(e) => {
+                          const next = { ...item };
+                          if (e.target.value) next[key] = e.target.value; else delete next[key];
+                          example(index, next);
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -391,6 +601,7 @@ function OwnerStyles() {
             Add example
           </Button>
         </div>
+        <StylePreview profile={draft} />
         <Label>
           <Checkbox
             checked={draft.active}

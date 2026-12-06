@@ -32,6 +32,7 @@ export function runtime(options = {}) {
     Object.defineProperty(value, "fillStyleId", { enumerable: true, get() { return fillStyleId; } });
     if (type !== "TEXT") { Object.defineProperty(value, "height", { enumerable: true, get() { return height; }, set(next) { height = next; } }); return value; }
     value.characters = ""; value.fontName = { family: "Inter", style: "Regular" }; value.lineHeight = { unit: "AUTO" };
+    value.setRangeListOptions = (start, end, options) => { value.listOptions = { start, end, type: options.type }; };
     const bound = () => textStyleId ? styles.get(textStyleId) : null;
     Object.defineProperty(value, "textStyleId", { enumerable: true, get() { return textStyleId; } });
     Object.defineProperty(value, "fontSize", { enumerable: true, get() { return bound() ? bound().fontSize : fontSize; }, set(next) { fontSize = next; textStyleId = ""; } });
@@ -49,7 +50,8 @@ export function runtime(options = {}) {
     showUI() {}, loadFontAsync: async () => {},
     createPage() { if (options.pageLimit && pages.length + 1 >= options.pageLimit) throw new Error("Page limit reached"); const page = node("PAGE"); pages.push(page); return page; },
     setCurrentPageAsync: async page => { figma.currentPage = page; }, createFrame: () => node("FRAME"),
-    createText: () => node("TEXT"), createRectangle: () => node("RECTANGLE"), viewport: { scrollAndZoomIntoView() {} },
+    createText: () => node("TEXT"), createRectangle: () => node("RECTANGLE"), createVector: () => node("VECTOR"),
+    createImage: bytes => ({ hash: `image-${++id}`, bytes: bytes.length, getSizeAsync: async () => ({ width: 1, height: 1 }) }), viewport: { scrollAndZoomIntoView() {} },
     createPaintStyle: () => style("PAINT"), createTextStyle: () => style("TEXT"),
     getLocalPaintStylesAsync: async () => [...styles.values()].filter(value => value.type === "PAINT"),
     getLocalTextStylesAsync: async () => [...styles.values()].filter(value => value.type === "TEXT") };

@@ -249,3 +249,163 @@ test("the layout gallery fixture imports with every layout, media variant and fo
   assert.ok(long.fontSize < 100, "the long cover heading steps down the scale");
   assert.equal((await r.send({ type: "export", fileKey: "Abc123Company" })).type, "manifest");
 });
+
+// Full-bleed and newer typographic layouts.
+const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5E8AAAAASUVORK5CYII=";
+const tokens = { type: "image", visualPrompt: "", background: "#FBF0F3", textColor: "#48232E", accent: "#8D425F", font: "sans", footer: "Maple Studios", locked: false };
+const studio = () => ({ ...deck(), slides: [
+  { ...tokens, id: "left", layout: "panel-left", heading: "Aurora desk lamp", body: "Warm light that follows your day.", spec: "2700–5000 K · USB-C", button: "See the range", embeddedImage: pixel, panelShape: "curve" },
+  { ...tokens, id: "right", layout: "panel-right", heading: "A calmer week", body: "One page, three priorities.", spec: "Ten minutes on Monday", button: "Try it", assetId: "asset-right", accentStyle: "benefit", headingCase: "upper", panelShape: "arch" },
+  { ...tokens, id: "corner", layout: "panel-corner", heading: "Field kettle", body: "Boils fast, pours slowly.", button: "Compare sizes" },
+  { ...tokens, id: "bottom", layout: "panel-bottom", heading: "Built for small teams", body: "Automate the hand-offs.", button: "Book a walkthrough" },
+  { ...tokens, id: "band", layout: "band-top", heading: "Meet the field kit", body: "Everything a site visit needs.", spec: "11 tools · 2.4 kg" },
+  { ...tokens, id: "wash", layout: "overlay-right", heading: "Trail camera", body: "Records every turn.", spec: "5K at 60 fps", button: "See the camera", font: "serif" },
+  { ...tokens, id: "list", layout: "list", heading: "Four checks", body: "Write the steps down\nRemove what nobody needs\nGive it one owner" },
+  { ...tokens, id: "stat", layout: "stat", heading: "3 in 4", body: "teams repeat the same hand-off every week." },
+  { ...tokens, id: "compare", layout: "compare", heading: "Before and after", body: "Before\nThree people chase one update\n\nAfter\nOne person owns the hand-off" },
+  { ...tokens, id: "quote", layout: "testimonial", heading: "We got our Fridays back.", body: "Operations lead, 12-person studio" },
+] });
+const styleName = (r, layer) => r.styles.get(layer.fillStyleId).name;
+
+test("full-bleed layouts carry only large copy and a button, in auto layout, over a pinned image and panel", async () => {
+  const r = runtime(); assert.equal((await load(r, studio())).type, "status");
+  const [left, right, corner, bottom, band, wash] = r.figma.currentPage.selection;
+  for (const frame of [left, right, corner, bottom, band, wash]) {
+    // Every container is auto layout; only the image and the panel or wash are pinned, and they are not frames.
+    for (const layer of frame.findAll(layer => layer.type === "FRAME")) assert.ok(["VERTICAL", "HORIZONTAL"].includes(layer.layoutMode), layer.name);
+    const pinned = frame.findAll(layer => layer.layoutPositioning === "ABSOLUTE");
+    assert.ok(pinned.length >= 1 && pinned.every(layer => layer.type !== "FRAME" && layer.type !== "TEXT"));
+    const media = r.role(frame, "media");
+    assert.equal(media.length, 1); assert.equal(media[0], frame.children[0]); assert.equal(media[0].width, 1080); assert.equal(media[0].height, 1350);
+    // No header, rule or footer: the slide is its name, benefit, spec line and button.
+    for (const role of ["heading", "body"]) assert.equal(r.role(frame, role).length, 1, `${frame.name}: ${role}`);
+    for (const role of ["brand", "footer", "label", "index"]) assert.equal(r.role(frame, role).length, 0, `${frame.name}: no ${role}`);
+    assert.ok(!names(frame).some(name => name === "Header" || name === "Footer" || name.startsWith("Accent rule")), frame.name);
+    for (const layer of frame.findAll(layer => layer.type === "TEXT")) assert.ok(layer.textStyleId, `${layer.name} has a text style`);
+    // The benefit line takes the accent colour when it is readable on the panel.
+    assert.equal(styleName(r, r.role(frame, "body")[0]), "Maple/Accent"); assert.equal(styleName(r, r.role(frame, "heading")[0]), "Maple/Text");
+  }
+  // The name is display type: the heaviest cut, at the size Maple's renderer starts from.
+  const name = r.role(left, "heading")[0];
+  assert.deepEqual({ ...name.fontName }, { family: "Inter", style: "Extra Bold" }); assert.equal(r.styles.get(name.textStyleId).name, `Maple/Sans/Display ${name.fontSize}`); assert.ok(name.fontSize <= 104 && name.fontSize >= 48);
+  assert.deepEqual({ ...r.role(left, "body")[0].fontName }, { family: "Inter", style: "Bold" });
+  // Georgia has no heavier cut than Bold.
+  assert.deepEqual({ ...r.role(wash, "heading")[0].fontName }, { family: "Georgia", style: "Bold" });
+  // An embedded image fills the frame; an image that was not embedded leaves a placeholder; no image shows the accent field.
+  assert.equal(r.role(left, "media")[0].fills[0].type, "IMAGE"); assert.equal(r.role(left, "media")[0].fills[0].scaleMode, "FILL"); assert.ok(r.role(left, "media")[0].fills[0].imageHash);
+  assert.equal(styleName(r, r.role(right, "media")[0]), "Maple/Media placeholder"); assert.equal(styleName(r, r.role(bottom, "media")[0]), "Maple/Accent");
+  // Side and corner panels are one vector in the background colour, placed at its own left edge.
+  const panelLeft = r.role(left, "panel")[0], panelRight = r.role(right, "panel")[0], sweep = r.role(corner, "panel")[0];
+  assert.equal(panelLeft.type, "VECTOR"); assert.equal(panelLeft.x, 0); assert.equal(panelLeft.vectorPaths[0].data, "M 0 0 L 556 0 Q 724 675 556 1350 L 0 1350 Z");
+  // The arch on the right covers the whole slide except a window with one large rounded corner.
+  assert.equal(panelRight.x, 0); assert.equal(panelRight.vectorPaths[0].data, "M 1080 0 L 0 0 L 0 44 L 356 44 Q 508 44 508 196 L 508 1350 L 1080 1350 Z");
+  assert.equal(sweep.x, 0); assert.match(sweep.vectorPaths[0].data, /^M 0 0 L 1080 0 L 1080 30 C 840 110 720 330 620 580 C 540 790 300 1010 0 1100 Z$/);
+  assert.equal(styleName(r, panelLeft), "Maple/Background"); assert.equal(left.primaryAxisAlignItems, "MIN"); assert.equal(right.primaryAxisAlignItems, "MAX"); assert.equal(wash.primaryAxisAlignItems, "MAX");
+  assert.equal(r.role(bottom, "panel").length, 0); assert.equal(r.role(bottom, "fade")[0].fills[0].type, "GRADIENT_LINEAR");
+  // The overlay has no panel: a pinned wash of the background colour, solid under the copy and gone before the middle.
+  const veil = r.role(wash, "wash")[0];
+  assert.equal(r.role(wash, "panel").length, 0); assert.equal(veil.layoutPositioning, "ABSOLUTE"); assert.equal(veil.x, 280); assert.equal(veil.width, 800);
+  assert.equal(JSON.stringify(veil.fills[0].gradientStops.map(stop => [stop.position, stop.color.a])), "[[0,1],[0.55,1],[0.685,0.8],[1,0]]");
+  // Spec line and button exist only where the slide has them; a filled button carries the accent, an outlined one a stroke, and both have an arrow.
+  assert.equal(r.role(left, "spec")[0].characters, "2700–5000 K · USB-C"); assert.equal(r.role(bottom, "spec").length, 0); assert.equal(r.role(band, "button").length, 0); assert.equal(r.role(band, "arrow").length, 0);
+  const filled = r.role(left, "button")[0].parent, outlined = r.role(right, "button")[0].parent;
+  assert.equal(filled.cornerRadius, 12); assert.equal(styleName(r, filled), "Maple/Accent"); assert.equal(outlined.strokeWeight, 3); assert.equal(outlined.fills.length, 0);
+  assert.equal(r.role(left, "arrow")[0].type, "VECTOR"); assert.equal(r.role(left, "arrow")[0].parent, filled); assert.equal(r.role(left, "arrow")[0].vectorPaths[0].data, "M 0 9 L 26 9 M 17 0 L 26 9 L 17 18");
+  assert.equal(r.role(right, "heading")[0].textCase, "UPPER"); assert.match(r.styles.get(r.role(right, "heading")[0].textStyleId).name, /caps$/);
+});
+
+test("list, big number, comparison and testimonial build as auto layout and keep their copy", async () => {
+  const r = runtime(); assert.equal((await load(r, studio())).type, "status");
+  const [list, stat, compare, quote] = r.figma.currentPage.selection.slice(6);
+  for (const frame of [list, stat, compare, quote]) {
+    // Like the full-bleed slides, these carry no header, rule row or footer: one centred block of copy.
+    assert.deepEqual(frame.children.map(layer => layer.name), ["Content"]);
+    for (const role of ["brand", "footer", "label", "index"]) assert.equal(r.role(frame, role).length, 0, `${frame.name}: no ${role}`);
+    assert.deepEqual([frame.paddingTop, frame.paddingRight, frame.paddingBottom, frame.paddingLeft], [96, 64, 96, 64]);
+    assert.equal(frame.children[0].primaryAxisAlignItems, "CENTER");
+    for (const layer of frame.findAll(layer => layer.type === "FRAME")) assert.ok(["VERTICAL", "HORIZONTAL"].includes(layer.layoutMode), layer.name);
+    assert.equal(frame.findAll(layer => layer.layoutPositioning === "ABSOLUTE").length, 0);
+    for (const layer of frame.findAll(layer => layer.type === "TEXT")) assert.ok(layer.textStyleId, `${layer.name} has a text style`);
+  }
+  const items = r.role(list, "body")[0];
+  assert.deepEqual({ ...items.listOptions }, { start: 0, end: items.characters.length, type: "ORDERED" });
+  assert.equal(r.styles.get(items.textStyleId).paragraphSpacing, Math.round(items.fontSize * 0.7));
+  assert.equal(styleName(r, r.role(stat, "heading")[0]), "Maple/Accent"); assert.equal(styleName(r, r.role(stat, "body")[0]), "Maple/Text");
+  assert.equal(r.role(stat, "heading")[0].fontName.style, "Extra Bold"); assert.equal(r.role(list, "heading")[0].fontName.style, "Extra Bold"); assert.equal(r.role(quote, "heading")[0].fontName.style, "Bold");
+  assert.equal(r.role(compare, "compare-label-0")[0].characters, "Before"); assert.equal(r.role(compare, "body")[0].characters, "Three people chase one update");
+  assert.equal(r.role(compare, "compare-label-1")[0].characters, "After"); assert.equal(r.role(compare, "body-right")[0].characters, "One person owns the hand-off");
+  assert.equal(r.role(quote, "mark")[0].characters, "\u201C"); assert.equal(styleName(r, r.role(quote, "mark")[0]), "Maple/Accent");
+  // Markers the writer typed stay as typed, so the body returns unchanged and is not numbered twice.
+  const typed = studio(); typed.slides[6].body = "1. Write the steps down\n2. Remove what nobody needs";
+  const second = runtime(); await load(second, typed);
+  assert.equal(second.role(second.figma.currentPage.selection[6], "body")[0].listOptions, undefined);
+});
+
+test("the headline opens a deck with one brand line, and the closing call is centred with its button", async () => {
+  const value = { ...deck(), slides: [
+    { ...tokens, id: "open", layout: "headline", heading: "Automation that keeps people in charge", body: "Five places a small team wins back its week.", footer: "maplestudios.ai" },
+    { ...tokens, id: "middle", layout: "headline", heading: "One owner per hand-off", body: "", footer: "maplestudios.ai" },
+    { ...tokens, id: "close", layout: "cta", heading: "Start with one hand-off", body: "Write its steps down today.", button: "Send this to your team", footer: "maplestudios.ai" },
+  ] };
+  const r = runtime(); assert.equal((await load(r, value)).type, "status");
+  const [open, middle, close] = r.figma.currentPage.selection;
+  // Only the opening headline and the closing call name the brand; a headline inside the deck does not.
+  assert.deepEqual(open.children.map(layer => layer.name), ["Content", "Brand line"]); assert.deepEqual(middle.children.map(layer => layer.name), ["Content"]); assert.deepEqual(close.children.map(layer => layer.name), ["Content", "Brand line"]);
+  assert.equal(r.role(open, "footer")[0].characters, "maplestudios.ai"); assert.equal(r.role(middle, "footer").length, 0);
+  const headline = r.role(open, "heading")[0];
+  assert.deepEqual({ ...headline.fontName }, { family: "Inter", style: "Extra Bold" }); assert.ok(headline.fontSize <= 132 && headline.fontSize >= 56); assert.match(r.styles.get(headline.textStyleId).name, /^Maple\/Sans\/Display \d+$/);
+  assert.ok(names(open).includes("Accent rule")); assert.ok(!names(open).some(name => name === "Header" || name === "Footer"));
+  // The closing call centres its copy and its button.
+  assert.equal(close.children[0].counterAxisAlignItems, "CENTER"); assert.equal(r.role(close, "heading")[0].textAlignHorizontal, "CENTER"); assert.equal(r.role(close, "body")[0].textAlignHorizontal, "CENTER"); assert.equal(r.role(close, "footer")[0].textAlignHorizontal, "CENTER");
+  assert.equal(r.role(close, "button")[0].characters, "Send this to your team"); assert.equal(r.role(close, "arrow").length, 1); assert.equal(r.role(close, "button")[0].parent.cornerRadius, 12);
+  // Untouched, everything returns as sent; an edited button label and brand line come back.
+  const untouched = (await exportIt(r)).manifest.frames;
+  value.slides.forEach((slide, i) => { for (const key of ["heading", "body", "layout", "footer", "button"]) assert.equal(untouched[i][key], slide[key], `${slide.id}: ${key}`); });
+  r.role(close, "button")[0].characters = "Share it"; r.role(close, "footer")[0].characters = "Maple Studios";
+  const edited = (await exportIt(r)).manifest.frames;
+  assert.equal(edited[2].button, "Share it"); assert.equal(edited[2].footer, "Maple Studios"); assert.equal(edited[1].footer, "maplestudios.ai");
+});
+
+test("an untouched deck of new layouts returns exactly what Maple sent, and edits to the new copy come back", async () => {
+  const r = runtime(), value = studio(); await load(r, value);
+  const untouched = await exportIt(r);
+  assert.equal(untouched.type, "manifest", untouched.text); assert.deepEqual(untouched.notes, []);
+  value.slides.forEach((slide, i) => {
+    const frame = untouched.manifest.frames[i];
+    for (const key of ["heading", "body", "background", "textColor", "layout", "accent", "font", "footer", "spec", "button", "panelShape", "accentStyle", "headingCase"]) assert.equal(frame[key], slide[key], `${slide.id}: ${key}`);
+  });
+  const [left, right, , bottom] = r.figma.currentPage.selection, compare = r.figma.currentPage.selection[8];
+  r.role(left, "spec")[0].characters = "Now with a dimmer"; r.role(left, "button")[0].characters = "Order";
+  r.role(right, "button")[0].parent.remove();
+  r.role(compare, "body-right")[0].characters = "One owner\nOne place for decisions";
+  const edited = (await exportIt(r)).manifest.frames;
+  assert.equal(edited[0].spec, "Now with a dimmer"); assert.equal(edited[0].button, "Order");
+  // A deleted button clears the label in Maple instead of silently keeping the old one.
+  assert.equal(edited[1].button, ""); assert.equal(edited[1].spec, "Ten minutes on Monday");
+  assert.equal(edited[8].body, "Before\nThree people chase one update\n\nAfter\nOne owner\nOne place for decisions");
+  // The benefit line may be the text colour or the accent; a third colour is refused with the slide named.
+  r.role(bottom, "body")[0].fills = [{ type: "SOLID", color: { r: 0, g: 1, b: 0 } }];
+  assert.match((await exportIt(r)).text, /Slide 4: set the body in the text colour or the accent colour/);
+  r.role(bottom, "body")[0].fills = r.role(bottom, "heading")[0].fills;
+  r.role(left, "spec")[0].characters = "x".repeat(81);
+  assert.match((await exportIt(r)).text, /Slide 1 spec line is too long/);
+});
+
+test("a deck with a layout or panel shape this plugin does not know is refused before anything is created", async () => {
+  for (const change of [slide => { slide.layout = "mosaic"; }, slide => { slide.panelShape = "zigzag"; }]) {
+    const r = runtime(), value = studio(); change(value.slides[0]);
+    const result = await load(r, value);
+    assert.equal(result.type, "error"); assert.match(result.text, /Update the Maple Content plugin/);
+    assert.equal(r.pages.length, 0); assert.equal(r.styles.size, 0);
+  }
+});
+
+test("the studio-layouts fixture imports and returns unchanged, so it can be used to look at the new layouts in Figma", async () => {
+  const json = readFileSync(new URL("./fixtures/studio-layouts-deck.json", import.meta.url), "utf8"), source = JSON.parse(json);
+  assert.deepEqual(source.slides.map(slide => slide.layout), ["headline", "overlay-left", "panel-left", "panel-right", "panel-corner", "panel-bottom", "list", "compare", "testimonial", "cta"]);
+  const r = runtime(); assert.equal((await r.send({ type: "import", json })).type, "status");
+  assert.equal(r.figma.currentPage.selection.length, 10);
+  const exported = await exportIt(r);
+  assert.equal(exported.type, "manifest", exported.text); assert.deepEqual(exported.notes, []);
+  exported.manifest.frames.forEach((frame, i) => { for (const key of ["heading", "body", "background", "textColor", "accent", "layout", "spec", "button", "panelShape", "accentStyle", "headingCase"]) assert.equal(frame[key], source.slides[i][key], `${source.slides[i].id}: ${key}`); });
+});

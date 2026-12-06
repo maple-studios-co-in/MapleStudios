@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
 import { create, type Font } from "fontkit";
 import { AppError } from "../../lib/AppError.js";
-import { checkCarouselFit, layoutGeometry } from "../../../../shared/carousel-layout.mjs";
+import { checkCarouselFit, layoutGeometry, composeSlide, headingText, type DrawOp, type SlideMeasure } from "../../../../shared/carousel-layout.mjs";
 import type { Slide } from "./studio.js";
 
 /**
@@ -23,17 +23,18 @@ const pt = (pixels: number) => pixels * 0.75;
 // Noto Sans ships as script subsets. Earlier entries win, so Latin text stays in one face.
 const subsets = ["latin", "latin-ext", "vietnamese", "cyrillic", "cyrillic-ext", "greek", "devanagari"] as const;
 type Face = { name: string; bytes: Buffer; font: Font };
-type Faces = { regular: Face[]; bold: Face[] };
+type Faces = { regular: Face[]; bold: Face[]; black: Face[] };
 let cachedFaces: Faces | undefined;
 let cachedLogo: Buffer | undefined;
 function faces(): Faces {
   if (!cachedFaces) {
     const local = createRequire(import.meta.url);
-    const load = (weight: 400 | 700) => subsets.map((subset) => {
+    const load = (weight: 400 | 700 | 800) => subsets.map((subset) => {
       const bytes = readFileSync(local.resolve(`@fontsource/noto-sans/files/noto-sans-${subset}-${weight}-normal.woff`));
       return { name: `noto-${subset}-${weight}`, bytes, font: create(bytes) as Font };
     });
-    cachedFaces = { regular: load(400), bold: load(700) };
+    // 800 is the display weight of the full-bleed layouts and the big-number slide.
+    cachedFaces = { regular: load(400), bold: load(700), black: load(800) };
   }
   return cachedFaces;
 }
@@ -47,9 +48,9 @@ const graphemes = (word: string) => Array.from(new Intl.Segmenter(undefined, { g
 const clean = (value: string) => Array.from(value.replace(/\r\n?/g, "\n")).filter((char) => { const code = char.codePointAt(0)!; return code === 9 || code === 10 || (code >= 32 && code !== 0x7f); }).join("");
 
 /** Characters the embedded fonts cannot draw. The deck is refused rather than sent with missing glyphs. */
-export function unsupportedDeckCharacters(slides: Pick<Slide, "heading" | "body" | "footer">[]) {
+export function unsupportedDeckCharacters(slides: Pick<Slide, "heading" | "body" | "footer" | "spec" | "button" | "headingCase">[]) {
   const chain = faces().regular, missing = new Set<string>();
-  for (const slide of slides) for (const text of [slide.heading, slide.body, slide.footer ?? ""]) for (const part of graphemes(clean(text))) {
+  for (const slide of slides) for (const text of [headingText(slide), slide.body, slide.footer ?? "", slide.spec ?? "", slide.button ?? ""]) for (const part of graphemes(clean(text))) {
     if (Array.from(part).some((char) => { const code = char.codePointAt(0)!; return !invisible(code) && !chain.some((face) => face.font.hasGlyphForCodePoint(code)); })) missing.add(part);
   }
   return [...missing];
@@ -65,11 +66,13 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
   const chunks: Buffer[] = []; let size = 0;
   doc.on("data", (chunk: Buffer) => { chunks.push(chunk); size += chunk.length; });
   const finished = new Promise<void>((resolve, reject) => { doc.on("end", resolve); doc.on("error", reject); });
-  for (const face of [...all.regular, ...all.bold]) doc.registerFont(face.name, face.bytes);
+  for (const face of [...all.regular, ...all.bold, ...all.black]) doc.registerFont(face.name, face.bytes);
 
   const widths = new Map<string, number>();
-  const runs = (text: string, bold: boolean) => {
-    const chain = bold ? all.bold : all.regular, out: { face: Face; text: string }[] = [];
+  type Weight = boolean | number;
+  const weightOf = (bold: Weight) => typeof bold === "number" ? (bold >= 800 ? 800 : bold >= 700 ? 700 : 400) : bold ? 700 : 400;
+  const runs = (text: string, bold: Weight) => {
+    const weight = weightOf(bold), chain = weight === 800 ? all.black : weight === 700 ? all.bold : all.regular, out: { face: Face; text: string }[] = [];
     for (const char of text) {
       const code = char.codePointAt(0)!;
       const face = invisible(code) ? out.at(-1)?.face ?? chain[0]! : chain.find((candidate) => candidate.font.hasGlyphForCodePoint(code)) ?? chain[0]!;
@@ -78,8 +81,8 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
     return out;
   };
   // Width at a font size of 1000; widths scale linearly, so each string is measured once.
-  const unitWidth = (text: string, bold: boolean) => {
-    const key = (bold ? "b" : "r") + text;
+  const unitWidth = (text: string, bold: Weight) => {
+    const key = weightOf(bold) + ":" + text;
     let width = widths.get(key);
     if (width === undefined) {
       width = runs(text, bold).reduce((total, run) => total + doc.font(run.face.name).fontSize(UNIT).widthOfString(run.text), 0);
@@ -87,7 +90,7 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
     }
     return width;
   };
-  const wrap = (value: string, width: number, fontSize: number, bold: boolean) => {
+  const wrap = (value: string, width: number, fontSize: number, bold: Weight) => {
     const measure = (text: string) => unitWidth(text, bold) * fontSize / UNIT, space = measure(" "), lines: string[] = [];
     for (const paragraph of value.split("\n")) {
       let line = "", used = 0;
@@ -116,22 +119,71 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
     }
     throw new Error(`This slide has more text than fits readably. Shorten the ${minimum === 36 ? "heading" : "body"} or choose an editorial layout.`);
   };
-  const draw = (text: string, x: number, y: number, fontSize: number, bold: boolean, color: string, baseline: "top" | "middle" | "alphabetic", align: "left" | "right" = "left") => {
-    let cursor = align === "right" ? x - unitWidth(text, bold) * fontSize / UNIT : x;
+  const draw = (text: string, x: number, y: number, fontSize: number, bold: Weight, color: string, baseline: "top" | "middle" | "alphabetic", align: "left" | "right" | "center" = "left") => {
+    const width = align === "left" ? 0 : unitWidth(text, bold) * fontSize / UNIT;
+    let cursor = align === "right" ? x - width : align === "center" ? x - width / 2 : x;
     for (const run of runs(text, bold)) {
       doc.font(run.face.name).fontSize(pt(fontSize)).fillColor(color).text(run.text, pt(cursor), pt(y), { lineBreak: false, baseline });
       cursor += unitWidth(run.text, bold) * fontSize / UNIT;
     }
   };
   const fill = (color: string, x: number, y: number, width: number, height: number) => { doc.rect(pt(x), pt(y), pt(width), pt(height)).fill(color); };
+  const measure: SlideMeasure = { wrap: (text, width, fontSize, weight) => wrap(text, width, fontSize, weight), width: (text, fontSize, weight) => unitWidth(text, weight) * fontSize / UNIT };
+  /** Executes the shared draw list of the full-bleed and newer typographic layouts, as the browser canvas does. */
+  const paint = (ops: DrawOp[], slide: Slide, index: number) => {
+    for (const op of ops) {
+      if (op.op === "fill") fill(op.color, 0, 0, WIDTH, HEIGHT);
+      else if (op.op === "rect") fill(op.color, op.x, op.y, op.width, op.height);
+      else if (op.op === "fade") {
+        // Opaque at the `solid` edge; each stop is [distance from that edge, opacity].
+        const gradient = op.solid === "bottom" ? doc.linearGradient(pt(op.x), pt(op.y + op.height), pt(op.x), pt(op.y)) : op.solid === "left" ? doc.linearGradient(pt(op.x), pt(op.y), pt(op.x + op.width), pt(op.y)) : doc.linearGradient(pt(op.x + op.width), pt(op.y), pt(op.x), pt(op.y));
+        for (const [at, opacity] of op.stops) gradient.stop(at, op.color, opacity);
+        doc.rect(pt(op.x), pt(op.y), pt(op.width), pt(op.height)).fill(gradient);
+      } else if (op.op === "path") {
+        for (const command of op.commands) {
+          if (command[0] === "M") doc.moveTo(pt(command[1]), pt(command[2]));
+          else if (command[0] === "L") doc.lineTo(pt(command[1]), pt(command[2]));
+          else if (command[0] === "Q") doc.quadraticCurveTo(pt(command[1]), pt(command[2]), pt(command[3]), pt(command[4]));
+          else if (command[0] === "C") doc.bezierCurveTo(pt(command[1]), pt(command[2]), pt(command[3]), pt(command[4]), pt(command[5]), pt(command[6]));
+          else doc.closePath();
+        }
+        doc.fill(op.color);
+      } else if (op.op === "pill") {
+        const inset = op.filled ? 0 : 1.5, shape = doc.roundedRect(pt(op.x + inset), pt(op.y + inset), pt(op.width - inset * 2), pt(op.height - inset * 2), pt(Math.min(op.radius, op.height / 2)));
+        if (op.filled) shape.fill(op.color); else shape.lineWidth(pt(3)).stroke(op.color);
+      } else if (op.op === "arrow") {
+        const head = op.width * 0.36;
+        doc.moveTo(pt(op.x), pt(op.y)).lineTo(pt(op.x + op.width), pt(op.y)).moveTo(pt(op.x + op.width - head), pt(op.y - head)).lineTo(pt(op.x + op.width), pt(op.y)).lineTo(pt(op.x + op.width - head), pt(op.y + head))
+          .lineWidth(pt(op.weight)).lineCap("round").lineJoin("round").stroke(op.color);
+      } else if (op.op === "image") {
+        const image = input.images.get(slide.assetId!);
+        if (image && (image.mime === "image/png" || image.mime === "image/jpeg")) {
+          // The image fills the page and is cropped by it, as the canvas crops to the slide.
+          try { doc.image(image.bytes, pt(op.x), pt(op.y), { cover: [pt(op.width), pt(op.height)], align: "center", valign: "center" }); }
+          catch { notes.push(`Slide ${index + 1}: the image could not be embedded. Place it in Canva.`); }
+        } else notes.push(`Slide ${index + 1}: its ${slide.type === "video" ? "video" : "image"} was not carried over. Place it in Canva.`);
+      } else if (op.op === "logo") {
+        fill("#FFFFFF", op.x, op.y, op.size, op.size);
+        doc.image(logo(), pt(op.x + 8), pt(op.y + 8), { fit: [pt(48), pt(48)], align: "center", valign: "center" });
+      } else draw(op.text, op.x, op.y, op.size, op.weight, op.color, op.baseline, op.align);
+    }
+  };
 
   slides.forEach((raw, index) => {
-    const slide = { ...raw, heading: clean(raw.heading), body: clean(raw.body), footer: raw.footer === undefined ? undefined : clean(raw.footer) };
+    const slide = { ...raw, heading: clean(raw.heading), body: clean(raw.body), footer: raw.footer === undefined ? undefined : clean(raw.footer), ...(raw.spec === undefined ? {} : { spec: clean(raw.spec) }), ...(raw.button === undefined ? {} : { button: clean(raw.button) }) };
     try {
       const hasMedia = !!slide.assetId;
       const readable = slide.layout ? checkCarouselFit(slide) : null;
       if (readable && !readable.valid) throw new Error(`${readable.issues.join(" ")} Shorten the copy before exporting.`);
       let layout = readable?.layout ?? slide.layout;
+      let composed: ReturnType<typeof composeSlide> = null;
+      try { composed = composeSlide({ ...slide, layout }, index, slides.length, hasMedia, measure); }
+      catch (error) {
+        // Real metrics can be tighter than the conservative check. The editorial layout is the free fallback, unless it would drop a spec line or button.
+        if (slide.spec || slide.button) throw error;
+        layout = "editorial";
+      }
+      if (composed) { doc.addPage({ size: [pt(WIDTH), pt(HEIGHT)], margin: 0 }); paint(composed.ops, slide, index); return; }
       let plan = layoutGeometry(layout, hasMedia);
       const fitted = (current: typeof plan) => ({ heading: fit(slide.heading, current.heading, 36, true), body: fit(slide.body, current.body, 24, false) });
       let text: ReturnType<typeof fitted>;
