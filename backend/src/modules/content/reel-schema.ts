@@ -61,7 +61,7 @@ export function parseCueCsv(input:string):ReelCue[]{
  if(!rows.length)throw AppError.badRequest('The cue sheet has no rows.');
  let order:('time'|'name'|'bus'|'note')[]=['time','name','bus','note'];
  if(!/^\s*\d/.test(rows[0]!.cells[0]??'')){
-  const header=rows.shift()!,named=header.cells.map(c=>cueColumns[flat(c).toLowerCase()]);
+  const header=rows.shift()!,named=header.cells.map(c=>{const column=flat(c).toLowerCase();return Object.hasOwn(cueColumns,column)?cueColumns[column]:undefined;});
   if(named.some(c=>!c)||new Set(named).size!==named.length||!named.includes('time')||!named.includes('name'))throw AppError.badRequest('Cue sheet header: use the columns time, cue, bus and note. Time and cue are required.');
   order=named as typeof order;
  }

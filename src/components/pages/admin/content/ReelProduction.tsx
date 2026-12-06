@@ -77,8 +77,8 @@ export function ReelProduction({reel,viewerId,capabilities,projectId,path,locked
 
   <div className={block}>
    <h4 className="text-sm font-semibold">Final MP4</h4>
-   {reel.finalMp4.assetId&&!reel.finalMp4.stillsApproved&&<p role="alert" className="text-sm text-amber-700 dark:text-amber-300">An MP4 is attached to this channel draft, but the stills for this storyboard are not approved. {reel.finalMp4.overrideRecorded?'The override is recorded below.':'It was attached from the channel uploads, so no override is recorded here.'}</p>}
-   {reel.finalMp4.assetId&&reel.finalMp4.stillsApproved&&<p className="text-sm text-muted-foreground">An MP4 is attached to this channel draft and the stills are approved.</p>}
+   {reel.finalMp4.assetId&&!reel.finalMp4.stillsApproved&&<p role="alert" className="text-sm text-amber-700 dark:text-amber-300">An MP4 is attached to this channel draft, but the stills for this storyboard are not approved. {reel.finalMp4.overrideRecorded?'The override is recorded below.':'No override is recorded for this file: either it was attached while the stills were approved and the storyboard has changed since, or it was attached from the channel uploads.'}</p>}
+   {reel.finalMp4.assetId&&reel.finalMp4.stillsApproved&&<p className="text-sm text-muted-foreground">An MP4 is attached to this channel draft and the stills for this storyboard are approved.{reel.finalMp4.overrideRecorded?' It was attached before they were approved; that override is recorded below.':''}</p>}
    {!reel.finalMp4.assetId&&<p className="text-sm text-muted-foreground">No MP4 is attached to this channel draft yet.</p>}
    {capabilities.edit&&<>
     {!reel.finalMp4.stillsApproved&&<label className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><input type="checkbox" className="mt-1" checked={acknowledged} disabled={!canUpload} onChange={e=>setAcknowledged(e.target.checked)}/><span>Stills are not approved for this storyboard. Attach the final MP4 anyway; my name and the time are recorded as an override.</span></label>}

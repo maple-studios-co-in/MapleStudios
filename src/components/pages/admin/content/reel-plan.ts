@@ -18,6 +18,8 @@ export const stillsLabels:Record<StillsStatus,string>={none:'No stills strip has
 export const maxCueSheetBytes=60000;
 const text=(value:string|undefined)=>value?.trim()??'';
 const httpsUrl=(value:string)=>{try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password;}catch{return false;}};
+// A calendar day (YYYY-MM-DD) no later than tomorrow in UTC, the same rule the server applies.
+const pastDay=(value:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const t=Date.parse(value+'T00:00:00Z');return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===value&&t<=Date.now()+86400000;};
 /** What stops a save, in the words shown under the storyboard. Empty when the plan can be saved. */
 export function planProblems(scenes:Scene[],beats:Beat[]):string[]{
  const problems:string[]=[];
@@ -28,6 +30,9 @@ export function planProblems(scenes:Scene[],beats:Beat[]):string[]{
   if((scene.shots??[]).some(shot=>!Number.isSafeInteger(shot.startMs)||shot.startMs<0||shot.startMs>=scene.durationMs))problems.push(`${label}: start each shot inside the scene.`);
   for(const claim of scene.claims??[]){
    if(!text(claim.text)){problems.push(`${label}: write each claim, or remove the empty one.`);continue;}
+   // The server checks a link and a date on every claim that carries one, whatever its status.
+   if(text(claim.sourceUrl)&&!httpsUrl(text(claim.sourceUrl)))problems.push(`${label}: a source link must start with https://.`);
+   if(text(claim.readOn)&&!pastDay(text(claim.readOn)))problems.push(`${label}: the date a source was read must be a real date that is not in the future.`);
    if(claim.status==='unverified'||claim.status==='cut')continue;
    if(!httpsUrl(text(claim.sourceUrl))||!text(claim.readOn))problems.push(`${label}: a verified or attributed claim needs an https source link and the date it was read.`);
    if(claim.status==='attributed'&&!text(claim.attributedTo))problems.push(`${label}: say whose claim an attributed claim is.`);

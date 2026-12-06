@@ -25,6 +25,7 @@ test("checked claims need an https source and a read date; attributed claims nee
   ];
   assert.deepEqual(planProblems([scene("a", 4000, { claims })], []), [
     "Scene 1: a verified or attributed claim needs an https source link and the date it was read.",
+    "Scene 1: a source link must start with https://.",
     "Scene 1: say whose claim an attributed claim is.",
   ]);
   assert.deepEqual(planProblems([scene("a", 4000, { claims: [{ id: "6", text: "Named", status: "attributed", attributedTo: "Example Vendor", ...source }] })], []), []);
@@ -66,4 +67,17 @@ test("spreadsheet files and oversized sheets are refused before they are read", 
   assert.match(cueSheetProblem({ name: "cues.csv", size: 60001 }), /60 KB/);
   assert.equal(cueSheetProblem({ name: "cues.csv", size: 0 }) === null, false);
   assert.equal(cueSheetProblem({ name: "cues.csv", size: 500 }), null);
+});
+
+test("a link or date the server would refuse is named before saving, whatever the claim's status", () => {
+  const claims = [
+    { id: "1", text: "Not checked yet", status: "unverified", sourceUrl: "http://example.org/page" },
+    { id: "2", text: "Dropped", status: "cut", sourceUrl: "www.example.org" },
+    { id: "3", text: "Checked", status: "verified", sourceUrl: "https://example.org/source", readOn: "2999-01-01" },
+    { id: "4", text: "Checked", status: "unverified", readOn: "2026-02-31" },
+  ];
+  const problems = planProblems([scene("a", 4000, { claims })], []);
+  assert.ok(problems.includes("Scene 1: a source link must start with https://."));
+  assert.ok(problems.includes("Scene 1: the date a source was read must be a real date that is not in the future."));
+  assert.deepEqual(planProblems([scene("a", 4000, { claims: [{ id: "5", text: "Not checked yet", status: "unverified", ...source }] })], []), []);
 });
