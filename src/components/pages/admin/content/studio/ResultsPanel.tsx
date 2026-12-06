@@ -15,7 +15,7 @@ export function ResultsPanel({ s }: { s: StudioController }) {
   const { studio, jobs, busy, pending, slides, allAssets } = s;
   if (!studio) return null;
   const canvas = (value: Slide, position: number, total: number) => (
-    <SlideCanvas slide={value} index={position} total={total} asset={allAssets.find((a) => a.id === value.assetId)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} size="thumb" />
+    <SlideCanvas slide={value} index={position} total={total} asset={allAssets.find((a) => a.id === value.assetId)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} size="thumb" explain />
   );
   return (
     <div className="space-y-4">
@@ -112,7 +112,7 @@ export function ResultsPanel({ s }: { s: StudioController }) {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" aria-pressed={s.previewRevision === version.revision} onClick={() => s.setPreviewRevision((current) => (current === version.revision ? null : version.revision))}>{s.previewRevision === version.revision ? "Hide preview" : "Preview"}</Button>
-                  {s.canEditDeck && <Button size="sm" variant="outline" disabled={!s.editable || !!s.attachedAssets} onClick={() => s.restoreVersion(version)}>Restore as draft</Button>}
+                  {s.canEditDeck && <Button size="sm" variant="outline" disabled={!s.editable || !!busy || !!s.attachedAssets} onClick={() => s.restoreVersion(version)}>Restore as draft</Button>}
                 </div>
               </li>
             ))}

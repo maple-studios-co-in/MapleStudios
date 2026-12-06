@@ -1,24 +1,50 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { contentApi, readAsset, type Asset } from "../api";
 import { cn } from "@/lib/utils";
 import { SlideCanvas } from "./SlideCanvas";
+import { createQueue, isAbort, renderPriority } from "./render-queue";
 import type { MediaLoader, Slide, Studio } from "./types";
 
 type Cover = { slide: Slide; total: number; asset?: Asset; media: boolean };
 const maxMediaBytes = 6 * 1024 * 1024;
 const covers = new Map<string, Promise<Cover | null>>();
 const images = new Map<string, Promise<HTMLImageElement>>();
-const never = typeof AbortController === "undefined" ? undefined : new AbortController();
-let line: Promise<unknown> = Promise.resolve();
+/** Deck lookups for the board: two at a time, and one that is no longer wanted never starts. */
+const lookups = createQueue({ concurrency: 2, timeout: 30000, timeoutMessage: "The deck took too long to load." });
 
-/** One deck at a time, so a board full of carousels does not open dozens of requests at once. */
-function loadCover(projectId: string, itemId: string, revision: number): Promise<Cover | null> {
+// Thumbnails stand down while an item is open: their waiting lookups are dropped and their media
+// downloads are aborted, so the board never competes with the editor. They pick up again when it closes.
+let holds = 0;
+let mediaAbort = typeof AbortController === "undefined" ? undefined : new AbortController();
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+const paused = () => holds > 0;
+/** Call when an item view opens; call the returned function when it closes. */
+export function holdDeckThumbnails() {
+  let released = false;
+  if (++holds === 1) {
+    lookups.clearWaiting();
+    mediaAbort?.abort();
+    images.clear();
+    listeners.forEach((listener) => listener());
+  }
+  return () => {
+    if (released) return;
+    released = true;
+    if (--holds === 0) {
+      mediaAbort = typeof AbortController === "undefined" ? undefined : new AbortController();
+      listeners.forEach((listener) => listener());
+    }
+  };
+}
+
+function loadCover(projectId: string, itemId: string, revision: number, signal: AbortSignal): Promise<Cover | null> {
   const key = `${projectId}:${itemId}:${revision}`;
   const known = covers.get(key);
   if (known) return known;
-  const request = line.then(async () => {
+  const request = lookups.run(async () => {
     const studio = await contentApi<Studio>(`/projects/${projectId}/items/${itemId}/studio`);
     const slide = studio.deck.slides[0];
     if (!slide) return null;
@@ -26,12 +52,12 @@ function loadCover(projectId: string, itemId: string, revision: number): Promise
     // Media is drawn only for people who may download it, and only when it is a reasonably small image.
     const media = !!asset && studio.capabilities.export && asset.mime.startsWith("image/") && asset.size <= maxMediaBytes;
     return { slide, total: studio.deck.slides.length, asset, media };
-  });
-  line = request.catch(() => undefined);
-  const settled = request.catch(() => null);
-  covers.set(key, settled);
+  }, { signal });
+  covers.set(key, request);
+  // Only an answer is remembered. A failed or dropped lookup is tried again the next time the card is shown.
+  void request.catch(() => { if (covers.get(key) === request) covers.delete(key); });
   if (covers.size > 200) covers.delete(covers.keys().next().value!);
-  return settled;
+  return request;
 }
 
 function loaderFor(projectId: string): MediaLoader {
@@ -39,7 +65,8 @@ function loaderFor(projectId: string): MediaLoader {
     const key = `${projectId}:${asset.id}`;
     const known = images.get(key);
     if (known) return known;
-    const request = readAsset(projectId, asset, never!.signal).then((blob) => new Promise<HTMLImageElement>((resolve, reject) => {
+    if (!mediaAbort || paused()) return Promise.reject(Object.assign(new Error("Cancelled."), { name: "AbortError" }));
+    const request = readAsset(projectId, asset, mediaAbort.signal).then((blob) => new Promise<HTMLImageElement>((resolve, reject) => {
       const url = URL.createObjectURL(blob);
       const image = new window.Image();
       image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
@@ -47,7 +74,7 @@ function loaderFor(projectId: string): MediaLoader {
       image.src = url;
     }));
     images.set(key, request);
-    void request.catch(() => images.delete(key));
+    void request.catch(() => { if (images.get(key) === request) images.delete(key); });
     if (images.size > 40) images.delete(images.keys().next().value!);
     return request;
   };
@@ -65,29 +92,43 @@ export function DeckThumbnail({ projectId, itemId, revision, fallback, className
   className?: string;
 }) {
   const frame = useRef<HTMLSpanElement>(null);
+  const held = useSyncExternalStore(subscribe, paused, () => false);
   const [cover, setCover] = useState<Cover | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const node = frame.current;
-    if (!node) return;
+    if (!node || held) return;
     let live = true;
-    setCover(null);
+    // Leaving the page, or an item opening over the board, withdraws a lookup that has not started.
+    const unwanted = new AbortController();
     setFailed(false);
-    const start = () => void loadCover(projectId, itemId, revision).then((value) => { if (live) setCover(value); });
-    if (typeof IntersectionObserver === "undefined") { start(); return () => { live = false; }; }
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      observer.disconnect();
-      start();
-    }, { rootMargin: "120px" });
-    observer.observe(node);
-    return () => { live = false; observer.disconnect(); };
-  }, [projectId, itemId, revision]);
+    const start = () => {
+      if (paused()) return;
+      void loadCover(projectId, itemId, revision, unwanted.signal)
+        .then((value) => { if (live) setCover(value); })
+        .catch((error) => {
+          if (!live) return;
+          // A lookup shared with another card may have been withdrawn by that card; ask again for this one.
+          if (isAbort(error)) { if (!unwanted.signal.aborted) start(); } else setCover(null);
+        });
+    };
+    let observer: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver === "undefined") start();
+    else {
+      observer = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer?.disconnect();
+        start();
+      }, { rootMargin: "120px" });
+      observer.observe(node);
+    }
+    return () => { live = false; observer?.disconnect(); unwanted.abort(); };
+  }, [projectId, itemId, revision, held]);
   const loadMedia = useMemo(() => loaderFor(projectId), [projectId]);
   return (
     <span ref={frame} className={cn("relative block aspect-[4/5] shrink-0 overflow-hidden rounded-md border bg-muted", className)}>
       {cover && !failed ? (
-        <SlideCanvas slide={cover.slide} index={0} total={cover.total} asset={cover.asset} loadMedia={loadMedia} previewAllowed={cover.media} size="thumb"
+        <SlideCanvas slide={cover.slide} index={0} total={cover.total} asset={cover.asset} loadMedia={loadMedia} previewAllowed={cover.media} size="thumb" priority={renderPriority.board}
           label={`First slide: ${cover.slide.heading || "Untitled slide"}`} onError={(error) => { if (error) setFailed(true); }} />
       ) : (
         <span className="flex size-full items-center justify-center">{fallback}</span>

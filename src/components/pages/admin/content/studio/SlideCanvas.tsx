@@ -6,7 +6,7 @@ import type { Asset } from "../api";
 import { message } from "../../business/api";
 import { renderSlide } from "../carousel-renderer";
 import { cn } from "@/lib/utils";
-import { queueRender } from "./render-queue";
+import { isAbort, queueRender, renderPriority } from "./render-queue";
 import type { MediaLoader, Slide } from "./types";
 
 const sizes = { full: [1080, 1350], thumb: [324, 405] } as const;
@@ -15,7 +15,7 @@ const sizes = { full: [1080, 1350], thumb: [324, 405] } as const;
  * Draws one slide with the shared renderer. Thumbnails keep a small bitmap; the full canvas keeps
  * the last good drawing on screen while a newer one is prepared, so typing does not flicker.
  */
-export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllowed, size = "full", delay = 0, className, label, onError }: {
+export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllowed, size = "full", delay = 0, priority = renderPriority.picker, explain = false, className, label, onError }: {
   slide: Slide;
   index: number;
   total: number;
@@ -25,6 +25,10 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
   size?: keyof typeof sizes;
   /** Milliseconds to wait for further edits before redrawing. */
   delay?: number;
+  /** Who goes first when several slides are waiting to be drawn; see `renderPriority`. */
+  priority?: number;
+  /** For thumbnails: print the renderer's message under the picture as well as marking it. */
+  explain?: boolean;
   className?: string;
   label?: string;
   /** Reports the renderer's refusal (or its absence) so a parent can explain it next to the canvas. */
@@ -32,6 +36,8 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const drawn = useRef(false);
+  // Which slide the bitmap on screen shows. An error for another slide must not be laid over it.
+  const drawnFor = useRef<string | null>(null);
   const report = useRef(onError);
   report.current = onError;
   const [error, setError] = useState("");
@@ -39,6 +45,8 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
   const [width, height] = sizes[size];
   useEffect(() => {
     let live = true;
+    // A render that is superseded or unmounted while it waits is dropped from the queue, not drawn.
+    const superseded = new AbortController();
     const drawing = !previewAllowed && slide.assetId ? { ...slide, assetId: undefined } : slide;
     const timer = window.setTimeout(() => {
       void queueRender(async () => {
@@ -51,6 +59,7 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
           target.height = height;
           target.getContext("2d")?.drawImage(canvas, 0, 0, width, height);
           drawn.current = true;
+          drawnFor.current = slide.id;
           setError("");
           setLoading(false);
           report.current?.("");
@@ -59,8 +68,8 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
           canvas.width = 0;
           canvas.height = 0;
         }
-      }).catch((e) => {
-        if (!live) return;
+      }, { priority, signal: superseded.signal }).catch((e) => {
+        if (!live || isAbort(e)) return;
         setError(message(e));
         setLoading(false);
         report.current?.(message(e));
@@ -69,8 +78,9 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
     return () => {
       live = false;
       window.clearTimeout(timer);
+      superseded.abort();
     };
-  }, [slide, index, total, asset, loadMedia, previewAllowed, width, height, delay]);
+  }, [slide, index, total, asset, loadMedia, previewAllowed, width, height, delay, priority]);
   useEffect(() => {
     const canvas = ref.current;
     return () => {
@@ -78,14 +88,15 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
       if (canvas) { canvas.width = 0; canvas.height = 0; }
     };
   }, []);
-  const stale = !!error && drawn.current;
+  const shown = drawn.current && drawnFor.current === slide.id;
+  const stale = !!error && shown;
   return (
     <div className={cn("relative w-full", className)}>
       <canvas
         ref={ref}
         width={width}
         height={height}
-        className={cn("block aspect-[4/5] w-full rounded-[inherit]", (loading && !drawn.current) || (error && !drawn.current) ? "invisible" : "", stale && "opacity-40")}
+        className={cn("block aspect-[4/5] w-full rounded-[inherit]", (loading && !drawn.current) || (error && !shown) ? "invisible" : "", stale && "opacity-40")}
         role="img"
         aria-label={label ?? `Slide ${index + 1}: ${slide.heading || "Untitled slide"}. ${slide.body}`}
       />
@@ -105,6 +116,7 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
           <span className="sr-only">{error}</span>
         </div>
       )}
+      {error && size === "thumb" && explain && <p role="alert" className="mt-1 text-[11px] leading-4 text-destructive">{error}</p>}
     </div>
   );
 }

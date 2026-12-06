@@ -41,7 +41,7 @@ function canvasBlob(canvas: HTMLCanvasElement, mime: "image/png" | "image/jpeg")
  * history, generation, export and attachment. The rules are the ones the tabbed studio had; only
  * the presentation around them changed.
  */
-export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty, onUpload, onSaved, reportDirty, onBusy }: StudioProps) {
+export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty, onUpload, onSaved, reportDirty, onBusy, locked = false }: StudioProps) {
   const path = `/projects/${projectId}/items/${item.id}/studio`;
   const [dialog, setDialog] = useState<StudioDialog>(null);
   const [generateStep, setGenerateStep] = useState<GenerateStep>("make");
@@ -84,6 +84,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   draftRef.current = { dirty, base: studio?.deck.slides ?? [] };
   const callbacks = useRef({ onBusy, onSaved });
   callbacks.current = { onBusy, onSaved };
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
   const media = useRef(new Map<string, Promise<HTMLImageElement | HTMLVideoElement>>());
   const mediaUrls = useRef<string[]>([]);
   const mediaAbort = useRef(new AbortController());
@@ -130,7 +132,10 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   const slide: Slide | undefined = slides[index];
   const canEditDeck = !!studio?.capabilities.edit && canEdit;
   const canGenerate = !!studio?.capabilities.generate && canEdit;
-  const editable = canEditDeck && !busy && !conflict && !pending;
+  // What the account and the deck's state allow, whatever is running right now.
+  const mayEdit = canEditDeck && !conflict && !pending && !locked;
+  // Edits stay possible while the studio's own save is in flight, so typing is not interrupted by Cmd/Ctrl+S.
+  const editable = mayEdit && (!busy || busy === "save");
   const generationClean = !dirty && !otherDirty && !conflict;
   const clean = generationClean && !!studio?.deck.slides.length;
 
@@ -217,7 +222,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   }, [active, hasRunningJob, loadJobs]);
 
   async function run(label: string, action: () => Promise<void>) {
-    if (busy) return;
+    // The item-level lock covers every action here, including those started from a dialog or a shortcut.
+    if (busy || lockedRef.current) return;
     setBusy(label);
     callbacks.current.onBusy(true);
     setError("");
@@ -236,11 +242,12 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
       callbacks.current.onBusy(false);
     }
   }
-  async function accept(next: Studio, success: string, keepHistory = false) {
+  async function accept(next: Studio, success: string, sent?: Slide[]) {
     setRestoredRevision(null);
     setStudio(next);
-    // Saving what is on screen keeps the undo history; anything the server rewrote starts a new one.
-    setHistory((current) => keepHistory && sameSlides(current.present.value, next.deck.slides)
+    // A save keeps the undo history: edits typed while it was in flight stay as unsaved changes, and
+    // an unchanged draft stays as it is. Anything else the server returns starts a new history.
+    setHistory((current) => (sent && !sameSlides(current.present.value, sent)) || sameSlides(current.present.value, next.deck.slides)
       ? current
       : createHistory(next.deck.slides, next.deck.slides.some((s) => s.id === current.present.selected) ? current.present.selected : next.deck.slides[0]?.id ?? ""));
     setConflict(false);
@@ -252,9 +259,14 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     await callbacks.current.onSaved();
   }
 
-  /** Every local edit goes through here so it lands in the undo history and invalidates stale estimates. */
+  /**
+   * Every local edit goes through here so it lands in the undo history and invalidates stale estimates.
+   * Returns whether the edit changes anything, judged against the slides on screen.
+   */
   function commit(next: (current: Slide[]) => { slides: Slide[]; selected?: string } | null, group?: string) {
-    if (!editable) return;
+    if (!editable) return false;
+    const preview = next(slides);
+    if (!preview || (sameSlides(preview.slides, slides) && (preview.selected ?? selected) === selected)) return false;
     setHistory((current) => {
       const result = next(current.present.value);
       if (!result) return current;
@@ -263,6 +275,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     setEstimate(null);
     setNotice("");
     setAttachConfirm(false);
+    return true;
   }
   function change(patch: Partial<Slide>, group?: string) {
     if (!slide) return;
@@ -274,12 +287,15 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     setEstimate(null);
   }
   function step(offset: 1 | -1) {
-    selectSlide(stepSelection(slides, selected, offset));
+    const next = stepSelection(slides, selected, offset);
+    if (next === selected) return false;
+    selectSlide(next);
+    return true;
   }
   function reorder(offset: -1 | 1) {
-    if (!slide) return;
+    if (!slide) return false;
     const id = slide.id;
-    commit((current) => {
+    return commit((current) => {
       const from = current.findIndex((s) => s.id === id);
       const moved = moveSlide(current, from, from + offset);
       return moved === current ? null : { slides: moved };
@@ -293,18 +309,18 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   }
   function add() {
     const next = makeSlide();
-    commit((current) => addSlide(current, next, selected));
+    return commit((current) => addSlide(current, next, selected));
   }
   function duplicate(id = slide?.id) {
-    if (!id) return;
+    if (!id) return false;
     const copyId = crypto.randomUUID();
-    commit((current) => duplicateSlide(current, id, copyId));
+    return commit((current) => duplicateSlide(current, id, copyId));
   }
   function remove(id = slide?.id) {
-    if (!id || !editable || slides.length <= minSlides) return;
+    if (!id || !editable || slides.length <= minSlides) return false;
     const position = slides.findIndex((s) => s.id === id);
-    if (position < 0 || !window.confirm(`Remove slide ${position + 1}? You can undo this until you reload the deck.`)) return;
-    commit((current) => removeSlide(current, id));
+    if (position < 0 || !window.confirm(`Remove slide ${position + 1}? You can undo this until you reload the deck.`)) return false;
+    return commit((current) => removeSlide(current, id));
   }
   function applyStyleLook(sample: StyleSample, scope: "slide" | "deck") {
     const only = scope === "slide" ? slide?.id : undefined;
@@ -313,7 +329,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   }
   /** Undo and redo land on the slide they changed, so the change is visible. */
   function travel(move: (current: History<Slide[]>) => History<Slide[]>) {
-    if (!editable) return;
+    if (!editable || move(history) === history) return false;
     setHistory((current) => {
       const next = move(current);
       if (next === current) return current;
@@ -322,6 +338,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     });
     setEstimate(null);
     setAttachConfirm(false);
+    return true;
   }
   const undoEdit = () => travel(undo);
   const redoEdit = () => travel(redo);
@@ -335,12 +352,13 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     setConflict(false);
     setAttempt((value) => value + 1);
   }
-  const canSave = canEditDeck && unsavedDeck && !busy && !conflict && !pending && !otherDirty && slides.length >= minSlides;
+  const canSave = canEditDeck && unsavedDeck && !busy && !conflict && !pending && !otherDirty && !locked && slides.length >= minSlides;
   function save() {
     if (!studio || !canSave) return;
+    const sent = slides;
     void run("save", async () => accept(
-      await contentApi<Studio>(path, "PUT", { revision: studio.deck.revision, slides, ...(restoredRevision !== null ? { restoreRevision: restoredRevision } : {}) }),
-      "Carousel saved. Channel review must use fresh rendered assets.", true,
+      await contentApi<Studio>(path, "PUT", { revision: studio.deck.revision, slides: sent, ...(restoredRevision !== null ? { restoreRevision: restoredRevision } : {}) }),
+      "Carousel saved. Channel review must use fresh rendered assets.", sent,
     ));
   }
 
@@ -508,7 +526,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     });
   }
   function restoreVersion(version: SavedVersion) {
-    if (!editable || attachedAssets) return;
+    if (!editable || busy || attachedAssets) return;
     if (dirty && !window.confirm("Replace your unsaved slide edits with this saved version? Protected slides will be kept unchanged.")) return;
     const protectedSlides = new Map(slides.filter((value) => value.locked).map((value) => [value.id, value]));
     const restored = version.slides.map((value) => protectedSlides.get(value.id) ?? structuredClone(value));
@@ -533,8 +551,9 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
 
   return {
     item, projectId, path, studio, slides, selected, slide, index, allAssets, assetFor, loadMedia,
-    dirty, unsavedDeck, editable, canEditDeck, canGenerate, canApply: canEdit, generationClean, clean, otherDirty, conflict, pending,
-    error, notice, busy, setError, setNotice,
+    dirty, unsavedDeck, editable, mayEdit, locked, canEditDeck, canGenerate, canApply: canEdit, generationClean, clean, otherDirty, conflict, pending,
+    // While the item is locked every control that checks `busy` is disabled too, in the workspace and in its dialogs.
+    error, notice, busy: busy || (locked ? "item" : ""), setError, setNotice,
     canUndo: editable && canUndo(history), canRedo: editable && canRedo(history), undoEdit, redoEdit,
     change, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
     dialog, setDialog, generateStep, setGenerateStep, openGenerate,

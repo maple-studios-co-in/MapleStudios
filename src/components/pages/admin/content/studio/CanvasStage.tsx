@@ -11,6 +11,7 @@ import { editRegions, fitZoom, hasFixedText, regionStyle, slideWidth, stepZoom, 
 import { footerTextBox } from "./layout-module";
 import { fieldLimit, type FitNote, type FitReport } from "./fit-feedback";
 import { layoutLabel } from "./picker-data";
+import { renderPriority } from "./render-queue";
 import type { MediaLoader, Slide } from "./types";
 
 export type CanvasStageHandle = { zoomIn: () => void; zoomOut: () => void; zoomFit: () => void };
@@ -45,14 +46,17 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
   asset?: Asset;
   loadMedia: MediaLoader;
   previewAllowed: boolean;
+  /** Whether this account may edit the deck now; click-to-edit is offered only then. */
   editable: boolean;
+  /** False while something other than a save is running: the in-place editor stays open but takes no input. */
+  canType: boolean;
   report: FitReport;
   editing: EditField | null;
   highlight: EditField | null;
   status: string;
   onEditing: (field: EditField | null) => void;
   onChange: (patch: Partial<Slide>, group: string) => void;
-}>(function CanvasStage({ slide, index, total, asset, loadMedia, previewAllowed, editable, report, editing, highlight, status, onEditing, onChange }, ref) {
+}>(function CanvasStage({ slide, index, total, asset, loadMedia, previewAllowed, editable, canType, report, editing, highlight, status, onEditing, onChange }, ref) {
   const stage = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(0.4);
   const [manual, setManual] = useState<number | null>(null);
@@ -85,6 +89,8 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
     }
   }, [drawnLayout, hasMedia, styled]);
   const active = editable && editing ? regions.find((region) => region.field === editing) : undefined;
+  // An undo can land on a slide whose layout has no such area; the editor then closes instead of lingering unseen.
+  useEffect(() => { if (editing && !active) onEditing(null); }, [editing, active, onEditing]);
   // While a field is edited in place the canvas is drawn without it, in the layout the full slide uses.
   const drawKey = JSON.stringify(active ? { ...slide, [active.field]: "", layout: drawnLayout } : slide);
   const drawing = useMemo(() => JSON.parse(drawKey) as Slide, [drawKey]);
@@ -110,7 +116,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
     <section aria-label="Canvas" className="flex min-h-0 min-w-0 flex-col gap-2">
       <div ref={stage} className="relative flex h-[min(68dvh,440px)] sm:h-[min(68dvh,560px)] min-w-0 overflow-auto rounded-xl border bg-muted/70 lg:h-auto lg:min-h-0 lg:flex-1">
         <div className="relative m-auto shrink-0 rounded-md shadow-md" style={{ width: Math.round(slideWidth * zoom) }}>
-          <SlideCanvas slide={drawing} index={index} total={total} asset={asset} loadMedia={loadMedia} previewAllowed={previewAllowed} delay={active ? 0 : 90} className="rounded-md"
+          <SlideCanvas slide={drawing} index={index} total={total} asset={asset} loadMedia={loadMedia} previewAllowed={previewAllowed} delay={active ? 0 : 90} priority={renderPriority.selected} className="rounded-md"
             label={`Slide ${index + 1}: ${slide.heading || "Untitled slide"}. ${slide.body}`} />
           {editable && regions.map((region) => region.field !== editing && (
             <button
@@ -131,6 +137,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
               ref={focusEnd}
               aria-label={`Slide ${fieldName[active.field]}`}
               value={value}
+              readOnly={!canType}
               maxLength={limits[active.field]}
               spellCheck
               style={editorStyle}
@@ -145,6 +152,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
               type="text"
               aria-label="Slide footer"
               value={value}
+              readOnly={!canType}
               maxLength={limits.footer}
               style={editorStyle}
               onChange={(event) => onChange({ footer: event.target.value }, "footer")}

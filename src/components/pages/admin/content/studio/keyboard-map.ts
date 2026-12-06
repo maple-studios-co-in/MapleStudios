@@ -49,6 +49,39 @@ export function editorCommand(event: KeyInput, context: { typing: boolean }): Ed
   return null;
 }
 
+const plainCommands: EditorCommand[] = ["delete", "previous", "next", "move-earlier", "move-later", "zoom-in", "zoom-out", "zoom-fit"];
+/**
+ * Where a key may come from. Plain keys act only when focus is inside the workspace itself, so a
+ * person whose focus fell back to a surrounding container (after the field they were typing in went
+ * away) does not trigger slide shortcuts by carrying on typing. Cmd/Ctrl shortcuts are also accepted
+ * from a container around the workspace.
+ */
+export function commandAllowedFrom(command: EditorCommand, focus: "inside" | "around" | "elsewhere"): boolean {
+  if (focus === "elsewhere") return false;
+  return focus === "inside" || !plainCommands.includes(command);
+}
+
+export type CommandState = { editable: boolean; count: number; index: number; canUndo: boolean; canRedo: boolean; maxSlides: number; minSlides: number };
+/**
+ * Whether a command can change the deck or the selection in this state. Focus is moved to the selected
+ * slide only after a command that did something; a no-op must not leave a pending focus move behind.
+ * Delete still asks for confirmation, so for it this is "may change".
+ */
+export function commandCanChange(command: EditorCommand, state: CommandState): boolean {
+  const { editable, count, index } = state;
+  switch (command) {
+    case "previous": return index > 0;
+    case "next": return index >= 0 && index < count - 1;
+    case "move-earlier": return editable && index > 0;
+    case "move-later": return editable && index >= 0 && index < count - 1;
+    case "duplicate": return editable && count > 0 && count < state.maxSlides;
+    case "delete": return editable && count > state.minSlides;
+    case "undo": return editable && state.canUndo;
+    case "redo": return editable && state.canRedo;
+    default: return false;
+  }
+}
+
 /** Shown in the workspace's shortcut list, so the list and the map cannot drift apart silently. */
 export const shortcuts: { keys: string; action: string }[] = [
   { keys: "Cmd/Ctrl + Z", action: "Undo a slide edit" },
