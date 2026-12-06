@@ -6,6 +6,15 @@ The default is six slides and two generated illustrations. Typography-only decks
 
 The sections "Layouts", "Image size, quality and holds", "Reference images" and "Style library" below describe the engine work of 6 December 2026 on branch `dev/carousel-engine-bca5d3`. It is not released. The fields and routes are listed in `carousel-engine-contract.md`.
 
+## What changes when the engine work is released
+
+Read this before deploying it.
+
+- **More illustrations per run, and a larger worst case.** The most illustrations one run may ask for rose from six to ten. The largest image hold one run can now ask for is ten portrait, high-quality images with three reference images each: 10 × ($0.74 + 3 × $0.08) = $9.80, before the writing hold. Before, it was six images at $0.30: $1.80. The default per-run cap is $5, so the estimate refuses such a run before anything is spent, and it runs only if an owner raises the cap. The daily and monthly caps are unchanged and still apply. The default run (two square, low-quality images) holds what it did.
+- **Everything estimated or generated before the release and not yet applied stops working.** A run is checked against the context it was estimated in, and that context now includes the image size and quality, the reference images and the larger style data. So every estimate made before the release is refused when it is queued; every generated result that has not been applied can no longer be applied; and a run that is queued or in progress across the release is stopped by the same check. An estimate costs nothing to repeat. A generated result has to be generated again, which is a new paid run. Apply what is worth keeping first, and release when no run is in progress. Applied decks are not affected.
+- **People who can generate see more of each style.** They used to see a style's name, revision and whether it is active. They now also see its colours and type settings, footer text, one-line summary, favoured layouts, the copy of its example slides and how many reference images it has, so that a picker can draw a real sample. Guidance, image prompts and reference image IDs remain owner-only. An owner who has written anything into a style's summary or examples that not everyone who generates should read should edit it before the release.
+- **A style's reference images must sit in the project that generates with it.** A style saved with a reference in another project cannot be saved again until that reference is removed, and such a reference is never sent.
+
 Locked and video slides retain their positions and content. To replace protected slides, explicitly unlock them; videos remain protected. Existing manual edits must be saved before generating. A result based on older sources, settings, style or deck edits cannot be applied. A failed or interrupted provider request is never automatically retried. Known completed usage is recorded; ambiguous calls retain their reservation pending reconciliation.
 
 ## Brand voice, gap filling and review notes
@@ -80,6 +89,8 @@ Before the second pass these were warnings only, and copy over the hard limits d
 There is at most one repair request per run. It is never retried. A repair that was charged but came back unusable leaves the first draft in place with a note. A repair call that ends without a known outcome is treated like any other: the run becomes uncertain and the reservation is kept.
 
 **Cost.** The repair is paid from the reservation shown in the estimate; no call is made outside it. The estimate holds the worst case for one repair: a 12,000-byte request and 2,048 output tokens at the writing model's rates, about $0.05 on Claude Sonnet 5.5. The estimate shows that amount separately. It is released when no repair is needed, which is the normal case. If the writing call used so much of the reservation that the rest could not cover the repair and the illustrations, the repair is skipped and the result says so. The per-run, daily and monthly caps apply to the whole reservation, so a request can now be refused at the estimate that would previously have passed by a few cents.
+
+**Optional copy never discards a paid draft.** Before the checks above, the draft itself settles a slide's spec line, button and illustration direction, at no cost. One that comes back null, missing or of the wrong type is treated as absent. A spec line over 80 characters, or too long for the panel it lands on, is cut at a clause or a word until it fits, or left out if there is nothing to cut at. A button label over 32 characters, or too wide for its layout, is left out whole. An illustration direction is cleaned of control characters and cut to 1,000 characters. Each change is noted on the result. Before 6 December's review fixes an over-length or null value failed the run after the writing call had been paid for.
 
 Skill text is part of the writing request, so it is counted in the reservation. Adding skills raises the estimate.
 
@@ -178,6 +189,9 @@ Read on 6 December 2026 from OpenAI's documentation, which now lives at develope
 - `POST /v1/images/generations`: `size` accepts 1024x1024, 1536x1024, 1024x1536 and `auto`, and for these models custom sizes too (sides divisible by 16, ratio between 1:3 and 3:1, at most 3840×2160). `quality` accepts low, medium, high, xhigh, max and auto. `n` is 1 to 10. `output_format` is png, webp, jpeg, gif or svg. The prompt may be up to 32,000 characters. The response is always base64. `usage` reports `input_tokens`, `input_tokens_details` (`text_tokens`, `image_tokens`), `output_tokens` and `total_tokens`. Maple requests only the two sizes and three qualities above, one PNG per request, and never `auto`.
 - `POST /v1/images/edits`: accepts up to 16 input images for GPT image models, as multipart `image[]` files or as a JSON `images` array; PNG, JPEG or WebP; `size`, `quality` and `output_format` as for generations. No per-file size limit is stated for ordinary inputs (50 MB is stated for a mask). `input_fidelity` is not listed for these models.
 - Prices, standard processing, per million tokens, the same for both models: text input $5.00, image input $8.00, image output $30.00. Cached-input prices do not apply to the Images API.
+- `complexity` (both endpoints): low, medium or high; "computation spent planning the image, independently of rendering quality"; "uses the image model's configured default when omitted", which the guide gives as high; "adjusting complexity has no separate fee"; higher complexity "can increase latency and introduce unwanted changes". The guide describes it under GPT-Image-2.6 and does not name the 2.5 models for it; the reference does not restrict it by model. Nothing published relates it to output tokens.
+- Timing: the guide says "complex prompts may take up to 2 minutes to process". No figure is given by quality or for requests with input images.
+- **Not published:** pixel limits for an input image.
 - **Not published:** a per-image price or token count for GPT-Image-2.5 at any size or quality, and a token count for an input image. The guide points to an interactive calculator instead. The published figures are for earlier models: per image, square / portrait, $0.006 / $0.005 at low, $0.053 / $0.041 at medium, $0.211 / $0.165 at high for gpt-image-2; and 272 / 408, 1,056 / 1,584, 4,160 / 6,240 output tokens for the models before it.
 
 ### The holds
@@ -195,7 +209,11 @@ Because the per-image cost of these models is not published, each hold is a boun
 
 Portrait bounds are one and a half times the square ones because the image has one and a half times the pixels. Each reference image sent with a request holds a further $0.08: 10,000 image input tokens at $8 per million, against about 6,700 under the last published rule for input images (GPT Image 1 at high fidelity).
 
-Examples at the default $5 per-run cap, before the writing request: six square low images hold $1.80; six portrait high images hold $4.44, which leaves little room for the writing hold, so such a run may be refused until the cap is raised or fewer images are requested; ten portrait high images hold $7.40 and are refused.
+Examples at the default $5 per-run cap, before the writing request: six square low images hold $1.80; six portrait high images hold $4.44, which leaves little room for the writing hold, so such a run may be refused until the cap is raised or fewer images are requested; ten portrait high images hold $7.40 and are refused. The largest image hold a single run can ask for is ten portrait high images with three references each, $9.80.
+
+Maple states `complexity` in every request and sets it to medium, so that neither the result nor its cost depends on a provider default. Medium is at or below the documented default (high), so the holds above cover it; whether it changes the tokens reported is not published and has not been measured.
+
+Maple waits three minutes for an image, and five when the quality is high or reference images are sent. A request that times out leaves the run uncertain with its whole hold retained until an owner reconciles it, so waiting longer is the cheaper mistake.
 
 These are holds, not prices. The first real runs will show what the provider actually reports, and the bounds should be revisited then.
 
@@ -208,11 +226,13 @@ Text input is costed at $5 per million tokens, image input at $8 and output at $
 An image request can carry up to three reference images so that a deck looks like one set. Today they come from a style's approved reference images; the characters feature will use the same function for a character's references.
 
 - A reference is an image already stored in Maple, named by project and asset. There is no URL field, and nothing is fetched from the internet.
-- Type (PNG, JPEG, WebP), size (4 MiB at most) and the file signature are checked. More than three is refused.
+- A reference is only ever sent for a run in the project it belongs to. A style is shared by the whole company, so without this rule an image stored under one client's project could be uploaded to the image provider by a run for another. A style's references must all sit in one project that generation is allowed for; that is refused at preview and at save, and the project is checked again at the estimate and just before sending. A style stored with another project's image, from before this rule or by an altered record, generates without it.
+- Type (PNG, JPEG, WebP), size (4 MiB at most), the file signature and the pixel size are checked from the file itself, at save and again before sending: 64 to 4,096 pixels on each side, and no more than three times as long as it is wide. OpenAI publishes no pixel limits or token count for an input image on these models; these bounds are Maple's, and they are what the $0.08 allowance per reference (10,000 image input tokens) assumes. More than three is refused.
 - A reference is sent only if the person generating may open it: content read and download on the creative it belongs to, the rule the asset download uses. This is checked at the estimate, before loading and again just before sending. A missing image and a forbidden one give the same answer.
 - When a style's reference is not available to the requester, it is left out, the hold shrinks accordingly, and both the estimate and the result say how many were left out. If that changes between the estimate and the run, the run stops before anything is sent.
 - Reference image IDs are never part of the writing request.
 - Requests with references go to the edits endpoint. The prompt asks the model to match palette, lighting and rendering style, and not to copy subjects or any text in the references.
+- The function other features will call for a referenced image (`generateReferencedImage`) is complete on its own. It checks that generation is allowed for the project and the person, takes its own hold under the per-run, daily and monthly caps before sending, and records the reported usage. A caller cannot use it to skip a check or spend outside the caps.
 
 ## Style library
 
@@ -262,11 +282,17 @@ Provider calls are mocked in automated tests; local checks do not spend API cred
 
 **Verified** on the branch, with every provider call a stand-in:
 
-- Geometry, fit and drawing of every layout in the browser renderer (63 frontend tests), the deck file (text extracted from the generated PDF) and the Figma plugin (33 tests against the Plugin API stand-in, including an untouched round trip).
+- Geometry, fit and drawing of every layout in the browser renderer (64 frontend tests), the deck file (text extracted from the generated PDF) and the Figma plugin (34 tests against the Plugin API stand-in, including an untouched round trip).
 - The original layouts draw exactly as before, in the browser renderer and the deck file.
 - Hold arithmetic for every size and quality; refusal at the per-run, daily and monthly caps before anything is sent; the recorded charge equals reported usage.
 - The exact provider requests: endpoint, size, quality and, with references, the multipart `image[]` files.
-- Reference validation and every permission denial described above.
+- Reference validation and every permission denial described above, including the project rule at save, at the estimate and at the send, and the pixel-size bounds for PNG, JPEG and WebP files.
+- The reference-image function on its own: scope, permission, connector and reference refusals before any hold; the hold and its idempotent receipt; refusal at the per-run and daily caps; release, settlement and a retained hold for the three outcomes.
+- `complexity: "medium"` in both request forms, and the three- and five-minute waits.
+- A plan that returns a null, mistyped or overlong spec line, button or illustration direction still produces the deck, with notes, and with no repair call spent on it.
+- The image prompt's size is checked at the estimate with the largest illustration direction a plan can return, measured in bytes, and a style and preferences that would overflow it are refused before any spend.
+- One regenerated image on a full-bleed slide of a deck without a style gets the composition for its panel.
+- Capital headings are drawn on the six original layouts, and on decks saved before layouts existed, in the browser, the deck file and the Figma plugin; slides without the setting draw exactly as before (the same 42 browser cases and the deck file's drawing operators were compared with the base commit again).
 - All thirteen style packs pass the same validation as an owner's style, and their examples fit their layouts.
 - The thirteen new layouts and the thirteen styles were rendered by the real browser renderer on a local page and looked at, first with synthetic pictures and then, after the rework, with the owner's reference photographs as stand-ins beside the reference slides.
 
@@ -274,6 +300,7 @@ Provider calls are mocked in automated tests; local checks do not spend API cred
 
 - No real image or text generation was run, so nothing shows that the image model keeps its subject clear of the panel, keeps text out of the picture, or follows reference images; nor what a portrait or high-quality image actually costs. Composition by prompt is a request, not a guarantee: expect some images to need regenerating.
 - The holds are bounds from published figures for earlier models, not measurements.
+- `complexity` has not been sent to the provider. The documentation does not name the configured 2.5 models for it; if they reject it, every image request fails with the provider's error and no image is charged. Nor is it known whether medium changes the tokens reported, or how long a high-quality request with three references really takes.
 - The Canva deck file was not imported into Canva. In particular, how Canva treats the curved panel, the gradient fade and an image larger than the page is not known.
 - The plugin was not run inside Figma. Pinned layers inside an auto-layout frame, the vector panel, the gradient fade and Figma's numbered list were exercised only against the stand-in.
 - The settings screens were type-checked and linted but not opened against a running backend.
