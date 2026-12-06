@@ -185,7 +185,8 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
       }
       if (composed) { doc.addPage({ size: [pt(WIDTH), pt(HEIGHT)], margin: 0 }); paint(composed.ops, slide, index); return; }
       let plan = layoutGeometry(layout, hasMedia);
-      const fitted = (current: typeof plan) => ({ heading: fit(slide.heading, current.heading, 36, true), body: fit(slide.body, current.body, 24, false) });
+      // A style may set headings in capitals; the heading is drawn the way the fit check measured it.
+      const fitted = (current: typeof plan) => ({ heading: fit(headingText(slide), current.heading, 36, true), body: fit(slide.body, current.body, 24, false) });
       let text: ReturnType<typeof fitted>;
       try { text = fitted(plan); }
       catch (error) {

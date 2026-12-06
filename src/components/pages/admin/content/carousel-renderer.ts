@@ -1,4 +1,4 @@
-import { layoutGeometry, checkCarouselFit, contrastRatio, composeSlide, layoutIds, type Layout, type DrawOp, type SlideMeasure, type TextFamily } from "../../../../../shared/carousel-layout.mjs";
+import { layoutGeometry, checkCarouselFit, contrastRatio, composeSlide, headingText, layoutIds, type Layout, type DrawOp, type SlideMeasure, type TextFamily } from "../../../../../shared/carousel-layout.mjs";
 /** One canvas renderer for previews, downloads and channel attachments. */
 export type CarouselLayout = Layout;
 export type CarouselSlide = {
@@ -12,7 +12,7 @@ export type CarouselSlide = {
   panelShape?: "curve" | "straight" | "slant" | "arch"; accentStyle?: "benefit" | "button" | "both"; headingCase?: "upper";
 };
 /** The layout list and helpers, so pickers read layouts from data instead of a hard-coded list. */
-export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, slideColors, listItems, compareColumns, footerGeometry, panelPath } from "../../../../../shared/carousel-layout.mjs";
+export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, slideColors, listItems, compareColumns, footerGeometry, panelPath, extrasFit } from "../../../../../shared/carousel-layout.mjs";
 export type MediaLoader<A> = (asset: A) => Promise<HTMLImageElement | HTMLVideoElement>;
 type Box = { x: number; y: number; width: number; height: number; size: number };
 export type Composition = { heading: Box; body: Box; media?: Box };
@@ -163,7 +163,8 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
     return canvas;
   }
   let plan = composition(effectiveLayout, !!slide.assetId);
-  const fit = (p: Composition) => ({ heading: fitText(ctx, slide.heading, p.heading, 36, 700, family), body: fitText(ctx, slide.body, p.body, 24, 400, family) });
+  // A style may set headings in capitals; the heading is drawn the way the fit check measured it.
+  const fit = (p: Composition) => ({ heading: fitText(ctx, headingText(slide), p.heading, 36, 700, family), body: fitText(ctx, slide.body, p.body, 24, 400, family) });
   let fitted: ReturnType<typeof fit>;
   try { fitted = fit(plan); }
   catch (e) {
