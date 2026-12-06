@@ -127,24 +127,28 @@ test("the original layouts draw exactly what they drew before the new layouts ex
 // ---- Full-bleed and newer typographic layouts.
 const tokens = { id: "s1", type: "image", visualPrompt: "", sourceIds: [], locked: false, background: "#F5E8EC", textColor: "#321F2B", accent: "#8D425F", font: "sans", footer: "Maple Studios" };
 const product = { heading: "Aurora desk lamp", body: "Warm light that follows your day.", spec: "2700–5000 K · USB-C · 3-year warranty", button: "See the range" };
-const bleed = ["panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right"], typographic = ["list", "stat", "compare", "testimonial"];
-const sample = { list: { heading: "Four checks before you automate", body: "1. Write the steps down\n2) Remove what nobody needs\n- Give the process one owner\nMeasure it for two weeks" }, stat: { heading: "3 in 4", body: "small teams repeat the same hand-off every week." },
+const bleed = ["panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right"], typographic = ["headline", "list", "stat", "compare", "testimonial", "cta"];
+const sample = { headline: { heading: "Automation that keeps people in charge", body: "Five places a small team wins back its week." }, cta: { heading: "Start with one hand-off", body: "Write its steps down today.", button: "Send this to your team" }, list: { heading: "Four checks before you automate", body: "1. Write the steps down\n2) Remove what nobody needs\n- Give the process one owner\nMeasure it for two weeks" }, stat: { heading: "3 in 4", body: "small teams repeat the same hand-off every week." },
   compare: { heading: "Before and after one owner", body: "Before\nThree people chase the same update\n\nAfter\nOne person owns the hand-off" }, testimonial: { heading: "We stopped guessing who had the file.", body: "Operations lead, 12-person studio" } };
-test("the layout list is data: seventeen layouts, seven that fill the slide with an image", () => {
-  assert.equal(layoutCatalog.length, 17); assert.equal(new Set(layoutCatalog.map(entry => entry.id)).size, 17);
+test("the layout list is data: nineteen layouts, seven that fill the slide with an image", () => {
+  assert.equal(layoutCatalog.length, 19); assert.equal(new Set(layoutCatalog.map(entry => entry.id)).size, 19);
   assert.deepEqual(layoutCatalog.slice(0, 6).map(entry => entry.id), ["cover", "split", "editorial", "quote", "steps", "closing"]);
   assert.deepEqual(layoutCatalog.filter(entry => entry.kind === "full-bleed").map(entry => entry.id), bleed);
   for (const entry of layoutCatalog) {
     assert.ok(entry.name && entry.description, entry.id);
-    assert.deepEqual(entry.slots, entry.kind === "full-bleed" ? ["heading", "body", "spec", "button"] : ["heading", "body"], entry.id);
+    assert.deepEqual(entry.slots, entry.kind === "full-bleed" ? ["heading", "body", "spec", "button"] : entry.id === "cta" ? ["heading", "body", "button"] : ["heading", "body"], entry.id);
+    // Only the six original layouts draw the brand row, rule and footer.
+    assert.equal(entry.chrome, layoutCatalog.indexOf(entry) < 6 ? "full" : "none", entry.id);
     assert.equal(geometry.isBleedLayout(entry.id), entry.media === "required", entry.id); assert.equal(entry.media === "required", entry.placement === "fills", entry.id);
   }
   // The editor's pickers read `carouselLayouts` and mark layouts whose media is "required" as needing an image.
   assert.equal(geometry.carouselLayouts, layoutCatalog);
   assert.deepEqual(layoutCatalog.filter(entry => entry.media === "none").map(entry => entry.id), typographic);
   assert.deepEqual(geometry.footerGeometry("cover"), { rule: { x: 72, y: 1248, width: 936, height: 2, size: 0 }, text: { x: 72, y: 1270, width: 790, height: 60, size: 24 }, right: 1008, baseline: 1295, countBaseline: 1310 });
-  // Full-bleed slides have no footer at all.
-  for (const layout of bleed) assert.equal(geometry.footerGeometry(layout), null);
+  // Nothing newer than the original six has a footer, unless it is a typographic slide carrying an image, which is drawn the standard way.
+  for (const layout of [...bleed, ...typographic]) assert.equal(geometry.footerGeometry(layout), null);
+  for (const layout of typographic) assert.deepEqual(geometry.footerGeometry(layout, true), geometry.footerGeometry("editorial"));
+  for (const layout of bleed) assert.equal(geometry.footerGeometry(layout, true), null);
   // A typographic layout that carries an image draws as the standard boxed-image composition.
   for (const layout of typographic) assert.deepEqual(geometry.layoutGeometry(layout, true), geometry.layoutGeometry("editorial", true));
 });
@@ -281,31 +285,69 @@ test("style choices on the slide change the panel outline, the accent treatment 
   await assert.rejects(renderSlide({ ...base, textColor: "#F5E8EC" }, 0, 2, {}, async () => ({ naturalWidth: 10, naturalHeight: 10 })), /contrast/);
   await assert.rejects(renderSlide({ ...base, button: "A label far too long for any button" }, 0, 2, {}, async () => ({ naturalWidth: 10, naturalHeight: 10 })), /Button label is too long/);
 });
-test("list, big number, comparison and testimonial draw their own structure inside the safe area", async () => {
+test("headline, list, big number, comparison, testimonial and closing call draw only large copy, centred as a block", async () => {
   stage();
   for (const layout of typographic) {
     const value = { ...tokens, layout, ...sample[layout] }, drawn = await calls(value), text = drawn.filter(call => call[0] === "text");
     assert.deepEqual(drawn, await calls(value), `${layout}: deterministic`);
-    assert.ok(text.every(call => call[2] >= 72 && call[2] <= 1008 && call[3] >= 56 && call[3] <= 1310), layout);
-    assert.ok(text.some(call => call[1] === "MAPLE STUDIOS") && text.some(call => call[1] === "3 / 7"), layout);
-    // Copy stays between the header and the footer rule.
-    for (const call of text.filter(call => call[7] === "top")) assert.ok(call[3] >= 150 && call[3] + size(call) * 1.25 <= 1210, `${layout}: ${call[1]}`);
+    // No brand row, page count, footer rule or logo: these slides follow the full-bleed standard.
+    assert.ok(!text.some(call => call[1] === "MAPLE STUDIOS" || /^\d+ \/ \d+$/.test(call[1])), layout); assert.equal(drawn.filter(call => call[0] === "image").length, 0, layout);
+    assert.ok(!drawn.some(call => call[0] === "rect" && call[5] === 2), `${layout}: no footer rule`);
+    assert.ok(text.every(call => call[2] >= 56 && call[2] <= 1016 && call[3] >= 96 && call[3] <= 1270), layout);
+    for (const call of text.filter(call => call[7] === "top")) assert.ok(call[3] + size(call) <= 1254, `${layout}: ${call[1]}`);
+    assert.ok(text.every(call => call[4].includes("Geist Sans")), layout);
+    // The block is centred a little above the middle rather than hung from the top.
+    assert.ok(Math.min(...text.filter(call => call[7] === "top").map(call => call[3])) > 150, layout);
   }
   const list = (await calls({ ...tokens, layout: "list", ...sample.list })).filter(call => call[0] === "text");
-  const numerals = list.filter(call => /^0\d$/.test(call[1]) && call[2] === 72 && call[7] === "top");
-  assert.deepEqual(numerals.map(call => call[1]), ["01", "02", "03", "04"]); assert.ok(numerals.every(call => call[5] === "#8D425F" && call[4].startsWith("700")));
+  const numerals = list.filter(call => /^0\d$/.test(call[1]) && call[2] === 64 && call[7] === "top");
+  assert.deepEqual(numerals.map(call => call[1]), ["01", "02", "03", "04"]); assert.ok(numerals.every(call => call[5] === "#8D425F" && call[4].startsWith("800")));
   // Typed markers are removed, and each item starts on its numeral's line.
-  for (const [n, first] of ["Write the steps down", "Remove what nobody needs", "Give the process one owner", "Measure it for two weeks"].entries()) assert.deepEqual(list.find(call => call[1] === first).slice(2, 4), [190, numerals[n][3]]);
+  for (const [n, first] of ["Write the steps down", "Remove what nobody needs", "Give the process one owner", "Measure it for two weeks"].entries()) assert.deepEqual(list.find(call => call[1] === first).slice(2, 4), [192, numerals[n][3]]);
+  assert.ok(list.filter(call => call[4].startsWith("800") && !/^0\d$/.test(call[1])).every(call => size(call) >= 72), "the list heading is display type");
   const stat = (await calls({ ...tokens, layout: "stat", ...sample.stat })).filter(call => call[0] === "text");
   const figure = stat.find(call => call[1] === "3 in 4");
-  assert.equal(size(figure), 240); assert.equal(figure[5], "#8D425F"); assert.ok(figure[4].startsWith("800")); assert.ok(stat.find(call => call[1].startsWith("small teams"))[3] > figure[3] + 300);
+  // The figure is as large as fits on one line (the stand-in metrics here are wider than the real face).
+  assert.ok(size(figure) >= 240 && size(figure) <= 280); assert.equal(figure[5], "#8D425F"); assert.ok(figure[4].startsWith("800")); assert.ok(stat.find(call => call[1].startsWith("small teams"))[3] > figure[3] + 300);
   const compare = await calls({ ...tokens, layout: "compare", ...sample.compare }), labels = compare.filter(call => call[0] === "text" && (call[1] === "Before" || call[1] === "After"));
-  assert.deepEqual(labels.map(call => [call[2], call[5], call[4].slice(0, 3)]), [[72, "#8D425F", "700"], [588, "#8D425F", "700"]]); assert.equal(labels[0][3], labels[1][3]);
+  assert.deepEqual(labels.map(call => [call[2], call[5], call[4].slice(0, 3)]), [[64, "#8D425F", "700"], [576, "#8D425F", "700"]]); assert.equal(labels[0][3], labels[1][3]);
   const divider = compare.find(call => call[0] === "rect" && call[2] === 536 && call[4] === 8);
-  assert.equal(divider[3], labels[0][3]); assert.ok(divider[5] > 100 && divider[5] < 660, "the divider is as tall as the taller column");
+  assert.equal(divider[3], labels[0][3]); assert.ok(divider[5] > 100 && divider[5] < 640, "the divider is as tall as the taller column");
   const quote = (await calls({ ...tokens, layout: "testimonial", ...sample.testimonial })).filter(call => call[0] === "text");
   assert.equal(quote.find(call => call[1] === "\u201C")[5], "#8D425F"); assert.ok(quote.find(call => call[1] === sample.testimonial.body)[3] > quote.find(call => call[1].startsWith("We stopped"))[3]);
+  assert.ok(quote.find(call => call[1].startsWith("We stopped"))[3] >= quote.find(call => call[1] === "\u201C")[3] + 150, "the quotation starts below the mark");
   // Copy too long for the layout at readable size uses the editorial layout, as the original layouts do.
   const long = await calls({ ...tokens, layout: "list", heading: "Fifteen short lines", body: Array.from({ length: 15 }, (_, i) => `Line ${i + 1}`).join("\n") });
-  assert.ok(long.some(call => call[0] === "rect" && call[2] === 72 && call[3] === 170 && call[4] === 72) && !long.some(call => call[1] === "01"));
+  assert.ok(long.some(call => call[0] === "rect" && call[2] === 72 && call[3] === 170 && call[4] === 72) && !long.some(call => call[1] === "01") && long.some(call => call[1] === "MAPLE STUDIOS"));
+});
+test("the headline names the brand only when it opens the deck, and the closing call is centred with its button", async () => {
+  stage();
+  const headline = { ...tokens, layout: "headline", ...sample.headline, footer: "maplestudios.ai" };
+  const opening = await calls(headline, undefined, 0, 7), inside = await calls(headline, undefined, 3, 7);
+  const name = opening.filter(call => call[0] === "text" && call[4].startsWith("800"));
+  assert.equal(name.map(call => call[1]).join(" "), sample.headline.heading); assert.ok(name.every(call => size(call) >= 100 && call[2] === 64 && call[5] === "#321F2B"), `headline at ${size(name[0])}px`);
+  // A short accent bar sits above the headline and moves with it.
+  const bar = opening.find(call => call[0] === "rect" && call[4] === 96 && call[5] === 10);
+  assert.equal(bar[1], "#8D425F"); assert.equal(bar[3] + 10 + 36, name[0][3]);
+  const brand = opening.find(call => call[1] === "maplestudios.ai");
+  assert.deepEqual([brand[2], brand[3], brand[6], brand[7]], [64, 1270, "left", "alphabetic"]); assert.ok(brand[4].startsWith("700 30px"));
+  assert.ok(!inside.some(call => call[1] === "maplestudios.ai"), "no brand line on a headline inside the deck");
+  assert.equal(JSON.stringify(inside), JSON.stringify(opening.filter(call => call !== brand)));
+  // A headline with no supporting line is a statement slide.
+  assert.equal((await calls({ ...headline, body: "" }, undefined, 3, 7)).filter(call => call[0] === "text").length, name.length);
+  const cta = { ...tokens, layout: "cta", ...sample.cta, footer: "maplestudios.ai" }, closing = await calls(cta, undefined, 6, 7), words = closing.filter(call => call[0] === "text");
+  const label = words.find(call => call[1] === sample.cta.button), block = closing.find(isButton), arrow = closing.find(call => call[0] === "stroke" && call[3].length === 5);
+  // Takeaway, line and brand are centred on the slide; the button block is centred with its label and arrow inside it.
+  for (const call of words.filter(call => call !== label)) assert.deepEqual([call[2], call[6]], [540, "center"], call[1]);
+  const left = block[2][0][1] - 12, right = Math.max(...block[2].filter(step => step[0] === "L").map(step => step[1]));
+  assert.ok(Math.abs((left + right) / 2 - 540) <= 1, "the button is centred"); assert.equal(block[1], "#8D425F"); assert.ok(label[2] > left && arrow[3][1][1] < right);
+  assert.ok(words.find(call => call[1] === "maplestudios.ai")[3] === 1270 && label[3] < 1180);
+  const order = [words.find(call => call[4].startsWith("800"))[3], words.find(call => call[1].startsWith("Write its"))[3], block[2][0][2]];
+  assert.deepEqual([...order].sort((a, b) => a - b), order, "takeaway, line, button");
+  // Without a button the closing call is just its two lines; an overlong one is refused rather than dropped.
+  assert.ok(!(await calls({ ...cta, button: undefined }, undefined, 6, 7)).some(isButton));
+  assert.deepEqual(geometry.checkCarouselFit({ ...cta, heading: "界".repeat(100) }).layout, "cta"); assert.equal(geometry.checkCarouselFit({ ...cta, heading: "界".repeat(100) }).valid, false);
+  assert.equal(geometry.checkCarouselFit({ ...cta, button: undefined, heading: "界".repeat(100) }).layout, "editorial");
+  // A brand line too long for the slide sends the slide to the editorial layout, which has a footer that wraps.
+  assert.equal(geometry.checkCarouselFit({ ...headline, footer: "界".repeat(60) }).layout, "editorial");
 });

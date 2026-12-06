@@ -288,7 +288,9 @@ describe('the style library',()=>{
    expect(['sans','serif']).toContain(style.tokens.font);expect(['curve','straight','slant','arch']).toContain(style.tokens.panelShape);expect(['benefit','button','both']).toContain(style.tokens.accentStyle);
    // Image art direction and favoured layouts.
    for(const part of ['framing','lighting','motifs','avoid'] as const)expect(style.pack!.art[part].length).toBeGreaterThan(20);
-   expect(style.pack!.layouts.length).toBeGreaterThanOrEqual(5);expect(style.pack!.layouts.at(-1)).toBe('closing');expect(style.pack!.references).toEqual([]);
+   expect(style.pack!.layouts.length).toBeGreaterThanOrEqual(5);expect(style.pack!.layouts.at(-1)).toBe('cta');expect(style.pack!.layouts).toContain('headline');
+   // A pack favours only the newer layouts, which carry no header or footer, so a deck reads as one set.
+   expect(style.pack!.layouts.every(layout=>layoutIds.indexOf(layout)>5)).toBe(true);expect(style.pack!.references).toEqual([]);
    expect(Buffer.byteLength(style.markdown)).toBeLessThan(6000);
    // Three example slides, each on a favoured layout, each fitting its layout as written.
    expect(style.examples).toHaveLength(3);
@@ -302,8 +304,8 @@ describe('the style library',()=>{
    // No example states a figure, and no pack names another product.
    expect(style.examples.map(e=>e.heading+e.body+(e.spec??'')).join(' ')).not.toMatch(/\d+\s?%|\$\s?\d|\d+x\b/);
   }
-  // Between them the packs favour every layout Maple draws.
-  expect(new Set(builtinStyles.flatMap(s=>s.pack!.layouts)).size).toBe(layoutIds.length);
+  // Between them the packs favour every layout newer than the original six.
+  expect([...new Set(builtinStyles.flatMap(s=>s.pack!.layouts))].sort()).toEqual(layoutIds.slice(6).sort());
   expect(builtinStyles.filter(s=>s.pack!.layouts.some(isBleedLayout)).length).toBeGreaterThanOrEqual(11);
  });
  it('keeps the four styles that already existed where saved decks and project defaults expect them',()=>{
@@ -342,7 +344,11 @@ describe('layouts, capacity and prompts for the generator',()=>{
   expect(structure.slots.map(s=>'illustrated'in s&&s.illustrated)).toEqual([true,false,true,false]);
   expect(structure.slots[0]).toMatchObject({layout:'cover, or one of panel-left, panel-right, panel-corner, panel-bottom, band-top, overlay-left, overlay-right'});
   expect(structure.slots[2]).toMatchObject({layout:'choose from panel-corner, panel-left, panel-right, overlay-left, panel-bottom, band-top, overlay-right, split'});
-  expect(structure.slots[1]!.layout).toBe('choose from stat, compare, editorial, quote, steps, list, testimonial');expect(structure.slots[3]!.layout).toBe('closing');
+  expect(structure.slots[1]!.layout).toBe('choose from headline, stat, compare, editorial, quote, steps, list, testimonial');expect(structure.slots[3]!.layout).toBe('cta or closing');
+  // A first slide without an image opens with the headline; the closing call is offered only to the last slide.
+  expect(carouselStructure(slots,{...options,imageCount:0},style).slots[0]!.layout).toBe('headline or cover');expect(carouselStructure(slots,{...options,imageCount:0}).slots[3]!.layout).toBe('cta or closing');
+  expect(structure.layouts.cta).toMatch(/last slide only/);expect(structure.layouts.headline).toMatch(/no header or footer/);
+  expect((structure.layoutCapacity as Record<string,{button?:number;spec?:number}>).cta).toMatchObject({button:32});expect((structure.layoutCapacity as Record<string,{spec?:number}>).cta!.spec).toBeUndefined();
   expect(Object.keys(structure.layouts)).toEqual(layoutIds);expect(Object.keys(structure.layoutCapacity)).toEqual(layoutIds);
   expect(structure.layouts.stat).toMatch(/only when a supplied source gives the figure/);expect(structure.layouts.testimonial).toMatch(/only for a quotation in a supplied source/);
   expect(structure.layouts.compare).toMatch(/blank line/);expect(structure.layouts.list).toMatch(/one per line/);
@@ -389,6 +395,13 @@ describe('layouts, capacity and prompts for the generator',()=>{
   // A first or last slide without an image keeps cover and closing; with one it may be full-bleed.
   const ends=carouselDraft({slides:[row('a','band-top'),row('b','compare'),row('c','split'),row('d','panel-bottom')]},slots,new Set(),{...options,imageCount:1});
   expect(ends.slides.map(s=>s.layout)).toEqual(['band-top','compare','split','closing']);
+  // Headline opens a deck and the closing call ends it, each keeping what it draws; elsewhere the closing call gives way.
+  const plain=carouselDraft({slides:[row('a','headline',{button:'Not drawn here'}),row('b','cta',{button:'Dropped'}),row('c','headline'),row('d','cta',{button:'Send this on',spec:'Not drawn here'})]},slots,new Set(),{...options,imageCount:0});
+  expect(plain.slides.map(s=>s.layout)).toEqual(['headline','headline','headline','cta']);
+  expect(plain.slides[3]).toMatchObject({button:'Send this on'});expect(plain.slides[3]).not.toHaveProperty('spec');expect(plain.slides[0]).not.toHaveProperty('button');expect(plain.slides[1]).not.toHaveProperty('button');
+  expect(plain.warnings).toEqual(['Slide 2 asked for the closing layout, which belongs to the last slide, so it uses the headline layout.']);
+  // With an image on the first or last slide, the layouts that can show it are used.
+  expect(carouselDraft({slides:[row('a','headline'),row('b','list'),row('c','list'),row('d','cta')]},slots,new Set(),{...options,imageCount:4}).slides.map(s=>s.layout)).toEqual(['cover','editorial','editorial','closing']);
   expect(()=>carouselDraft({slides:[row('a','mosaic'),row('b','list'),row('c','list'),row('d','closing')]},slots,new Set(),options)).toThrow();
   expect(()=>carouselDraft({slides:[row('a','panel-left',{button:'x'.repeat(33)}),row('b','list'),row('c','list'),row('d','closing')]},slots,new Set(),options)).toThrow();
  });

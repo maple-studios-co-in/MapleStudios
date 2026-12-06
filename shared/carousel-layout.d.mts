@@ -1,4 +1,4 @@
-export type Layout = "cover" | "split" | "editorial" | "quote" | "steps" | "closing" | "panel-left" | "panel-right" | "panel-corner" | "panel-bottom" | "band-top" | "overlay-left" | "overlay-right" | "list" | "stat" | "compare" | "testimonial";
+export type Layout = "cover" | "split" | "editorial" | "quote" | "steps" | "closing" | "panel-left" | "panel-right" | "panel-corner" | "panel-bottom" | "band-top" | "overlay-left" | "overlay-right" | "headline" | "list" | "stat" | "compare" | "testimonial" | "cta";
 export type PanelShape = "curve" | "straight" | "slant" | "arch";
 export type AccentStyle = "benefit" | "button" | "both";
 /** `leading` (line spacing) and `min` (smallest type size) are set on the copy boxes of full-bleed layouts; elsewhere they are 1.25 and 36 (heading) or 24 (body). */
@@ -8,14 +8,15 @@ export type LayoutGeometry = {
   /** Full-bleed layouts only. They draw no header, rule or footer. */
   bleed?: true; panel?: "side" | "corner" | "bottom" | "band" | "scrim"; side?: "left" | "right"; spec?: LayoutBox; button?: LayoutBox;
   flow?: { top: number; bottom: number; align: "top" | "center" | "bottom"; gaps: { body: number; spec: number; button: number } };
-  /** Newer typographic layouts only. */
+  /** Newer typographic layouts only. They draw no header or footer; `poster` is their vertical area and whether they carry the one brand line. */
+  poster?: { top: number; bottom: number; brand?: "first" | "always" }; lead?: { rule: LayoutBox; gap: number }; centre?: true; bodyGap?: number; buttonGap?: number;
   list?: { numberX: number; gap: number; after: number }; columns?: [LayoutBox, LayoutBox]; divider?: LayoutBox; columnGap?: number; columnsAfter?: number;
-  follow?: { ruleGap: number; rule: LayoutBox; bodyGap: number }; mark?: LayoutBox;
+  follow?: { ruleGap: number; rule: LayoutBox }; mark?: LayoutBox;
 };
-export type LayoutEntry = { id: Layout; name: string; kind: "typographic" | "full-bleed"; media: "none" | "optional" | "required"; placement: "boxed" | "side" | "fills" | "none"; slots: ("heading" | "body" | "spec" | "button")[]; body: "plain" | "lines" | "two-blocks"; description: string };
+export type LayoutEntry = { id: Layout; name: string; kind: "typographic" | "full-bleed"; media: "none" | "optional" | "required"; placement: "boxed" | "side" | "fills" | "none"; chrome: "full" | "none"; slots: ("heading" | "body" | "spec" | "button")[]; body: "plain" | "lines" | "two-blocks"; description: string };
 export const layoutCatalog: LayoutEntry[];
 export const carouselLayouts: LayoutEntry[];
-export function footerGeometry(layout: Layout | undefined): { rule: LayoutBox; text: LayoutBox; right: number; baseline: number; countBaseline: number } | null;
+export function footerGeometry(layout: Layout | undefined, hasMedia?: boolean): { rule: LayoutBox; text: LayoutBox; right: number; baseline: number; countBaseline: number } | null;
 export const layoutIds: Layout[];
 export const panelShapes: PanelShape[];
 export function isBleedLayout(layout: string | undefined): boolean;
@@ -50,5 +51,5 @@ export type DrawOp =
   | { op: "arrow"; color: string; x: number; y: number; width: number; weight: number }
   | { op: "image"; mode: "cover"; x: number; y: number; width: number; height: number }
   | { op: "logo"; x: number; y: number; size: number }
-  | { op: "text"; text: string; x: number; y: number; size: number; weight: TextWeight; color: string; baseline: "top" | "middle" | "alphabetic"; align: "left" | "right"; family: TextFamily };
+  | { op: "text"; text: string; x: number; y: number; size: number; weight: TextWeight; color: string; baseline: "top" | "middle" | "alphabetic"; align: "left" | "right" | "center"; family: TextFamily };
 export function composeSlide(slide: FitSlide & ColorSlide & { panelShape?: PanelShape }, index: number, total: number, hasMedia: boolean, measure: SlideMeasure): { layout: Layout; ops: DrawOp[] } | null;

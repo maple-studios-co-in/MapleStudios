@@ -44,7 +44,7 @@ const selectClass = "w-full rounded-md border bg-background p-2 text-sm";
 const sampleSlides: Example[] = [
   { heading: "A short name", body: "One line of benefit.", spec: "One supporting detail", button: "Next step", visualPrompt: "", layout: "panel-left" },
   { heading: "Three things to remember", body: "Lead with the point\nKeep one idea per slide\nEnd with one next step", visualPrompt: "", layout: "list" },
-  { heading: "One clear idea, with room to breathe", body: "A short supporting paragraph shows how body copy sits in this style.", visualPrompt: "", layout: "editorial" },
+  { heading: "One clear idea, set large", body: "A short supporting line.", visualPrompt: "", layout: "headline" },
 ];
 /** Draws a style's example slides with the same renderer the studio uses, so the preview is the real thing. */
 function StylePreview({ profile }: { profile: Profile }) {

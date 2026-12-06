@@ -6,7 +6,7 @@ const MapleDeck = (() => {
   const MAX_JSON = 12 * 1024 * 1024;
   const MAX_IMAGE = 2 * 1024 * 1024;
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
-  const LAYOUTS = ["cover", "split", "editorial", "quote", "steps", "closing", "panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right", "list", "stat", "compare", "testimonial"];
+  const LAYOUTS = ["cover", "split", "editorial", "quote", "steps", "closing", "panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right", "headline", "list", "stat", "compare", "testimonial", "cta"];
   const BLEED = ["panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right"];
   function fields(value, allowed, label) {
     assert(value && typeof value === "object" && !Array.isArray(value), `${label} must be an object.`);
@@ -107,10 +107,12 @@ const MapleDeck = (() => {
       case "quote": return { heading: box(120, 300, 840, 460, 84), body: box(120, 850, 840, 350, 38) };
       case "steps": return { heading: box(72, 200, 936, 280, 76), body: box(120, 570, 840, 570, 42) };
       case "closing": return { heading: box(100, 360, 880, 400, 90), body: box(100, 850, 880, 350, 40) };
-      case "list": return { heading: box(72, 200, 936, 250, 72), body: box(190, 514, 818, 640, 46), list: { numberX: 72, gap: 0.7, after: 64 } };
-      case "stat": return { heading: box(72, 250, 936, 320, 240), body: box(72, 658, 880, 460, 44), follow: { ruleGap: 36, rule: box(72, 0, 180, 8), bodyGap: 44 } };
-      case "compare": return { heading: box(72, 200, 936, 220, 68), body: box(72, 492, 420, 660, 40), columns: [box(72, 492, 420, 660, 40), box(588, 492, 420, 660, 40)], divider: box(536, 492, 8, 660), columnGap: 0.4, columnsAfter: 72 };
-      case "testimonial": return { heading: box(120, 340, 840, 440, 64), body: box(120, 856, 840, 240, 34), follow: { ruleGap: 40, rule: box(120, 0, 96, 6), bodyGap: 30 }, mark: box(112, 150, 200, 200, 320) };
+      case "headline": return { heading: copyAt(64, 142, 952, 560, 132, 1.02, 56), body: copyAt(64, 738, 900, 200, 48, 1.25, 28), lead: { rule: box(64, 96, 96, 10), gap: 36 }, bodyGap: 36, poster: { top: 96, bottom: 1180, brand: "first" } };
+      case "list": return { heading: copyAt(64, 96, 952, 270, 84, 1.04, 44), body: box(192, 422, 824, 640, 46), list: { numberX: 64, gap: 0.7, after: 56 }, poster: { top: 96, bottom: 1254 } };
+      case "stat": return { heading: copyAt(64, 96, 952, 330, 280, 1, 48), body: copyAt(64, 502, 900, 420, 48, 1.25, 24), follow: { ruleGap: 28, rule: box(64, 454, 180, 8) }, bodyGap: 40, poster: { top: 96, bottom: 1254 } };
+      case "compare": return { heading: copyAt(64, 96, 952, 190, 76, 1.04, 40), body: box(64, 350, 440, 640, 40), columns: [box(64, 350, 440, 640, 40), box(576, 350, 440, 640, 40)], divider: box(536, 350, 8, 640), columnGap: 0.4, columnsAfter: 64, poster: { top: 96, bottom: 1254 } };
+      case "testimonial": return { heading: copyAt(64, 246, 952, 520, 68, 1.15, 36), body: copyAt(64, 846, 952, 160, 36, 1.25, 24), follow: { ruleGap: 44, rule: box(64, 810, 96, 6) }, bodyGap: 30, mark: box(56, 96, 200, 150, 360), poster: { top: 96, bottom: 1254 } };
+      case "cta": return { heading: copyAt(64, 96, 952, 330, 92, 1.04, 48), body: copyAt(140, 454, 800, 180, 44, 1.25, 28), button: box(140, 678, 800, BUTTON.height, BUTTON.size), centre: true, bodyGap: 28, buttonGap: 44, poster: { top: 96, bottom: 1180, brand: "always" } };
       default: return { heading: box(72, 230, 936, 330, 82), body: box(72, 670, 880, 480, 42) };
     }
   }
@@ -125,6 +127,7 @@ const MapleDeck = (() => {
     return out;
   }
   const copyBox = (x, width, height, size, leading, min) => ({ x, y: 0, width, height, size, leading, min });
+  const copyAt = (x, y, width, height, size, leading, min) => ({ x, y, width, height, size, leading, min });
   const BUTTON = { height: 68, size: 28, min: 22, padX: 26, radius: 12, arrow: 26, arrowGap: 14 };
   function bleedGeometry(layout) {
     const right = layout.endsWith("-right"), wide = layout === "panel-bottom" || layout === "band-top", corner = layout === "panel-corner", overlay = layout.startsWith("overlay");
@@ -188,7 +191,7 @@ const MapleDeck = (() => {
   const meta = (role, name, weight, size, estimate, extra) => Object.assign({ kind: "text", role, name, type: "Meta", weight, width: "hug", estimate, maxHeight: 40, size, minimum: size, step: 2, fill: false }, extra);
   const rule = (name, width, height) => ({ kind: "rule", role: "accent", name, width, height });
   const mediaBox = bounds => ({ kind: "media", role: "media", name: "Media", width: bounds.width, height: bounds.height });
-  function blueprint(layout, hasMedia, source) {
+  function blueprint(layout, hasMedia, source, index) {
     const slide = source || {};
     const label = meta("label", "Page label", "Regular", 24, layout ? 140 : 400, { opacity: 0.7 });
     // Decks saved before layouts existed keep their original stacked composition, media area included.
@@ -203,17 +206,20 @@ const MapleDeck = (() => {
     const header = () => stack("Header", "HORIZONTAL", { justify: "SPACE_BETWEEN", align: "CENTER" }, [meta("brand", "Brand", "Bold", 24, 300, { tracking: 6 }), meta("index", "Slide number", "Regular", 22, 60)]);
     const footer = width => stack("Footer", "VERTICAL", { gap: 16 }, [rule("Footer rule", "fill", 2), stack("Footer row", "HORIZONTAL", { justify: "SPACE_BETWEEN", align: "MAX" }, [
       { kind: "text", role: "footer", name: "Footer text", type: "Meta", weight: "Regular", width, maxHeight: 60, size: 24, minimum: 16, step: 2, fill: false }, label])]);
+    const button = room => {
+      const colors = slideColors(Object.assign({ background: "#FFFFFF", textColor: "#000000" }, slide)), vertical = (BUTTON.height - Math.round(BUTTON.size * 1.3)) / 2;
+      return stack("Button", "HORIZONTAL", { width: "hug", align: "CENTER", gap: BUTTON.arrowGap, padding: [vertical, BUTTON.padX, vertical, BUTTON.padX], radius: BUTTON.radius, paint: colors.buttonFilled ? "accent" : "outline" }, [
+        { kind: "text", role: "button", name: "Button label", type: "Label", weight: "Bold", width: "hug", estimate: room - BUTTON.padX * 2 - BUTTON.arrowGap - BUTTON.arrow, maxHeight: BUTTON.height, size: BUTTON.size, minimum: BUTTON.size, step: 2, fill: false, tone: "buttonText" },
+        { kind: "arrow", role: "arrow", name: "Arrow", width: BUTTON.arrow, height: 18, tone: "buttonText" }]);
+    };
     if (plan.bleed) {
       // The image, and the panel or wash, are pinned behind an auto-layout column of real text; nothing in the copy is placed by hand.
       // Full-bleed slides carry no header, rule or footer: only a large name, the benefit, a spec line and a button.
-      const colors = slideColors(Object.assign({ background: "#FFFFFF", textColor: "#000000" }, slide)), vertical = (BUTTON.height - Math.round(BUTTON.size * 1.3)) / 2;
       const name = Object.assign(copy("heading", plan.heading, true), { type: "Display", weight: "Extra Bold", minimum: plan.heading.min }, upper ? { upper: true } : {});
       const details = [Object.assign(copy("body", plan.body, true), { type: "Lead", weight: "Bold", minimum: plan.body.min, tone: "benefit" })];
       if (slide.spec) details.push({ kind: "text", role: "spec", name: "Spec line", type: "Body", weight: "Regular", width: plan.spec.width, maxHeight: plan.spec.height, size: plan.spec.size, minimum: plan.spec.min, step: 2, fill: true });
       const parts = [name, stack("Details", "VERTICAL", { gap: plan.flow.gaps.spec }, details)];
-      if (slide.button) parts.push(stack("Button", "HORIZONTAL", { width: "hug", align: "CENTER", gap: BUTTON.arrowGap, padding: [vertical, BUTTON.padX, vertical, BUTTON.padX], radius: BUTTON.radius, paint: colors.buttonFilled ? "accent" : "outline" }, [
-        { kind: "text", role: "button", name: "Button label", type: "Label", weight: "Bold", width: "hug", estimate: plan.button.width - BUTTON.padX * 2 - BUTTON.arrowGap - BUTTON.arrow, maxHeight: BUTTON.height, size: BUTTON.size, minimum: BUTTON.size, step: 2, fill: false, tone: "buttonText" },
-        { kind: "arrow", role: "arrow", name: "Arrow", width: BUTTON.arrow, height: 18, tone: "buttonText" }]));
+      if (slide.button) parts.push(button(plan.button.width));
       const column = options => stack("Copy", "VERTICAL", Object.assign({ gap: plan.flow.gaps.body }, options), parts);
       const edge = 64, top = plan.flow.top, bottom = 1350 - plan.flow.bottom;
       if (plan.panel === "side" || plan.panel === "scrim" || plan.panel === "corner") return stack("Slide", "HORIZONTAL", { width: 1080, height: 1350, padding: [top, edge, bottom, edge], justify: plan.side === "right" ? "MAX" : "MIN",
@@ -225,19 +231,32 @@ const MapleDeck = (() => {
       return stack("Slide", "VERTICAL", { width: 1080, height: 1350, justify: "MIN", backdrop: { panel: "none" } }, [
         stack("Band", "VERTICAL", { paint: "background", padding: [top, edge, 64, edge] }, [column({})])]);
     }
+    if (plan.poster) {
+      // The newer typographic layouts follow the full-bleed standard: no header, rule or footer, large display type, the
+      // block centred in the slide. Only the headline that opens a deck and the closing call carry one brand line.
+      const edge = 64, centre = !!plan.centre, placed = extra => Object.assign({}, centre ? { align: "CENTER" } : {}, extra);
+      const name = extra => Object.assign(copy("heading", plan.heading, true), { type: "Display", weight: "Extra Bold", minimum: plan.heading.min }, upper ? { upper: true } : {}, placed(extra));
+      const words = extra => Object.assign(copy("body", plan.body, plan.body.width === plan.heading.width), { minimum: plan.body.min || 24 }, placed(extra));
+      let parts, gap;
+      if (plan.list) { gap = plan.list.after; parts = [name(), stack("List", "HORIZONTAL", { padding: [0, 0, 0, plan.body.x - edge] }, [Object.assign(copy("body", plan.body, true), { type: "List", list: true })])]; }
+      else if (plan.columns) {
+        const column = i => stack("Column " + (i + 1), "VERTICAL", { width: plan.columns[i].width, gap: 16 }, [
+          { kind: "text", role: "compare-label-" + i, name: "Column label", type: "Label", weight: "Bold", width: plan.columns[i].width, maxHeight: 150, size: plan.columns[i].size, minimum: 24, step: 2, fill: true, tone: "label" },
+          { kind: "text", role: i ? "body-right" : "body", name: i ? "Body, right column" : "Body", type: "Body", weight: "Regular", width: plan.columns[i].width, maxHeight: 474, size: plan.columns[i].size, minimum: 24, step: 2, fill: true }]);
+        gap = plan.columnsAfter; parts = [name(), stack("Columns", "HORIZONTAL", { gap: 32 }, [column(0), bar(), column(1)])];
+      } else if (plan.mark) { gap = 36; parts = [
+        { kind: "text", role: "mark", name: "Quotation mark", type: "Mark", weight: "Bold", width: "hug", estimate: 200, maxHeight: 160, size: 200, minimum: 200, step: 2, fill: false, tone: "display" },
+        Object.assign(copy("heading", plan.heading, true), { minimum: plan.heading.min }), rule("Accent rule", plan.follow.rule.width, plan.follow.rule.height), words()]; }
+      else if (centre) { gap = 32; parts = [name(), words()]; if (slide.button) parts.push(button(plan.button.width)); }
+      else if (plan.follow) { gap = 32; parts = [name({ tone: "display" }), rule("Accent rule", plan.follow.rule.width, plan.follow.rule.height), words()]; }
+      else { gap = plan.bodyGap; parts = [rule("Accent rule", plan.lead.rule.width, plan.lead.rule.height), name(), words()]; }
+      const children = [stack("Content", "VERTICAL", { height: "fill", justify: "CENTER", align: centre ? "CENTER" : "MIN", gap }, parts)];
+      if (plan.poster.brand === "always" || (plan.poster.brand === "first" && !index)) children.push(Object.assign(
+        { kind: "text", role: "footer", name: "Brand line", type: "Meta", weight: "Bold", width: plan.heading.width, maxHeight: 44, size: 30, minimum: 16, step: 2, fill: true }, centre ? { align: "CENTER" } : {}));
+      return stack("Slide", "VERTICAL", { width: 1080, height: 1350, padding: [plan.poster.top, edge, 1350 - plan.poster.bottom - (plan.poster.brand ? 90 : 0), edge], gap: plan.poster.brand ? 46 : 0 }, children);
+    }
     let middle;
-    if (plan.list) middle = content("VERTICAL", { gap: plan.list.after, justify: "CENTER" }, [stack("Title", "VERTICAL", { gap: 24 }, [accent(), heading(true)]),
-      stack("List", "HORIZONTAL", { padding: [0, 0, 0, plan.body.x - SAFE.x] }, [Object.assign(copy("body", plan.body, true), { type: "List", list: true })])]);
-    else if (plan.columns) {
-      const column = i => stack("Column " + (i + 1), "VERTICAL", { width: plan.columns[i].width, gap: 16 }, [
-        { kind: "text", role: "compare-label-" + i, name: "Column label", type: "Label", weight: "Bold", width: plan.columns[i].width, maxHeight: 150, size: plan.columns[i].size, minimum: 24, step: 2, fill: true, tone: "label" },
-        { kind: "text", role: i ? "body-right" : "body", name: i ? "Body, right column" : "Body", type: "Body", weight: "Regular", width: plan.columns[i].width, maxHeight: 480, size: plan.columns[i].size, minimum: 24, step: 2, fill: true }]);
-      middle = content("VERTICAL", { gap: plan.columnsAfter, justify: "CENTER" }, [stack("Title", "VERTICAL", { gap: 24 }, [accent(), heading(true)]), stack("Columns", "HORIZONTAL", { gap: 44 }, [column(0), bar(), column(1)])]);
-    } else if (plan.mark) middle = content("VERTICAL", { gap: plan.follow.ruleGap, justify: "CENTER", padding: [24, 48, 24, 48] }, [
-      { kind: "text", role: "mark", name: "Quotation mark", type: "Mark", weight: "Bold", width: "hug", estimate: 200, maxHeight: 160, size: 200, minimum: 200, step: 2, fill: false, tone: "display" },
-      heading(true), rule("Accent rule", plan.follow.rule.width, plan.follow.rule.height), body(true)]);
-    else if (plan.follow) middle = content("VERTICAL", { gap: plan.follow.ruleGap, justify: "CENTER" }, [accent(), Object.assign(heading(true, "display"), { type: "Display", weight: "Extra Bold" }), rule("Accent rule", plan.follow.rule.width, plan.follow.rule.height), body(false)]);
-    else if (plan.media && layout === "split") middle = content("HORIZONTAL", { gap: 48 }, [
+    if (plan.media && layout === "split") middle = content("HORIZONTAL", { gap: 48 }, [
       stack("Text column", "VERTICAL", { width: plan.heading.width, gap: 40 }, [accent(), heading(true), body(true)]), mediaBox(plan.media)]);
     else if (plan.media) middle = content("VERTICAL", { gap: 28 }, [accent(), heading(true), mediaBox(plan.media), body(true)]);
     else if (layout === "cover") middle = content("VERTICAL", { gap: 40, justify: "CENTER" }, [accent(180), heading(true), body(false)]);
@@ -454,8 +473,8 @@ if (typeof figma !== "undefined") {
     const deck = MapleDeck.parseDeck(json);
     try { await figma.loadFontAsync({ family: "Inter", style: "Regular" }); await figma.loadFontAsync({ family: "Inter", style: "Bold" }); }
     catch (error) { throw new Error("Inter Regular and Bold could not load. Enable these fonts in Figma and retry."); }
-    // Full-bleed and big-number slides set their name or figure in the heaviest cut.
-    if (deck.slides.some(slide => slide.font !== "serif" && (MapleDeck.BLEED.includes(slide.layout) || slide.layout === "stat"))) {
+    // Every layout newer than the original six sets its name, headline or figure in the heaviest cut.
+    if (deck.slides.some(slide => slide.font !== "serif" && MapleDeck.LAYOUTS.indexOf(slide.layout) > 5)) {
       try { await figma.loadFontAsync({ family: "Inter", style: "Extra Bold" }); }
       catch (error) { throw new Error("Inter Extra Bold could not load. Enable this font in Figma and retry."); }
     }
@@ -485,7 +504,7 @@ if (typeof figma !== "undefined") {
       if (!onCurrent) await figma.setCurrentPageAsync(page);
       for (let i = 0; i < deck.slides.length; i++) {
         const slide = deck.slides[i], video = slide.type === "video";
-        const hasMedia = !!slide.assetId || !!slide.embeddedImage, spec = MapleDeck.blueprint(slide.layout, hasMedia, slide);
+        const hasMedia = !!slide.assetId || !!slide.embeddedImage, spec = MapleDeck.blueprint(slide.layout, hasMedia, slide, i);
         const plan = slide.layout ? MapleDeck.layoutGeometry(slide.layout, hasMedia) : {}, columns = plan.columns ? MapleDeck.compareColumns(slide.body) : null;
         const frame = figma.createFrame(); page.appendChild(frame); frames.push(frame);
         const title = (slide.heading || slide.id).replace(/[\/\n]+/g, " ").slice(0, 48);
@@ -573,7 +592,7 @@ if (typeof figma !== "undefined") {
         background:keep(slide.background, hex(frame.fills)), textColor:keep(slide.textColor, base.color), locked:slide.locked, texts, posterOnly:slide.type === "video" };
       if (slide.assetId !== undefined) result.assetId = slide.assetId;
       for (const key of ["layout", "accent", "font", "footer", "panelShape", "accentStyle", "headingCase"]) if (slide[key] !== undefined) result[key] = slide[key];
-      if (bleed) for (const entry of [["spec", 80, "spec line"], ["button", 32, "button label"]]) {
+      for (const entry of bleed ? [["spec", 80, "spec line"], ["button", 32, "button label"]] : slide.layout === "cta" ? [["button", 32, "button label"]] : []) {
         const value = single(entry[0], entry[1], entry[2]);
         // An emptied or deleted layer clears the line in Maple; an untouched slide returns what it was sent.
         if (value !== null ? value !== "" || slide[entry[0]] !== undefined : slide[entry[0]] !== undefined) result[entry[0]] = value === null ? "" : value;

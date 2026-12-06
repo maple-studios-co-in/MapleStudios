@@ -119,8 +119,9 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
     }
     throw new Error(`This slide has more text than fits readably. Shorten the ${minimum === 36 ? "heading" : "body"} or choose an editorial layout.`);
   };
-  const draw = (text: string, x: number, y: number, fontSize: number, bold: Weight, color: string, baseline: "top" | "middle" | "alphabetic", align: "left" | "right" = "left") => {
-    let cursor = align === "right" ? x - unitWidth(text, bold) * fontSize / UNIT : x;
+  const draw = (text: string, x: number, y: number, fontSize: number, bold: Weight, color: string, baseline: "top" | "middle" | "alphabetic", align: "left" | "right" | "center" = "left") => {
+    const width = align === "left" ? 0 : unitWidth(text, bold) * fontSize / UNIT;
+    let cursor = align === "right" ? x - width : align === "center" ? x - width / 2 : x;
     for (const run of runs(text, bold)) {
       doc.font(run.face.name).fontSize(pt(fontSize)).fillColor(color).text(run.text, pt(cursor), pt(y), { lineBreak: false, baseline });
       cursor += unitWidth(run.text, bold) * fontSize / UNIT;

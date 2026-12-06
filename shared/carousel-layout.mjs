@@ -9,31 +9,35 @@ const WIDTH = 1080, HEIGHT = 1350;
  * is drawn with the standard boxed-image composition instead). `placement` says where the image
  * goes: "fills" the slide behind a text panel, "side", "boxed", or "none".
  * `slots` are the slide fields the layout draws; fields outside the list are kept but not drawn.
+ * `chrome` is "full" for the six original layouts, which draw the brand row, a rule and the footer, and "none"
+ * for everything newer, which draws only its copy (the headline that opens a deck and the closing call add one brand line).
  */
 export const layoutCatalog = [
-  { id: "cover", name: "Cover", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "Large opening headline with a short supporting line." },
-  { id: "split", name: "Split", kind: "typographic", media: "optional", placement: "side", slots: ["heading", "body"], body: "plain", description: "Copy on the left, image on the right." },
-  { id: "editorial", name: "Editorial", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "Headline and a roomy paragraph. The fallback when copy runs long." },
-  { id: "quote", name: "Quote", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "One emphasised line beside an accent bar." },
-  { id: "steps", name: "Steps", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "Headline over an indented block of steps." },
-  { id: "closing", name: "Closing", kind: "typographic", media: "optional", placement: "boxed", slots: ["heading", "body"], body: "plain", description: "Takeaway and one next step between two rules." },
-  { id: "panel-left", name: "Side panel, left", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide; large copy sits on a shaped panel on the left." },
-  { id: "panel-right", name: "Side panel, right", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide; large copy sits on a shaped panel on the right." },
-  { id: "panel-corner", name: "Corner sweep", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Copy at the top left on a panel that sweeps away in one curve; the image fills the rest." },
-  { id: "panel-bottom", name: "Bottom panel", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide and fades into a solid panel of copy at the bottom." },
-  { id: "band-top", name: "Top band", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "A solid band of copy at the top with the image below." },
-  { id: "overlay-left", name: "Image with copy, left", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "No panel: large copy sits on the image at the left, over a soft wash of the background colour." },
-  { id: "overlay-right", name: "Image with copy, right", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "No panel: large copy sits on the image at the right, over a soft wash of the background colour." },
-  { id: "list", name: "Numbered list", kind: "typographic", media: "none", placement: "none", slots: ["heading", "body"], body: "lines", description: "Headline over numbered items. One item per line of the body." },
-  { id: "stat", name: "Big number", kind: "typographic", media: "none", placement: "none", slots: ["heading", "body"], body: "plain", description: "One figure set very large, with a sentence that explains it." },
-  { id: "compare", name: "Comparison", kind: "typographic", media: "none", placement: "none", slots: ["heading", "body"], body: "two-blocks", description: "Two columns. Separate them with a blank line; the first line of each is its label." },
-  { id: "testimonial", name: "Testimonial", kind: "typographic", media: "none", placement: "none", slots: ["heading", "body"], body: "plain", description: "A quotation under a large quotation mark, with the speaker in the body." },
+  { id: "cover", name: "Cover", kind: "typographic", media: "optional", placement: "boxed", chrome: "full", slots: ["heading", "body"], body: "plain", description: "Large opening headline with a short supporting line." },
+  { id: "split", name: "Split", kind: "typographic", media: "optional", placement: "side", chrome: "full", slots: ["heading", "body"], body: "plain", description: "Copy on the left, image on the right." },
+  { id: "editorial", name: "Editorial", kind: "typographic", media: "optional", placement: "boxed", chrome: "full", slots: ["heading", "body"], body: "plain", description: "Headline and a roomy paragraph. The fallback when copy runs long." },
+  { id: "quote", name: "Quote", kind: "typographic", media: "optional", placement: "boxed", chrome: "full", slots: ["heading", "body"], body: "plain", description: "One emphasised line beside an accent bar." },
+  { id: "steps", name: "Steps", kind: "typographic", media: "optional", placement: "boxed", chrome: "full", slots: ["heading", "body"], body: "plain", description: "Headline over an indented block of steps." },
+  { id: "closing", name: "Closing", kind: "typographic", media: "optional", placement: "boxed", chrome: "full", slots: ["heading", "body"], body: "plain", description: "Takeaway and one next step between two rules." },
+  { id: "panel-left", name: "Side panel, left", kind: "full-bleed", media: "required", placement: "fills", chrome: "none", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide; large copy sits on a shaped panel on the left." },
+  { id: "panel-right", name: "Side panel, right", kind: "full-bleed", media: "required", placement: "fills", chrome: "none", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide; large copy sits on a shaped panel on the right." },
+  { id: "panel-corner", name: "Corner sweep", kind: "full-bleed", media: "required", placement: "fills", chrome: "none", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Copy at the top left on a panel that sweeps away in one curve; the image fills the rest." },
+  { id: "panel-bottom", name: "Bottom panel", kind: "full-bleed", media: "required", placement: "fills", chrome: "none", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image fills the slide and fades into a solid panel of copy at the bottom." },
+  { id: "band-top", name: "Top band", kind: "full-bleed", media: "required", placement: "fills", chrome: "none", slots: ["heading", "body", "spec", "button"], body: "plain", description: "A solid band of copy at the top with the image below." },
+  { id: "overlay-left", name: "Image with copy, left", kind: "full-bleed", media: "required", placement: "fills", chrome: "none", slots: ["heading", "body", "spec", "button"], body: "plain", description: "No panel: large copy sits on the image at the left, over a soft wash of the background colour." },
+  { id: "overlay-right", name: "Image with copy, right", kind: "full-bleed", media: "required", placement: "fills", chrome: "none", slots: ["heading", "body", "spec", "button"], body: "plain", description: "No panel: large copy sits on the image at the right, over a soft wash of the background colour." },
+  { id: "headline", name: "Headline", kind: "typographic", media: "none", placement: "none", chrome: "none", slots: ["heading", "body"], body: "plain", description: "One very large headline with a short supporting line. Opens a deck, or carries a single statement inside it." },
+  { id: "list", name: "Numbered list", kind: "typographic", media: "none", placement: "none", chrome: "none", slots: ["heading", "body"], body: "lines", description: "Headline over numbered items. One item per line of the body." },
+  { id: "stat", name: "Big number", kind: "typographic", media: "none", placement: "none", chrome: "none", slots: ["heading", "body"], body: "plain", description: "One figure set very large, with a sentence that explains it." },
+  { id: "compare", name: "Comparison", kind: "typographic", media: "none", placement: "none", chrome: "none", slots: ["heading", "body"], body: "two-blocks", description: "Two columns. Separate them with a blank line; the first line of each is its label." },
+  { id: "testimonial", name: "Testimonial", kind: "typographic", media: "none", placement: "none", chrome: "none", slots: ["heading", "body"], body: "plain", description: "A quotation under a large quotation mark, with the speaker in the body." },
+  { id: "cta", name: "Closing call", kind: "typographic", media: "none", placement: "none", chrome: "none", slots: ["heading", "body", "button"], body: "plain", description: "Centred closing slide: the takeaway, one line, and one button." },
 ];
 /** The same list under the name the editor's pickers look for first. */
 export const carouselLayouts = layoutCatalog;
 export const layoutIds = layoutCatalog.map(entry => entry.id);
 const bleedIds = ["panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right"];
-const composedIds = [...bleedIds, "list", "stat", "compare", "testimonial"];
+const composedIds = [...bleedIds, "headline", "list", "stat", "compare", "testimonial", "cta"];
 export const isBleedLayout = layout => bleedIds.includes(layout);
 export const panelShapes = ["curve", "straight", "slant", "arch"];
 
@@ -79,6 +83,7 @@ export function arrangeFlow(plan, heights) {
 }
 // A copy box of a full-bleed layout: its own line spacing and the smallest size the copy may be set at.
 const copy = (x, width, height, size, leading, min) => ({ x, y: 0, width, height, size, leading, min });
+const copyAt = (x, y, width, height, size, leading, min) => ({ x, y, width, height, size, leading, min });
 /** The button of a full-bleed slide: a rounded block with its label and an arrow. */
 export const BUTTON = { height: 68, size: 28, min: 22, padX: 26, radius: 12, arrow: 26, arrowGap: 14 };
 /**
@@ -120,18 +125,25 @@ export function layoutGeometry(layout, hasMedia) {
     case "quote": return { heading: box(120, 300, 840, 460, 84), body: box(120, 850, 840, 350, 38) };
     case "steps": return { heading: box(72, 200, 936, 280, 76), body: box(120, 570, 840, 570, 42) };
     case "closing": return { heading: box(100, 360, 880, 400, 90), body: box(100, 850, 880, 350, 40) };
-    // In the four layouts below the body follows the heading's real height; the positions given are the lowest it can sit.
-    case "list": return { heading: box(72, 200, 936, 250, 72), body: box(190, 514, 818, 640, 46), list: { numberX: 72, gap: 0.7, after: 64 } };
-    case "stat": return { heading: box(72, 250, 936, 320, 240), body: box(72, 658, 880, 460, 44), follow: { ruleGap: 36, rule: box(72, 0, 180, 8), bodyGap: 44 } };
-    case "compare": return { heading: box(72, 200, 936, 220, 68), body: box(72, 492, 420, 660, 40), columns: [box(72, 492, 420, 660, 40), box(588, 492, 420, 660, 40)], divider: box(536, 492, 8, 660), columnGap: 0.4, columnsAfter: 72 };
-    case "testimonial": return { heading: box(120, 340, 840, 440, 64), body: box(120, 856, 840, 240, 34), follow: { ruleGap: 40, rule: box(120, 0, 96, 6), bodyGap: 30 }, mark: box(112, 150, 200, 200, 320) };
+    // The newer typographic layouts are stacked from the top of their area and then centred as one block,
+    // so the positions given are where each part sits when everything above it is at its tallest.
+    case "headline": return { heading: copyAt(64, 142, 952, 560, 132, 1.02, 56), body: copyAt(64, 738, 900, 200, 48, 1.25, 28), lead: { rule: box(64, 96, 96, 10), gap: 36 }, bodyGap: 36, poster: { top: 96, bottom: 1180, brand: "first" } };
+    case "list": return { heading: copyAt(64, 96, 952, 270, 84, 1.04, 44), body: box(192, 422, 824, 640, 46), list: { numberX: 64, gap: 0.7, after: 56 }, poster: { top: 96, bottom: 1254 } };
+    case "stat": return { heading: copyAt(64, 96, 952, 330, 280, 1, 48), body: copyAt(64, 502, 900, 420, 48, 1.25, 24), follow: { ruleGap: 28, rule: box(64, 454, 180, 8) }, bodyGap: 40, poster: { top: 96, bottom: 1254 } };
+    case "compare": return { heading: copyAt(64, 96, 952, 190, 76, 1.04, 40), body: box(64, 350, 440, 640, 40), columns: [box(64, 350, 440, 640, 40), box(576, 350, 440, 640, 40)], divider: box(536, 350, 8, 640), columnGap: 0.4, columnsAfter: 64, poster: { top: 96, bottom: 1254 } };
+    case "testimonial": return { heading: copyAt(64, 246, 952, 520, 68, 1.15, 36), body: copyAt(64, 846, 952, 160, 36, 1.25, 24), follow: { ruleGap: 44, rule: box(64, 810, 96, 6) }, bodyGap: 30, mark: box(56, 96, 200, 150, 360), poster: { top: 96, bottom: 1254 } };
+    case "cta": return { heading: copyAt(64, 96, 952, 330, 92, 1.04, 48), body: copyAt(140, 454, 800, 180, 44, 1.25, 28), button: box(140, 678, 800, BUTTON.height, BUTTON.size), centre: true, bodyGap: 28, buttonGap: 44, poster: { top: 96, bottom: 1180, brand: "always" } };
     default: return { heading: box(72, 230, 936, 330, 82), body: box(72, 670, 880, 480, 42) };
   }
 }
 
-/** Where the footer sits for a layout: the rule, the footer text box and the right edge the page count aligns to. Full-bleed layouts have no footer: null. */
-export function footerGeometry(layout) {
-  if (isBleedLayout(layout)) return null;
+/**
+ * Where the footer sits: the rule, the footer text box and the right edge the page count aligns to.
+ * Only the six original layouts, the layout-less slide, and any typographic slide that carries an image
+ * (which is drawn with the standard boxed-image composition) have a footer; everything newer returns null.
+ */
+export function footerGeometry(layout, hasMedia = false) {
+  if (composedIds.includes(layout) && (isBleedLayout(layout) || !hasMedia)) return null;
   return { rule: box(72, 1248, 936, 2), text: box(72, 1270, 790, 60, 24), right: 1008, baseline: 1295, countBaseline: 1310 };
 }
 /** Numbered-list items: one per line, with any marker the writer typed ("1.", "2)", "-", "•") removed. */
@@ -181,12 +193,13 @@ export function checkCarouselFit(slide) {
     if (!body) issues.push("Body exceeds readable space.");
     if (plan.spec && slide.spec && !fits(slide.spec, plan.spec, plan.spec.min, 0, plan.spec.leading)) issues.push("Spec line exceeds readable space.");
     if (plan.button && slide.button && labelWidth(slide.button, BUTTON.min) + BUTTON.padX * 2 + BUTTON.arrowGap + BUTTON.arrow > plan.button.width) issues.push("Button label is too long.");
+    if (plan.poster?.brand && labelWidth(slide.footer ?? "Maple Studios", 16) > plan.heading.width) issues.push("Footer exceeds readable space.");
     return issues;
   };
   let layout = slide.layout;
   let issues = inspect(layout);
   // The editorial layout has no spec line or button, so a slide that carries one is refused rather than quietly losing it.
-  const extras = isBleedLayout(layout) && !!(slide.spec || slide.button);
+  const own = layoutGeometry(layout, hasMedia), extras = !!((own.spec && slide.spec) || (own.button && slide.button));
   if (issues.length && layout && layout !== "editorial" && !extras) { layout = "editorial"; issues = inspect(layout); }
   return { layout, valid: issues.length === 0, issues };
 }
@@ -235,16 +248,27 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
     throw new Error(`This slide has more text than fits readably. Shorten the ${label} or choose an editorial layout.`);
   };
   // Draws fitted paragraphs from `y` down and returns the y after the last line.
-  const lines = (fitted, x, y, gap, paint) => {
+  const lines = (fitted, x, y, gap, paint, align = "left") => {
     fitted.blocks.forEach((rows, n) => {
       const style = paint(n);
-      rows.forEach(row => { if (row) ops.push({ op: "text", text: row, x, y, size: fitted.size, weight: style.weight, color: style.color, baseline: "top", align: "left", family: fitted.family }); y += fitted.size * fitted.leading; });
+      rows.forEach(row => { if (row) ops.push({ op: "text", text: row, x, y, size: fitted.size, weight: style.weight, color: style.color, baseline: "top", align, family: fitted.family }); y += fitted.size * fitted.leading; });
       y += fitted.size * gap;
     });
     return y - fitted.size * gap;
   };
   const rect = (color, bounds) => ops.push({ op: "rect", color, x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
   const heading = headingText(slide);
+  // The button: a rounded block, its label and an arrow. The label steps down a little before it is refused.
+  const fitButton = room => {
+    for (let size = BUTTON.size; size >= BUTTON.min; size -= 2) { const width = Math.ceil(measure.width(slide.button, size, 700, "slide")) + BUTTON.padX * 2 + BUTTON.arrowGap + BUTTON.arrow; if (width <= room) return { size, width }; }
+    throw new Error("The button label is too long for this layout. Shorten it.");
+  };
+  const drawButton = (button, x, y) => {
+    const middle = y + BUTTON.height / 2;
+    ops.push({ op: "pill", color: colors.accent, filled: colors.buttonFilled, radius: BUTTON.radius, x, y, width: button.width, height: BUTTON.height });
+    ops.push({ op: "text", text: slide.button, x: x + BUTTON.padX, y: middle, size: button.size, weight: 700, color: colors.buttonText, baseline: "middle", align: "left", family: "slide" });
+    ops.push({ op: "arrow", color: colors.buttonText, x: x + button.width - BUTTON.padX - BUTTON.arrow, y: middle, width: BUTTON.arrow, weight: 3 });
+  };
   ops.push({ op: "fill", color: slide.background });
 
   if (plan.bleed) {
@@ -253,11 +277,7 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
       body: slide.body.trim() ? block([{ text: slide.body, weight: 700 }], plan.body, plan.body.min, 0, "body", "slide", true) : null,
       spec: slide.spec?.trim() ? block([{ text: slide.spec }], plan.spec, plan.spec.min, 0, "spec line") : null,
     };
-    let button = null;
-    if (slide.button?.trim()) {
-      for (let size = BUTTON.size; size >= BUTTON.min && !button; size -= 2) { const width = Math.ceil(measure.width(slide.button, size, 700, "slide")) + BUTTON.padX * 2 + BUTTON.arrowGap + BUTTON.arrow; if (width <= plan.button.width) button = { size, width }; }
-      if (!button) throw new Error("The button label is too long for this layout. Shorten it.");
-    }
+    const button = slide.button?.trim() ? fitButton(plan.button.width) : null;
     const at = arrangeFlow(plan, { heading: fitted.heading?.height ?? 0, body: fitted.body?.height ?? 0, spec: fitted.spec?.height ?? 0, button: button ? BUTTON.height : 0 });
     // Without an image the picture area is a flat field of the accent colour, so the composition still reads.
     rect(colors.accent, box(0, 0, WIDTH, HEIGHT));
@@ -274,37 +294,32 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
     if (fitted.heading) lines(fitted.heading, plan.heading.x, at.heading, 0, () => ({ weight: 800, color: text }));
     if (fitted.body) lines(fitted.body, plan.body.x, at.body, 0, () => ({ weight: 700, color: colors.benefit }));
     if (fitted.spec) lines(fitted.spec, plan.spec.x, at.spec, 0, () => ({ weight: 400, color: text }));
-    if (button) {
-      const x = plan.button.x, y = at.button, middle = y + BUTTON.height / 2;
-      ops.push({ op: "pill", color: colors.accent, filled: colors.buttonFilled, radius: BUTTON.radius, x, y, width: button.width, height: BUTTON.height });
-      ops.push({ op: "text", text: slide.button, x: x + BUTTON.padX, y: middle, size: button.size, weight: 700, color: colors.buttonText, baseline: "middle", align: "left", family: "slide" });
-      ops.push({ op: "arrow", color: colors.buttonText, x: x + button.width - BUTTON.padX - BUTTON.arrow, y: middle, width: BUTTON.arrow, weight: 3 });
-    }
+    if (button) drawButton(button, plan.button.x, at.button);
     return { layout, ops };
   }
 
-  const number = String(index + 1).padStart(2, "0");
-  ops.push({ op: "logo", x: 72, y: 56, size: 64 });
-  ops.push({ op: "text", text: "MAPLE STUDIOS", x: 154, y: 88, size: 24, weight: 700, color: text, baseline: "middle", align: "left", family: "ui" });
-  ops.push({ op: "text", text: number, x: 1008, y: 88, size: 22, weight: 400, color: text, baseline: "middle", align: "right", family: "ui" });
-  // Everything between the header and the footer is laid out from the top, then moved down as one block
-  // so short copy sits a little above the middle of the slide instead of leaving the lower half empty.
-  const from = ops.length, figure = layout === "stat";
-  const title = heading.trim() ? block([{ text: heading, weight: figure ? 800 : 700 }], plan.heading, 36, 0, "heading", figure ? "display" : "slide", figure) : null;
-  if (layout === "testimonial") ops.push({ op: "text", text: "“", x: plan.mark.x, y: plan.mark.y, size: plan.mark.size, weight: 700, color: colors.display, baseline: "top", align: "left", family: "slide" });
-  else rect(colors.accent, box(72, 170, 72, 8));
-  let end = title ? lines(title, plan.heading.x, plan.heading.y, 0, () => ({ weight: figure ? 800 : 700, color: figure ? colors.display : text })) : plan.heading.y;
+  // The newer typographic layouts follow the full-bleed standard: no header, rule or footer, large heavy type, and the
+  // whole block set a little above the middle of the slide. Only the opening headline and the closing slide name the brand.
+  const centre = !!plan.centre, align = centre ? "center" : "left", at = bounds => centre ? WIDTH / 2 : bounds.x, figure = layout === "stat", quote = layout === "testimonial";
+  const from = ops.length;
+  let y = plan.poster.top;
+  if (plan.lead) { rect(colors.accent, { ...plan.lead.rule, y }); y += plan.lead.rule.height + plan.lead.gap; }
+  if (quote) { ops.push({ op: "text", text: "“", x: plan.mark.x, y, size: plan.mark.size, weight: 800, color: colors.display, baseline: "top", align: "left", family: "display" }); y += plan.mark.height; }
+  if (heading.trim()) {
+    const weight = quote ? 700 : 800;
+    y = lines(block([{ text: heading, weight }], plan.heading, plan.heading.min, 0, "heading", quote ? "slide" : "display", true), at(plan.heading), y, 0, () => ({ weight, color: figure ? colors.display : text }), align);
+  }
   if (layout === "list") {
     const items = listItems(slide.body);
     if (items.length) {
       const fitted = block(items.map(item => ({ text: item })), plan.body, 24, plan.list.gap, "body");
-      let y = Math.round(end + plan.list.after);
+      y = Math.round(y + plan.list.after);
       fitted.blocks.forEach((rows, n) => {
-        ops.push({ op: "text", text: String(n + 1).padStart(2, "0"), x: plan.list.numberX, y, size: fitted.size, weight: 700, color: colors.display, baseline: "top", align: "left", family: "slide" });
+        ops.push({ op: "text", text: String(n + 1).padStart(2, "0"), x: plan.list.numberX, y, size: fitted.size, weight: 800, color: colors.display, baseline: "top", align: "left", family: "display" });
         rows.forEach(row => { if (row) ops.push({ op: "text", text: row, x: plan.body.x, y, size: fitted.size, weight: 400, color: text, baseline: "top", align: "left", family: "slide" }); y += fitted.size * 1.25; });
         y += fitted.size * plan.list.gap;
       });
-      end = y - fitted.size * plan.list.gap;
+      y -= fitted.size * plan.list.gap;
     }
   } else if (layout === "compare") {
     const columns = compareColumns(slide.body).map(column => [column.label && { text: column.label, weight: 700 }, column.text && { text: column.text, weight: 400 }].filter(Boolean));
@@ -313,25 +328,29 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
       try { fitted = columns.map((parts, i) => parts.length ? block(parts, { ...plan.columns[i], size }, size, plan.columnGap, "body") : null); } catch { fitted = undefined; }
     }
     if (!fitted) throw new Error("This slide has more text than fits readably. Shorten the body or choose an editorial layout.");
-    const top = Math.round(end + plan.columnsAfter);
-    end = top;
-    fitted.forEach((column, i) => { if (column) end = Math.max(end, lines(column, plan.columns[i].x, top, plan.columnGap, n => columns[i][n].weight === 700 ? { weight: 700, color: colors.label } : { weight: 400, color: text })); });
+    const top = Math.round(y + plan.columnsAfter);
+    y = top;
+    fitted.forEach((column, i) => { if (column) y = Math.max(y, lines(column, plan.columns[i].x, top, plan.columnGap, n => columns[i][n].weight === 700 ? { weight: 700, color: colors.label } : { weight: 400, color: text })); });
     // The divider is as tall as the taller column.
-    if (end > top) rect(colors.accent, { ...plan.divider, y: top, height: Math.ceil(end - top) });
+    if (y > top) rect(colors.accent, { ...plan.divider, y: top, height: Math.ceil(y - top) });
   } else {
-    // Big number and testimonial: the rule and the body follow the heading's real height.
-    const ruleY = Math.round(end + plan.follow.ruleGap), bodyY = ruleY + plan.follow.rule.height + plan.follow.bodyGap;
-    rect(colors.accent, { ...plan.follow.rule, y: ruleY });
-    end = ruleY + plan.follow.rule.height;
-    if (slide.body.trim()) end = lines(block([{ text: slide.body }], plan.body, 24, 0, "body"), plan.body.x, bodyY, 0, () => ({ weight: 400, color: text }));
+    if (plan.follow) { y = Math.round(y + plan.follow.ruleGap); rect(colors.accent, { ...plan.follow.rule, y }); y += plan.follow.rule.height; }
+    if (slide.body.trim()) y = lines(block([{ text: slide.body }], plan.body, plan.body.min ?? 24, 0, "body"), at(plan.body), Math.round(y + plan.bodyGap), 0, () => ({ weight: 400, color: text }), align);
+    if (plan.button && slide.button?.trim()) {
+      const button = fitButton(plan.button.width), x = centre ? Math.round((WIDTH - button.width) / 2) : plan.button.x;
+      y = Math.round(y + plan.buttonGap);
+      drawButton(button, x, y); y += BUTTON.height;
+    }
   }
-  const shift = Math.max(0, Math.floor((1200 - end) * 0.4));
+  const shift = Math.max(0, Math.floor((plan.poster.bottom - y) * 0.45));
   for (const op of ops.slice(from)) op.y += shift;
-  rect(colors.accent, box(72, 1248, 936, 2));
-  let foot;
-  for (let size = 24; size >= 16 && !foot; size -= 2) { const rows = measure.wrap(slide.footer ?? "Maple Studios", 790, size, 400, "ui"); if (rows.length * size * 1.25 <= 60) foot = { size, rows }; }
-  if (!foot) throw new Error("This slide has more text than fits readably. Shorten the footer or choose an editorial layout.");
-  foot.rows.forEach((row, n) => { if (row) ops.push({ op: "text", text: row, x: 72, y: 1295 + n * foot.size * 1.25, size: foot.size, weight: 400, color: text, baseline: "alphabetic", align: "left", family: "ui" }); });
-  ops.push({ op: "text", text: `${index + 1} / ${total}`, x: 1008, y: 1310, size: foot.size, weight: 400, color: text, baseline: "alphabetic", align: "right", family: "ui" });
+  if (plan.poster.brand === "always" || (plan.poster.brand === "first" && index === 0)) {
+    // One quiet brand line, on the opening and closing slides only.
+    const brand = slide.footer ?? "Maple Studios";
+    let size = 30;
+    while (size > 16 && measure.width(brand, size, 700, "slide") > plan.heading.width) size -= 2;
+    if (measure.width(brand, size, 700, "slide") > plan.heading.width) throw new Error("This slide has more text than fits readably. Shorten the footer or choose an editorial layout.");
+    if (brand.trim()) ops.push({ op: "text", text: brand, x: centre ? WIDTH / 2 : plan.heading.x, y: 1270, size, weight: 700, color: text, baseline: "alphabetic", align, family: "slide" });
+  }
   return { layout, ops };
 }

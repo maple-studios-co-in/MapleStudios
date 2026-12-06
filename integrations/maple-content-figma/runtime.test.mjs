@@ -318,7 +318,11 @@ test("list, big number, comparison and testimonial build as auto layout and keep
   const r = runtime(); assert.equal((await load(r, studio())).type, "status");
   const [list, stat, compare, quote] = r.figma.currentPage.selection.slice(6);
   for (const frame of [list, stat, compare, quote]) {
-    assert.deepEqual(frame.children.map(layer => layer.name), ["Header", "Content", "Footer"]);
+    // Like the full-bleed slides, these carry no header, rule row or footer: one centred block of copy.
+    assert.deepEqual(frame.children.map(layer => layer.name), ["Content"]);
+    for (const role of ["brand", "footer", "label", "index"]) assert.equal(r.role(frame, role).length, 0, `${frame.name}: no ${role}`);
+    assert.deepEqual([frame.paddingTop, frame.paddingRight, frame.paddingBottom, frame.paddingLeft], [96, 64, 96, 64]);
+    assert.equal(frame.children[0].primaryAxisAlignItems, "CENTER");
     for (const layer of frame.findAll(layer => layer.type === "FRAME")) assert.ok(["VERTICAL", "HORIZONTAL"].includes(layer.layoutMode), layer.name);
     assert.equal(frame.findAll(layer => layer.layoutPositioning === "ABSOLUTE").length, 0);
     for (const layer of frame.findAll(layer => layer.type === "TEXT")) assert.ok(layer.textStyleId, `${layer.name} has a text style`);
@@ -327,7 +331,7 @@ test("list, big number, comparison and testimonial build as auto layout and keep
   assert.deepEqual({ ...items.listOptions }, { start: 0, end: items.characters.length, type: "ORDERED" });
   assert.equal(r.styles.get(items.textStyleId).paragraphSpacing, Math.round(items.fontSize * 0.7));
   assert.equal(styleName(r, r.role(stat, "heading")[0]), "Maple/Accent"); assert.equal(styleName(r, r.role(stat, "body")[0]), "Maple/Text");
-  assert.equal(r.role(stat, "heading")[0].fontName.style, "Extra Bold");
+  assert.equal(r.role(stat, "heading")[0].fontName.style, "Extra Bold"); assert.equal(r.role(list, "heading")[0].fontName.style, "Extra Bold"); assert.equal(r.role(quote, "heading")[0].fontName.style, "Bold");
   assert.equal(r.role(compare, "compare-label-0")[0].characters, "Before"); assert.equal(r.role(compare, "body")[0].characters, "Three people chase one update");
   assert.equal(r.role(compare, "compare-label-1")[0].characters, "After"); assert.equal(r.role(compare, "body-right")[0].characters, "One person owns the hand-off");
   assert.equal(r.role(quote, "mark")[0].characters, "\u201C"); assert.equal(styleName(r, r.role(quote, "mark")[0]), "Maple/Accent");
@@ -335,6 +339,31 @@ test("list, big number, comparison and testimonial build as auto layout and keep
   const typed = studio(); typed.slides[6].body = "1. Write the steps down\n2. Remove what nobody needs";
   const second = runtime(); await load(second, typed);
   assert.equal(second.role(second.figma.currentPage.selection[6], "body")[0].listOptions, undefined);
+});
+
+test("the headline opens a deck with one brand line, and the closing call is centred with its button", async () => {
+  const value = { ...deck(), slides: [
+    { ...tokens, id: "open", layout: "headline", heading: "Automation that keeps people in charge", body: "Five places a small team wins back its week.", footer: "maplestudios.ai" },
+    { ...tokens, id: "middle", layout: "headline", heading: "One owner per hand-off", body: "", footer: "maplestudios.ai" },
+    { ...tokens, id: "close", layout: "cta", heading: "Start with one hand-off", body: "Write its steps down today.", button: "Send this to your team", footer: "maplestudios.ai" },
+  ] };
+  const r = runtime(); assert.equal((await load(r, value)).type, "status");
+  const [open, middle, close] = r.figma.currentPage.selection;
+  // Only the opening headline and the closing call name the brand; a headline inside the deck does not.
+  assert.deepEqual(open.children.map(layer => layer.name), ["Content", "Brand line"]); assert.deepEqual(middle.children.map(layer => layer.name), ["Content"]); assert.deepEqual(close.children.map(layer => layer.name), ["Content", "Brand line"]);
+  assert.equal(r.role(open, "footer")[0].characters, "maplestudios.ai"); assert.equal(r.role(middle, "footer").length, 0);
+  const headline = r.role(open, "heading")[0];
+  assert.deepEqual({ ...headline.fontName }, { family: "Inter", style: "Extra Bold" }); assert.ok(headline.fontSize <= 132 && headline.fontSize >= 56); assert.match(r.styles.get(headline.textStyleId).name, /^Maple\/Sans\/Display \d+$/);
+  assert.ok(names(open).includes("Accent rule")); assert.ok(!names(open).some(name => name === "Header" || name === "Footer"));
+  // The closing call centres its copy and its button.
+  assert.equal(close.children[0].counterAxisAlignItems, "CENTER"); assert.equal(r.role(close, "heading")[0].textAlignHorizontal, "CENTER"); assert.equal(r.role(close, "body")[0].textAlignHorizontal, "CENTER"); assert.equal(r.role(close, "footer")[0].textAlignHorizontal, "CENTER");
+  assert.equal(r.role(close, "button")[0].characters, "Send this to your team"); assert.equal(r.role(close, "arrow").length, 1); assert.equal(r.role(close, "button")[0].parent.cornerRadius, 12);
+  // Untouched, everything returns as sent; an edited button label and brand line come back.
+  const untouched = (await exportIt(r)).manifest.frames;
+  value.slides.forEach((slide, i) => { for (const key of ["heading", "body", "layout", "footer", "button"]) assert.equal(untouched[i][key], slide[key], `${slide.id}: ${key}`); });
+  r.role(close, "button")[0].characters = "Share it"; r.role(close, "footer")[0].characters = "Maple Studios";
+  const edited = (await exportIt(r)).manifest.frames;
+  assert.equal(edited[2].button, "Share it"); assert.equal(edited[2].footer, "Maple Studios"); assert.equal(edited[1].footer, "maplestudios.ai");
 });
 
 test("an untouched deck of new layouts returns exactly what Maple sent, and edits to the new copy come back", async () => {
@@ -373,7 +402,7 @@ test("a deck with a layout or panel shape this plugin does not know is refused b
 
 test("the studio-layouts fixture imports and returns unchanged, so it can be used to look at the new layouts in Figma", async () => {
   const json = readFileSync(new URL("./fixtures/studio-layouts-deck.json", import.meta.url), "utf8"), source = JSON.parse(json);
-  assert.deepEqual(source.slides.map(slide => slide.layout), ["overlay-left", "panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "list", "stat", "compare", "testimonial"]);
+  assert.deepEqual(source.slides.map(slide => slide.layout), ["headline", "overlay-left", "panel-left", "panel-right", "panel-corner", "panel-bottom", "list", "compare", "testimonial", "cta"]);
   const r = runtime(); assert.equal((await r.send({ type: "import", json })).type, "status");
   assert.equal(r.figma.currentPage.selection.length, 10);
   const exported = await exportIt(r);

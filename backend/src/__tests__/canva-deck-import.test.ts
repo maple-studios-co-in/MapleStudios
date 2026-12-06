@@ -84,8 +84,8 @@ it('builds every new layout with real text, the panel shapes and the full-bleed 
  // Name, benefit, spec line and button label are all selectable text on every full-bleed page that has them.
  expect(text.pages[0]).toMatch(/Aurora\s+desk\s+lamp/);expect(text.pages[0]).toMatch(/Warm\s+light\s+that\s+follows\s+your\s+day\./);expect(text.pages[0]).toContain('2700–5000 K · USB-C');expect(text.pages[0]).toContain('See the range');
  expect(text.pages[1]).toMatch(/A CALMER\s+WEEK/);expect(text.pages[1]).toContain('Try it');expect(text.pages[2]).toContain('Setup in an afternoon');expect(text.pages[3]).toContain('Swipe for details');
- // Full-bleed pages carry nothing but their copy; the typographic pages keep the brand row, footer and page count.
- for(const [n,page] of text.pages.entries()){const chrome=n>=4;expect(page.includes('MAPLE STUDIOS')).toBe(chrome);expect(page.includes(`${n+1} / 8`)).toBe(chrome);expect(page.includes('Maple Studios')).toBe(chrome);}
+ // None of these pages carries a brand row, footer or page count: only its copy.
+ for(const [n,page] of text.pages.entries()){expect(page).not.toContain('MAPLE STUDIOS');expect(page).not.toContain(`${n+1} / 8`);expect(page).not.toContain('Maple Studios');}
  // Typed list markers are replaced by Maple's own numerals; both comparison columns and the quotation mark are text too.
  expect(text.pages[4]).toMatch(/01\s+Write the steps down\s+02\s+Remove what nobody needs\s+03\s+Give it one owner/);expect(text.pages[4]).not.toContain('1.');
  expect(text.pages[5]).toContain('3 in 4');expect(text.pages[6]).toMatch(/Before\s+Three people chase one\s+update/);expect(text.pages[6]).toMatch(/After\s+One person owns the hand-\s*off/);
@@ -94,6 +94,20 @@ it('builds every new layout with real text, the panel shapes and the full-bleed 
  const plain=await carouselDeckPdf({title:'Deck',slides:studioSlides().map(({assetId:_asset,...slide})=>{void _asset;return slide;}),images:new Map()});
  const count=(bytes:Buffer)=>bytes.toString('latin1').split('/Subtype /Image').length;expect(count(deck.bytes)).toBeGreaterThan(count(plain.bytes));expect(plain.notes).toEqual([]);
  const ops=drawing(deck.bytes);expect(ops).toMatch(/ c\n/);expect(ops).toMatch(/\/Sh\d+ sh|\/P\d+ scn|\/Pattern cs/);expect(ops).toMatch(/\nS\n|\nS /);
+});
+it('opens with a headline and closes with a centred call, each with one brand line',async()=>{
+ const deck=await carouselDeckPdf({title:'Deck',slides:[
+  {...base,id:'h1',layout:'headline',heading:'Automation that keeps people in charge',body:'Five places a small team wins back its week.',footer:'maplestudios.ai'},
+  {...base,id:'h2',layout:'headline',heading:'One owner per hand-off',body:'',footer:'maplestudios.ai'},
+  {...base,id:'h3',layout:'cta',heading:'Start with one hand-off',body:'Write its steps down today.',button:'Send this to your team',footer:'maplestudios.ai'},
+ ],images:new Map()});
+ expect(deck.pages).toBe(3);expect(deck.notes).toEqual([]);
+ const text=await pdfText(deck.bytes);
+ expect(text.pages[0]).toMatch(/Automation\s+that\s+keeps\s+people\s+in\s+charge/);expect(text.pages[0]).toContain('Five places a small team wins back its week.');
+ // The brand line is on the opening headline and the closing call only.
+ expect(text.pages[0]).toContain('maplestudios.ai');expect(text.pages[1]).not.toContain('maplestudios.ai');expect(text.pages[2]).toContain('maplestudios.ai');
+ expect(text.pages[2]).toContain('Start with one hand-off');expect(text.pages[2]).toContain('Send this to your team');
+ for(const page of text.pages){expect(page).not.toContain('MAPLE STUDIOS');expect(page).not.toMatch(/\d \/ 3/);}
 });
 it('refuses new-layout copy it cannot draw or fit, naming the slide',async()=>{
  const emoji=studioSlides();emoji[0]={...emoji[0]!,button:'Go 🚀'};

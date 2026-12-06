@@ -136,11 +136,12 @@ test("every blueprint keeps worst-case copy inside the safe margins and follows 
 test("the new layouts keep worst-case copy inside the slide and follow Maple's copy boxes", () => {
   const slide = { background: "#FBF0F3", textColor: "#48232E", accent: "#8D425F", spec: "Spec", button: "Button" };
   for (const layout of api.LAYOUTS.slice(6)) {
-    const bleed = api.BLEED.includes(layout), spec = api.blueprint(layout, bleed, slide), plan = api.layoutGeometry(layout, bleed);
+    const bleed = api.BLEED.includes(layout), spec = api.blueprint(layout, bleed, slide, 0), plan = api.layoutGeometry(layout, bleed);
     assert.equal(spec.width, 1080); assert.equal(spec.height, 1350);
     // arrange() fails if any stack overflows with every text layer at its tallest.
     const leaves = arrange(spec, 0, 0, 1080, 1350, [], layout);
-    const margin = bleed ? { x: 64, top: 64, bottom: 64 } : { x: api.SAFE.x, top: api.SAFE.top, bottom: api.SAFE.bottom };
+    // Every layout newer than the original six has 64px margins and no header or footer.
+    const margin = { x: 64, top: 64, bottom: 64 };
     for (const leaf of leaves.filter(leaf => leaf.spec.kind === "text")) {
       assert.ok(leaf.x >= margin.x && leaf.x + leaf.width <= 1080 - margin.x, `${layout}: ${leaf.spec.name} leaves the side margins`);
       assert.ok(leaf.y >= margin.top && leaf.y + leaf.height <= 1350 - margin.bottom, `${layout}: ${leaf.spec.name} leaves the top or bottom margin`);
@@ -165,7 +166,14 @@ test("the new layouts keep worst-case copy inside the slide and follow Maple's c
       // Without a spec line or a button the layers are simply absent.
       const bare = arrange(api.blueprint(layout, true, {}), 0, 0, 1080, 1350, [], layout);
       assert.equal(bare.filter(leaf => leaf.spec.role === "spec" || leaf.spec.role === "button" || leaf.spec.kind === "arrow").length, 0);
-    } else assert.equal(spec.backdrop, undefined);
+    } else {
+      assert.equal(spec.backdrop, undefined);
+      assert.equal(leaves.filter(leaf => ["brand", "index", "label"].includes(leaf.spec.role)).length, 0, layout);
+      // One brand line on the headline that opens a deck and on the closing call; none elsewhere, and none on a headline inside a deck.
+      assert.equal(leaves.filter(leaf => leaf.spec.role === "footer").length, plan.poster.brand ? 1 : 0, layout);
+      if (layout === "headline") assert.equal(arrange(api.blueprint(layout, false, slide, 3), 0, 0, 1080, 1350, [], layout).filter(leaf => leaf.spec.role === "footer").length, 0);
+      if (layout === "cta") { assert.equal(one("button").spec.size, api.BUTTON.size); assert.equal(one("heading").spec.align, "CENTER"); assert.equal(arrange(api.blueprint(layout, false, {}, 0), 0, 0, 1080, 1350, [], layout).filter(leaf => leaf.spec.role === "button").length, 0); }
+    }
     if (layout === "compare") { assert.equal(one("body").x, plan.columns[0].x); assert.equal(one("body-right").x, plan.columns[1].x); assert.equal(leaves.find(leaf => leaf.spec.name === "Accent bar").x, plan.divider.x); }
     if (layout === "list") assert.equal(one("body").x, plan.body.x);
   }
