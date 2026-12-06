@@ -188,6 +188,51 @@ These need the engine's API or types, so they were not started here:
    `GET …/items/:id/studio` once per carousel card as it scrolls into view, one at a time, cached per
    item revision. That response includes every saved version.
 
+## Review fixes (6 December, after the first merge)
+
+The parent session merged this branch at `171eb89` with the engine and reel branches and had it
+reviewed. The review found no lost capability check and no changed request shape, and these defects,
+all fixed here:
+
+1. **Item lock.** The studio's document-level shortcuts and its dialogs sat outside the fieldset
+   that the item view disables while it is busy or out of date, so a slide could be changed or saved
+   during a handoff action. The studio now takes that lock as a prop (`locked`) and applies it to
+   editing, saving, every shortcut and every dialog action; the dialogs say why. The item view tracks
+   busy work per source, so the studio finishing no longer clears the lock while a handoff runs.
+2. **Export dialog closing on a click in the handoff panel.** The panel belongs to the item view's
+   React tree, so the dialog saw the click as outside. Anything inside the dialog's own DOM now counts
+   as inside.
+3. **Focus stolen after a shortcut that did nothing.** Focus moves to the selected slide only after a
+   command that changed something, and never out of a field being typed in.
+4. **Cmd/Ctrl+S while typing.** The in-place editor and the inspector fields stay open and focused
+   through a save; what is typed during the save is kept as unsaved changes; an undo that lands on
+   another slide keeps the editor open there. Plain-key shortcuts (arrows, J/K, Delete, zoom) act only
+   when focus is inside the workspace, so keys typed after focus falls back to a surrounding container
+   do nothing.
+5. **Rendering queue.** Draws run two at a time by priority (selected slide, rail, pickers and
+   galleries, board) with one slot kept for the selected slide, time out after 25 seconds, and are
+   dropped when superseded. Board thumbnails withdraw a deck lookup when the card leaves the page,
+   stand down while an item is open, and no longer remember a failed lookup. A deck lookup already in
+   flight cannot be cancelled, because the shared request helper takes no abort signal.
+6. **Focus after a dialog closes** returns to the control that opened it.
+
+Smaller ones: a dragged slide no longer inserts its id into a text field; Reload is offered inside a
+dialog after a conflict; an edit that changes nothing no longer clears the estimate; result
+thumbnails print the renderer's message; and the canvas no longer shows the previously selected
+slide's drawing behind an error for the current one (found while checking these).
+
+New tests: `render-queue.test.mjs` (limits, priority, the reserved slot, timeout, abort) and two in
+`keyboard-map.test.mjs` (where a key may come from; which commands change something).
+
+Checked on a trial merge with `feature/content-creative-agents` at `f820ee3` in a throwaway worktree
+(nothing committed, worktree removed): no conflicts, `tsc` and `eslint` clean, 127 tests pass. Seen
+there in a browser with fixture data: typing through Cmd+S; no focus theft after no-op shortcuts;
+clicking in the handoff panel; focus back on Export after closing; the lock during a nine-second
+handoff request (dialog actions disabled, Cmd+D, Alt+arrow and Cmd+S doing nothing, then released);
+all nineteen layouts plus Classic drawn in three groups; a closing-call slide with Button label and
+Brand line; a full-bleed slide with Spec line and Button label and no footer field. The pane was
+hidden during this check, so dialog exit animations were switched off for it.
+
 ## Not verified in a browser
 
 Production could not be signed in to. What was seen was a local dev build of this branch with a
@@ -219,7 +264,7 @@ Not seen, and so unproven:
 - Decks with video slides, and thumbnails for decks whose first slide has a large image (over 6 MB is
   drawn without its image).
 
-Automated checks on this branch: `node --test` (103 tests, 48 of them new), `tsc --noEmit` and `eslint`
+Automated checks on this branch: `node --test` (111 tests, 56 of them new), `tsc --noEmit` and `eslint`
 on the changed files and `npm run build` all pass on the final code.
 
 ## Decisions for the owner
