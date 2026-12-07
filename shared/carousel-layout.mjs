@@ -255,10 +255,12 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
     throw new Error(`This slide has more text than fits readably. Shorten the ${label} or choose an editorial layout.`);
   };
   // Draws fitted paragraphs from `y` down and returns the y after the last line.
-  const lines = (fitted, x, y, gap, paint, align = "left") => {
+  // `role` names the slide field a row of text belongs to and `part` the piece of it (a list item, a comparison label or text),
+  // so a tool that reads the text back knows where it came from. "chrome" is text Maple adds itself: numerals and the quotation mark.
+  const lines = (fitted, x, y, gap, paint, align = "left", role = "body", part = () => 0) => {
     fitted.blocks.forEach((rows, n) => {
       const style = paint(n);
-      rows.forEach(row => { if (row) ops.push({ op: "text", text: row, x, y, size: fitted.size, weight: style.weight, color: style.color, baseline: "top", align, family: fitted.family }); y += fitted.size * fitted.leading; });
+      rows.forEach(row => { if (row) ops.push({ op: "text", text: row, x, y, size: fitted.size, weight: style.weight, color: style.color, baseline: "top", align, family: fitted.family, role, part: part(n) }); y += fitted.size * fitted.leading; });
       y += fitted.size * gap;
     });
     return y - fitted.size * gap;
@@ -273,7 +275,7 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
   const drawButton = (button, x, y) => {
     const middle = y + BUTTON.height / 2;
     ops.push({ op: "pill", color: colors.accent, filled: colors.buttonFilled, radius: BUTTON.radius, x, y, width: button.width, height: BUTTON.height });
-    ops.push({ op: "text", text: slide.button, x: x + BUTTON.padX, y: middle, size: button.size, weight: 700, color: colors.buttonText, baseline: "middle", align: "left", family: "slide" });
+    ops.push({ op: "text", text: slide.button, x: x + BUTTON.padX, y: middle, size: button.size, weight: 700, color: colors.buttonText, baseline: "middle", align: "left", family: "slide", role: "button", part: 0 });
     ops.push({ op: "arrow", color: colors.buttonText, x: x + button.width - BUTTON.padX - BUTTON.arrow, y: middle, width: BUTTON.arrow, weight: 3 });
   };
   ops.push({ op: "fill", color: slide.background });
@@ -298,9 +300,9 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
       rect(slide.background, box(plan.side === "right" ? WIDTH - solid : 0, 0, solid, HEIGHT));
       ops.push({ op: "fade", color: slide.background, x: plan.side === "right" ? WIDTH - solid - fade : solid, y: 0, width: fade, height: HEIGHT, solid: plan.side, stops: [[0, 1], [0.3, 0.8], [1, 0]] });
     }
-    if (fitted.heading) lines(fitted.heading, plan.heading.x, at.heading, 0, () => ({ weight: 800, color: text }));
+    if (fitted.heading) lines(fitted.heading, plan.heading.x, at.heading, 0, () => ({ weight: 800, color: text }), "left", "heading");
     if (fitted.body) lines(fitted.body, plan.body.x, at.body, 0, () => ({ weight: 700, color: colors.benefit }));
-    if (fitted.spec) lines(fitted.spec, plan.spec.x, at.spec, 0, () => ({ weight: 400, color: text }));
+    if (fitted.spec) lines(fitted.spec, plan.spec.x, at.spec, 0, () => ({ weight: 400, color: text }), "left", "spec");
     if (button) drawButton(button, plan.button.x, at.button);
     return { layout, ops };
   }
@@ -311,10 +313,10 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
   const from = ops.length;
   let y = plan.poster.top;
   if (plan.lead) { rect(colors.accent, { ...plan.lead.rule, y }); y += plan.lead.rule.height + plan.lead.gap; }
-  if (quote) { ops.push({ op: "text", text: "“", x: plan.mark.x, y, size: plan.mark.size, weight: 800, color: colors.display, baseline: "top", align: "left", family: "display" }); y += plan.mark.height; }
+  if (quote) { ops.push({ op: "text", text: "“", x: plan.mark.x, y, size: plan.mark.size, weight: 800, color: colors.display, baseline: "top", align: "left", family: "display", role: "chrome", part: 0 }); y += plan.mark.height; }
   if (heading.trim()) {
     const weight = quote ? 700 : 800;
-    y = lines(block([{ text: heading, weight }], plan.heading, plan.heading.min, 0, "heading", quote ? "slide" : "display", true), at(plan.heading), y, 0, () => ({ weight, color: figure ? colors.display : text }), align);
+    y = lines(block([{ text: heading, weight }], plan.heading, plan.heading.min, 0, "heading", quote ? "slide" : "display", true), at(plan.heading), y, 0, () => ({ weight, color: figure ? colors.display : text }), align, "heading");
   }
   if (layout === "list") {
     const items = listItems(slide.body);
@@ -322,8 +324,8 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
       const fitted = block(items.map(item => ({ text: item })), plan.body, 24, plan.list.gap, "body");
       y = Math.round(y + plan.list.after);
       fitted.blocks.forEach((rows, n) => {
-        ops.push({ op: "text", text: String(n + 1).padStart(2, "0"), x: plan.list.numberX, y, size: fitted.size, weight: 800, color: colors.display, baseline: "top", align: "left", family: "display" });
-        rows.forEach(row => { if (row) ops.push({ op: "text", text: row, x: plan.body.x, y, size: fitted.size, weight: 400, color: text, baseline: "top", align: "left", family: "slide" }); y += fitted.size * 1.25; });
+        ops.push({ op: "text", text: String(n + 1).padStart(2, "0"), x: plan.list.numberX, y, size: fitted.size, weight: 800, color: colors.display, baseline: "top", align: "left", family: "display", role: "chrome", part: n });
+        rows.forEach(row => { if (row) ops.push({ op: "text", text: row, x: plan.body.x, y, size: fitted.size, weight: 400, color: text, baseline: "top", align: "left", family: "slide", role: "body", part: n }); y += fitted.size * 1.25; });
         y += fitted.size * plan.list.gap;
       });
       y -= fitted.size * plan.list.gap;
@@ -337,7 +339,7 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
     if (!fitted) throw new Error("This slide has more text than fits readably. Shorten the body or choose an editorial layout.");
     const top = Math.round(y + plan.columnsAfter);
     y = top;
-    fitted.forEach((column, i) => { if (column) y = Math.max(y, lines(column, plan.columns[i].x, top, plan.columnGap, n => columns[i][n].weight === 700 ? { weight: 700, color: colors.label } : { weight: 400, color: text })); });
+    fitted.forEach((column, i) => { if (column) y = Math.max(y, lines(column, plan.columns[i].x, top, plan.columnGap, n => columns[i][n].weight === 700 ? { weight: 700, color: colors.label } : { weight: 400, color: text }, "left", "body", n => i * 2 + (columns[i][n].weight === 700 ? 0 : 1))); });
     // The divider is as tall as the taller column.
     if (y > top) rect(colors.accent, { ...plan.divider, y: top, height: Math.ceil(y - top) });
   } else {
@@ -357,7 +359,7 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
     let size = 30;
     while (size > 16 && measure.width(brand, size, 700, "slide") > plan.heading.width) size -= 2;
     if (measure.width(brand, size, 700, "slide") > plan.heading.width) throw new Error("This slide has more text than fits readably. Shorten the footer or choose an editorial layout.");
-    if (brand.trim()) ops.push({ op: "text", text: brand, x: centre ? WIDTH / 2 : plan.heading.x, y: 1270, size, weight: 700, color: text, baseline: "alphabetic", align, family: "slide" });
+    if (brand.trim()) ops.push({ op: "text", text: brand, x: centre ? WIDTH / 2 : plan.heading.x, y: 1270, size, weight: 700, color: text, baseline: "alphabetic", align, family: "slide", role: "footer", part: 0 });
   }
   return { layout, ops };
 }

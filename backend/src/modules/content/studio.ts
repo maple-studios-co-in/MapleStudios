@@ -18,7 +18,9 @@ export const slideSchema=z.object({id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
 export const slidesSchema=z.array(slideSchema).min(2).max(10).refine(slides=>new Set(slides.map(s=>s.id)).size===slides.length,'Slide IDs must be unique.');
 export type Slide=z.infer<typeof slideSchema>;
 export type StudioVersion={style?:{id:string;revision:number;name:string};revision:number;slides:Slide[];updatedAt:string;updatedBy:string};
-export type Studio={style?:{id:string;revision:number;name:string};versions?:StudioVersion[];slides:Slide[];updatedAt:string;updatedBy:string;storyboardApproved:boolean;figma?:{fileKey:string;importedAt:string;nodes?:{slideId:string;nodeId:string}[]}};
+export type Studio={style?:{id:string;revision:number;name:string};versions?:StudioVersion[];slides:Slide[];updatedAt:string;updatedBy:string;storyboardApproved:boolean;figma?:{fileKey:string;importedAt:string;nodes?:{slideId:string;nodeId:string}[]};
+ /** Set when text was last brought back from a Canva design: the design, and the item revision at which the deck and the design agreed. */
+ canva?:{designId:string;revision:number;importedAt:string}};
 export type StudioItem=mongoose.mongo.WithId<Item & {studio?:Studio;deleted?:boolean}>;
 export const studioItems=()=>items() as unknown as mongoose.mongo.Collection<StudioItem>;
 export function accessContext(item:StudioItem,actor:string){return {projectId:item.projectId,ownerId:item.contributorIds.includes(actor)?actor:item.ownerId||undefined};}

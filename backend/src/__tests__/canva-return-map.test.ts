@@ -1,0 +1,187 @@
+import {describe,it,expect,afterEach} from 'vitest';
+import {readPptx,PPTX_LIMITS} from '../modules/content/pptx-read.js';
+import {mapCanvaReturn} from '../modules/content/canva-return.js';
+import {carouselDeckPdf,type DeckText} from '../modules/content/carousel-deck-pdf.js';
+import type {Slide} from '../modules/content/studio.js';
+import {zip,pptxParts,pptxFile,slideXml,shape,boxesFrom,type FixtureBox} from './pptx-fixture.js';
+
+// Text edited in a design tool, read out of a PowerPoint file and matched back to slide fields.
+// Every file here is built by the test; the copy is invented.
+const base={type:'image' as const,visualPrompt:'',background:'#FFFAF0',textColor:'#28211C',accent:'#741A14',font:'sans' as const,locked:false,sourceIds:[] as string[]};
+const deck=():Slide[]=>[
+ {...base,id:'s1',layout:'cover',heading:'Where automation saves a small team time',body:'Five places to look before you buy another tool.',footer:'maplestudios.ai',headingCase:'upper'},
+ {...base,id:'s2',layout:'list',heading:'Three checks first',body:'1. Write the steps down\n2. Remove what nobody needs\n- Give it one owner'},
+ {...base,id:'s3',layout:'compare',heading:'Before and after',body:'Before\nThree people chase one update\n\nAfter\nOne person owns the hand-off'},
+ {...base,id:'s4',layout:'panel-left',heading:'Aurora desk lamp',body:'Warm light that follows your day.',spec:'2700–5000 K · USB-C',button:'See the range'},
+ {...base,id:'s5',layout:'editorial',heading:'What changes on Monday',body:'The first paragraph says what changes and why it is worth a careful look this week.\nThe second paragraph says who owns the change.'},
+ {...base,id:'s6',layout:'cta',heading:'Start with one hand-off',body:'Write its steps down today.',button:'Send this to your team',footer:'maplestudios.ai'},
+];
+async function sent(slides=deck()){return {slides,texts:(await carouselDeckPdf({title:'Deck',slides,images:new Map()})).texts};}
+const pages=(texts:DeckText[][],mode:'lines'|'flow'='lines')=>texts.map(page=>boxesFrom(page,mode));
+const find=(boxes:FixtureBox[],text:string|RegExp)=>{const box=boxes.find(candidate=>candidate.lines.join(' ').match(text));if(!box)throw new Error(`no box with ${text}`);return box;};
+const returned=(slides:Slide[],texts:DeckText[][],boxes:FixtureBox[][])=>mapCanvaReturn(slides,texts,readPptx(pptxFile(boxes)));
+
+describe('reading the PowerPoint file',()=>{
+ const limits={...PPTX_LIMITS};
+ afterEach(()=>{Object.assign(PPTX_LIMITS,limits);});
+ it('reads slides in presentation order, with paragraphs, line breaks, groups and tables',()=>{
+  const first=slideXml([
+   shape({lines:['One line','and another'],x:108,y:135,width:540,height:270,breaks:'br'},2),
+   // A group that shows its children at half size, 100 px right and 200 px down.
+   `<p:grpSp><p:nvGrpSpPr/><p:grpSpPr><a:xfrm><a:off x="${100*9525}" y="${200*9525}"/><a:ext cx="${200*9525}" cy="${100*9525}"/><a:chOff x="0" y="0"/><a:chExt cx="${400*9525}" cy="${200*9525}"/></a:xfrm></p:grpSpPr>${shape({lines:['Grouped & ₹ kept'],x:40,y:20,width:200,height:100},3)}</p:grpSp>`,
+   `<p:graphicFrame><p:xfrm><a:off x="0" y="${675*9525}"/><a:ext cx="${1080*9525}" cy="${135*9525}"/></p:xfrm><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody><a:p><a:r><a:t>Cell one</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:p><a:r><a:t>Cell&#x20;two</a:t></a:r></a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`,
+   `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="x">${shape({lines:['Chosen once']},5)}</mc:Choice><mc:Fallback>${shape({lines:['Chosen once']},6)}</mc:Fallback></mc:AlternateContent>`,
+   shape({lines:['Soft_x000B_return'],x:0,y:0,width:10,height:10},7),shape({lines:['','  ']},8),
+  ].join(''));
+  const read=readPptx(pptxFile([first,[{lines:['Second slide']}]]));
+  expect(read.slides).toHaveLength(2);expect(read.slides[1]!.boxes).toEqual([{lines:['Second slide']}]);
+  const [plain,grouped,table,chosen,soft,...rest]=read.slides[0]!.boxes;
+  expect(plain).toEqual({lines:['One line','and another'],x:0.1,y:0.1,width:0.5,height:0.2});
+  expect(grouped!.lines).toEqual(['Grouped & ₹ kept']);
+  expect([grouped!.x!*1080,grouped!.y!*1350,grouped!.width!*1080,grouped!.height!*1350].map(Math.round)).toEqual([120,210,100,50]);
+  expect(table!.lines).toEqual(['Cell one','Cell two']);expect(Math.round(table!.y!*1350)).toBe(675);
+  expect(chosen).toEqual({lines:['Chosen once']});expect(soft!.lines).toEqual(['Soft','return']);
+  // A shape with no text is not a text box, and the picture is ignored.
+  expect(rest).toEqual([]);
+ });
+ it('refuses damaged, oversized and hostile archives without reading further',()=>{
+  const good=()=>pptxParts([[{lines:['A']}],[{lines:['B']}]]);
+  const slide='ppt/slides/slide1.xml',big='<a:t>'+'x'.repeat(5000)+'</a:t>';
+  const cases:[string,()=>Buffer,RegExp][]=[
+   ['not an archive',()=>Buffer.from('this is not a zip file, only some text'),/not a PowerPoint file/],
+   ['cut short',()=>pptxFile([[{lines:['A']}],[{lines:['B']}]]).subarray(0,400),/file list is missing/],
+   ['a part that expands past its stated size',()=>zip({...good(),[slide]:slideXml(big)},header=>{if(header.name===slide)header.size=64;}),/expands beyond its stated size/],
+   ['a part stated as larger than Maple reads',()=>zip(good(),header=>{if(header.name===slide)header.size=PPTX_LIMITS.partBytes+1;}),/too large/],
+   ['a part that does not match its checksum',()=>zip(good(),header=>{if(header.name===slide)header.crc^=1;}),/checksum/],
+   ['an encrypted part',()=>zip(good(),header=>{if(header.name===slide)header.flags=1;}),/encrypted/],
+   ['an unknown compression',()=>zip(good(),header=>{if(header.name===slide)header.method=99;}),/compression/],
+   ['a file named outside the archive',()=>zip({...good(),'../outside.xml':'<a/>'}),/outside the archive/],
+   ['an absolute file name',()=>zip({...good(),'/etc/hosts':'<a/>'}),/outside the archive/],
+   ['the same file listed twice',()=>zip({...good(),'copy.xml':'<a/>'},header=>{if(header.name==='copy.xml')header.name=slide;}),/same file twice/],
+   ['a 64-bit archive',()=>zip(good(),undefined,0xffff),/archive format/],
+   ['a document type with entity definitions',()=>zip({...good(),[slide]:'<?xml version="1.0"?><!DOCTYPE lol [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">]><p:sld><p:cSld><p:spTree><a:t>&b;</a:t></p:spTree></p:cSld></p:sld>'}),/document type/],
+   ['an undefined entity',()=>zip({...good(),[slide]:slideXml('<p:sp><p:txBody><a:p><a:r><a:t>&xxe;</a:t></a:r></a:p></p:txBody></p:sp>')}),/entity/],
+   ['a slide outside the package',()=>zip({...good(),'ppt/_rels/presentation.xml.rels':'<Relationships><Relationship Id="rId2" Type="x/slide" Target="https://files.example.test/slide.xml" TargetMode="External"/><Relationship Id="rId3" Type="x/slide" Target="slides/slide1.xml"/></Relationships>'}),/outside the archive/],
+   ['a slide path that climbs out of the archive',()=>zip({...good(),'ppt/_rels/presentation.xml.rels':'<Relationships><Relationship Id="rId2" Type="x/slide" Target="../../../etc/passwd"/><Relationship Id="rId3" Type="x/slide" Target="slides/slide1.xml"/></Relationships>'}),/outside the archive/],
+   ['a slide that is not in the archive',()=>zip({...good(),'ppt/_rels/presentation.xml.rels':'<Relationships><Relationship Id="rId2" Type="x/slide" Target="slides/slide9.xml"/><Relationship Id="rId3" Type="x/slide" Target="slides/slide1.xml"/></Relationships>'}),/missing/],
+   ['more slides than a deck can hold',()=>pptxFile(Array.from({length:PPTX_LIMITS.slides+1},(_,i)=>[{lines:[`Slide ${i}`]}])),/too many slides/],
+   ['markup nested too deeply',()=>zip({...good(),[slide]:slideXml('<a:x>'.repeat(80)+'</a:x>'.repeat(80))}),/deeply nested/],
+   ['markup that does not close',()=>zip({...good(),[slide]:'<p:sld><p:cSld><p:spTree></p:cSld></p:sld>'}),/not valid/],
+   ['more text on a slide than Maple reads',()=>pptxFile([[{lines:['word '.repeat(5000)]}],[{lines:['B']}]]),/more text than Maple reads/],
+  ];
+  for(const [label,build,message] of cases)expect(()=>readPptx(build()),label).toThrow(message);
+  for(const [label,build] of cases)expect(()=>readPptx(build()),label).toThrow(/Nothing was changed\.$/);
+  PPTX_LIMITS.entries=3;expect(()=>readPptx(zip(good()))).toThrow(/too many files/);Object.assign(PPTX_LIMITS,limits);
+  PPTX_LIMITS.bytes=1000;expect(()=>readPptx(zip({...good(),'ppt/media/image1.png':Buffer.from(Array.from({length:4000},(_,i)=>i*7%251))}))).toThrow(/larger than 50 MB/);
+ });
+});
+
+describe('matching returned text to slide fields',()=>{
+ it('changes nothing for a deck that comes back untouched, however the design tool holds it',async()=>{
+  const {slides,texts}=await sent();
+  for(const mode of ['lines','flow'] as const){const result=returned(slides,texts,pages(texts,mode));expect(result.changes,mode).toEqual([]);expect(result.notes).toEqual([]);expect(result.slides).toEqual(slides);}
+  // Line breaks inside one paragraph, boxes moved, boxes with no stated place: the text still says what it said.
+  expect(returned(slides,texts,pages(texts).map(page=>page.map(box=>({...box,breaks:'br' as const})))).changes).toEqual([]);
+  expect(returned(slides,texts,pages(texts).map(page=>page.map(box=>({...box,x:box.x!+300,y:box.y!-250})))).changes).toEqual([]);
+  expect(returned(slides,texts,pages(texts).map(page=>page.map(box=>({lines:box.lines})))).changes).toEqual([]);
+  // Non-breaking spaces and invisible characters a design tool may add are not edits.
+  expect(returned(slides,texts,pages(texts).map(page=>page.map(box=>({...box,lines:box.lines.map(line=>line.replace(/ /g,'\u00a0')+'\u200b')})))).changes).toEqual([]);
+  // Every drawn line in a box of its own, and a heading merged with its body into one box.
+  const split=pages(texts).map((page,i)=>page.flatMap((box,n)=>{const unit=texts[i]![n]!,height=unit.height/unit.lines.length;return box.lines.map((line,row)=>({lines:[line],x:unit.x,y:unit.y+row*height,width:unit.width,height}));}));
+  expect(returned(slides,texts,split).changes).toEqual([]);
+  const merged=pages(texts),fifth=merged[4]!,heading=find(fifth,'What changes'),body=find(fifth,'first paragraph');
+  merged[4]=[...fifth.filter(box=>box!==heading&&box!==body),{lines:[...heading.lines,...body.lines],x:heading.x,y:heading.y,width:body.width,height:body.y!+body.height!-heading.y!}];
+  expect(returned(slides,texts,merged).changes).toEqual([]);
+ });
+ it('brings back an edited heading and body, keeps untouched words as written, and leaves other slides alone',async()=>{
+  const {slides,texts}=await sent();
+  for(const mode of ['lines','flow'] as const){
+   const boxes=pages(texts,mode),heading=find(boxes[0]!,'WHERE AUTOMATION'),body=find(boxes[4]!,'first paragraph');
+   // The capital-letter style shows the heading in capitals; the words that were not touched keep the case they were typed in.
+   heading.lines=[...heading.lines.slice(0,-1),heading.lines.at(-1)!.replace(/TIME$/,'an hour a day')];
+   body.lines=body.lines.map(line=>line.replace('careful look','second look').replace('who owns','who now owns'));
+   const result=returned(slides,texts,boxes);
+   expect(result.changes,mode).toEqual([
+    {slide:1,slideId:'s1',field:'heading',from:'Where automation saves a small team time',to:'Where automation saves a small team an hour a day'},
+    {slide:5,slideId:'s5',field:'body',from:slides[4]!.body,to:'The first paragraph says what changes and why it is worth a second look this week.\nThe second paragraph says who now owns the change.'},
+   ]);
+   expect(result.slides[0]).toEqual({...slides[0]!,heading:'Where automation saves a small team an hour a day',locked:true});
+   expect(result.slides[4]!.locked).toBe(true);
+   // Slides whose text did not change are the same objects: not re-locked, not rewritten.
+   for(const i of [1,2,3,5])expect(result.slides[i]).toBe(slides[i]);
+  }
+ });
+ it('keeps a line break the person typed and never stores the design tool\'s own wrapping',async()=>{
+  const {slides,texts}=await sent();
+  // Flowing text: a new paragraph typed in Canva comes back as a line break.
+  const flowing=pages(texts,'flow'),body=find(flowing[4]!,'first paragraph');
+  body.lines=[...body.lines,'A third paragraph was added in Canva.'];
+  expect(returned(slides,texts,flowing).changes).toEqual([expect.objectContaining({slide:5,field:'body',to:slides[4]!.body+'\nA third paragraph was added in Canva.'})]);
+  // Fixed lines: an edit inside a wrapped paragraph does not turn Maple's own wrap points into line breaks.
+  const fixed=pages(texts,'lines'),lines=find(fixed[4]!,'first paragraph');
+  expect(lines.lines.length).toBeGreaterThan(2);
+  lines.lines=lines.lines.map(line=>line.replace('careful','very careful'));
+  expect(returned(slides,texts,fixed).changes).toEqual([expect.objectContaining({slide:5,field:'body',to:slides[4]!.body.replace('careful','very careful')})]);
+ });
+ it('writes list items, comparison columns, the spec line, the button and the footer back the way each is stored',async()=>{
+  const {slides,texts}=await sent(),boxes=pages(texts);
+  find(boxes[1]!,'Remove what nobody needs').lines=['Remove what nobody reads'];
+  find(boxes[1]!,/^01$/).lines=['1.'];
+  find(boxes[2]!,'One person owns').lines=['One person owns every hand-off'];
+  find(boxes[2]!,/^Before$/).lines=['Last year'];
+  find(boxes[3]!,'2700').lines=['2700–6500 K · USB-C'];find(boxes[3]!,'See the range').lines=['See the full range'];
+  find(boxes[5]!,'maplestudios.ai').lines=['maplestudios.ai/start'];
+  const result=returned(slides,texts,boxes);
+  expect(result.changes).toEqual([
+   // The typed marker stays on the line; Maple's own numeral is not text of the slide.
+   {slide:2,slideId:'s2',field:'body',from:slides[1]!.body,to:'1. Write the steps down\n2. Remove what nobody reads\n- Give it one owner'},
+   {slide:3,slideId:'s3',field:'body',from:slides[2]!.body,to:'Last year\nThree people chase one update\n\nAfter\nOne person owns every hand-off'},
+   {slide:4,slideId:'s4',field:'spec',from:'2700–5000 K · USB-C',to:'2700–6500 K · USB-C'},
+   {slide:4,slideId:'s4',field:'button',from:'See the range',to:'See the full range'},
+   {slide:6,slideId:'s6',field:'footer',from:'maplestudios.ai',to:'maplestudios.ai/start'},
+  ]);
+  expect(result.notes).toEqual(['Slide 2: changes to the brand row, numerals or page numbers stay in Canva.']);
+  expect(result.slides[3]).toEqual({...slides[3]!,spec:'2700–6500 K · USB-C',button:'See the full range',locked:true});
+ });
+ it('follows an edited box that was moved by the words it still carries, and refuses one that was moved and rewritten',async()=>{
+  const {slides,texts}=await sent(),boxes=pages(texts),body=find(boxes[4]!,'first paragraph');
+  Object.assign(body,{x:40,y:20,lines:body.lines.map(line=>line.replace('careful','close'))});
+  expect(returned(slides,texts,boxes).changes).toEqual([expect.objectContaining({slide:5,field:'body',to:slides[4]!.body.replace('careful','close')})]);
+  body.lines=['Entirely different words, nowhere near where the body was.'];
+  expect(()=>returned(slides,texts,boxes)).toThrow(/Slide 5: the text box “Entirely different words.*not where any of this slide's text was sent.*Nothing was changed\.$/);
+ });
+ it('refuses reordered, added and removed pages, naming them',async()=>{
+  const {slides,texts}=await sent(),boxes=pages(texts);
+  expect(()=>returned(slides,texts,[boxes[1]!,boxes[0]!,...boxes.slice(2)])).toThrow(/slide order changed in Canva: page 1 carries the text of slide 2\..*Nothing was changed\.$/);
+  expect(()=>returned(slides,texts,[...boxes.slice(0,2),[{lines:['A page made in Canva'],x:100,y:100,width:500,height:80}],...boxes.slice(2)])).toThrow(/has 7 pages but the deck that was sent has 6 slides: page 3 looks new\. Pages added in Canva cannot be brought back.*Nothing was changed\.$/);
+  expect(()=>returned(slides,texts,[boxes[0]!,...boxes.slice(2)])).toThrow(/has 5 pages but the deck that was sent has 6 slides: slide 2 looks removed\..*Nothing was changed\.$/);
+  expect(()=>returned(slides,texts,boxes.slice(0,5))).toThrow(/has 5 pages .*slide 6 looks removed/);
+ });
+ it('refuses a box it cannot match to exactly one field, naming the slide',async()=>{
+  const {slides,texts}=await sent();
+  const added=pages(texts);added[3]!.push({lines:['Limited offer'],x:700,y:1200,width:300,height:60});
+  expect(()=>returned(slides,texts,added)).toThrow(/Slide 4: the text box “Limited offer” in Canva is not where any of this slide's text was sent/);
+  // A copy of text that is already there is a new box too.
+  const copied=pages(texts);copied[3]!.push({...find(copied[3]!,'Aurora'),y:1100});
+  expect(()=>returned(slides,texts,copied)).toThrow(/Slide 4: the text box “Aurora/);
+  const removed=pages(texts);removed[2]=removed[2]!.filter(box=>!box.lines.join(' ').includes('Before and after'));
+  expect(()=>returned(slides,texts,removed)).toThrow(/Slide 3: the heading that was sent to Canva \(“Before and after”\) is not in the design any more\. Text removed in Canva cannot be brought back/);
+  const emptied=pages(texts);find(emptied[5]!,'Send this to your team').lines=[''];
+  expect(()=>returned(slides,texts,emptied)).toThrow(/Slide 6: the button label that was sent to Canva/);
+  const merged=pages(texts),fifth=merged[4]!,heading=find(fifth,'What changes'),body=find(fifth,'first paragraph');
+  merged[4]=[...fifth.filter(box=>box!==heading&&box!==body),{lines:['Monday brings changes',...body.lines.map(line=>line.replace('paragraph','part'))],x:heading.x,y:heading.y,width:body.width,height:body.y!+body.height!-heading.y!}];
+  expect(()=>returned(slides,texts,merged)).toThrow(/Slide 5: the text box “Monday brings changes.*sits over more than one piece of this slide's text/);
+ });
+ it('refuses text that Maple cannot hold or that no longer fits its slide',async()=>{
+  const {slides,texts}=await sent();
+  const long=pages(texts);find(long[0]!,'WHERE AUTOMATION').lines=['A heading that goes on and on '.repeat(7)];
+  expect(()=>returned(slides,texts,long)).toThrow(/Slide 1: the heading from Canva has \d+ characters; Maple holds 160\./);
+  // A slide with a button has no roomier layout to fall back to, so copy that outgrows it is refused.
+  const tight=pages(texts);find(tight[3]!,'Warm light').lines=['Warm light that follows your day from the first coffee to the last page of the evening, in every room of the house and the garden too.'];
+  expect(()=>returned(slides,texts,tight)).toThrow(/Slide 4: with the text from Canva, the slide no longer fits\. Body exceeds readable space\..*Nothing was changed\.$/);
+  // A list item that would read as a marker and then different text is not stored as something else.
+  const plain=await sent([slides[0]!,{...slides[1]!,body:'Write the steps down\nRemove what nobody needs'}]),marker=pages(plain.texts);
+  find(marker[1]!,'Remove what nobody needs').lines=['- Remove it'];
+  expect(()=>returned(plain.slides,plain.texts,marker)).toThrow(/Slide 2: a list item from Canva cannot be stored as one line of the list/);
+ });
+});
