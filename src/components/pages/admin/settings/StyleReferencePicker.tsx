@@ -34,7 +34,7 @@ function Thumbnail({ reference, alt }: { reference: StyleReference; alt: string 
     };
   }, [reference.projectId, reference.assetId]);
   if (failed) return <div className="flex aspect-square items-center justify-center rounded-md border bg-muted p-2 text-center text-xs text-muted-foreground">This image is missing or is not one you can open.</div>;
-  if (!src) return <div className="aspect-square animate-pulse rounded-md border bg-muted" aria-label="Loading image" />;
+  if (!src) return <div role="img" className="aspect-square animate-pulse rounded-md border bg-muted" aria-label={`Loading: ${alt}`} />;
   // eslint-disable-next-line @next/next/no-img-element -- a private image held in memory, not a remote URL
   return <img src={src} alt={alt} className="aspect-square w-full rounded-md border object-cover" />;
 }
@@ -100,10 +100,13 @@ export function StyleReferencePicker({ references, onChange }: { references: Sty
               <button type="button" className="underline" onClick={() => void load()}>Try again</button>
             </p>
           )}
-          {!error && cursor !== undefined && images.length === 0 && (
+          {!error && !loading && cursor === null && images.length === 0 && (
             <p className="text-sm text-muted-foreground">
               No stored images to choose from yet. Add an image to a creative in Maple Studios Marketing (PNG, JPEG or WebP, 4 MB or smaller), then open this again.
             </p>
+          )}
+          {!error && !loading && !!cursor && images.length === 0 && (
+            <p className="text-sm text-muted-foreground">None of the newest stored files can be used as a reference image. Older ones may be.</p>
           )}
           {images.length > 0 && (
             <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
@@ -132,7 +135,7 @@ export function StyleReferencePicker({ references, onChange }: { references: Sty
           )}
           {loading && <p className="text-sm text-muted-foreground" role="status">Loading stored images…</p>}
           {!loading && cursor && (
-            <Button type="button" variant="outline" size="sm" onClick={() => void load(cursor)}>Show more images</Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => void load(cursor)}>{images.length ? "Show more images" : "Look at older images"}</Button>
           )}
         </div>
       )}

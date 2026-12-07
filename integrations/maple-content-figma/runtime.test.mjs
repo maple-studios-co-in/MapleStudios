@@ -442,12 +442,24 @@ test("a collage cover is built from the other slides' pictures and a closing key
   assert.equal(pill.parent.name, "Keyword zone"); assert.equal(pill.parent.fills[0].type, "GRADIENT_LINEAR");
   assert.equal(r.role(close, "media").length, 1); assert.equal(r.role(close, "media")[0].layoutPositioning, "ABSOLUTE");
   assert.deepEqual(r.role(close, "footer").map(layer => layer.characters), ["maplestudios.ai"]); assert.deepEqual({ ...r.role(close, "body")[0].fontName }, { family: "Inter", style: "Bold" });
-  // A longer keyword steps down until it fits its pill on one line; one that cannot is refused before anything is left behind.
-  const long = runtime(), wide = JSON.parse(JSON.stringify(value)); wide.slides[6].heading = "SEND ME THE LIST";
+  // A longer keyword steps down until it fits its pill on one line.
+  const long = runtime(), wide = JSON.parse(JSON.stringify(value)); wide.slides[6].heading = "CHECKLIST";
   assert.equal((await load(long, wide)).type, "status"); const stepped = long.role(long.figma.currentPage.selection[6], "heading")[0];
   assert.ok(stepped.fontSize < 164 && stepped.fontSize >= 72 && stepped.width <= 784, `${stepped.fontSize}px, ${stepped.width}px wide`);
-  const refused = runtime(); wide.slides[6].heading = "A keyword that is far too long for one line";
-  assert.match((await load(refused, wide)).text, /Slide 7 heading is too long/); assert.equal(refused.pages.length, 0); assert.equal(refused.styles.size, 0);
+  // One that Maple's fit check does not pass is drawn by Maple as an editorial slide, so the plugin builds that, instead of
+  // a pill Maple would not draw or a refusal of the whole deck. It still returns as the slide it is.
+  const moved = runtime(); wide.slides[6].heading = "Checklist templates"; wide.slides[6].headingCase = "upper";
+  assert.equal((await load(moved, wide)).type, "status"); const last = moved.figma.currentPage.selection[6];
+  assert.ok(names(last).includes("Header") && names(last).includes("Footer") && !names(last).includes("Keyword"), names(last).join());
+  assert.equal(moved.role(last, "heading")[0].characters, "Checklist templates");
+  const back = (await exportIt(moved)).manifest.frames[6]; assert.deepEqual([back.layout, back.heading, back.headingCase], ["keyword", "Checklist templates", "upper"]);
+  // A closing keyword with no line beneath it keeps a hidden body layer, which returns as an empty body.
+  const quiet = runtime(), silent = JSON.parse(JSON.stringify(value)); silent.slides[6].body = ""; silent.slides[0].body = "";
+  await load(quiet, silent); const frames = quiet.figma.currentPage.selection;
+  assert.equal(quiet.role(frames[6], "body")[0].visible, false); assert.equal(quiet.role(frames[0], "body")[0].visible, false); assert.notEqual(quiet.role(frames[1], "body")[0].visible, false);
+  const returned = (await exportIt(quiet)).manifest.frames; assert.equal(returned[6].body, ""); assert.equal(returned[0].body, "");
+  // The brand line of the closing keyword has the keyword's own width to fit in, as in Maple's renderer.
+  assert.equal(r.role(close, "footer")[0].width, 784);
   // Untouched, the deck returns exactly what Maple sent; an edited keyword and cover headline come back as text.
   const untouched = await exportIt(r);
   assert.equal(untouched.type, "manifest", untouched.text); assert.deepEqual(untouched.notes, []);
@@ -474,7 +486,9 @@ test("soft panels import with one shade layer over each panel, follow a side pan
     const [shade] = shades, fill = shade.fills[0];
     assert.equal(fill.type, "GRADIENT_LINEAR"); assert.equal(shade.layoutPositioning, "ABSOLUTE"); assert.equal(shade.fillStyleId, "");
     // Opaque at the bottom, gone at the top, in the tone the shared rule gives.
-    assert.equal(fill.gradientStops.length, 2); assert.deepEqual([fill.gradientStops[0].position, fill.gradientStops[0].color.a, fill.gradientStops[1].position, fill.gradientStops[1].color.a], [0, 0, 1, 1]);
+    // The corner panel ends 1100px down a 1350px slide, so its tone stops at the strength Maple's full-height fade has reached there.
+    const reach = layout === "panel-corner" ? 1100 / 1350 : 1;
+    assert.equal(fill.gradientStops.length, 2); assert.deepEqual([fill.gradientStops[0].position, fill.gradientStops[0].color.a, fill.gradientStops[1].position], [0, 0, 1]); assert.ok(Math.abs(fill.gradientStops[1].color.a - reach) < 1e-9, `${layout}: ${fill.gradientStops[1].color.a}`);
     assert.equal(Math.round(fill.gradientStops[1].color.r * 255), Math.round(0xFB * 0.86 + 0x8D * 0.14), "the background with 14% of the accent in it");
     if (layout === "panel-left" || layout === "panel-right" || layout === "panel-corner") {
       const panel = r.role(frame, "panel")[0];

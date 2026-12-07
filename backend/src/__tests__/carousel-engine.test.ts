@@ -392,6 +392,18 @@ describe('choosing a style\'s reference images from what is stored',()=>{
   expect(one.images).toHaveLength(12);expect(one.nextCursor).toBe(one.images.at(-1)!.assetId);expect(two.nextCursor).toBeNull();
   expect([...one.images,...two.images].map(image=>image.assetId)).toEqual([...more.reverse(),second.ref.assetId,first.ref.assetId]);
   await expect(listStyleReferenceImages(req,'not-an-id')).rejects.toThrow();
+  // A stored row that cannot be read (an older record whose creative ID is not an ID) is passed over; it does not fail the list.
+  await assets().insertOne({_id:new mongoose.mongo.ObjectId(),projectId:marketingProject,itemId:'not-an-object-id',mime:'image/png',size:png.length} as never);
+  expect((await listStyleReferenceImages(req)).images).toHaveLength(12);
+  // Many newer rows that cannot be chosen do not hide the images behind them: the list keeps looking until the page is full.
+  await assets().insertMany(Array.from({length:130},()=>({_id:new mongoose.mongo.ObjectId(),projectId:marketingProject,itemId:'c'.repeat(24),mime:'image/png',size:png.length})) as never);
+  const past=await listStyleReferenceImages(req);
+  expect(past.images.map(image=>image.assetId)).toEqual(one.images.map(image=>image.assetId));expect(past.nextCursor).toBe(one.nextCursor);
+  // When everything looked at in one request is passed over, the page is empty but says there is more, and the next page carries on from there.
+  await assets().insertMany(Array.from({length:600},()=>({_id:new mongoose.mongo.ObjectId(),projectId:marketingProject,itemId:'c'.repeat(24),mime:'image/png',size:png.length})) as never);
+  const empty=await listStyleReferenceImages(req);
+  expect(empty.images).toEqual([]);expect(empty.nextCursor).toMatch(/^[a-f0-9]{24}$/);
+  expect((await listStyleReferenceImages(req,empty.nextCursor!)).images.map(image=>image.assetId)).toEqual(one.images.map(image=>image.assetId));
   // Someone who is not an owner gets nothing, whatever they can open.
   await expect(listStyleReferenceImages(other)).rejects.toMatchObject({statusCode:403});
  });

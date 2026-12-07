@@ -502,10 +502,25 @@ test("the closing keyword sets one word in a very large pill over the image, wit
   assert.equal(line.map(call => call[1]).join(" "), closing.body); assert.ok(line.every(call => call[2] === 540 && call[6] === "center" && call[5] === "#321F2B"));
   assert.equal(solid[3], line[0][3] - 36); assert.equal(solid[3] + solid[5], 1350); assert.ok(Math.min(...ys) < solid[3] && Math.min(...ys) > solid[3] - 300, "the pill sits in the fade");
   assert.ok(line.at(-1)[3] + 48 * 1.12 <= 1181); assert.deepEqual(words.at(-1).slice(1, 4), ["maplestudios.ai", 540, 1270]);
-  // A longer keyword steps down to stay on one line; one that cannot fit is refused, never broken.
-  const long = (await calls({ ...closing, heading: "SEND ME THE LIST" }, undefined, 5, 6)).filter(call => call[0] === "text")[0];
-  assert.ok(size(long) < 164 && size(long) >= 72 && long[1] === "SEND ME THE LIST");
-  assert.deepEqual(geometry.checkCarouselFit({ ...closing, heading: "界".repeat(40) }).layout, "editorial");
+  // A longer keyword steps down to stay on one line.
+  const long = (await calls({ ...closing, heading: "CHECKLIST" }, undefined, 5, 6)).filter(call => call[0] === "text")[0];
+  assert.ok(size(long) < 164 && size(long) >= 72 && long[1] === "CHECKLIST");
+  // The fit check treats the pill as one line, so a keyword that would need two never reaches the drawing code as a keyword:
+  // it is moved to the editorial layout when it is checked, and every renderer draws the same thing.
+  for (const [heading, headingCase] of [["CHECKLIST TEMPLATES", "upper"], ["Checklist templates", "upper"], ["NEWSLETTER"], ["界".repeat(11)], ["界".repeat(18)], ["界".repeat(40)], ["TWO\nLINES"]]) {
+    const value = { ...closing, heading, ...(headingCase ? { headingCase } : {}) };
+    assert.deepEqual(geometry.checkCarouselFit(value), { layout: "editorial", valid: true, issues: [] }, heading);
+    assert.equal(JSON.stringify(await calls(value, undefined, 5, 6)), JSON.stringify(await calls({ ...value, layout: "editorial" }, undefined, 5, 6)), heading);
+  }
+  // Everything the check passes, the drawing code can set on one line, even in glyphs a full em wide.
+  const wide = { wrap: () => { throw new Error("a keyword is never wrapped"); }, width: (value, fontSize) => Array.from(value).length * fontSize };
+  for (const heading of ["GUIDE", "CHECKLIST", "SEND IT", "WWWWWWWWW", "界".repeat(9)]) {
+    assert.equal(geometry.checkCarouselFit({ ...closing, heading }).layout, "keyword", heading);
+    const word = geometry.composeSlide({ ...closing, heading, body: "" }, 5, 6, true, wide).ops.find(op => op.role === "heading");
+    assert.ok(word.text === heading && word.size >= 72, heading);
+  }
+  // Called directly with a keyword the check would not pass, the drawing code still refuses it rather than break it.
+  assert.throws(() => geometry.composeSlide({ ...closing, heading: "W".repeat(12), body: "" }, 5, 6, true, wide), /The keyword is too long for its pill/);
   // Without an image, or where the accent is kept for text, the pill is the background colour inside an accent ring.
   for (const value of [{ ...closing, assetId: undefined }, { ...closing, accentStyle: "benefit" }]) {
     const quiet = await calls(value, undefined, 5, 6), body = quiet.find(call => call[0] === "path" && call[2].some(step => step[0] === "A")), ring = quiet.find(call => call[0] === "stroke" && call[3].some(step => step[0] === "A"));

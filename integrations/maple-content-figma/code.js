@@ -150,13 +150,22 @@ const MapleDeck = (() => {
   function collageSources(slides, index) {
     const seen = new Set(), sources = [];
     (slides || []).forEach((slide, at) => {
-      const key = slide && (slide.assetId || (slide.embeddedImage ? "embedded-" + at : ""));
-      if (at === index || !key || slide.type === "video" || seen.has(key)) return;
-      seen.add(key);
+      if (at === index || !slide || slide.type === "video" || !slide.assetId || seen.has(slide.assetId)) return;
+      seen.add(slide.assetId);
       if (sources.length < COLLAGE.max) sources.push(at);
     });
     return sources;
   }
+  /**
+   * Whether a closing keyword fits its pill on one line, by the same conservative count Maple's fit check uses (1.2em a character
+   * at the smallest size). A keyword that does not is drawn by Maple as an editorial slide, so the plugin builds that too.
+   */
+  function keywordFits(slide) {
+    const text = slide.headingCase === "upper" ? slide.heading.toUpperCase() : slide.heading, room = Math.max(1, Math.floor((952 - PILL.padX * 2) / (PILL.min * 1.2)));
+    return !text.includes("\n") && Array.from(text.split(/\s+/).filter(Boolean).join(" ")).length <= room;
+  }
+  /** The layout a slide is built with: its own, except a closing keyword too long for its pill, which Maple draws as editorial. */
+  const builtLayout = slide => slide.layout === "keyword" && !keywordFits(slide) ? "editorial" : slide.layout;
   /**
    * The collage as auto-layout columns: each column's width and, for each tile, the picture it shows, its height ("fill" or the
    * short tile's fixed height) and its corner radii. The same arrangement the shared file computes as coordinates.
@@ -264,6 +273,9 @@ const MapleDeck = (() => {
         { kind: "text", role: "button", name: "Button label", type: "Label", weight: "Bold", width: "hug", estimate: room - BUTTON.padX * 2 - BUTTON.arrowGap - BUTTON.arrow, maxHeight: BUTTON.height, size: BUTTON.size, minimum: BUTTON.size, step: 2, fill: false, tone: "buttonText" },
         { kind: "arrow", role: "arrow", name: "Arrow", width: BUTTON.arrow, height: 18, tone: "buttonText" }]);
     };
+    // On the two newest layouts a slide with no body keeps its body layer, so the text still returns to Maple, but hidden: a hidden layer
+    // takes no room in auto layout, which is how Maple's renderer lays the slide out when there is nothing to draw.
+    const bare = slide.body && slide.body.trim() ? {} : { hidden: true };
     if (plan.collage) {
       // A cover made from the deck's other pictures. With fewer than two it shows its own image, and with none it is an opening headline.
       const pictures = collageSources(slides, index), shown = pictures.length >= 2 ? pictures : [index];
@@ -271,7 +283,7 @@ const MapleDeck = (() => {
       const tiles = stack("Collage", "HORIZONTAL", { height: "fill", gap: COLLAGE.gap }, collageColumns(shown.length, slide.panelShape).map((column, n) =>
         stack("Column " + (n + 1), "VERTICAL", { width: column.width, height: "fill", gap: COLLAGE.gap }, column.tiles.map(tile => ({ kind: "tile", role: "tile", name: "Collage picture", source: shown[tile.picture], width: "fill", height: tile.height, radii: tile.radii })))));
       const inset = 64 - COLLAGE.x, words = stack("Copy", "VERTICAL", { gap: plan.flow.gaps.body, padding: [0, inset, 0, inset] }, [
-        Object.assign(copy("heading", plan.heading, true), { type: "Display", weight: "Extra Bold", minimum: plan.heading.min }, upper ? { upper: true } : {}), Object.assign(copy("body", plan.body, false), { minimum: plan.body.min })]);
+        Object.assign(copy("heading", plan.heading, true), { type: "Display", weight: "Extra Bold", minimum: plan.heading.min }, upper ? { upper: true } : {}), Object.assign(copy("body", plan.body, false), { minimum: plan.body.min }, bare)]);
       const children = [stack("Content", "VERTICAL", { height: "fill", gap: COLLAGE.after }, [tiles, words])];
       if (!index) children.push(stack("Brand", "HORIZONTAL", { padding: [0, inset, 0, inset] }, [{ kind: "text", role: "footer", name: "Brand line", type: "Meta", weight: "Bold", width: plan.heading.width, maxHeight: 44, size: 30, minimum: 16, step: 2, fill: true }]));
       return stack("Slide", "VERTICAL", Object.assign({ width: 1080, height: 1350, padding: [COLLAGE.top, COLLAGE.x, index ? 1350 - plan.flow.bottom : 80, COLLAGE.x], gap: 46 }, soft), children);
@@ -285,8 +297,9 @@ const MapleDeck = (() => {
       return stack("Slide", "VERTICAL", { width: 1080, height: 1350, justify: "MAX", backdrop: { panel: "none" } }, [stack("Lower", "VERTICAL", {}, [
         stack("Keyword zone", "VERTICAL", { align: "CENTER", paint: "wash", padding: [PILL.wash + PILL.lift - PILL.gap - PILL.height, edge, PILL.gap - PILL.lift, edge] }, [pill]),
         stack("Panel", "VERTICAL", Object.assign({ align: "CENTER", paint: "background", gap: 46, padding: [PILL.lift, edge, 80, edge] }, soft), [
-          Object.assign(copy("body", plan.body, false), { type: "Lead", weight: "Bold", minimum: plan.body.min, align: "CENTER" }),
-          { kind: "text", role: "footer", name: "Brand line", type: "Meta", weight: "Bold", width: 952, maxHeight: 44, size: 30, minimum: 16, step: 2, fill: true, align: "CENTER" }])])]);
+          Object.assign(copy("body", plan.body, false), { type: "Lead", weight: "Bold", minimum: plan.body.min, align: "CENTER" }, bare),
+          // The brand line has the room Maple's renderer gives it on this layout: the width of the keyword's own box.
+          { kind: "text", role: "footer", name: "Brand line", type: "Meta", weight: "Bold", width: plan.heading.width, maxHeight: 44, size: 30, minimum: 16, step: 2, fill: false, align: "CENTER" }])])]);
     }
     if (plan.bleed) {
       // The image, and the panel or wash, are pinned behind an auto-layout column of real text; nothing in the copy is placed by hand.
@@ -346,7 +359,7 @@ const MapleDeck = (() => {
     return stack("Slide", "VERTICAL", { width: 1080, height: 1350, padding: [SAFE.top, SAFE.x, SAFE.bottom, SAFE.x] }, [header(), middle, footer(790)]);
   }
 
-  return { validateDeck, parseDeck, decodeImage, fileKey, assert, layoutGeometry, blueprint, SAFE, LAYOUTS, BLEED, BUTTON, COLLAGE, PILL, SHADE, panelShade, collageSources, collageColumns, sidePanelPath, cornerPanelPath, listItems, compareColumns, slideColors };
+  return { validateDeck, parseDeck, decodeImage, fileKey, assert, layoutGeometry, blueprint, SAFE, LAYOUTS, BLEED, BUTTON, COLLAGE, PILL, SHADE, panelShade, collageSources, collageColumns, keywordFits, builtLayout, sidePanelPath, cornerPanelPath, listItems, compareColumns, slideColors };
 })();
 
 if (typeof figma !== "undefined") {
@@ -470,6 +483,7 @@ if (typeof figma !== "undefined") {
     await node.setFillStyleIdAsync(ctx.styles.color(named[0], named[1]).id);
     if (spec.fill) node.layoutSizingHorizontal = "FILL";
     if (spec.opacity) node.opacity = spec.opacity;
+    if (spec.hidden) node.visible = false;
     return node;
   }
   async function build(spec, parent, ctx) {
@@ -571,7 +585,12 @@ if (typeof figma !== "undefined") {
     if (spec.shade) {
       // The same outline again with the soft tone fading up it, so the gradient follows the panel's curve.
       const tone = figma.createVector(); pin(tone); tone.name = "Panel shade"; mark(tone, "role", "shade");
-      tone.vectorPaths = panel.vectorPaths; tone.x = left; tone.y = 0; tone.strokes = []; tone.fills = [wash(spec.shade, "bottom", MapleDeck.SHADE.stops)];
+      // Maple fades the tone over the slide's whole height. A panel that ends above the bottom edge (the corner sweep) is a shorter
+      // layer, so its gradient ends at the strength the tone has reached at that height, not at full strength.
+      const reach = spec.path.reduce((low, command) => Math.max(low, command.length > 1 ? command[command.length - 1] : 0), 0) / 1350, from = 1 - reach, all = MapleDeck.SHADE.stops;
+      const at = distance => { for (let n = 1; n < all.length; n++) if (distance <= all[n][0]) return all[n - 1][1] + (all[n][1] - all[n - 1][1]) * (distance - all[n - 1][0]) / (all[n][0] - all[n - 1][0]); return all[all.length - 1][1]; };
+      tone.vectorPaths = panel.vectorPaths; tone.x = left; tone.y = 0; tone.strokes = [];
+      tone.fills = [wash(spec.shade, "bottom", [[0, at(from)]].concat(all.filter(stop => stop[0] > from).map(stop => [(stop[0] - from) / reach, stop[1]])))];
     }
   }
 
@@ -610,8 +629,8 @@ if (typeof figma !== "undefined") {
       if (!onCurrent) await figma.setCurrentPageAsync(page);
       for (let i = 0; i < deck.slides.length; i++) {
         const slide = deck.slides[i], video = slide.type === "video";
-        const hasMedia = !!slide.assetId || !!slide.embeddedImage, spec = MapleDeck.blueprint(slide.layout, hasMedia, slide, i, deck.slides);
-        const plan = slide.layout ? MapleDeck.layoutGeometry(slide.layout, hasMedia) : {}, columns = plan.columns ? MapleDeck.compareColumns(slide.body) : null;
+        const hasMedia = !!slide.assetId || !!slide.embeddedImage, layout = MapleDeck.builtLayout(slide), spec = MapleDeck.blueprint(layout, hasMedia, slide, i, deck.slides);
+        const plan = layout ? MapleDeck.layoutGeometry(layout, hasMedia) : {}, columns = plan.columns ? MapleDeck.compareColumns(slide.body) : null;
         const frame = figma.createFrame(); page.appendChild(frame); frames.push(frame);
         const title = (slide.heading || slide.id).replace(/[\/\n]+/g, " ").slice(0, 48);
         frame.name = `${String(i+1).padStart(2,"0")} · ${slide.layout ? slide.layout[0].toUpperCase() + slide.layout.slice(1) + " · " : ""}${title}${video ? " · VIDEO POSTER" : ""}`;

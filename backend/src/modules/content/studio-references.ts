@@ -76,20 +76,28 @@ const refuse=(reason:keyof typeof refusal)=>reason==='project'||reason==='unavai
  * the person could not already open. Metadata only: the pixel size is read when the style is previewed or saved.
  */
 export async function referenceCandidates(req:PolicyRequest,cursor?:string,limit=12){
- const projectId=marketingProject,scan=120,after=cursor===undefined?undefined:new mongoose.mongo.ObjectId(id.parse(cursor));
- const rows=await assets().find({projectId,mime:{$in:mimes},size:{$gt:0,$lte:referenceImageBytes},...(after?{_id:{$lt:after}}:{})},{projection:{_id:1,itemId:1,mime:1,size:1}}).sort({_id:-1}).limit(scan+1).toArray();
+ // Rows are looked at in batches until the page is full, the rows run out, or enough have been looked at for one request.
+ const projectId=marketingProject,batch=120,most=600;
  const images:{assetId:string;itemId:string;title:string;mime:string;size:number}[]=[],titles=new Map<string,string>();
- let last:string|undefined,more=rows.length>scan;
- for(const row of rows.slice(0,scan)){
-  // A full page stops here; the cursor is the last image looked at, so the next page starts with the one after it.
-  if(images.length===limit){more=true;break;}
-  last=row._id.toHexString();
-  const checked=await inspectReference(req,{projectId,assetId:last},projectId);
-  if(!checked.ok)continue;
-  if(!titles.has(checked.itemId))titles.set(checked.itemId,(await studioItems().findOne({_id:new mongoose.mongo.ObjectId(checked.itemId),projectId},{projection:{title:1}}))?.title??'');
-  images.push({assetId:last,itemId:checked.itemId,title:titles.get(checked.itemId)!,mime:checked.mime,size:checked.size});
+ let after=cursor===undefined?undefined:new mongoose.mongo.ObjectId(id.parse(cursor)),looked=0,more=true;
+ while(more&&images.length<limit&&looked<most){
+  const rows=await assets().find({projectId,mime:{$in:mimes},size:{$gt:0,$lte:referenceImageBytes},...(after?{_id:{$lt:after}}:{})},{projection:{_id:1}}).sort({_id:-1}).limit(batch+1).toArray();
+  more=rows.length>batch;
+  for(const row of rows.slice(0,batch)){
+   // A full page stops here; the cursor is the last row looked at, so the next page starts with the one after it.
+   if(images.length===limit){more=true;break;}
+   after=row._id;looked++;
+   // One stored row that cannot be read (an older record with a malformed creative ID, say) is passed over, not allowed to fail the list.
+   let checked:Inspection;
+   try{checked=await inspectReference(req,{projectId,assetId:row._id.toHexString()},projectId);}catch{continue;}
+   if(!checked.ok)continue;
+   if(!titles.has(checked.itemId))titles.set(checked.itemId,(await studioItems().findOne({_id:new mongoose.mongo.ObjectId(checked.itemId),projectId},{projection:{title:1}}))?.title??'');
+   images.push({assetId:row._id.toHexString(),itemId:checked.itemId,title:titles.get(checked.itemId)!,mime:checked.mime,size:checked.size});
+  }
  }
- return {projectId,images,nextCursor:more&&last?last:null};
+ // The cursor is a place in the list, not an image: it may be a row that was passed over. A page can be empty and still have one,
+ // when everything looked at so far was passed over and more rows remain.
+ return {projectId,images,nextCursor:more&&after?after.toHexString():null};
 }
 /** The references this person could send for a run in `projectId`, in order, and how many were left out. Used where the list was chosen by someone else (a style's references). */
 export async function readableReferences(req:PolicyRequest,references:AssetReference[],projectId:string){
