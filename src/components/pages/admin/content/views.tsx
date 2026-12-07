@@ -152,12 +152,10 @@ export function WorkBoard({ rows, onOpen, person }: Props) {
       <div className="studio-lane-heading mb-4 flex items-center gap-2"><span className={cn("size-2 rounded-full",lane.color)}/><h3 className="text-xs font-semibold">{lane.title}</h3><span className="ml-auto text-xs tabular-nums text-muted-foreground">{grouped.length}</span></div>
       <div className="studio-lane-items space-y-3 max-md:max-h-none! max-md:overflow-visible!">{grouped.map(row=>{
         return <button key={rowKey(row)} type="button" onClick={()=>onOpen(row)} aria-label={`${row.item.title}, ${channelText(row)}, ${row.item.archived ? "Archived" : row.variant ? statuses[row.variant.status] : "No channel"}, ${person(row.item.ownerId)}`} className="studio-creative-card flex w-full cursor-pointer flex-col gap-3 rounded-xl border bg-card p-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
-          <span className="flex w-full items-start gap-3">
-            <CreativeThumb row={row} className="w-14" />
-            <span className="min-w-0 flex-1 space-y-1.5">
-              <span className="line-clamp-3 text-sm font-medium leading-5">{row.item.title}</span>
-              <span className="block text-xs text-muted-foreground">{row.item.format ? <span className="capitalize">{row.item.format}</span> : "No format yet"} · {channelText(row)}</span>
-            </span>
+          <span className="line-clamp-3 w-full text-sm font-medium leading-5">{row.item.title}</span>
+          <span className="flex w-full items-center gap-2.5">
+            <CreativeThumb row={row} className="w-9" />
+            <span className="min-w-0 flex-1 text-xs text-muted-foreground">{row.item.format ? <span className="capitalize">{row.item.format}</span> : "No format yet"} · {channelText(row)}</span>
           </span>
           <span className="flex w-full flex-wrap items-center justify-between gap-2 border-t pt-2">
             <StatusBadge row={row} />

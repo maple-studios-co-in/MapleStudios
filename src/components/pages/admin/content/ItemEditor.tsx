@@ -515,7 +515,7 @@ function VariantPanel({
           <div className="space-y-2">
             {dirty && variant && ["in_review", "approved", "published"].includes(variant.status) &&
               <p className="text-sm text-muted-foreground">{variant.status === "published" ? "These edits start a new working version and preserve publication history." : "Saving changes returns this channel to production unless you select a different working status."}</p>}
-            <div className="flex flex-wrap gap-2"><Button type="submit" variant="outline" disabled={!dirty||assistantPending}>{variant ? "Save draft" : "Add channel"}</Button>{section==="review"&&dirty&&canSubmit&&<Button type="submit" name="intent" value="review" disabled={assistantPending}>Save & submit for review</Button>}</div>
+            <div className="flex flex-wrap items-center gap-2"><Button type="submit" variant="secondary" className="border disabled:opacity-70" disabled={!dirty||assistantPending}>{variant ? "Save draft" : "Add channel"}</Button>{variant&&!dirty&&<span className="text-xs text-muted-foreground">Nothing to save yet.</span>}{section==="review"&&dirty&&canSubmit&&<Button type="submit" name="intent" value="review" disabled={assistantPending}>Save & submit for review</Button>}</div>
             {assistantPending&&<p role="status" className="text-xs text-muted-foreground">Finish the assistant request, apply or discard its proposal, and clear any unsent prompt before saving this channel.</p>}
             {dirty&&<p className="text-xs text-muted-foreground">Unsaved changes — completed uploads will be attached when you save.</p>}
           </div>
@@ -712,20 +712,23 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   const briefKey = item ? JSON.stringify([item.briefRevision, item.deadline, item.ownerId, item.contributorIds]) : "new";
   // Full screen: the sheet covers the window and everything but the studio steps aside.
   const immersive = studioFull && tab === "studio" && !!item;
+  // Carousel designer or finished uploads. Shown in the row under the stages, or, in the designer, in the
+  // studio's own header, so the designer does not spend a row on it. It sits in the same place either way.
+  const designMethod = item && stage==='design' && item.format==='carousel' ? <div className="studio-segments flex gap-1 rounded-lg p-1" role="group" aria-label="Design method"><Button type="button" size="sm" variant={tab==='studio'?'secondary':'ghost'} aria-pressed={tab==='studio'} onClick={()=>{setTab('studio');setStudioOpened(true);}}>Carousel designer</Button><Button type="button" size="sm" variant={tab===selectedChannel?'secondary':'ghost'} aria-pressed={tab===selectedChannel} onClick={()=>setTab(selectedChannel)}>Upload finished assets</Button></div> : null;
   return (
     <ItemDirty.Provider value={{report:reportDirty,any:hasUnsaved}}><ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && allowCreativeTransition(working&&!canLeaveUpload,hasUnsaved,message=>window.confirm(message))) onClose(); }}>
       <SheetContent
         overlayClassName="bg-black/20"
-        className={`maple-workspace maple-studio w-full gap-0 overflow-hidden ${touchTargets} max-sm:[&>button]:top-2 max-sm:[&>button]:right-2 max-sm:[&>button]:flex max-sm:[&>button]:items-center max-sm:[&>button]:justify-center ${immersive ? "sm:max-w-none" : tab === "studio" ? "sm:max-w-[1360px]" : "sm:max-w-[960px]"}`}
+        className={`maple-workspace maple-studio w-full gap-0 overflow-hidden ${touchTargets} max-sm:[&>button]:top-2 max-sm:[&>button]:right-2 max-sm:[&>button]:flex max-sm:[&>button]:items-center max-sm:[&>button]:justify-center ${tab === "studio" && item ? "sm:max-w-none" : "sm:max-w-[960px]"}`}
         onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
         onEscapeKeyDown={(event) => { if (working && !canLeaveUpload) event.preventDefault(); else if (tab === "studio" && studioEscape.current?.()) event.preventDefault(); }}
         onInteractOutside={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
       >
-        <SheetHeader className={immersive ? "sr-only" : "border-b bg-accent/35 px-5 py-3 pr-12 sm:px-6 sm:pr-12"}>
-          <SheetTitle className="wrap-anywhere text-lg">{item?.title ?? initial?.item.title ?? "New content item"}</SheetTitle>
+        <SheetHeader className={immersive ? "sr-only" : tab === "studio" && item ? "border-b bg-accent/35 px-5 py-2 pr-12 sm:flex-row sm:items-baseline sm:gap-3 sm:px-6 sm:pr-12" : "border-b bg-accent/35 px-5 py-3 pr-12 sm:px-6 sm:pr-12"}>
+          <SheetTitle className={tab === "studio" && item ? "wrap-anywhere text-base sm:truncate" : "wrap-anywhere text-lg"}>{item?.title ?? initial?.item.title ?? "New content item"}</SheetTitle>
           <SheetDescription>{project.title}{item ? ` · Brief revision ${item.briefRevision}` : initial ? "" : " · Define the brief and channels"}</SheetDescription>
         </SheetHeader>
-        <div className={immersive ? "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 pr-12 sm:p-4 sm:pr-12 lg:overflow-hidden" : "min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6"} aria-busy={working}>
+        <div className={immersive ? "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 pr-12 sm:p-4 sm:pr-12 lg:overflow-hidden" : tab === "studio" && item ? "min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:px-6 sm:py-3" : "min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6"} aria-busy={working}>
           {failure && <ErrorMessage>{failure}</ErrorMessage>}
           {hasUnsaved&&tab!=='studio'&&<p role="status" className="text-xs text-amber-700 dark:text-amber-300">Unsaved changes · Save each edited section before handing off.</p>}
           {stale && <Button variant="outline" disabled={working} onClick={() => void mutate(() => contentApi(path), "Latest item loaded.", { reload: true })}>Reload item and discard local changes</Button>}
@@ -757,16 +760,16 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
               <BriefForm projectId={project.id} key={reloadKey} item={null} people={assignable} canEdit={lead} canAssign={project.capabilities.assignContent===true}
                 onSubmit={(fields) => void mutate(() => contentApi(path, "POST", fields), "Content item created.")} />
             ) : (
-              <Tabs value={tab} className={immersive ? "gap-0 lg:min-h-0 lg:flex-1" : "gap-4"}>
+              <Tabs value={tab} className={immersive ? "gap-0 lg:min-h-0 lg:flex-1" : tab === "studio" ? "gap-3" : "gap-4"}>
                 <fieldset className="min-w-0 space-y-3" hidden={immersive} disabled={working || stale}>
                   <div className="flex flex-wrap items-end gap-3">
                     <Choice label="Platform" className="w-40" value={selectedChannel} onChange={channel=>navigateStage(stage,channel as Channel)} options={channelKeys.filter(channel=>canEdit||item.variants.some(v=>v.channel===channel)).map(channel=>option(channel,channels[channel]))}/>
                     <div className="min-w-0 flex-1 basis-80"><CreativeFlow compact value={tab==='activity'?null:stage} facts={creativeStageFacts(item,item.variants.find(v=>v.channel===selectedChannel))} onChange={next=>navigateStage(next)}/></div>
                     <Button type="button" variant={tab==='activity'?'secondary':'ghost'} size="sm" aria-pressed={tab==='activity'} onClick={()=>setTab(tab==='activity'?(stage==='brief'?'brief':stage==='design'&&item.format==='carousel'?'studio':selectedChannel):'activity')}><History className="size-4" aria-hidden="true"/>Activity & history</Button>
                   </div>
-                  {tab !== 'activity' && <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+                  {tab !== 'activity' && tab !== 'studio' && <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
                     {tab !== 'studio' && <div className="min-w-0"><h3 className="text-lg font-semibold">{currentStage.label}</h3><p className="mt-1 text-sm text-muted-foreground">{currentStage.description}</p></div>}
-                    {stage==='design'&&item.format==='carousel'&&<div className="studio-segments flex gap-1 rounded-lg p-1" role="group" aria-label="Design method"><Button type="button" size="sm" variant={tab==='studio'?'secondary':'ghost'} aria-pressed={tab==='studio'} onClick={()=>{setTab('studio');setStudioOpened(true);}}>Carousel designer</Button><Button type="button" size="sm" variant={tab===selectedChannel?'secondary':'ghost'} aria-pressed={tab===selectedChannel} onClick={()=>setTab(selectedChannel)}>Upload finished assets</Button></div>}
+                    {designMethod}
                     {nextStage && <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => navigateStage(nextStage.id)}>{nextStage.action} →</Button>}
                   </div>}
                 </fieldset>
@@ -850,7 +853,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                 {/* In the carousel designer the handoff panel lives in the studio's Export dialog; everywhere else it sits here as before. */}
                 <div hidden={stage!=='design'||tab==='activity'||tab==='studio'}>{tab!=='studio'&&<HostedNode node={handoffNode}/>}</div>
                 <TabsContent value="studio" forceMount className={`data-[state=inactive]:hidden ${immersive ? "lg:min-h-0 lg:flex-1" : ""}`}>
-                  {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} fullScreen={immersive} onFullScreen={setStudioFull} escapeRef={studioEscape} handoffNode={handoffNode} start={start} onReview={() => { setStudioFull(false); navigateStage("review"); }} item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={studioBusy} locked={stale || ownWorking || Object.entries(busySources).some(([source, busy]) => source !== "studio" && busy)} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
+                  {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} fullScreen={immersive} onFullScreen={setStudioFull} escapeRef={studioEscape} handoffNode={handoffNode} lead={designMethod} start={start} onReview={() => { setStudioFull(false); navigateStage("review"); }} item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={studioBusy} locked={stale || ownWorking || Object.entries(busySources).some(([source, busy]) => source !== "studio" && busy)} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
                 </TabsContent>
                 <TabsContent value="activity" forceMount className="space-y-6 data-[state=inactive]:hidden">
                   <section className="space-y-3">

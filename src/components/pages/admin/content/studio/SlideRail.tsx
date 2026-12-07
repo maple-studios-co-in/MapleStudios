@@ -121,7 +121,7 @@ export function SlideRail({ slides, selected, editable, canEditDeck, previewAllo
           <Button type="button" size="icon-sm" variant="ghost" aria-label="Remove the selected slide" title="Remove (Delete)" disabled={!editable || position < 0 || slides.length <= minSlides} onClick={() => onRemove(selected)}><Trash2 aria-hidden="true" /></Button>
         </div>
       )}
-      {canEditDeck && <p className="hidden text-[11px] leading-4 text-muted-foreground lg:block">{slides.length} of {maxSlides} slides. Drag to reorder.</p>}
+      {canEditDeck && <p className="hidden text-center text-[11px] leading-4 text-muted-foreground lg:block"><span className="block tabular-nums">{slides.length} of {maxSlides} slides</span><span className="block">Drag to reorder</span></p>}
     </nav>
   );
 }

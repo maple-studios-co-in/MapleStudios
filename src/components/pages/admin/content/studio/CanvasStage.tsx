@@ -242,7 +242,12 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span className="tabular-nums">Slide {index + 1} of {total}{slide.type === "video" ? " · Video poster" : ""} · {status}</span>
+        <span className="min-w-0 tabular-nums">Slide {index + 1} of {total}{slide.type === "video" ? " · Video poster" : ""} · {status}
+          {/* The hint shares this line, so the slide above keeps the height a line of its own would take. */}
+          {editable && !editing && <span className="hidden lg:inline"> · {!inPlace ? "Edit this slide's copy in the inspector"
+            : slide.body && !regions.some((region) => region.field === "body") ? "Click the heading to edit it; this layout's body is edited in the inspector"
+            : "Click any text on the slide to edit it"}</span>}
+        </span>
         <div className="flex items-center gap-1" role="group" aria-label="Zoom">
           <span className={cn("mr-2 inline-flex items-center gap-1 font-medium", summary.tone === "error" ? "text-destructive" : summary.tone === "warning" ? "text-amber-700" : "text-emerald-700")}>
             {summary.tone === "ok" ? <CircleCheck className="size-3.5" aria-hidden="true" /> : <TriangleAlert className="size-3.5" aria-hidden="true" />}
@@ -268,9 +273,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
           })}
         </ul>
       )}
-      {editable && !editing && <p className="hidden text-[11px] text-muted-foreground lg:block">{!inPlace ? "Edit this slide's copy in the inspector; nothing on it can be edited in place right now."
-        : slide.body && !regions.some((region) => region.field === "body") ? "Click the heading on the slide to edit it in place. This layout draws its body in pieces, so the body is edited in the inspector."
-        : "Click any text on the slide to edit it in place."}</p>}
+
     </section>
   );
 });

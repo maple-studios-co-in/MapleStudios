@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { Download, Keyboard, Layers, ListChecks, Maximize2, Minimize2, Redo2, RefreshCw, Save, Sparkles, Undo2 } from "lucide-react";
 import * as layoutModule from "../../../../../shared/carousel-layout.mjs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { canAccess } from "@/lib/admin/permissions";
 import { cn } from "@/lib/utils";
 import { useAdmin } from "../AdminShell";
@@ -36,14 +37,20 @@ type Props = StudioProps & {
   handoffNode?: HTMLElement | null;
   /** Opens the item's Review step. */
   onReview?: () => void;
+  /** Shown at the start of the studio's header in the item drawer, in place of the title: the designer / uploads switch. */
+  lead?: ReactNode;
 };
+/** A label that shows on hover and on keyboard focus, for a button that is only an icon. */
+function Tip({ label, children }: { label: string; children: ReactNode }) {
+  return <TooltipProvider delayDuration={200}><Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent className="maple-studio">{label}</TooltipContent></Tooltip></TooltipProvider>;
+}
 const fitChecks = { checkCarouselFit: layoutModule.checkCarouselFit, contrastRatio: layoutModule.contrastRatio };
 
 /**
  * The carousel workspace: a slide rail, a canvas that is edited in place and an inspector, with
  * generation and export launched from the toolbar. State and rules live in `useCarouselStudio`.
  */
-export default function CarouselStudio({ fullScreen = false, onFullScreen, escapeRef, handoffNode, onReview, ...props }: Props) {
+export default function CarouselStudio({ fullScreen = false, onFullScreen, escapeRef, handoffNode, onReview, lead, ...props }: Props) {
   const s = useCarouselStudio(props);
   const { account } = useAdmin();
   const { studio, slides, slide, selected, jobs, busy, pending, dialog } = s;
@@ -180,20 +187,30 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
       ref={root}
       tabIndex={-1}
       aria-label="Carousel studio"
-      className={cn("flex min-w-0 flex-col gap-3 outline-none", fullScreen ? "lg:h-full lg:min-h-0" : "lg:h-[max(620px,calc(100dvh-15.5rem))]")}
+      className={cn("flex min-w-0 flex-col gap-3 outline-none", fullScreen ? "lg:h-full lg:min-h-0" : "lg:h-[max(600px,calc(100dvh-10.25rem))]")}
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="mr-auto min-w-0">
-          <h3 className="flex items-center gap-2 text-base font-semibold tracking-tight">
-            <Layers className="size-4 shrink-0 text-primary" aria-hidden="true" />Carousel studio
+        {lead && !fullScreen ? (
+          // In the item drawer the header starts with the designer / uploads switch, and the title is kept for assistive technology.
+          <div className="mr-auto flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <h3 className="sr-only">Carousel studio</h3>
+            {lead}
             {!s.canEditDeck && <Badge variant="outline" title="Your role can view this carousel.">View only</Badge>}
-          </h3>
-          <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">1080 × 1350 · {slides.length} slides · Revision {studio.deck.revision} · <span className={cn(s.dirty && "font-medium text-amber-700")}>{status}</span></p>
-        </div>
+            <p className="text-xs tabular-nums text-muted-foreground">{slides.length} slides · Revision {studio.deck.revision} · <span className={cn(s.dirty && "font-medium text-amber-700")}>{status}</span></p>
+          </div>
+        ) : (
+          <div className="mr-auto min-w-0">
+            <h3 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+              <Layers className="size-4 shrink-0 text-primary" aria-hidden="true" />Carousel studio
+              {!s.canEditDeck && <Badge variant="outline" title="Your role can view this carousel.">View only</Badge>}
+            </h3>
+            <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">1080 × 1350 · {slides.length} slides · Revision {studio.deck.revision} · <span className={cn(s.dirty && "font-medium text-amber-700")}>{status}</span></p>
+          </div>
+        )}
         {s.canEditDeck && (
           <div className="flex items-center gap-0.5" role="group" aria-label="History">
-            <Button type="button" size="icon-sm" variant="ghost" aria-label="Undo" title="Undo (Cmd/Ctrl + Z)" disabled={!s.canUndo} onClick={s.undoEdit}><Undo2 aria-hidden="true" /></Button>
-            <Button type="button" size="icon-sm" variant="ghost" aria-label="Redo" title="Redo (Shift + Cmd/Ctrl + Z)" disabled={!s.canRedo} onClick={s.redoEdit}><Redo2 aria-hidden="true" /></Button>
+            <Tip label="Undo (Cmd/Ctrl + Z)"><Button type="button" size="icon-sm" variant="ghost" aria-label="Undo" disabled={!s.canUndo} onClick={s.undoEdit}><Undo2 aria-hidden="true" /></Button></Tip>
+            <Tip label="Redo (Shift + Cmd/Ctrl + Z)"><Button type="button" size="icon-sm" variant="ghost" aria-label="Redo" disabled={!s.canRedo} onClick={s.redoEdit}><Redo2 aria-hidden="true" /></Button></Tip>
           </div>
         )}
         <div className="flex flex-wrap items-center gap-1.5">
@@ -205,9 +222,10 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
           <Button type="button" size="sm" variant="outline" onClick={() => s.setDialog("export")}><Download className="size-4" aria-hidden="true" />Export</Button>
         </div>
         <div className="flex items-center gap-1.5">
-          <Button type="button" size="icon-sm" variant="ghost" aria-label="Reload the saved deck" title="Reload the saved deck" disabled={!!busy || !!pending} onClick={s.reload}><RefreshCw aria-hidden="true" /></Button>
-          <Button type="button" size="icon-sm" variant="ghost" className="hidden lg:inline-flex" aria-label="Keyboard shortcuts" title="Keyboard shortcuts" onClick={() => setHelp(true)}><Keyboard aria-hidden="true" /></Button>
-          {onFullScreen && <Button type="button" size="icon-sm" variant="ghost" aria-label={fullScreen ? "Leave full screen" : "Open the studio full screen"} title={fullScreen ? "Leave full screen (Esc)" : "Full screen"} aria-pressed={fullScreen} onClick={() => onFullScreen(!fullScreen)}>{fullScreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}</Button>}
+          <Tip label="Reload the saved deck"><Button type="button" size="icon-sm" variant="ghost" aria-label="Reload the saved deck" disabled={!!busy || !!pending} onClick={s.reload}><RefreshCw aria-hidden="true" /></Button></Tip>
+          <Tip label="Keyboard shortcuts"><Button type="button" size="icon-sm" variant="ghost" className="hidden lg:inline-flex" aria-label="Keyboard shortcuts" onClick={() => setHelp(true)}><Keyboard aria-hidden="true" /></Button></Tip>
+          {/* Named in words where there is room, because it is the one that changes the whole view. */}
+          {onFullScreen && <Tip label={fullScreen ? "Back to the item view (Esc)" : "Hide the item's steps and give the studio the whole window"}><Button type="button" size="sm" variant="outline" aria-label={fullScreen ? "Leave full screen" : "Open the studio full screen"} aria-pressed={fullScreen} onClick={() => onFullScreen(!fullScreen)}>{fullScreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}<span className="max-sm:hidden">{fullScreen ? "Exit full screen" : "Full screen"}</span></Button></Tip>}
           {s.canEditDeck && (
             <Button type="button" size="sm" disabled={!s.canSave} title="Save (Cmd/Ctrl + S)" onClick={s.save}>
               <Save className="size-4" aria-hidden="true" />{busy === "save" ? "Saving…" : "Save carousel"}
