@@ -14,7 +14,7 @@ import {settings,marketingProject} from '../modules/content/automation.js';
 import {ProviderResultError} from '../modules/content/automation-provider.js';
 import {studioEstimate,queueStudio,processStudioJob,studioJobs} from '../modules/content/studio-jobs.js';
 import {saveDeck,slideSchema,type Slide} from '../modules/content/studio.js';
-import {imageReservationMicros,imageHoldMicros,imageHoldTable,referenceImageHoldMicros,referenceImageBounds,imageComplexity,imageTimeoutMs,safeSettings} from '../modules/content/studio-settings.js';
+import {imageReservationMicros,imageHoldMicros,imageHoldTable,referenceImageHoldMicros,referenceImageBounds,imageTimeoutMs,safeSettings} from '../modules/content/studio-settings.js';
 import {generateImage,imageDimensions,referenceProblem,type ReferenceImage} from '../modules/content/studio-provider.js';
 import {inspectReference,assertReferences,assertStoredReferences,readableReferences,loadReferenceImages,generateReferencedImage,referencedImageHoldMicros} from '../modules/content/studio-references.js';
 import {carouselSlots,carouselStructure,carouselImagePrompt,carouselDraft,carouselCheck,carouselFinish,portableStyle,largestVisualPrompt,visualPromptLimit,type CarouselOptions} from '../modules/content/studio-carousel.js';
@@ -144,17 +144,28 @@ const webpOf=(width:number,height:number)=>{const b=Buffer.alloc(30);b.write('RI
 const tinyPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGQAAAABJRU5ErkJggg==','base64');
 describe('the provider request',()=>{
  const reply=(usage:Record<string,unknown>)=>Response.json({data:[{b64_json:png.toString('base64')}],usage});
- it('asks for exactly the size and quality chosen, pins complexity, and costs text-only usage at the published rates',async()=>{
+ it('says which field the provider refused, from its code and parameter name only, and charges nothing',async()=>{
+  // What gpt-image-2.5-flare answered on 8 December 2026 when it was sent `complexity`.
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({error:{type:'image_generation_user_error',code:'invalid_value',param:'complexity',message:"Complexity 'medium' is not supported for this image model."}},{status:400})));
+  await expect(generateImage('A lamp')).rejects.toMatchObject({message:'Image request was rejected (HTTP 400: invalid_value, complexity). Review the prompt or provider account.',costMicros:0,usage:{httpStatus:400,reason:'invalid_value, complexity'}});
+  // The provider's own sentence can quote the prompt, so it is never repeated; nor is anything that is not a short identifier.
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({error:{code:'content policy: A lamp, with a secret',param:{nested:true},message:'Your prompt "A lamp" was refused.'}},{status:400})));
+  await expect(generateImage('A lamp')).rejects.toMatchObject({message:'Image request was rejected (HTTP 400). Review the prompt or provider account.',usage:{httpStatus:400}});
+  // A reply that is not JSON, or has no error, reports the status alone.
+  vi.stubGlobal('fetch',vi.fn(async()=>new Response('<html>Bad request</html>',{status:403})));
+  await expect(generateImage('A lamp')).rejects.toMatchObject({message:'Image request was rejected (HTTP 403). Review the prompt or provider account.',costMicros:0});
+ });
+ it('asks for exactly the size and quality chosen, sends no complexity, and costs text-only usage at the published rates',async()=>{
   const fetchMock=vi.fn(async(..._args:unknown[])=>reply({input_tokens:1000,output_tokens:2000}));vi.stubGlobal('fetch',fetchMock);
   const waits=vi.spyOn(AbortSignal,'timeout');
   const plain=await generateImage('A lamp');
   let [url,init]=fetchMock.mock.calls[0]! as [string,RequestInit];
   // Nothing that changes the image or its cost is left to a provider default.
-  expect(url).toBe('https://api.openai.com/v1/images/generations');expect(JSON.parse(init.body as string)).toEqual({model:'gpt-image-2.5-flare',prompt:'A lamp',n:1,size:'1024x1024',quality:'low',complexity:'medium',output_format:'png'});
-  expect(imageComplexity).toBe('medium');expect(plain.costMicros).toBe(1000*5+2000*30);
+  expect(url).toBe('https://api.openai.com/v1/images/generations');expect(JSON.parse(init.body as string)).toEqual({model:'gpt-image-2.5-flare',prompt:'A lamp',n:1,size:'1024x1024',quality:'low',output_format:'png'});
+  expect(plain.costMicros).toBe(1000*5+2000*30);
   await generateImage('A lamp',undefined,{size:'portrait',quality:'high'});
   [url,init]=fetchMock.mock.calls[1]! as [string,RequestInit];
-  expect(JSON.parse(init.body as string)).toMatchObject({size:'1024x1536',quality:'high',complexity:'medium',n:1});
+  expect(JSON.parse(init.body as string)).toMatchObject({size:'1024x1536',quality:'high',n:1});expect(JSON.parse(init.body as string)).not.toHaveProperty('complexity');
   // Three minutes for a plain request; five for high quality or any request that carries reference images.
   await generateImage('A lamp',undefined,{quality:'medium'});await generateImage('A lamp',undefined,{references:[{mime:'image/png',bytes:png}]});
   expect(waits.mock.calls.map(call=>call[0])).toEqual([180000,300000,180000,300000]);
@@ -170,12 +181,12 @@ describe('the provider request',()=>{
   const [url,init]=fetchMock.mock.calls[0]! as [string,RequestInit&{headers:Record<string,string>}];
   expect(url).toBe('https://api.openai.com/v1/images/edits');expect(init.method).toBe('POST');expect(init.headers).toEqual({Authorization:'Bearer unit-test'});
   const form=init.body as FormData;expect(form).toBeInstanceOf(FormData);
-  expect(Object.fromEntries(['model','prompt','n','size','quality','complexity','output_format'].map(key=>[key,form.get(key)]))).toEqual({model:'gpt-image-2.5-flare',prompt:'A lamp',n:'1',size:'1024x1536',quality:'medium',complexity:'medium',output_format:'png'});
+  expect(Object.fromEntries(['model','prompt','n','size','quality','output_format'].map(key=>[key,form.get(key)]))).toEqual({model:'gpt-image-2.5-flare',prompt:'A lamp',n:'1',size:'1024x1536',quality:'medium',output_format:'png'});
   const files=form.getAll('image[]') as File[];
   expect(files.map(file=>[file.name,file.type,file.size])).toEqual([['reference-1.png','image/png',png.length],['reference-2.jpg','image/jpeg',jpeg.length]]);
   expect(Buffer.from(await files[0]!.arrayBuffer()).equals(png)).toBe(true);
   // Nothing in the request is a URL to an image, and no field asks the provider to fetch one.
-  expect([...form.keys()].sort()).toEqual(['complexity','image[]','image[]','model','n','output_format','prompt','quality','size']);
+  expect([...form.keys()].sort()).toEqual(['image[]','image[]','model','n','output_format','prompt','quality','size']);
   expect(result.costMicros).toBe(1000*5+8000*8+2000*30);
   // When the provider does not report the split, a request that carried references is costed wholly at the image-input rate.
   fetchMock.mockResolvedValueOnce(reply({input_tokens:9000,output_tokens:2000}));

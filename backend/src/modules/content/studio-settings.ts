@@ -23,15 +23,13 @@ export const imageOptionsSchema=z.object({size:z.enum(['square','portrait']).def
 export type ImageOptions=z.infer<typeof imageOptionsSchema>;
 export const defaultImageOptions:ImageOptions={size:'square',quality:'low'};
 /**
- * `complexity` is pinned rather than left to the provider's default. Read on 6 December 2026 from the same reference and guide:
- * it takes low, medium or high, is "computation spent planning the image, independently of rendering quality", and "uses the
- * image model's configured default when omitted"; the guide says that default is high, that "adjusting complexity has no
- * separate fee", and that higher complexity "can increase latency and introduce unwanted changes". Nothing published relates it
- * to output tokens. Maple's images carry no text and one subject, so it asks for medium, which is at or below the default and
- * therefore inside every hold below. The guide describes the field under GPT-Image-2.6 and does not name the 2.5 models for
- * it; the reference lists it for both endpoints without restricting it by model. Not verified against a live request.
+ * `complexity` is not sent. The reference lists it for both image endpoints ("computation spent planning the image,
+ * independently of rendering quality", low, medium or high, the model's default when omitted, no separate fee), and the guide
+ * describes it under GPT-Image-2.6 only. Maple used to pin it to medium. On 8 December 2026 a live request showed that
+ * gpt-image-2.5-flare refuses it: HTTP 400, `invalid_value`, parameter `complexity`, "Complexity 'medium' is not supported for
+ * this image model", nothing charged. Without the field the same request was accepted. gpt-image-2.5-sunburst has not been
+ * tried. If a model that takes the field is added to `imageModels`, send it for that model only and check a live request.
  */
-export const imageComplexity='medium' as const;
 /**
  * How long Maple waits for one image. The guide says "complex prompts may take up to 2 minutes to process" and gives no figure
  * by quality or for requests with input images. Three minutes covers the stated case; high quality and any request carrying

@@ -267,7 +267,7 @@ Portrait bounds are one and a half times the square ones because the image has o
 
 Examples at the default $5 per-run cap, before the writing request: six square low images hold $1.80; six portrait high images hold $4.44, which leaves little room for the writing hold, so such a run may be refused until the cap is raised or fewer images are requested; ten portrait high images hold $7.40 and are refused. The largest image hold a single run can ask for is ten portrait high images with three references each, $9.80.
 
-Maple states `complexity` in every request and sets it to medium, so that neither the result nor its cost depends on a provider default. Medium is at or below the documented default (high), so the holds above cover it; whether it changes the tokens reported is not published and has not been measured.
+Maple used to state `complexity: "medium"` in every request. On 8 December 2026 a live request showed that `gpt-image-2.5-flare` refuses the field (HTTP 400, `invalid_value`, parameter `complexity`, "Complexity 'medium' is not supported for this image model", nothing charged), so Maple no longer sends it; the same request without it was accepted. The model's own default now applies; the documentation gives no fee for the field.
 
 Maple waits three minutes for an image, and five when the quality is high or reference images are sent. A request that times out leaves the run uncertain with its whole hold retained until an owner reconciles it, so waiting longer is the cheaper mistake.
 
@@ -420,7 +420,7 @@ Provider calls are mocked in automated tests; local checks do not spend API cred
 - The exact provider requests: endpoint, size, quality and, with references, the multipart `image[]` files.
 - Reference validation and every permission denial described above, including the project rule at save, at the estimate and at the send, and the pixel-size bounds for PNG, JPEG and WebP files.
 - The reference-image function on its own: scope, permission, connector and reference refusals before any hold; the hold and its idempotent receipt; refusal at the per-run and daily caps; release, settlement and a retained hold for the three outcomes.
-- `complexity: "medium"` in both request forms, and the three- and five-minute waits.
+- That neither request form carries `complexity`, and the three- and five-minute waits.
 - A plan that returns a null, mistyped or overlong spec line, button or illustration direction still produces the deck, with notes, and with no repair call spent on it.
 - The image prompt's size is checked at the estimate with the largest illustration direction a plan can return, measured in bytes, and a style and preferences that would overflow it are refused before any spend.
 - One regenerated image on a full-bleed slide of a deck without a style gets the composition for its panel.
@@ -432,7 +432,7 @@ Provider calls are mocked in automated tests; local checks do not spend API cred
 
 - No real image or text generation was run, so nothing shows that the image model keeps its subject clear of the panel, keeps text out of the picture, or follows reference images; nor what a portrait or high-quality image actually costs. Composition by prompt is a request, not a guarantee: expect some images to need regenerating.
 - The holds are bounds from published figures for earlier models, not measurements.
-- `complexity` has not been sent to the provider. The documentation does not name the configured 2.5 models for it; if they reject it, every image request fails with the provider's error and no image is charged. Nor is it known whether medium changes the tokens reported, or how long a high-quality request with three references really takes.
+- `complexity` was sent to the provider for the first time on 8 December 2026 and refused by `gpt-image-2.5-flare`; it is no longer sent (see above). `gpt-image-2.5-sunburst` has not been tried with or without it. How long a high-quality request with three references really takes is still not known; low-quality portrait requests took 11 to 14 seconds.
 - The Canva deck file was not imported into Canva. In particular, how Canva treats the curved panel, the gradient fade and an image larger than the page is not known.
 - The plugin was not run inside Figma. Pinned layers inside an auto-layout frame, the vector panel, the gradient fade and Figma's numbered list were exercised only against the stand-in.
 - The settings screens were type-checked and linted but not opened against a running backend.
