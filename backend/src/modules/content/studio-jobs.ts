@@ -26,7 +26,7 @@ import type {CallReceipt} from './generation-budget.js';
 import {prepareStudioCall,releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
 import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imageSizes,referenceImageLimit} from './studio-settings.js';
 import {references,editorialState} from './references.js';
-import {readStudio,saveDeck,slidesSchema,type Slide} from './studio.js';
+import {readStudio,saveDeck,slidesSchema,type Slide,type StatedBrief} from './studio.js';
 import {db,withWrite,assets} from './storage.js';
 import {upload,uploadsEnabled} from './assets.js';
 import {revision} from './workflow.js';
@@ -63,7 +63,7 @@ async function context(req:PolicyRequest,projectId:string,itemId:string,kind:'st
  const factualSources=evidence.reduce<number>((n,e)=>n+(e as {sources:unknown[]}).sources.length,0)+documentSources.filter(s=>s.purpose==='factual_evidence').length;
  // The project's saved editorial settings are its standing direction. They fill gaps in the brief before anything is assumed.
  const e=generation.editorial,project=kind==='carousel'?{brief:config.brief,editorial:{audience:e.audience,language:e.language,locale:e.locale,tone:e.tone,exclusions:e.exclusions,callToAction:e.cta,hashtags:e.hashtags}}:undefined;
- const resolvedBrief=kind==='carousel'?resolveCarouselBrief({title:item.title,brief:item.brief,audience:item.audience,channels:item.variants.map(v=>v.channel),factualSources,topicAngle,project:{audience:e.audience,callToAction:e.cta},request:selectedOptions!.brief}):undefined;
+ const resolvedBrief=kind==='carousel'?resolveCarouselBrief({title:item.title,brief:item.brief,audience:item.audience,channels:item.variants.map(v=>v.channel),factualSources,topicAngle,project:{audience:e.audience,callToAction:e.cta},request:selectedOptions!.brief,saved:{takeaway:item.studio?.brief?.takeaway}}):undefined;
  const structure=kind==='carousel'?carouselStructure(slides,selectedOptions!,style):undefined;
  // Size and quality are a costed choice per run. A single-image request takes them from its own options or the project defaults.
  const imageOptions=imageOptionsSchema.parse({size:selectedOptions?.imageSize??options?.imageSize??creative.profile.defaults.imageSize,quality:selectedOptions?.imageQuality??options?.imageQuality??creative.profile.defaults.imageQuality});
@@ -305,7 +305,16 @@ export async function recoverStudioJobs(now=new Date()){
  }
  });
 }
-export async function applyStudioJob(req:PolicyRequest,projectId:string,itemId:string,jobId:string,value:unknown){const input=z.object({revision}).strict().parse(value);const item=await readStudio(req,projectId,itemId,'update');const job=await studioJobs().findOne({_id:jobId,projectId,itemId});if(!job||job.actor!==req.admin!.id)throw AppError.notFound();if(job.state!=='generated'||!job.result)throw AppError.conflict('This job has no unapplied result.');const c=await context(req,projectId,itemId,job.kind,job.slideId,job.options);if(item.revision!==input.revision||job.revision!==input.revision||c.hash!==job.contextHash)throw AppError.conflict('The deck or references changed. Keep your current edits and generate a new version.');const result=await saveDeck(req,projectId,itemId,input.revision,slidesSchema.parse(job.result),'studio_apply_'+job.kind,{storyboardApproved:job.kind==='image'||job.kind==='carousel',...(job.resultStyle?{style:job.resultStyle}:{})},async()=>{const fresh=await context(req,projectId,itemId,job.kind,job.slideId,job.options);if(fresh.hash!==job.contextHash||fresh.item.revision!==job.revision)throw AppError.conflict('Generation context changed before saving.');});await studioJobs().updateOne({_id:jobId,state:'generated'},{$set:{state:'applied'},$unset:{result:''}});return result;}
+export async function applyStudioJob(req:PolicyRequest,projectId:string,itemId:string,jobId:string,value:unknown){const input=z.object({revision}).strict().parse(value);const item=await readStudio(req,projectId,itemId,'update');const job=await studioJobs().findOne({_id:jobId,projectId,itemId});if(!job||job.actor!==req.admin!.id)throw AppError.notFound();if(job.state!=='generated'||!job.result)throw AppError.conflict('This job has no unapplied result.');const c=await context(req,projectId,itemId,job.kind,job.slideId,job.options);if(item.revision!==input.revision||job.revision!==input.revision||c.hash!==job.contextHash)throw AppError.conflict('The deck or references changed. Keep your current edits and generate a new version.');const result=await saveDeck(req,projectId,itemId,input.revision,slidesSchema.parse(job.result),'studio_apply_'+job.kind,{storyboardApproved:job.kind==='image'||job.kind==='carousel',...(job.resultStyle?{style:job.resultStyle}:{})},async()=>{const fresh=await context(req,projectId,itemId,job.kind,job.slideId,job.options);if(fresh.hash!==job.contextHash||fresh.item.revision!==job.revision)throw AppError.conflict('Generation context changed before saving.');},false,statedBrief(job));await studioJobs().updateOne({_id:jobId,state:'generated'},{$set:{state:'applied'},$unset:{result:''}});return result;}
+/**
+ * The audience and takeaway the requester stated for a carousel run, taken from the brief the run recorded. Only what the person
+ * typed for this run counts: a value the run took from the item or the project, or one the generator chose, is not theirs to save.
+ */
+function statedBrief(job:StudioJob):StatedBrief|undefined{
+ const fields=job.kind==='carousel'?job.brief?.fields:undefined;if(!fields)return undefined;
+ const typed=(field:{value:string;source:string})=>field.source==='request'&&field.value.trim()?field.value:undefined;
+ return {audience:typed(fields.audience),takeaway:typed(fields.takeaway)};
+}
 export async function listStudioJobs(req:PolicyRequest,projectId:string,itemId:string){
  await readStudio(req,projectId,itemId);const costs=await can(req,'generation','costs',{projectId}),settingsReadable=await can(req,'generation','read',{projectId});
  const rows=await studioJobs().find({projectId,itemId,actor:req.admin!.id}).sort({createdAt:-1}).limit(20).toArray();

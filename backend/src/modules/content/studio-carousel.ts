@@ -26,12 +26,14 @@ const clip=(value:string,limit:number)=>{const chars=[...value.trim()];return ch
  * then a stated assumption. Only what cannot reasonably be inferred becomes a question.
  * Facts are never assumed here; an absent source stays absent.
  */
-export function resolveCarouselBrief(input:{title:string;brief:string;audience:string;channels:string[];factualSources:number;topicAngle?:string;project?:{audience?:string;callToAction?:string};request?:CarouselBriefInput}){
+export function resolveCarouselBrief(input:{title:string;brief:string;audience:string;channels:string[];factualSources:number;topicAngle?:string;project?:{audience?:string;callToAction?:string};request?:CarouselBriefInput;
+ /** What an earlier run that was used left with the deck: the takeaway it was written toward. It stands in for the item, which has no takeaway of its own. */
+ saved?:{takeaway?:string}}){
  const request=input.request??{},project=input.project??{};
  const pick=(...candidates:[string|undefined,BriefSource][]):BriefField=>{for(const [value,source] of candidates)if(value?.trim())return {value:clip(value,300),source};return {value:'',source:'missing'};};
  const fields={
   audience:pick([request.audience,'request'],[input.audience,'item'],[project.audience,'project']),
-  takeaway:pick([request.takeaway,'request']),
+  takeaway:pick([request.takeaway,'request'],[input.saved?.takeaway,'item']),
   goal:pick([request.goal,'request'],[goalDefault,'assumed']),
   callToAction:pick([request.callToAction,'request'],[project.callToAction,'project'],[callToActionDefault,'assumed']),
   platform:(input.channels.length?{value:[...new Set(input.channels)].join(', '),source:'item'}:{value:'',source:'missing'}) as BriefField,
