@@ -58,8 +58,14 @@ export type StudioProps = {
   locked?: boolean;
 };
 
+/**
+ * A native select drawn like the app's own select: the same height, border and chevron, so the two
+ * kinds look alike wherever they sit side by side. The chevron is a small inline picture.
+ */
 export const selectClass =
-  "h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
+  "h-9 w-full appearance-none rounded-md border border-input bg-background bg-[url('data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27%23737373%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m6%209%206%206%206-6%27/%3E%3C/svg%3E')] bg-[length:1rem_1rem] bg-[position:right_0.625rem_center] bg-no-repeat pl-3 pr-8 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
+/** A native checkbox at the size and colour of the app's own. */
+export const checkboxClass = "size-4 shrink-0 accent-primary";
 export const usd = (micros: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(micros / 1_000_000);
 export const jobKindLabel = (kind: JobKind) => (kind === "carousel" ? "Complete carousel" : kind === "image" ? "Image" : "Storyboard");

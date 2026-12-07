@@ -4,6 +4,7 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Badge} from '@/components/ui/badge';
 import {contentApi,type Channel} from './api';
+import {selectClass} from './studio/types';
 import type {ConnectorStatus} from '../settings/CreativeConnectors';
 type Link={provider:'canva'|'figma'|'adobe';url:string;sourceRevision:number;stale:boolean;updatedAt:string;version:number};
 type Links={revision:number;links:Link[];canEdit:boolean;canDownload:boolean};
@@ -156,8 +157,8 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
     <span className="text-xs text-muted-foreground">Canva: {config?config.canva.connected?'connected':config.canva.configured?'connect your account':'app setup required':'checking connection'}</span>
     <span className="text-xs text-muted-foreground">Figma: {figma?figma.connected?'connected':figma.reconnect?'reconnect your account':figma.configured?'connect your account':'app setup required':figma===null?'status unavailable':'checking connection'}</span>
    </div>
-   <fieldset disabled={disabled||busy||!data?.canEdit} className="grid gap-2 sm:grid-cols-[100px_1fr_auto]">
-    <select aria-label="Design tool" className="h-10 rounded-md border bg-background px-2 text-sm" value={provider} onChange={e=>setProvider(e.target.value as Link['provider'])}><option value="canva">Canva</option><option value="figma">Figma</option><option value="adobe">Adobe</option></select>
+   <fieldset disabled={disabled||busy||!data?.canEdit} className="grid gap-2 sm:grid-cols-[112px_1fr_auto]">
+    <select aria-label="Design tool" className={selectClass} value={provider} onChange={e=>setProvider(e.target.value as Link['provider'])}><option value="canva">Canva</option><option value="figma">Figma</option><option value="adobe">Adobe</option></select>
     <Input aria-label="Design URL" type="url" value={url} onChange={e=>setUrl(e.target.value)} placeholder="Paste an existing design link"/>
     <Button type="button" variant="outline" disabled={!url} onClick={()=>void action(async current=>{const links=await contentApi<Links>(base+'/handoffs','PUT',{revision,provider,url,linkVersion:data?.links.find(l=>l.provider===provider)?.version??0});if(current()){setData(links);setUrl('');setPrivateDesign(undefined);setNotice('Design link saved.');}})}>Save link</Button>
    </fieldset>
@@ -182,7 +183,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
      <Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canEdit||!config?.adobe.enabled} onClick={()=>void action(async current=>{if(!config)return;const sdk=await adobe(config.adobe.clientId,config.adobe.appName);if(current())sdk.editor.create({canvasSize:{width:1080,height:format==='mp4'?1920:1350}},{callbacks:{onError:()=>setError('Adobe could not open this editor. Check app approval and allowed domains.'),onCancel:()=>setNotice('Adobe editor closed.')}},[{id:'download',label:'Download',action:{target:'download'},style:{uiType:'button'}}]);})}>Open Adobe Express</Button>
     </div>
     <p className="text-xs text-muted-foreground">Sending the deck copies this draft’s saved carousel text, colours and still images to your own Canva account as a new editable design, and links it here. Nothing is sent until you choose it. Canva may substitute fonts; video slides are left for you to place.</p>
-    <p className="text-xs text-muted-foreground">The Figma deck contains saved carousel text, colors and supported layouts as editable layers. Install the plugin from its included README and import the JSON. Return supported edits through Carousel Studio’s Figma import; upload finished frame exports separately. Images and video need manual placement. Connecting Figma enables file checks; it does not write designs.</p>
+    <p className="text-xs text-muted-foreground">The Figma deck contains saved carousel text, colours and supported layouts as editable layers. Install the plugin from its included README and import the JSON. Return supported edits through Carousel Studio’s Figma import; upload finished frame exports separately. Images and video need manual placement. Connecting Figma enables file checks; it does not write designs.</p>
    </div>
    {figma?.frameRender?.enabled&&figmaLink&&data?.canEdit&&<div className="space-y-2 border-t pt-3">
     <p className="text-sm font-medium">Attach finished frames from Figma</p>
@@ -198,7 +199,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
     <p className="text-sm font-medium">Export from Canva</p>
     <p className="text-xs text-muted-foreground">Regular quality, all pages. Canva plan limits and element licenses still apply. Download links expire within 24 hours. Attach a finished PNG, JPG or PDF export to this draft here, or download it and upload it yourself.{channel==='instagram'?' Instagram carousels need JPG.':''}</p>
     <div className="flex flex-wrap gap-2">
-     <select aria-label="Canva export format" disabled={disabled||busy} className="rounded-md border bg-background p-2 text-sm" value={format} onChange={e=>setFormat(e.target.value)}><option value="png">PNG</option><option value="jpg">JPG</option><option value="mp4">MP4</option><option value="pdf">PDF</option></select>
+     <select aria-label="Canva export format" disabled={disabled||busy} className={selectClass+" max-w-28"} value={format} onChange={e=>setFormat(e.target.value)}><option value="png">PNG</option><option value="jpg">JPG</option><option value="mp4">MP4</option><option value="pdf">PDF</option></select>
      <Button type="button" variant="outline" disabled={disabled||busy} onClick={()=>void action(async current=>{const result=await contentApi<ExportJob>(base+'/canva/exports','POST',{format,revision,linkVersion:canvaLink.version});if(current()){setJob({...result,format});setJobStatus('in_progress');setDownloads([]);setNotice('Export requested. Check its status in a moment.');}})}>Request {job?'new ':''}Canva export</Button>
      {job&&<Button type="button" variant="outline" disabled={disabled||busy} onClick={()=>void checkExport()}>Check {job.format?.toUpperCase()} export</Button>}
     </div>

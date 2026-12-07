@@ -33,10 +33,10 @@ export function LayoutPicker({ slide, index, total, options, asset, loadMedia, p
       {groups.map((group) => (
         <div key={group.id || "all"} role="group" aria-label={group.title || undefined} className="space-y-1.5">
           {group.title && <p className="text-xs font-medium text-muted-foreground">{group.title}</p>}
-          <ul className="grid grid-cols-3 gap-2">
+          <ul className="grid grid-cols-3 items-start gap-2">
             {group.items.map(({ option, slide: preview }) => {
               const chosen = option.id === current;
-              const hint = option.media === "required" && !slide.assetId ? "Made for an image" : option.media === "none" && slide.assetId ? "No place for the image" : "";
+              const hint = option.media === "required" && !slide.assetId ? "Needs an image" : option.media === "none" && slide.assetId ? "Has no image area" : "";
               return (
                 <li key={option.id || "classic"} className="min-w-0">
                   <button
@@ -52,8 +52,8 @@ export function LayoutPicker({ slide, index, total, options, asset, loadMedia, p
                     <span className="pointer-events-none block overflow-hidden rounded-md border bg-muted">
                       <SlideCanvas slide={preview} index={index} total={total} asset={asset} loadMedia={loadMedia} previewAllowed={previewAllowed} size="thumb" delay={500} label={`${option.name} layout preview`} />
                     </span>
-                    <span className={cn("mt-1 block truncate px-0.5 text-[11px]", chosen ? "font-semibold text-foreground" : "text-muted-foreground")}>{option.name}</span>
-                    {hint && <span className="block truncate px-0.5 text-[10px] text-amber-700">{hint}</span>}
+                    <span className={cn("mt-1 block px-0.5 text-[11px] leading-[1.25]", chosen ? "font-semibold text-foreground" : "text-muted-foreground")}>{option.name}</span>
+                    {hint && <span className="block px-0.5 text-[10px] leading-[1.3] text-amber-700">{hint}</span>}
                   </button>
                 </li>
               );

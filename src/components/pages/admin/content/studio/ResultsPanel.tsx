@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CarouselResultPreview } from "../CarouselResultPreview";
 import { jobCharacterLine } from "./character-options";
+import { layoutLabel, type LayoutOption } from "./picker-data";
 import { SlideCanvas } from "./SlideCanvas";
 import { jobKindLabel, usd, type Job, type Slide } from "./types";
 import type { StudioController } from "./useCarouselStudio";
@@ -12,7 +13,9 @@ import type { StudioController } from "./useCarouselStudio";
 const stateLabel: Record<Job["state"], string> = { queued: "Queued", running: "Running", generated: "Ready to review", applied: "Applied", failed: "Failed", uncertain: "Uncertain", cancelled: "Cancelled" };
 
 /** Progress, the result gallery with Apply, and earlier saved versions. Nothing here changes the deck until Apply or Save. */
-export function ResultsPanel({ s }: { s: StudioController }) {
+const sentence = (text: string) => { const words = text.replace(/[_-]+/g, " ").trim(); return words ? words[0].toUpperCase() + words.slice(1) : ""; };
+
+export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts?: LayoutOption[] }) {
   const { studio, jobs, busy, pending, slides, allAssets } = s;
   if (!studio) return null;
   const canvas = (value: Slide, position: number, total: number) => (
@@ -36,7 +39,7 @@ export function ResultsPanel({ s }: { s: StudioController }) {
               </div>
               {job.progress && (
                 <div className="space-y-1">
-                  <p role="status" className="text-xs capitalize text-muted-foreground">{job.progress.stage.replace(/[_-]/g, " ")} · {job.progress.completedImages} / {job.progress.totalImages} illustrations</p>
+                  <p role="status" className="text-xs text-muted-foreground">{sentence(job.progress.stage)} · {job.progress.completedImages} of {job.progress.totalImages} illustrations</p>
                   {["queued", "running"].includes(job.state) && job.progress.totalImages > 0 && (
                     <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Illustrations completed" aria-valuemin={0} aria-valuemax={job.progress.totalImages} aria-valuenow={job.progress.completedImages}>
                       <div className="h-full rounded-full bg-primary transition-[width] motion-reduce:transition-none" style={{ width: `${Math.min(100, (job.progress.completedImages / job.progress.totalImages) * 100)}%` }} />
@@ -72,7 +75,7 @@ export function ResultsPanel({ s }: { s: StudioController }) {
                       {job.result.map((value, position) => (
                         <div key={value.id} className="space-y-1.5">
                           <div className="overflow-hidden rounded-md border">{canvas(value, position, job.result!.length)}</div>
-                          <p className="text-xs text-muted-foreground">Slide {position + 1}{value.locked || value.type === "video" ? " · Protected" : ""}{value.layout ? ` · ${value.layout}` : ""}</p>
+                          <p className="text-xs text-muted-foreground">Slide {position + 1}{value.locked || value.type === "video" ? " · Protected" : ""}{value.layout ? ` · ${layouts.find((option) => option.id === value.layout)?.name ?? layoutLabel(value.layout)}` : ""}</p>
                         </div>
                       ))}
                     </div>

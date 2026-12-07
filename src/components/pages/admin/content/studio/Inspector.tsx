@@ -90,8 +90,8 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
           </TabsList>
           <Button
             type="button" size="icon-sm" variant="ghost" disabled={!editable}
-            aria-label={slide.locked ? "Allow AI changes to this slide" : "Protect this slide from AI changes"}
-            title={slide.locked ? "Protected from AI changes" : "Protect from AI changes"}
+            aria-label={slide.locked ? "Allow AI edits to this slide" : "Protect this slide from AI edits"}
+            title={slide.locked ? "Protected from AI edits" : "Protect from AI edits"}
             aria-pressed={slide.locked}
             onClick={() => s.change({ locked: !slide.locked })}
           >
@@ -117,7 +117,7 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
                     </>
                   )}
                   {s.canGenerate && <Button type="button" size="sm" variant="outline" onClick={() => setSection("image")}><Sparkles className="size-4" aria-hidden="true" />Generate this image</Button>}
-                  {section !== "image" && <Button type="button" size="sm" variant="ghost" onClick={() => setSection("image")}>Choose from attached media</Button>}
+                  {section !== "image" && <Button type="button" size="sm" variant="ghost" onClick={() => setSection("image")}>Choose an uploaded image</Button>}
                 </div>
               )}
             </div>
@@ -163,21 +163,21 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
           <TabsContent value="design" className="space-y-5">
             <LayoutPicker slide={slide} index={s.index} total={s.slides.length} options={layouts} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} disabled={!editable}
               onChoose={(id) => s.change({ layout: (id || undefined) as Slide["layout"] })} />
-            {report.moved && <p className="text-xs leading-4 text-amber-700">The copy is too long for the chosen layout, so the canvas shows this slide in the {report.drawnLayout} layout.</p>}
+            {report.moved && <p className="text-xs leading-4 text-amber-700">The copy is too long for the chosen layout, so the canvas shows this slide in the {layouts.find((option) => option.id === report.drawnLayout)?.name ?? report.drawnLayout} layout.</p>}
             <div className="space-y-2">
               <StylePicker styles={styleList} value={look ?? ""} legend="Style" disabled={!editable} onChoose={(style) => setLook(style.sample ? style.id : undefined)} />
               {s.stylesError && <p role="alert" className="text-xs text-destructive">Styles could not load: {s.stylesError} Reload to try again.</p>}
-              {!!styleList.length && !withSamples.length && <p className="text-xs leading-4 text-muted-foreground">Your role is sent style names only, so a style&apos;s colors cannot be applied here. The style you choose when generating still applies.</p>}
+              {!!styleList.length && !withSamples.length && <p className="text-xs leading-4 text-muted-foreground">Your role is sent style names only, so a style&apos;s colours cannot be applied here. The style you choose when generating still applies.</p>}
               {lookStyle?.sample && (
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" variant="outline" onClick={() => s.applyStyleLook(lookStyle.sample!, "slide")}>Apply to this slide</Button>
                   <Button type="button" size="sm" variant="outline" onClick={() => s.applyStyleLook(lookStyle.sample!, "deck")}>Apply to all slides</Button>
-                  <p className="basis-full text-xs leading-4 text-muted-foreground">Sets colors, type style and footer from {lookStyle.name}. Copy, layout and images stay. “All slides” leaves protected slides as they are.</p>
+                  <p className="basis-full text-xs leading-4 text-muted-foreground">Sets colours, type style and footer from {lookStyle.name}. Copy, layout and images stay. “All slides” leaves protected slides as they are.</p>
                 </div>
               )}
             </div>
             <div className="space-y-2">
-              <p className="text-sm font-medium">Colors and type</p>
+              <p className="text-sm font-medium">Colours and type</p>
               <div className="grid grid-cols-3 gap-2">
                 {([["background", "Background"], ["textColor", "Text"], ...(slide.layout ? [["accent", "Accent"] as const] : [])] as const).map(([key, label]) => (
                   <div key={key} className="space-y-1">
@@ -198,12 +198,12 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
           </TabsContent>
           <TabsContent value="image" className="space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor={`${field}-asset`}>Attached media</Label>
+              <Label htmlFor={`${field}-asset`}>{slide.type === "video" ? "Video on this slide" : "Image on this slide"}</Label>
               <select id={`${field}-asset`} className={selectClass} value={slide.assetId ?? ""} onChange={(event) => s.change({ assetId: event.target.value || undefined })}>
-                <option value="">{slide.type === "image" ? "Text only" : "Choose a video"}</option>
-                {slide.assetId && !s.allAssets.some((a) => a.id === slide.assetId) && <option value={slide.assetId}>Media unavailable — reload</option>}
+                <option value="">{slide.type === "image" ? "No image · text only" : "Choose a video"}</option>
+                {slide.assetId && !s.allAssets.some((a) => a.id === slide.assetId) && <option value={slide.assetId}>{slide.type === "video" ? "Video" : "Image"} unavailable. Reload the saved deck.</option>}
                 {s.allAssets.filter((a) => (slide.type === "video" ? a.mime === "video/mp4" : a.mime.startsWith("image/"))).map((asset, n) => (
-                  <option value={asset.id} key={asset.id}>Asset {n + 1} · {asset.mime.split("/")[1]} · {asset.id.slice(-6)}</option>
+                  <option value={asset.id} key={asset.id}>{slide.type === "video" ? "Video" : "Image"} {n + 1} · {(asset.mime.split("/")[1] ?? "").toUpperCase()}</option>
                 ))}
               </select>
             </div>
@@ -219,7 +219,7 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
             )}
             <div className="space-y-1.5">
               <Label htmlFor={`${field}-prompt`}>Visual direction</Label>
-              <Textarea id={`${field}-prompt`} rows={4} value={slide.visualPrompt} maxLength={3000} placeholder="Describe the illustration. Text is added separately." onChange={(event) => s.change({ visualPrompt: event.target.value }, "visualPrompt")} />
+              <Textarea id={`${field}-prompt`} rows={4} value={slide.visualPrompt} maxLength={3000} placeholder="What the picture should show. Text is added separately." onChange={(event) => s.change({ visualPrompt: event.target.value }, "visualPrompt")} />
             </div>
           </TabsContent>
         </fieldset>

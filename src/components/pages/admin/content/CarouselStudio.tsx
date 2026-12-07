@@ -222,7 +222,7 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
       ) : (
         <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No carousel has been created for this item.</div>
       )}
-      <GeneratePanel s={s} styleList={styleList} onCloseAutoFocus={restoreFocus} />
+      <GeneratePanel s={s} styleList={styleList} layouts={layouts} onCloseAutoFocus={restoreFocus} />
       <ExportPanel s={s} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} handoff={handoffNode} onCloseAutoFocus={restoreFocus} />
       <Dialog open={help} onOpenChange={setHelp}>
         <DialogContent className={cn("maple-studio sm:max-w-md", touchTargets)} onCloseAutoFocus={restoreFocus}>

@@ -16,8 +16,8 @@ import { illustrationChoices, illustrationRoomMessage, imageEstimateLines, isIll
 import { ResultsPanel } from "./ResultsPanel";
 import { StudioAlerts } from "./StudioAlerts";
 import { StylePicker } from "./StylePicker";
-import type { StyleView } from "./picker-data";
-import { selectClass, touchTargets, usd } from "./types";
+import type { LayoutOption, StyleView } from "./picker-data";
+import { checkboxClass, selectClass, touchTargets, usd } from "./types";
 import type { GenerateStep, StudioController } from "./useCarouselStudio";
 
 const readOnlyBrief: ["platform" | "proof", string][] = [["platform", "Platform"], ["proof", "Proof"]];
@@ -32,7 +32,7 @@ const steps: { id: GenerateStep; label: string; hint: string }[] = [
  * work from and what it will cost, then progress and results. Nothing is spent before the
  * reservation is confirmed, and nothing changes the deck before Apply.
  */
-export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioController; styleList: StyleView[]; onCloseAutoFocus?: (event: Event) => void }) {
+export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: StudioController; styleList: StyleView[]; layouts?: LayoutOption[]; onCloseAutoFocus?: (event: Event) => void }) {
   const field = useId();
   const [assistedOpen, setAssistedOpen] = useState(false);
   const { studio, item, estimate, busy, pending, generationOptions, briefDraft, skillChoice, defaultsLoading, hasRunningJob, generationClean } = s;
@@ -123,10 +123,10 @@ export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioCon
                 <details className="rounded-lg border bg-background p-3">
                   <summary className="cursor-pointer text-sm font-medium">Writing skills · {skillChoice.automatic ? "Automatic" : `${skillChoice.selected.length} selected`}</summary>
                   <fieldset disabled={locked} className="mt-3 space-y-2">
-                    <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={skillChoice.automatic} onChange={(event) => s.setSkillChoice((current) => ({ ...current, automatic: event.target.checked }))} /><span>Automatically choose relevant approved skills (up to six)</span></label>
+                    <label className="flex items-center gap-2 text-xs"><input type="checkbox" className={checkboxClass} checked={skillChoice.automatic} onChange={(event) => s.setSkillChoice((current) => ({ ...current, automatic: event.target.checked }))} /><span>Automatically choose relevant approved skills (up to six)</span></label>
                     {s.activeSkills.map((skill) => (
-                      <label key={skill.id} className="flex items-start gap-2 text-xs">
-                        <input type="checkbox" checked={skillChoice.selected.includes(skill.id)} disabled={skillChoice.automatic || (!skillChoice.selected.includes(skill.id) && skillChoice.selected.length >= 6)}
+                      <label key={skill.id} className="flex items-center gap-2 text-xs">
+                        <input type="checkbox" className={checkboxClass} checked={skillChoice.selected.includes(skill.id)} disabled={skillChoice.automatic || (!skillChoice.selected.includes(skill.id) && skillChoice.selected.length >= 6)}
                           onChange={(event) => s.setSkillChoice((current) => ({ ...current, selected: event.target.checked ? [...current.selected, skill.id] : current.selected.filter((value) => value !== skill.id) }))} />
                         <span>{skill.name} · v{skill.version}</span>
                       </label>
@@ -218,7 +218,7 @@ export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioCon
               )}
             </section>
           )}
-          {step === "results" && <ResultsPanel s={s} />}
+          {step === "results" && <ResultsPanel s={s} layouts={layouts} />}
         </div>
       </DialogContent>
     </Dialog>

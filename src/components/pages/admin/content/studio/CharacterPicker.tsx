@@ -92,9 +92,9 @@ export function CharacterPicker({ projectId, characters, value, disabled, compac
       {/* With no character to choose there is nothing to pick between, so only the explanation is shown. */}
       {characters.length > 0 && <ul className={cn("grid gap-2", compact ? "grid-cols-4" : "grid-cols-3 sm:grid-cols-6")}>
         <li className="min-w-0">
-          <button type="button" aria-pressed={!value} onClick={() => onChoose("")} className={tile(!value)}>
+          <button type="button" aria-pressed={!value} aria-label="No character" onClick={() => onChoose("")} className={tile(!value)}>
             <span className="flex aspect-square w-full items-center justify-center rounded-md border bg-muted"><UserRoundX className="size-5 text-muted-foreground" aria-hidden="true" /></span>
-            <span className={cn("mt-1 block truncate text-[11px]", !value ? "font-semibold text-foreground" : "text-muted-foreground")}>No character</span>
+            <span className={cn("mt-1 block truncate text-[11px]", !value ? "font-semibold text-foreground" : "text-muted-foreground")}>{compact ? "None" : "No character"}</span>
           </button>
         </li>
         {characters.map((character) => {

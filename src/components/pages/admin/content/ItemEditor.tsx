@@ -15,7 +15,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import { createPortal } from "react-dom";
 import { HostedNode } from "./studio/ExportPanel";
 import { holdDeckThumbnails } from "./studio/DeckThumbnail";
-import { touchTargets } from "./studio/types";
+import { selectClass, touchTargets } from "./studio/types";
 import { Archive, ChevronDown, ChevronUp, Eye, History, Link2, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -282,7 +282,7 @@ function BriefForm({ item, projectId, people, canEdit, canAssign, onSubmit }: {
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="content-campaign" label="Campaign"><Input name="campaign" id="content-campaign" maxLength={240} readOnly={!canEdit} defaultValue={item?.campaign} /></Field>
         <Field id="content-audience" label="Audience"><Input name="audience" id="content-audience" maxLength={240} readOnly={!canEdit} defaultValue={item?.audience} /></Field>
-        <Field id="content-format" label="Format"><select className="h-9 w-full rounded-md border bg-background px-3 text-sm" name="format" id="content-format" disabled={!canEdit} value={preferredFormat} onChange={e=>{formatTouched.current=true;setPreferredFormat(e.target.value);}}><option value="">Choose format</option>{item?.format&&!formatOptions.some(f=>f.value===item.format)&&<option value={item.format}>{item.format}</option>}{formatOptions.map(f=><option key={f.value} value={f.value}>{f.label}</option>)}</select></Field>
+        <Field id="content-format" label="Format"><select className={selectClass} name="format" id="content-format" disabled={!canEdit} value={preferredFormat} onChange={e=>{formatTouched.current=true;setPreferredFormat(e.target.value);}}><option value="">Choose format</option>{item?.format&&!formatOptions.some(f=>f.value===item.format)&&<option value={item.format}>{item.format}</option>}{formatOptions.map(f=><option key={f.value} value={f.value}>{f.label}</option>)}</select></Field>
         <Field id="content-deadline" label="Deadline (IST)"><Input type="datetime-local" name="deadline" id="content-deadline" readOnly={!canEdit} defaultValue={localInput(item?.deadline)} /></Field>
       </div>
       <Choice label="Owner" value={owner} options={owners} disabled={!canAssign} onChange={(value) => { setOwner(value); setDirty(true); }} />

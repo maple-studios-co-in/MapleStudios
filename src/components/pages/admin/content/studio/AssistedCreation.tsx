@@ -18,6 +18,12 @@ import type { StudioController } from "./useCarouselStudio";
 export function AssistedCreation({ s, className }: { s: StudioController; className?: string }) {
   const { studio, slide, clean, busy, pending, estimate } = s;
   if (!studio || !s.canGenerate) return null;
+  // Why one image cannot be estimated for this slide right now, so the greyed button is never a puzzle.
+  const imageBlocked = !slide ? "" : !clean ? "" : !studio.deck.storyboardApproved ? "Approve the storyboard to estimate an image."
+    : slide.locked ? "This slide is protected from AI edits, so no image is generated for it."
+    : slide.type !== "image" ? "A video slide takes no generated image."
+    : !slide.visualPrompt.trim() ? "Write a visual direction for this slide to estimate its image."
+    : "";
   return (
     <section className={cn("space-y-3", className)} aria-label="Assisted creation">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -40,6 +46,7 @@ export function AssistedCreation({ s, className }: { s: StudioController; classN
           </>
         )}
       </div>
+      {imageBlocked && <p className="text-xs leading-5 text-muted-foreground">{imageBlocked}</p>}
       {s.estimateError && s.estimateError.kind !== "carousel" && <p role="alert" className="text-xs leading-5 text-destructive">The {s.estimateError.kind === "image" ? "image" : "storyboard"} estimate was refused. {s.estimateError.text}</p>}
       {s.hasRunningJob && <p className="text-xs text-muted-foreground">An active request disables another request of the same kind for that slide. Wait for it to finish or cancel it in Generation history.</p>}
       {!clean && <p className="text-xs text-muted-foreground">Save all edits before requesting a generation estimate.</p>}
