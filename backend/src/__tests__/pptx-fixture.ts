@@ -57,3 +57,25 @@ function flow(text:DeckText){
  const paragraphs=text.source.split('\n').map(part=>part.trim()).filter(Boolean),joined=text.lines.join(' ').replace(/\s+/g,' ');
  return paragraphs.map(part=>part.replace(/\s+/g,' ')).join('').replace(/\s/g,'')===joined.replace(/\s/g,'')?paragraphs:[joined];
 }
+
+// --- Shaped like Canva's own export ------------------------------------------------------------
+// The markup below copies the structure of a real PowerPoint export of a synthetic two-slide deck that
+// Canva had imported from Maple's deck file (read on 7 December 2026): one text box per piece of text,
+// a wrapped paragraph as a single run, decorations as freeforms inside groups, relationship ids that
+// start after the master and theme, and a slide a fraction under 1350 px tall. Positions are EMU.
+type Place=[x:number,y:number,cx:number,cy:number];
+export const canvaTextBox=(id:number,text:string,[x,y,cx,cy]:Place,size:number,bold=false)=>`<p:sp><p:nvSpPr><p:cNvPr name="TextBox ${id}" id="${id}"/><p:cNvSpPr txBox="true"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm rot="0"><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr anchor="t" rtlCol="false" tIns="0" lIns="0" bIns="0" rIns="0"><a:spAutoFit/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="l"><a:lnSpc><a:spcPts val="${Math.round(size*1.25)}"/></a:lnSpc></a:pPr><a:r><a:rPr lang="en-US"${bold?' b="true"':''} sz="${size}"><a:solidFill><a:srgbClr val="48232E"/></a:solidFill><a:latin typeface="Noto Sans${bold?' Bold':''}"/><a:ea typeface="Noto Sans${bold?' Bold':''}"/></a:rPr><a:t>${xml(text)}</a:t></a:r></a:p></p:txBody></p:sp>`;
+export const canvaGroup=(id:number,[x,y,cx,cy]:Place)=>`<p:grpSp><p:nvGrpSpPr><p:cNvPr name="Group ${id}" id="${id}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm rot="0"><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/><a:chOff x="0" y="0"/><a:chExt cx="${cx}" cy="${cy}"/></a:xfrm></p:grpSpPr><p:sp><p:nvSpPr><p:cNvPr name="Freeform ${id+1}" id="${id+1}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm flipH="false" flipV="false" rot="0"><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:custGeom><a:avLst/><a:pathLst><a:path h="${cy}" w="${cx}"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="${cx}" y="0"/></a:lnTo><a:close/></a:path></a:pathLst></a:custGeom><a:solidFill><a:srgbClr val="B75B77"/></a:solidFill></p:spPr></p:sp></p:grpSp>`;
+/** A presentation with Canva's slide size and part layout; each entry of `slides` is the shapes of one slide. */
+export function canvaPptx(slides:string[]){
+ const relationships='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+ const files:Record<string,string>={
+  '_rels/.rels':`${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="ppt/presentation.xml" Type="${relationships}/officeDocument"/><Relationship Id="rId2" Target="docProps/thumbnail.jpeg" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/></Relationships>`,
+  'ppt/presentation.xml':`<?xml version="1.0" encoding="UTF-8"?>\n<p:presentation saveSubsetFonts="1" embedTrueTypeFonts="true" ${names}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>${slides.map((_,i)=>`<p:sldId id="${256+i}" r:id="rId${i+6}"/>`).join('')}</p:sldIdLst><p:sldSz cx="10287000" cy="12852400"/><p:notesSz cx="6858000" cy="9144000"/><p:embeddedFontLst><p:embeddedFont><p:font typeface="Noto Sans" charset="1"/><p:regular r:id="rId${slides.length+6}"/></p:embeddedFont></p:embeddedFontLst></p:presentation>`,
+  'ppt/_rels/presentation.xml.rels':`${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="slideMasters/slideMaster1.xml" Type="${relationships}/slideMaster"/><Relationship Id="rId4" Target="theme/theme1.xml" Type="${relationships}/theme"/>${slides.map((_,i)=>`<Relationship Id="rId${i+6}" Target="slides/slide${i+1}.xml" Type="${relationships}/slide"/>`).join('')}<Relationship Id="rId${slides.length+6}" Target="fonts/font8.fntdata" Type="${relationships}/font"/></Relationships>`,
+  // The font part is listed and never opened; a few bytes stand in for it.
+  'ppt/fonts/font8.fntdata':'not a font',
+ };
+ slides.forEach((shapes,i)=>{files[`ppt/slides/slide${i+1}.xml`]=`<?xml version="1.0" encoding="UTF-8"?>\n<p:sld ${names}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FBF0F3"/></a:solidFill></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;});
+ return zip(files);
+}

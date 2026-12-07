@@ -3,7 +3,7 @@ import {readPptx,PPTX_LIMITS} from '../modules/content/pptx-read.js';
 import {mapCanvaReturn} from '../modules/content/canva-return.js';
 import {carouselDeckPdf,type DeckText} from '../modules/content/carousel-deck-pdf.js';
 import type {Slide} from '../modules/content/studio.js';
-import {zip,pptxParts,pptxFile,slideXml,shape,boxesFrom,type FixtureBox} from './pptx-fixture.js';
+import {zip,pptxParts,pptxFile,slideXml,shape,boxesFrom,canvaTextBox,canvaGroup,canvaPptx,type FixtureBox} from './pptx-fixture.js';
 
 // Text edited in a design tool, read out of a PowerPoint file and matched back to slide fields.
 // Every file here is built by the test; the copy is invented.
@@ -183,5 +183,46 @@ describe('matching returned text to slide fields',()=>{
   const plain=await sent([slides[0]!,{...slides[1]!,body:'Write the steps down\nRemove what nobody needs'}]),marker=pages(plain.texts);
   find(marker[1]!,'Remove what nobody needs').lines=['- Remove it'];
   expect(()=>returned(plain.slides,plain.texts,marker)).toThrow(/Slide 2: a list item from Canva cannot be stored as one line of the list/);
+ });
+});
+
+describe('a file shaped like Canva\'s own export',()=>{
+ // Structure, order and positions are those of a real export of a synthetic two-slide deck (cover, then closing) that Canva
+ // imported from Maple's deck file, read on 7 December 2026. The file itself is not kept; this mirrors it.
+ const slides:Slide[]=[
+  {...base,id:'a',layout:'cover',heading:'Maple deck send check',body:'Synthetic content for an integration review. Nothing here is published.',footer:'Maple Studios'},
+  {...base,id:'b',layout:'closing',heading:'What to check in Canva',body:'The heading and body should arrive as editable text. Colours and layout should carry over.',footer:'Maple Studios'},
+ ];
+ const decorations=canvaGroup(2,[685800,1619250,1714500,76200])+canvaGroup(4,[685800,533400,609600,609600])+canvaGroup(6,[762000,689610,457200,297180])+canvaGroup(8,[685800,11887200,8915400,19050]);
+ // File order is footer, brand, counter, number, heading, body: not the order the slide reads in.
+ const page=(n:number,heading:[string,[number,number,number,number],number],body:[string,[number,number,number,number]])=>decorations
+  +canvaTextBox(10,'Maple Studios',[685800,12124963,1550594,312153],1800)+canvaTextBox(11,'MAPLE STUDIOS',[1466850,717899,1861175,312153],1800,true)
+  +canvaTextBox(12,`${n} / 2`,[9135770,12267838,474736,312153],1800)+canvaTextBox(13,`0${n}`,[9361475,715175,244516,298047],1650)
+  +canvaTextBox(14,heading[0],heading[1],heading[2],true)+canvaTextBox(15,body[0],body[1],3000);
+ const file=(first=slides[0]!.heading,second=slides[1]!.body,counter=2)=>canvaPptx([
+  page(1,[first,[685800,2990612,8097869,2410301],7500],[slides[0]!.body,[685800,8287036,6497336,958405]]),
+  page(counter,['What to check in Canva',[952500,3640236,7289835,2163556],6750],[second,[952500,8191786,8279940,1434655]]),
+ ]);
+ it('reads one box per piece of text, placed within a few pixels of where Maple drew it',async()=>{
+  const read=readPptx(file()),{texts}=await sent(slides);
+  expect(read.slides.map(slide=>slide.boxes.map(box=>box.lines))).toEqual([
+   [['Maple Studios'],['MAPLE STUDIOS'],['1 / 2'],['01'],['Maple deck send check'],[slides[0]!.body]],
+   [['Maple Studios'],['MAPLE STUDIOS'],['2 / 2'],['02'],['What to check in Canva'],[slides[1]!.body]],
+  ]);
+  // Canva's box for every piece of text starts within 25 px of the place the deck file drew it.
+  for(const [i,slide] of read.slides.entries())for(const box of slide.boxes){
+   const unit=texts[i]!.find(text=>text.lines.join(' ').replace(/\s+/g,'')===box.lines.join('').replace(/\s+/g,''))!;
+   expect(Math.abs(box.x!*1080-unit.x),box.lines[0]).toBeLessThan(25);expect(Math.abs(box.y!*1350-unit.y),box.lines[0]).toBeLessThan(25);
+  }
+ });
+ it('changes nothing for the untouched design and maps edited text to its field, leaving Maple\'s own text out',async()=>{
+  const {texts}=await sent(slides);
+  expect(mapCanvaReturn(slides,texts,readPptx(file()))).toEqual({slides,changes:[],notes:[]});
+  const result=mapCanvaReturn(slides,texts,readPptx(file('Maple deck return check','Everything in this box was rewritten in Canva, from start to finish.',3)));
+  expect(result.changes).toEqual([
+   {slide:1,slideId:'a',field:'heading',from:'Maple deck send check',to:'Maple deck return check'},
+   {slide:2,slideId:'b',field:'body',from:slides[1]!.body,to:'Everything in this box was rewritten in Canva, from start to finish.'},
+  ]);
+  expect(result.notes).toEqual(['Slide 2: changes to the brand row, numerals or page numbers stay in Canva.']);
  });
 });
