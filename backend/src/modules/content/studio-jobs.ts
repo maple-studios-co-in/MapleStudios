@@ -1,9 +1,9 @@
 import {creativeGenerationContext} from './creative-settings.js';
 import {studioEditorialRules} from './learning.js';
-import {carouselOptionsSchema,carouselSlots,carouselDraft,carouselCheck,carouselFinish,carouselRepairPrompt,applyCarouselRepair,carouselStructure,carouselImagePrompt,portableStyle,carouselSystemInstructions,resolveCarouselBrief,briefWire,repairPromptLimit,promptCheckLayouts,largestVisualPrompt,type CarouselOptions,type CarouselNotes,type ResolvedCarouselBrief} from './studio-carousel.js';
+import {carouselOptionsSchema,carouselSlots,collageSlot,carouselDraft,carouselCheck,carouselFinish,carouselRepairPrompt,applyCarouselRepair,carouselStructure,carouselImagePrompt,portableStyle,carouselSystemInstructions,resolveCarouselBrief,briefWire,repairPromptLimit,promptCheckLayouts,largestVisualPrompt,type CarouselOptions,type CarouselNotes,type ResolvedCarouselBrief} from './studio-carousel.js';
 import {readableReferences,loadReferenceImages,type AnyReference} from './studio-references.js';
 import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
-import {layoutIds,isBleedLayout,fillsSlide} from '../../../../shared/carousel-layout.mjs';
+import {layoutIds,isBleedLayout,fillsSlide,collageSources} from '../../../../shared/carousel-layout.mjs';
 import {approvedSkillContext} from './copywriting.js';
 import {resolveStudioStyle} from './studio-styles.js';
 import {claimStudioSeat,releaseStudioSeat} from './studio-admission.js';
@@ -91,7 +91,9 @@ INPUT_DATA\n${JSON.stringify(base)}`;
  let reservation:number,model:string,repairReserve=0;const repairTokens=Math.min(generation.maxOutputTokens,2048);
  if(kind==='image'){
   await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});
-  const selected=slides.find(s=>s.id===slideId);if(!selected||selected.locked||selected.type!=='image')throw AppError.conflict('Choose an unlocked image slide.');if(!item.studio?.storyboardApproved)throw AppError.conflict('Confirm the storyboard before generating visuals.');if(!selected.visualPrompt.trim())throw AppError.badRequest('Add a visual prompt.');if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation=imageHold;model=ic.imageModel;
+  const selected=slides.find(s=>s.id===slideId);if(!selected||selected.locked||selected.type!=='image')throw AppError.conflict('Choose an unlocked image slide.');
+  // A collage cover with two or more pictures to draw on never shows an image of its own, so one is not sold for it. Refused here, before anything is reserved.
+  if(selected.layout==='collage'&&collageSources(slides,slides.indexOf(selected)).length>=2)throw AppError.conflict('This cover is made from the pictures on the other slides, so an image of its own would not be shown. Generate an image for another slide, or choose a different layout for this one first.');if(!item.studio?.storyboardApproved)throw AppError.conflict('Confirm the storyboard before generating visuals.');if(!selected.visualPrompt.trim())throw AppError.badRequest('Add a visual prompt.');if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation=imageHold;model=ic.imageModel;
   // A slide whose image fills it is composed for its panel whether or not the deck has a style.
   if(style||fillsSlide(selected.layout)||character)prompt=carouselImagePrompt(selected,style,imagePreferences,imageRequest);
  }else{const measuredPrompt=kind==='carousel'?carouselSystemInstructions+'\n'+prompt:prompt;const m=preflight(config.provider,measuredPrompt,{model:generation.scriptModel,maxOutputTokens:generation.maxOutputTokens,effort:generation.effort});reservation=reservationMicros(m,Buffer.byteLength(measuredPrompt),generation.maxOutputTokens);model=m.id;
@@ -108,7 +110,7 @@ export async function studioEstimate(req:PolicyRequest,projectId:string,itemId:s
  const image=kind==='storyboard'?undefined:{size:c.imageOptions.size,quality:c.imageOptions.quality,pixels:imageSizes[c.imageOptions.size],count:imageCount,references:imageCount?c.references.length:0,...(c.character?{characterReferences:imageCount?c.characterReferences:0}:{}),...(c.referencesSkipped?{referencesSkipped:c.referencesSkipped}:{}),...(c.referencesDisplaced?{referencesDisplaced:c.referencesDisplaced}:{}),...(costs?{holdMicros:c.imageHold,totalHoldMicros:imageCount*c.imageHold}:{})};
  return {...(image?{image}:{}),...(c.character?{character:{id:c.character.id,name:c.character.name,revision:c.character.revision,references:c.character.references.length}}:{}),...(kind==='carousel'?{contextToken:c.hash,slideCount:c.options!.slideCount,imageCount:c.options!.imageCount,
   // The run opens on a collage cover: every illustration goes to another slide, and the cover is made from their pictures.
-  ...(c.plannedSlides[0]?.layout==='collage'&&!c.plannedSlides[0].locked?{collageCover:true}:{}),brief:briefWire(c.brief!,await can(req,'generation','read',{projectId})),ready:!c.brief!.questions.some(q=>q.required),skills:c.skillUse,guidance:{...c.guidance,style:{id:c.style!.id,name:c.style!.name,revision:c.style!.revision}},stages:['Planning and writing','Checking the draft','Creating illustrations','Composing slides','Ready to review'],...(await can(req,'generation','costs',{projectId})?{repairReserveMicros:c.repairReserve}:{})}:{}),reservationMicros:await can(req,'generation','costs',{projectId})?c.reservation:undefined,model:c.model,revision:c.item.revision};}
+  ...(c.plannedSlides[0]&&collageSlot(c.plannedSlides[0],0)?{collageCover:true}:{}),brief:briefWire(c.brief!,await can(req,'generation','read',{projectId})),ready:!c.brief!.questions.some(q=>q.required),skills:c.skillUse,guidance:{...c.guidance,style:{id:c.style!.id,name:c.style!.name,revision:c.style!.revision}},stages:['Planning and writing','Checking the draft','Creating illustrations','Composing slides','Ready to review'],...(await can(req,'generation','costs',{projectId})?{repairReserveMicros:c.repairReserve}:{})}:{}),reservationMicros:await can(req,'generation','costs',{projectId})?c.reservation:undefined,model:c.model,revision:c.item.revision};}
 export async function queueStudio(req:PolicyRequest,projectId:string,itemId:string,value:unknown){
  return withWrite(async()=>{
  assertScope(projectId);const input=jobInput.parse(value);const c=await context(req,projectId,itemId,input.kind,input.slideId,input.options);if(input.kind==='carousel'&&input.contextToken!==c.hash)throw AppError.conflict('The carousel estimate changed. Estimate again before generating.');
@@ -215,7 +217,7 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
   // Reference images are read as the requester before anything is sent, so an unreadable one stops the run with the hold released.
   const referenceImages=c.options!.imageCount&&c.references.length?await loadReferenceImages(await actorRequest(job),c.references,job.projectId):[];
   const text=await trackedCall('storyboard',c.model,()=>deps.generate(c.config.provider,c.prompt,{model:c.generation.scriptModel,maxOutputTokens:c.generation.maxOutputTokens,effort:c.generation.effort,systemInstructions:carouselSystemInstructions,beforeSend:async()=>{await recheck();}}));
-  const draft=carouselDraft(text.output,c.plannedSlides,c.evidenceIds,c.options!);
+  const draft=carouselDraft(text.output,c.plannedSlides,c.evidenceIds,c.options!,c.style);
   let check=carouselCheck(draft.slides,draft.imageIndices,c.direction,c.statedCallToAction);
   const firstPass=check.findings,notices:string[]=[];let repaired:typeof firstPass=[];
   const repair=carouselRepairPrompt(check.slides,firstPass,{brand:c.brand,brief:c.brief,imageIndices:draft.imageIndices});

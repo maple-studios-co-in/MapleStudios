@@ -278,7 +278,10 @@ export function checkCarouselFit(slide) {
   const hasMedia = !!slide.assetId;
   const inspect = layout => {
     const plan = layoutGeometry(layout, hasMedia), issues = [];
-    if (!fits(headingText(slide), plan.heading, plan.heading.min ?? 36, 0, plan.heading.leading)) issues.push("Heading exceeds readable space.");
+    // The keyword of a closing pill is one line and is never broken, so it is checked against the height of one line at its
+    // smallest size, not against a box a second line would also fit. Every renderer then agrees with the check.
+    const headingBox = plan.pill ? { ...plan.heading, height: plan.heading.min * plan.heading.leading } : plan.heading;
+    if (!fits(headingText(slide), headingBox, plan.heading.min ?? 36, 0, plan.heading.leading)) issues.push("Heading exceeds readable space.");
     const body = plan.columns ? compareColumns(slide.body).every((column, i) => fits([column.label, column.text].filter(Boolean).join("\n"), plan.columns[i], 24, plan.columnGap))
       : plan.list ? fits(listItems(slide.body).join("\n"), plan.body, 24, plan.list.gap) : fits(slide.body, plan.body, plan.body.min ?? 24, 0, plan.body.leading);
     if (!body) issues.push("Body exceeds readable space.");

@@ -84,6 +84,8 @@ function arrange(spec, x, y, width, height, leaves, label) {
     if (child.kind === "stack") { const size = measure(child); return { width: size.width, height: size.height, fillWidth: child.width === "fill", fillHeight: child.height === "fill" }; }
     return { width: child.width === "fill" ? 0 : child.width, height: child.height === "fill" ? 0 : child.height, fillWidth: child.width === "fill", fillHeight: child.height === "fill" };
   };
+  // A hidden layer takes no room in auto layout.
+  spec = { ...spec, children: spec.children.filter(child => !child.hidden) };
   const sizes = spec.children.map(natural);
   const main = size => vertical ? size.height : size.width, grows = size => vertical ? size.fillHeight : size.fillWidth;
   const used = sizes.reduce((sum, size) => sum + (grows(size) ? 0 : main(size)), 0) + spec.gap * (spec.children.length - 1);
@@ -106,7 +108,7 @@ function arrange(spec, x, y, width, height, leaves, label) {
 }
 function measure(spec) {
   const vertical = spec.direction === "VERTICAL";
-  const sizes = spec.children.map(child => child.kind === "stack" ? measure(child) : { width: typeof child.width === "number" ? child.width : child.width === "hug" ? child.estimate : 0, height: child.kind === "text" ? child.maxHeight : typeof child.height === "number" ? child.height : 0 });
+  const sizes = spec.children.filter(child => !child.hidden).map(child => child.kind === "stack" ? measure(child) : { width: typeof child.width === "number" ? child.width : child.width === "hug" ? child.estimate : 0, height: child.kind === "text" ? child.maxHeight : typeof child.height === "number" ? child.height : 0 });
   const sum = key => sizes.reduce((total, size) => total + size[key], 0) + spec.gap * (sizes.length - 1), max = key => Math.max(0, ...sizes.map(size => size[key]));
   return { width: typeof spec.width === "number" ? spec.width : (vertical ? max("width") : sum("width")) + spec.padding[1] + spec.padding[3],
     height: typeof spec.height === "number" ? spec.height : (vertical ? sum("height") : max("height")) + spec.padding[0] + spec.padding[2] };
@@ -189,9 +191,15 @@ test("the collage cover is the shared arrangement as auto-layout columns, from t
   // The same pictures, in the same order, as Maple's renderer: other slides' still images, each once, four at most.
   for (const slides of [[text, picture("a"), picture("b"), text, picture("c"), picture("d"), picture("e")], [text, picture("a"), picture("b", { assetId: "asset-a" }), picture("v", { type: "video" }), picture("c")], [text, text], [picture("own"), picture("a")]])
     assert.deepEqual(plain(api.collageSources(slides, 0)), shared.collageSources(slides, 0).map(source => source.slide));
-  // A deck exported with embedded images and no asset IDs still has its pictures.
-  assert.deepEqual(plain(api.collageSources([text, { type: "image", embeddedImage: "x" }, { type: "image", embeddedImage: "x" }], 0)), [1, 2]);
-  const slide = { background: "#FBF0F3", textColor: "#48232E", accent: "#8D425F" }, deck = count => [slide, ...Array.from({ length: count }, (_, n) => picture("p" + n))];
+  // A picture is a slide's stored image, as in Maple: an embedded image on a slide with no asset ID is not one.
+  assert.deepEqual(plain(api.collageSources([text, { type: "image", embeddedImage: "x" }, { type: "image", embeddedImage: "x" }], 0)), []);
+  const slide = { background: "#FBF0F3", textColor: "#48232E", accent: "#8D425F", heading: "Small rooms that feel bigger", body: "Five changes that cost less than a weekend." }, deck = count => [slide, ...Array.from({ length: count }, (_, n) => picture("p" + n))];
+  // The same slide as Maple's renderer lays it out, with a measure of 0.5em a character, to hold the plugin's arrangement against.
+  const measure = { wrap: (value, width, size) => { const room = Math.max(1, Math.floor(width / (size * 0.5))), out = []; let line = ""; for (const word of value.split(/\s+/).filter(Boolean)) { if (line && (line + " " + word).length > room) { out.push(line); line = word; } else line = line ? line + " " + word : word; } out.push(line); return out; }, width: (value, size) => value.length * size * 0.5 };
+  const drawnBy = (value, slides) => { const ops = shared.composeSlide(Object.assign({ layout: "collage" }, value), 0, slides.length, false, measure, slides).ops, rows = role => ops.filter(op => op.op === "text" && op.role === role);
+    return { tiles: ops.filter(op => op.op === "tile"), heading: rows("heading").length * rows("heading")[0].size * 1.02, body: rows("body").length ? rows("body").length * rows("body")[0].size * 1.25 : 0 }; };
+  // The blueprint with each text layer as tall as Maple drew that copy, instead of at its tallest.
+  const sized = (node, heights) => node.kind === "text" && heights[node.role] !== undefined ? Object.assign({}, node, { maxHeight: heights[node.role] }) : node.children ? Object.assign({}, node, { children: node.children.map(child => sized(child, heights)) }) : node;
   for (const count of [2, 3, 4]) for (const shape of [undefined, "curve", "straight", "slant", "arch"]) {
     const label = `${count} pictures, ${shape}`, spec = api.blueprint("collage", false, Object.assign({ panelShape: shape }, slide), 0, deck(count)), plan = api.layoutGeometry("collage", false);
     const leaves = arrange(spec, 0, 0, 1080, 1350, [], label), tiles = leaves.filter(leaf => leaf.spec.kind === "tile");
@@ -205,6 +213,13 @@ test("the collage cover is the shared arrangement as auto-layout columns, from t
     // Even with the copy at its tallest the pictures keep at least 570px, and the copy sits 48px below them.
     const heading = leaves.find(leaf => leaf.spec.role === "heading"), body = leaves.find(leaf => leaf.spec.role === "body");
     assert.ok(height >= 570, `${label}: ${height}`); assert.equal(heading.y, top + height + shared.COLLAGE.after, label);
+    // At its tallest the copy leaves exactly the picture area the shared geometry says it does.
+    assert.equal(height, shared.layoutGeometry("collage", false).flow.top - shared.COLLAGE.after - shared.COLLAGE.top, label);
+    // And for this slide's real copy, auto layout puts every tile where Maple's own draw list puts it.
+    const maple = drawnBy(Object.assign({ panelShape: shape }, slide), deck(count)), fitted = arrange(sized(spec, { heading: maple.heading, body: maple.body }), 0, 0, 1080, 1350, [], label).filter(leaf => leaf.spec.kind === "tile").sort((a, b) => a.spec.source - b.spec.source);
+    // Two tiles that share a column split it evenly in auto layout, where Maple rounds the split to a whole pixel: under one pixel apart.
+    assert.deepEqual(fitted.map(tile => tile.spec.source), maple.tiles.map(tile => tile.slide), label);
+    fitted.forEach((tile, n) => { for (const key of ["x", "y", "width", "height"]) assert.ok(Math.abs(tile[key] - maple.tiles[n][key]) < 1, `${label}: tile ${n + 1} ${key} is ${tile[key]} in the plugin and ${maple.tiles[n][key]} in Maple's draw list`); });
     assert.deepEqual([heading.x, heading.width, heading.spec.maxHeight, heading.spec.size, heading.spec.minimum, heading.spec.type], [64, plan.heading.width, plan.heading.height, plan.heading.size, plan.heading.min, "Display"], label);
     assert.deepEqual([body.x, body.spec.width, body.spec.maxHeight, body.spec.size, body.spec.minimum], [64, plan.body.width, plan.body.height, plan.body.size, plan.body.min], label);
     // One brand line when it opens the deck, inside the slide; none when it sits inside a deck.
@@ -212,14 +227,21 @@ test("the collage cover is the shared arrangement as auto-layout columns, from t
     assert.equal(brand.length, 1, label); assert.deepEqual([brand[0].x, brand[0].width], [64, 952], label); assert.ok(brand[0].y + brand[0].height <= 1350 - 64 && brand[0].y >= body.y + body.height, label);
     assert.equal(arrange(api.blueprint("collage", false, slide, 2, [picture("a"), picture("b"), slide]), 0, 0, 1080, 1350, [], label).filter(leaf => leaf.spec.role === "footer").length, 0);
   }
+  // A cover with no supporting line keeps its body layer, hidden, so it takes no room: the pictures are as tall as Maple draws them.
+  const quiet = Object.assign({}, slide, { body: "" }), bare = api.blueprint("collage", false, quiet, 0, deck(3)), hiddenBody = JSON.stringify(bare).includes('"hidden":true');
+  assert.ok(hiddenBody); assert.ok(!JSON.stringify(api.blueprint("collage", false, slide, 0, deck(3))).includes('"hidden"'));
+  const noBody = drawnBy(quiet, [quiet, ...deck(3).slice(1)]), tall = arrange(sized(bare, { heading: noBody.heading }), 0, 0, 1080, 1350, [], "no body").filter(leaf => leaf.spec.kind === "tile").sort((a, b) => a.spec.source - b.spec.source);
+  tall.forEach((tile, n) => { for (const key of ["x", "y", "width", "height"]) assert.ok(Math.abs(tile[key] - noBody.tiles[n][key]) < 1, `no body: tile ${n + 1} ${key}`); });
+  assert.ok(noBody.tiles[0].height > drawnBy(slide, deck(3)).tiles[0].height + 60, "the pictures gain the room the missing line leaves");
   // Fewer than two other pictures: the slide's own image as one tile, or exactly the opening headline.
   const own = arrange(api.blueprint("collage", true, slide, 0, [Object.assign({ assetId: "own", type: "image" }, slide), picture("a")]), 0, 0, 1080, 1350, [], "own").filter(leaf => leaf.spec.kind === "tile");
   assert.deepEqual(own.map(tile => [tile.spec.source, tile.x, tile.width]), [[0, 48, 984]]);
   for (const slides of [[slide, picture("a")], [slide], undefined]) assert.deepEqual(plain(api.blueprint("collage", false, slide, 0, slides)), plain(api.blueprint("headline", false, slide, 0)));
 });
 
+const sharedModule = await import("../../shared/carousel-layout.mjs"), sharedFit = slide => sharedModule.checkCarouselFit(slide).layout;
 test("the closing keyword is a pill over a pinned image and a wash, with one line and the brand line on a solid panel", () => {
-  const slide = { background: "#FBF0F3", textColor: "#48232E", accent: "#8D425F" }, plan = api.layoutGeometry("keyword", true), spec = api.blueprint("keyword", true, slide, 5);
+  const slide = { background: "#FBF0F3", textColor: "#48232E", accent: "#8D425F", heading: "SAVE", body: "Keep this." }, plan = api.layoutGeometry("keyword", true), spec = api.blueprint("keyword", true, slide, 5);
   assert.deepEqual(JSON.parse(JSON.stringify(spec.backdrop)), { panel: "none" }); assert.equal(spec.justify, "MAX");
   const leaves = arrange(spec, 0, 0, 1080, 1350, [], "keyword"), one = role => { const found = leaves.filter(leaf => leaf.spec.role === role); assert.equal(found.length, 1, role); return found[0]; };
   // The keyword hugs its one line, steps down from the display size, and may be at most as wide as Maple's renderer allows.
@@ -235,6 +257,17 @@ test("the closing keyword is a pill over a pinned image and a wash, with one lin
   assert.deepEqual([body.spec.width, body.spec.maxHeight, body.spec.size, body.spec.minimum, body.spec.weight, body.spec.align], [plan.body.width, plan.body.height, plan.body.size, plan.body.min, "Bold", "CENTER"]);
   assert.ok(keyword.y + keyword.height <= body.y && body.y + body.height <= brand.y && brand.y + brand.height <= 1350 - 64);
   for (const leaf of [keyword, body, brand]) assert.ok(leaf.x >= 64 && leaf.x + leaf.width <= 1016, leaf.spec.name);
+  // The brand line has the same room as in Maple's renderer, which fits it to the keyword's box, and is centred.
+  assert.deepEqual([brand.spec.width, brand.width, brand.spec.fill, brand.x + brand.width / 2], [plan.heading.width, 784, false, 540]);
+  // With no line beneath it the body layer is kept but hidden, so the pill sits where Maple draws it: just above the brand line's panel.
+  const alone = arrange(api.blueprint("keyword", true, Object.assign({}, slide, { body: " " }), 5), 0, 0, 1080, 1350, [], "keyword without a body");
+  assert.equal(alone.filter(leaf => leaf.spec.role === "body").length, 0); assert.ok(alone.find(leaf => leaf.spec.role === "heading").y > keyword.y + 60);
+  // Whether a keyword fits its pill is the fit check's answer, not the plugin's own: one line, by the conservative count.
+  for (const [heading, headingCase] of [["GUIDE"], ["CHECKLIST"], ["NEWSLETTER"], ["Checklist templates", "upper"], ["SEND IT"], ["SEND IT NOW"], ["界".repeat(9)], ["界".repeat(11)], ["界".repeat(18)], ["ß".repeat(5), "upper"], ["TWO\nLINES"]]) {
+    const value = Object.assign({ layout: "keyword", body: "x", assetId: "a", heading }, slide, { heading }, headingCase ? { headingCase } : {});
+    assert.equal(api.builtLayout(value), sharedFit(value), heading); assert.equal(api.keywordFits(value), sharedFit(value) === "keyword", heading);
+  }
+  assert.equal(api.builtLayout({ layout: "panel-left", heading: "界".repeat(100) }), "panel-left");
   // Without a picture, or where the accent is kept for text, the pill is the background colour in an accent ring and the word is the text colour.
   for (const quiet of [api.blueprint("keyword", false, slide, 5), api.blueprint("keyword", true, Object.assign({ accentStyle: "benefit" }, slide), 5)]) {
     assert.equal(find(quiet, "Keyword").paint, "ring"); assert.equal(find(quiet, "Keyword").children[0].tone, undefined);
