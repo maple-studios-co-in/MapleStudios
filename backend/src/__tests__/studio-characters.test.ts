@@ -571,7 +571,8 @@ describe('review fixes: gate, sizes, lists, history and reconciliation',()=>{
   const stopped=await sheetOf(second._id);
   expect(oversized).toHaveBeenCalledTimes(1);expect(stopped.state).toBe('failed');expect(stopped.candidates[0]).toMatchObject({state:'failed',costMicros:300,error:'The image was generated and charged, but it is larger than a reference image may be (8 MiB), so it was not kept.'});expect(stopped.candidates[0]).not.toHaveProperty('assetId');
   expect(await assets().countDocuments({itemId:draft.id})).toBe(1);expect((await receipts()).at(-1)).toMatchObject({state:'settled',costMicros:300});
- });
+ // Moves 5 MiB and 8 MiB images through storage: about 8 seconds alone on a laptop, and past the default 30 on the release server's full parallel run.
+ },180_000);
  it('lists the newest characters first, and leaves out a broken record without failing the list',async()=>{
   const first=await createCharacter(req,marketingProject,input({name:'Mira'})),second=await createCharacter(req,marketingProject,input({name:'Juno'})),{character:third}=await approved('Otto');
   expect((await listCharacters(req,marketingProject)).characters.map(c=>c.name)).toEqual(['Otto','Juno','Mira']);
