@@ -7,7 +7,7 @@ import {Badge} from '@/components/ui/badge';
 import {contentApi} from '../content/api';
 import {FigmaAppSettings} from './PersonalConnections';
 import {useCreativeDirty} from './creative-edit-context';
-export type ConnectorStatus={revision:number;manage:boolean;canva:{configured:boolean;connected:boolean;redirectUri:string;clientId?:string};adobe:{clientId:string;appName:string;enabled:boolean};figma:{mode:string;download:string}};
+export type ConnectorStatus={revision:number;manage:boolean;canva:{configured:boolean;connected:boolean;redirectUri:string;clientId?:string;/** Present only when the deployment has switched on bringing text back from Canva. */editableReturn?:boolean};adobe:{clientId:string;appName:string;enabled:boolean};figma:{mode:string;download:string}};
 export default function CreativeConnectors({projectId}:{projectId:string}){
  const [data,setData]=useState<ConnectorStatus>(),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false);
  const [form,setForm]=useState({canvaClientId:'',canvaClientSecret:'',clearCanvaSecret:false,adobeClientId:'',adobeAppName:'Maple Studios',adobeEnabled:false});
