@@ -54,3 +54,15 @@ Seen on the live site and not yet fixed: at 1440 pixels the designer's toolbar w
 ## Evidence and rollback
 
 Receipt and checks: `/home/deploy/private/carousel-phase3-21efc0be/`. Bundle, scripts and logs: `/home/deploy/private/carousel-phase3-release/`. Previous builds: `.next-before-21efc0be` and `backend/dist-before-21efc0be`. Rolling back means stopping both services, restoring those two directories, checking out `ce49b30` and restarting. A deck saved after this release may use `collage`, `keyword` or `surface`, which the previous code does not know; roll back only before such decks exist, or accept that they will not validate.
+
+## Follow-up release, 21:33 UTC: the way forward is always in view
+
+Deployed at `638658bae814ec4954389f08534ad9726ba754ff` (frontend only; previous `21efc0b`; the API was not restarted). Approved by the owner in session.
+
+The owner reported, minutes after the release above, that after choosing a style in the box there was "no next button or how to proceed". Reproduced on the live site at 1000×650: the box's button sat at the end of a scrolling form and was cut off below the thirteen styles, and it was greyed out without a reason until a topic was typed. The fixture check before release had four styles and a 900-pixel-tall window, so it did not show.
+
+Changes (`CarouselQuickStart.tsx`, `studio/GeneratePanel.tsx`): the box's buttons are pinned under the scrolling part; the button reads "Next: check the cost" and the box says it is step 1 of 2; pressing it with an empty box says what is missing and puts the cursor there; the chosen style is named beside the buttons. In "Generate with AI", unsaved slide edits were a dead end with every button disabled; the dialog now offers "Save and check the cost", which saves and then checks the cost by itself.
+
+Checked: locally with the fixture page at 1000×650 and 375×812 (buttons in view, the empty-box message and focus, save then cost); type-check, lint, 196 frontend tests and a production build; on the server 196 frontend tests and the build; routes and both access checks passed; on the live site as owner at 1000×650 the button is in view and enabled, with the style named beside it. Not checked on the live site: "Save and check the cost" (it needs an edit to a real item), and creating an item from the box.
+
+Receipt: `/home/deploy/private/quickstart-fix-638658ba/`. Scripts and logs: `/home/deploy/private/quickstart-fix-release/`. Rollback: restore `.next-before-638658ba` and check out `21efc0b`.
