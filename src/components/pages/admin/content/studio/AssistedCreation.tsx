@@ -31,11 +31,11 @@ export function AssistedCreation({ s, className }: { s: StudioController; classN
         <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || !studio.deck.storyboardApproved || !slide || slide.locked || slide.type !== "image" || !slide.visualPrompt.trim() || s.requestInProgress("image", slide.id)} onClick={() => void s.getEstimate("image")}>Estimate this image{slide ? ` (slide ${s.index + 1})` : ""}</Button>
       </div>
       <div className="space-y-1.5">
-        <ImageChoiceFields value={s.imageChoice} disabled={!!busy || !!pending} onChange={s.setImageChoice} />
+        <ImageChoiceFields value={s.imageChoice} disabled={!!busy || !!pending || s.defaultsLoading} onChange={s.setImageChoice} />
         <p className="text-xs leading-4 text-muted-foreground">Used for “Estimate this image”. Changing either needs a new estimate.</p>
         {s.characters && !!s.characters.length && (
           <>
-            <CharacterPicker projectId={s.projectId} characters={s.characters} value={s.characterId} disabled={!!busy || !!pending} compact onChoose={s.setCharacter} />
+            <CharacterPicker projectId={s.projectId} characters={s.characters} value={s.characterId} disabled={!!busy || !!pending || s.defaultsLoading} compact onChoose={s.setCharacter} />
             <p className="text-xs leading-4 text-muted-foreground">A new image does not remember the deck&apos;s character; choose it here to keep the figure in this one.</p>
           </>
         )}

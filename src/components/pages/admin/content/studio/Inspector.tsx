@@ -98,7 +98,9 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
             {slide.locked ? <LockKeyhole aria-hidden="true" /> : <UnlockKeyhole aria-hidden="true" />}
           </Button>
         </div>
-        <fieldset disabled={!editable} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto p-3">
+        {/* One scrolling area for the whole section, so the assisted block can never squeeze the fields above it. */}
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <fieldset disabled={!editable} className="min-w-0 space-y-4 p-3">
           {guidance && (
             <div role="note" className={cn("space-y-2 rounded-lg border p-3 text-xs leading-5", guidance.kind === "cropped" ? "bg-muted/50 text-muted-foreground" : "border-amber-500/40 bg-amber-50/60")}>
               <p>{guidance.message}</p>
@@ -106,12 +108,12 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
                 <div className="flex flex-wrap gap-2">
                   {canUpload && uploadsEnabled && (
                     <>
-                      <input id={`${field}-guide-upload`} type="file" className="sr-only" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
+                      <input id={`${field}-guide-upload`} type="file" className="peer sr-only" disabled={!s.editable || !!s.busy} accept="image/png,image/jpeg,image/webp" onChange={(event) => {
                         const file = event.target.files?.[0];
                         event.target.value = "";
                         if (file) s.uploadMedia(file);
                       }} />
-                      <Button asChild type="button" size="sm" variant="outline"><label htmlFor={`${field}-guide-upload`} className="cursor-pointer has-[:disabled]:opacity-50"><ImagePlus className="size-4" aria-hidden="true" />Upload an image</label></Button>
+                      <Button asChild type="button" size="sm" variant="outline" className="cursor-pointer peer-disabled:pointer-events-none peer-disabled:opacity-50"><label htmlFor={`${field}-guide-upload`}><ImagePlus className="size-4" aria-hidden="true" />Upload an image</label></Button>
                     </>
                   )}
                   {s.canGenerate && <Button type="button" size="sm" variant="outline" onClick={() => setSection("image")}><Sparkles className="size-4" aria-hidden="true" />Generate this image</Button>}
@@ -222,6 +224,7 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
           </TabsContent>
         </fieldset>
         {section === "image" && s.canGenerate && <AssistedCreation s={s} className="border-t p-3" />}
+        </div>
       </Tabs>
     </aside>
   );

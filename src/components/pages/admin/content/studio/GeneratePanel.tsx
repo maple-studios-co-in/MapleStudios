@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -34,6 +34,7 @@ const steps: { id: GenerateStep; label: string; hint: string }[] = [
  */
 export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioController; styleList: StyleView[]; onCloseAutoFocus?: (event: Event) => void }) {
   const field = useId();
+  const [assistedOpen, setAssistedOpen] = useState(false);
   const { studio, item, estimate, busy, pending, generationOptions, briefDraft, skillChoice, defaultsLoading, hasRunningJob, generationClean } = s;
   if (!studio) return null;
   const step = s.canGenerate ? s.generateStep : "results";
@@ -133,9 +134,10 @@ export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioCon
               <Button disabled={defaultsLoading || !generationClean || !!busy || !!pending || hasRunningJob || !!s.stylesError || !styleList.length} onClick={() => void s.getEstimate("carousel")}>
                 {busy === "estimate" ? "Estimating…" : "Estimate full carousel"}
               </Button>
-              <details className="rounded-lg border bg-background p-3">
+              <details className="rounded-lg border bg-background p-3" onToggle={(event) => setAssistedOpen(event.currentTarget.open)}>
                 <summary className="cursor-pointer text-sm font-medium">Copy only, or one illustration</summary>
-                <AssistedCreation s={s} className="mt-3" />
+                {/* Mounted only while open, so nothing in it is loaded for a section nobody is looking at. */}
+                {assistedOpen && <AssistedCreation s={s} className="mt-3" />}
               </details>
             </section>
           )}

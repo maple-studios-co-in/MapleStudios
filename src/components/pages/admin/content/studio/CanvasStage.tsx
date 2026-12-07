@@ -50,8 +50,11 @@ const studioWeight = (weight: number, kind: string, serif: boolean) => (kind !==
 type Composer = (slide: object, index: number, total: number, hasMedia: boolean, measure: object) => { ops: { op: string }[] } | null;
 
 /** The areas of a composed layout, read from the draw list the shared module builds for this exact slide. */
-function drawnRegions(slide: Slide, layout: string | undefined, index: number, total: number, hasMedia: boolean, plan: Record<string, { width?: number } | undefined>): EditRegion[] {
-  const compose = (layoutModule as unknown as { composeSlide?: Composer }).composeSlide;
+function drawnRegions(slide: Slide, layout: string | undefined, index: number, total: number, hasMedia: boolean, plan: Record<string, { width?: number; leading?: number } | undefined>): EditRegion[] {
+  const shared = layoutModule as unknown as { composeSlide?: Composer; carouselLayouts?: { id?: string; body?: string }[] };
+  const compose = shared.composeSlide;
+  // A body the layout reads as a list or as two columns is drawn in pieces, so it is edited in the inspector.
+  const bodyMode = Array.isArray(shared.carouselLayouts) ? shared.carouselLayouts.find((entry) => entry?.id === layout)?.body : undefined;
   const ctx = measuring();
   if (typeof compose !== "function" || !ctx) return [];
   const serif = slide.font === "serif";
@@ -64,7 +67,8 @@ function drawnRegions(slide: Slide, layout: string | undefined, index: number, t
   try { composed = compose({ ...slide, layout }, index, total, hasMedia, measure); } catch { return []; }
   const extra = slide as Slide & { spec?: string; button?: string };
   return composedRegions(composed?.ops as never, { heading: slide.heading, body: slide.body, spec: extra.spec, button: extra.button, footer: slide.footer ?? "Maple Studios" },
-    { heading: plan.heading?.width, body: plan.body?.width, spec: plan.spec?.width }, (op) => measure.width(op.text, op.size, op.weight, op.family))
+    { heading: plan.heading?.width, body: plan.body?.width, spec: plan.spec?.width }, (op) => measure.width(op.text, op.size, op.weight, op.family),
+    { skip: bodyMode && bodyMode !== "plain" ? ["body"] : [], leading: { heading: plan.heading?.leading, body: plan.body?.leading } })
     .map((region) => ({ field: region.field, x: region.x, y: region.y, width: region.width, height: region.height, size: region.size,
       drawn: { weight: studioWeight(region.weight, region.family, serif), family: studioFamily(region.family, serif), align: region.align, lineHeight: region.lineHeight, color: region.color } }));
 }
@@ -138,11 +142,14 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
   }, [drawnLayout, hasMedia, styled, slideKey, index, total, fontsReady]);
   // While a field is being typed in, its area can vanish for a moment (the field is empty, or the copy
   // no longer fits and nothing is drawn). The editor then stays where it last was.
-  const last = useRef<{ slideId: string; region: EditRegion } | null>(null);
+  // That holds only for the same slide in the same layout: after a layout change (an undo, a pick) a
+  // field with no area in the new layout has nowhere to be edited, and the editor closes.
+  const last = useRef<{ slideId: string; layout: string | undefined; region: EditRegion } | null>(null);
   const found = editable && editing ? regions.find((region) => region.field === editing) : undefined;
-  if (found) last.current = { slideId: slide.id, region: found };
+  if (found) last.current = { slideId: slide.id, layout: drawnLayout, region: found };
   if (!editing) last.current = null;
-  const active = found ?? (editable && editing && last.current?.slideId === slide.id && last.current.region.field === editing ? last.current.region : undefined);
+  const kept = last.current && last.current.slideId === slide.id && last.current.layout === drawnLayout && last.current.region.field === editing ? last.current.region : undefined;
+  const active = found ?? (editable && editing ? kept : undefined);
   // An undo can land on a slide whose layout has no such area; the editor then closes instead of lingering unseen.
   useEffect(() => { if (editing && !active) onEditing(null); }, [editing, active, onEditing]);
   // On the original layouts the canvas is drawn without the field being edited, in the layout the full
@@ -203,6 +210,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
           {active && !oneLine && (
             <textarea
               ref={focusEnd}
+              data-canvas-editor=""
               aria-label={`Slide ${fieldName[active.field]}`}
               value={value}
               readOnly={!canType}
@@ -218,6 +226,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
             <input
               ref={focusEnd}
               type="text"
+              data-canvas-editor=""
               aria-label={`Slide ${fieldName[active.field]}`}
               value={value}
               readOnly={!canType}
@@ -257,7 +266,9 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
           })}
         </ul>
       )}
-      {editable && !editing && <p className="hidden text-[11px] text-muted-foreground lg:block">{inPlace ? "Click any text on the slide to edit it in place." : "Edit this slide's copy in the inspector; nothing on it can be edited in place right now."}</p>}
+      {editable && !editing && <p className="hidden text-[11px] text-muted-foreground lg:block">{!inPlace ? "Edit this slide's copy in the inspector; nothing on it can be edited in place right now."
+        : slide.body && !regions.some((region) => region.field === "body") ? "Click the heading on the slide to edit it in place. This layout draws its body in pieces, so the body is edited in the inspector."
+        : "Click any text on the slide to edit it in place."}</p>}
     </section>
   );
 });
