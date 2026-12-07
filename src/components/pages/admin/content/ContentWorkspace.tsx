@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
 import ContentPlanner from "./ContentPlanner";
+import { touchTargets } from "./studio/types";
 import Channels from "./Channels";
 
 export default function ContentWorkspace() {
@@ -32,7 +33,7 @@ export default function ContentWorkspace() {
     query.delete("error");
     router.replace(`/admin/content?${query}`, { scroll: false });
   }
-  return <div className="maple-workspace maple-studio studio-canvas min-w-0 space-y-5 text-foreground">
+  return <div className={`maple-workspace maple-studio studio-canvas min-w-0 space-y-5 text-foreground ${touchTargets}`}>
     <header className="studio-heading flex flex-wrap items-center gap-x-4 gap-y-3">
       <div className="mr-auto flex min-w-0 items-center gap-3">
         <span className="studio-heading-icon"><Film className="size-5" aria-hidden="true"/></span>
@@ -49,7 +50,7 @@ export default function ContentWorkspace() {
     </header>
     {!canReadContent && !canReadChannels && <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">Open Creative settings to manage the projects available to your role.</p>}
     <Tabs value={view} onValueChange={changeView} className="min-w-0 gap-5">
-      <div className="max-w-full overflow-x-auto pb-1"><TabsList className="studio-view-tabs" aria-label="Content workflow">
+      <div className="max-w-full overflow-x-auto pb-1"><TabsList className="studio-view-tabs max-sm:[&_[data-slot=tabs-trigger]]:min-h-10!" aria-label="Content workflow">
         {canReadContent && canReadIdeas && <TabsTrigger value="topics"><Lightbulb aria-hidden="true" />Topics</TabsTrigger>}
         {canReadContent && <TabsTrigger value="production"><Film aria-hidden="true" />Production</TabsTrigger>}
         {canReadContent && <TabsTrigger value="review"><CheckCheck aria-hidden="true" />Review</TabsTrigger>}

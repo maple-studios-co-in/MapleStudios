@@ -63,3 +63,11 @@ export const selectClass =
 export const usd = (micros: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(micros / 1_000_000);
 export const jobKindLabel = (kind: JobKind) => (kind === "carousel" ? "Complete carousel" : kind === "image" ? "Image" : "Storyboard");
+
+/**
+ * At phone width every control is at least 40px in both directions. Applied to the item view, the
+ * studio's dialogs and the Content page. The click-to-edit areas on the canvas keep the size of the
+ * text they cover, and a checkbox is reached through its label.
+ */
+export const touchTargets =
+  "max-sm:[&_button:not([data-region]):not([role=checkbox])]:min-h-10 max-sm:[&_button:not([data-region]):not([role=checkbox])]:min-w-10 max-sm:[&_a[href]]:min-h-10 max-sm:[&_select]:min-h-10 max-sm:[&_input:not([type=checkbox]):not(.sr-only)]:min-h-10 max-sm:[&_summary]:min-h-10 max-sm:[&_summary]:content-center max-sm:[&_label:has([type=checkbox])]:min-h-10 max-sm:[&_label:has([role=checkbox])]:min-h-10 max-sm:[&_[role=tablist]]:h-auto";

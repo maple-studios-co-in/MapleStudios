@@ -17,7 +17,7 @@ import { ResultsPanel } from "./ResultsPanel";
 import { StudioAlerts } from "./StudioAlerts";
 import { StylePicker } from "./StylePicker";
 import type { StyleView } from "./picker-data";
-import { selectClass, usd } from "./types";
+import { selectClass, touchTargets, usd } from "./types";
 import type { GenerateStep, StudioController } from "./useCarouselStudio";
 
 const readOnlyBrief: ["platform" | "proof", string][] = [["platform", "Platform"], ["proof", "Proof"]];
@@ -44,7 +44,7 @@ export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioCon
   const characterLine = characterEstimateLine(carousel?.character);
   return (
     <Dialog open={s.dialog === "generate"} onOpenChange={(open) => s.setDialog(open ? "generate" : null)}>
-      <DialogContent className="maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-4xl" onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent className={cn("maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-4xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader className="border-b p-4 pr-12 sm:p-5 sm:pr-12">
           <DialogTitle className="flex items-center gap-2"><Sparkles className="size-5 text-primary" aria-hidden="true" />{s.canGenerate ? "Generate a carousel" : "Results and versions"}</DialogTitle>
           <DialogDescription>{s.canGenerate ? "Choose what to make, check the brief and the cost, then review the result before applying it. Approval is separate." : "Generated results and saved versions for this carousel."}</DialogDescription>

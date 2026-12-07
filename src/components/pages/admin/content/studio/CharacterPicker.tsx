@@ -58,7 +58,7 @@ export function CharacterPicker({ projectId, characters, value, disabled, compac
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-2">
       <legend className="text-sm font-medium">Character</legend>
-      <ul className={cn("grid gap-2", compact ? "grid-cols-4" : "grid-cols-3 sm:grid-cols-5")}>
+      <ul className={cn("grid gap-2", compact ? "grid-cols-4" : "grid-cols-3 sm:grid-cols-6")}>
         <li className="min-w-0">
           <button type="button" aria-pressed={!value} onClick={() => onChoose("")} className={tile(!value)}>
             <span className="flex aspect-square w-full items-center justify-center rounded-md border bg-muted"><UserRoundX className="size-5 text-muted-foreground" aria-hidden="true" /></span>

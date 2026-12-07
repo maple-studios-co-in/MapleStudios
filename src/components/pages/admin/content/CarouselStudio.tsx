@@ -20,7 +20,7 @@ import { fitFeedback } from "./studio/fit-feedback";
 import { commandAllowedFrom, commandCanChange, editorCommand, isTypingTarget, shortcuts } from "./studio/keyboard-map";
 import { maxSlides, minSlides } from "./studio/slide-ops";
 import { layoutOptions, styleViews } from "./studio/picker-data";
-import type { StudioProps } from "./studio/types";
+import { touchTargets, type StudioProps } from "./studio/types";
 import { useCarouselStudio } from "./studio/useCarouselStudio";
 
 type Props = StudioProps & {
@@ -225,7 +225,7 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
       <GeneratePanel s={s} styleList={styleList} onCloseAutoFocus={restoreFocus} />
       <ExportPanel s={s} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} handoff={handoffNode} onCloseAutoFocus={restoreFocus} />
       <Dialog open={help} onOpenChange={setHelp}>
-        <DialogContent className="maple-studio sm:max-w-md" onCloseAutoFocus={restoreFocus}>
+        <DialogContent className={cn("maple-studio sm:max-w-md", touchTargets)} onCloseAutoFocus={restoreFocus}>
           <DialogHeader>
             <DialogTitle>Keyboard shortcuts</DialogTitle>
             <DialogDescription>Shortcuts work while the studio has focus. Plain keys are ignored while you type.</DialogDescription>

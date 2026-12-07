@@ -15,6 +15,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import { createPortal } from "react-dom";
 import { HostedNode } from "./studio/ExportPanel";
 import { holdDeckThumbnails } from "./studio/DeckThumbnail";
+import { touchTargets } from "./studio/types";
 import { Archive, ChevronDown, ChevronUp, Eye, History, Link2, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -707,7 +708,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
     <ItemDirty.Provider value={{report:reportDirty,any:hasUnsaved}}><ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && allowCreativeTransition(working&&!canLeaveUpload,hasUnsaved,message=>window.confirm(message))) onClose(); }}>
       <SheetContent
         overlayClassName="bg-black/20"
-        className={`maple-workspace maple-studio w-full gap-0 overflow-hidden ${immersive ? "sm:max-w-none" : tab === "studio" ? "sm:max-w-[1360px]" : "sm:max-w-[960px]"}`}
+        className={`maple-workspace maple-studio w-full gap-0 overflow-hidden ${touchTargets} max-sm:[&>button]:top-2 max-sm:[&>button]:right-2 max-sm:[&>button]:flex max-sm:[&>button]:items-center max-sm:[&>button]:justify-center ${immersive ? "sm:max-w-none" : tab === "studio" ? "sm:max-w-[1360px]" : "sm:max-w-[960px]"}`}
         onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
         onEscapeKeyDown={(event) => { if (working && !canLeaveUpload) event.preventDefault(); else if (tab === "studio" && studioEscape.current?.()) event.preventDefault(); }}
         onInteractOutside={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
