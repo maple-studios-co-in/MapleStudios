@@ -363,6 +363,152 @@ displaced-references line against a real estimate.
 4. **`characterReferences` when a character has none sent.** The estimate line assumes
    `image.characterReferences` is absent or 0 without a character, as the contract shows.
 
+## Phase 3: polish pass (8 December 2026)
+
+Built on `feature/content-creative-agents` at `b008a55` (merged into the branch by fast-forward). Nothing
+new in function. Only files under `src/components/pages/admin/content/` and this document changed; no
+backend, shared, settings or integration file, no API shape, no dependency.
+
+### The five rough edges from the live site
+
+1. **Small controls at phone width.** Three were reported under 40 pixels. Two are checkboxes whose box
+   is 13 to 16 pixels; each sits inside a label 40 pixels tall, and the label is what takes the tap
+   (measured: 283×40 and 316×40). They are now drawn at one size and colour. The third was real: the
+   area on the canvas that opens the footer for editing is the size of the footer text (234×17). At phone
+   width every canvas edit area now takes a tap at least 40 pixels each way, while its outline keeps
+   the size of the text. Checked by hit-testing 19 pixels above and below the footer's centre.
+2. **Bringing text back from Canva.** In a local browser with fixture data the Export dialog itself
+   stayed open after "Apply", but the handoff panel inside it closed and the result was shown only in
+   the item view behind the dialog, which loses the place just the same. The panel now stays open and
+   scrolled where it was, and the result is shown beside the action ("Saved to the slides", with what was
+   and was not changed). Whether it is open and what the last return did are kept across the reload a
+   save causes. The other states are said beside the action too, not at the top of a long panel:
+   reading, nothing to bring back, the list of changes, and a refusal (a heading that says nothing was
+   changed, then the server's sentence at reading width). Where the feature is switched on but the person
+   has no Canva connection, the section says to connect one and offers no button. Where it is switched
+   off nothing is shown, as before.
+3. **Layout picker.** Sections now come from what the shared module says about each layout. The six
+   that draw the whole branded frame (`chrome: "full"`) are the original ones; they are listed last,
+   with Classic, under "Original layouts", after "Full-image layouts" and "Text layouts". Nothing is
+   removed. A kind the module adds later gets a section under its own name, placed before the originals.
+4. **No approved characters.** An owner is told to create one in Creative settings and given the link
+   (new tab, the same project). Anyone else is told that an owner does it, with no link, because the
+   characters screen is shown to owners only. With no character to choose, the lone "No character" tile is
+   not drawn.
+5. **Too many illustrations.** The server refuses a run that asks for more new illustrations than
+   there are slides free to take one. The editor now works that out from the saved deck by the same
+   rule (protected slides keep their place; where the project reuses images first, a slide that has one
+   keeps it) and says so under "Generated illustrations" before the estimate is asked for: how many
+   slides can take one, why the others cannot, and what to do. It does not block the button, because
+   the server decides. If the server refuses, its refusal is shown under the same control, not as a
+   bare error at the top; any other refused estimate is shown beside the estimate button.
+
+### What else changed, and why
+
+Content page
+- Dates read "12 Dec 2026" on cards, lists and queues (they were "2026-12-12").
+- The review status filter is the same segmented control as Board / List; it was three loose buttons.
+- "More filters" is a button that opens the filters below its row. It was a disclosure that pushed
+  Board / List sideways when opened.
+- An empty project offers "New content" inside the empty state, to people who may create.
+- Publishing has the same refresh button as the other views, keeps it beside the heading at phone
+  width, and hides paging when there is one page.
+- Topic cards say "No sources", "1 source", "3 sources" (they said "1 sources").
+- At phone width a board lane grows with the page. It was a second scrolling box inside the page.
+
+One name per thing
+- **Owner** is the one person an item belongs to; **Assigned to** is the filter that also covers
+  contributors. "Maker" and "Designer / editor" are gone from the planner, the delivery controls and
+  the topic inbox. The reel production record still says "maker"; that file belongs to another stream.
+- **AI edits**: the lock button said "AI changes" while the checkbox beside it said "AI edits".
+- **Colours**: the interface mixed both spellings; it now uses the one the newer text uses.
+- Attached images are "Image 1 · PNG" (they were "Asset 1 · png · a1b2c3"); the field is "Image on
+  this slide". Layouts are shown by name, not by id, in results and in the fit note. A generation stage
+  is a sentence ("Create illustrations"), not title case.
+- History shows "Brought text back from Canva", "Restored an earlier carousel version" and "Applied
+  generated carousel"; an action without a label is put into words, never shown as its raw name.
+
+One look
+- Native selects and checkboxes are drawn like the app's own (same height, border, chevron, colour).
+  They sat side by side in the brief form, the inspector, the dialogs and the handoff panel.
+- Dialog headers are left-aligned at every width; at phone width the description was centred under a
+  left-aligned title.
+- The handoff panel has one primary action ("Send saved deck to Canva"), names its design tools with
+  capitals, says why Canva or Adobe actions are greyed, and lets long button names wrap. At phone width
+  "Apply these 3 changes to the saved slides" ran past the edge of the dialog.
+- In the Export dialog the handoff panel is a card beside the others. It was a card inside a card.
+
+Nothing cut off, nothing unexplained
+- Layout names and hints wrap ("Image with copy, left" was "Image with cop…"); the hint is shorter.
+- Illustration size and quality stack in the narrow inspector and sit side by side in the dialog.
+- A greyed "Estimate this image" says why (storyboard not approved, slide protected, video slide, or
+  no visual direction).
+- The result preview row has a chevron, so it reads as something that opens.
+- The stage strip in the item view has room for its second line at phone width.
+
+### Rules that carry over
+
+No capability check was loosened and no control is shown to someone who cannot use it. Checked with a
+read-only account: no Generate, Save, undo, slide actions or canvas edit areas, and every field off.
+The Creative settings link in the character note is for owners only. The illustration note never
+disables the estimate button.
+
+### Tests
+
+169 tests pass (159 before). New: the layout sections (three tests, one against the shared module as it
+stands), room for illustrations by the server's rule, the wording of the note, recognising the server's
+refusal, the Canva return's result, refusal and running states, and who is told to connect Canva.
+
+### Seen in a local browser, with fixture data
+
+Signed in as an owner unless said otherwise. "Looked at" means a screenshot was read; "measured" means
+the page was checked by script for sideways overflow and for controls under 40 pixels.
+
+At 1440×900, looked at:
+- Content page: Production board and list with the filters open, Review queue, Calendar, Topics,
+  Publishing, an empty project.
+- Item view: Brief, Script, Design (designer and "Upload finished assets"), Review, Publish, Activity.
+- Carousel studio: toolbar, slide rail, canvas, inspector Content, Design and Image; layout and style
+  pickers; first-run state.
+- Generate dialog: all three steps; the illustration note before and after a refusal; no characters as
+  an owner and as someone who is not.
+- Export dialog and handoff panel: reading, changes listed, applied, refused, nothing to bring back, no
+  Canva connection.
+- Keyboard: twelve presses of Tab from the first toolbar button went toolbar, slide rail, slide
+  actions in that order, which is the order on screen (canvas areas, zoom and inspector follow in the
+  page). No element has a positive tab index. A focused button shows a 3-pixel ring and a focused slide
+  thumbnail a 2-pixel outline, both in the brand colour.
+
+At 375×812, looked at:
+- Content page: Production board, Calendar, Topics, Publishing.
+- Carousel studio: toolbar, slide rail, canvas, inspector Content and Design, first-run state.
+- Generate dialog: "What to make" and "Results". Export dialog: the top, the handoff panel, and a text
+  return with its changes listed.
+
+At 375×812, measured (no sideways overflow, nothing under 40 pixels; checkboxes counted by their label,
+canvas edit areas by the area that takes the tap):
+- Content page: Review queue, Production list with the filters open.
+- Item view: Brief, Script, Review, Publish, Activity, and the carousel studio.
+- Generate dialog: all three steps. Export dialog with the handoff panel open.
+- A read-only account: no Generate, Save, undo, slide actions or canvas edit areas, every field off.
+  A member who cannot open Creative settings: no link in the character note.
+
+### Not seen
+
+- Anything against the real API, a real Canva connection or a real generation.
+- The Export dialog closing on the live site was not reproduced; what was reproduced and fixed is the
+  panel inside it closing and the result going behind the dialog. Worth one look after release.
+- Review and publishing with real review assets, scheduled posts or a publication in progress: the
+  fixtures have none, so those panels were seen empty or at rest.
+- At 375 pixels the item's Brief, Script, Review, Publish and Activity views, the empty project and
+  the inspector's Image section were measured or not opened, not looked at.
+- The reel studio, the Channels view with connected accounts, and Creative settings: not this stream's
+  files, or no fixture.
+- No screen reader was used. Safari and Firefox were not opened. Touch was not used; taps were
+  checked by hit-testing.
+- The two focus styles (a ring on buttons, an outline on thumbnails and tiles) were left as they are.
+- The installed Next.js in this worktree is 15.5.22; the lockfile says 15.5.29. No install was run.
+
 ## Not verified in a browser
 
 Production could not be signed in to. What was seen was a local dev build of this branch with a
@@ -410,6 +556,19 @@ Automated checks on this branch after phase 2 and its review fixes: `node --test
 5. **Board thumbnails cost one studio request per carousel card.** Acceptable for a board of tens; see
    "Still to wire after the merge" if boards grow.
 6. **Non-owners do not see style samples** until the engine branch, which sends them the tokens, is merged.
+8. **The characters link is for owners only**, because Creative settings shows the characters
+   screen to owners only, and only for the Maple Studios Marketing project. If either widens, the note
+   in the Generate dialog should follow.
+9. **"Original layouts" is the heading** for the six first layouts and Classic. Say if another name
+   is wanted, or if they should be collapsed by default.
+10. **The illustration note does not block the estimate.** It warns and the server decides. It could
+    disable the button instead; that is quicker for the person but trusts the editor's copy of the rule.
+11. **Spelling.** The interface now says "colours" throughout. If the house style is American, it is
+    one word to change back in six sentences.
+12. **Money is shown to four decimal places where it has them** ("$1.7547" beside "$0.655"). Left
+    alone, because rounding a reservation is the owner's call.
+13. **A published item with no planned date still reads "Unscheduled"** in lists. Left alone; a
+    different word there is a one-line change.
 7. `complete-carousel-generation.md` still describes the Create, Edit slides, Results and Export tabs.
    Its wording needs updating when this is merged; it was left alone because it is not this stream's
    file.
