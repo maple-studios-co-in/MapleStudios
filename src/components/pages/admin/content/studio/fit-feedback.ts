@@ -87,7 +87,7 @@ export function fitFeedback(slide: FitSlide, checks: FitChecks): FitReport {
       if (styled) ok = false;
       notes.push({
         field: "colors", level: styled ? "error" : "warning", message: "Text needs stronger contrast.",
-        why: `The text and background have a contrast ratio of ${ratio.toFixed(1)}; ${minimumContrast} is needed to stay readable.${styled ? " Choose a darker text color or lighter background before exporting." : ""}`,
+        why: `The text and background have a contrast ratio of ${ratio.toFixed(1)}; ${minimumContrast} is needed to stay readable.${styled ? " Choose a darker text colour or a lighter background before exporting." : ""}`,
       });
     }
   }

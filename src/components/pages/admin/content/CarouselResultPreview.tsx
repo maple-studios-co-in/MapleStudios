@@ -20,9 +20,11 @@ export function CarouselResultPreview({
         aria-expanded={open}
         aria-controls={panelId}
         onClick={onToggle}
-        className="rounded-sm text-left text-xs font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex w-full items-center gap-1.5 rounded-sm text-left text-xs font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
       >
-        {open ? "Hide" : "Preview"} {label}
+        {/* A chevron, so the row reads as something that opens. */}
+        <svg viewBox="0 0 12 12" aria-hidden="true" className={`size-3 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`}><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        <span>{open ? "Hide" : "Preview"} {label}</span>
       </button>
       <div id={panelId}>
         {open && <div className="mt-3 space-y-3">{children}</div>}

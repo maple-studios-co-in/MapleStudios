@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -30,7 +31,7 @@ export default function ProjectPublishing({ projectId, rows, person, onOpen, onA
   }, [projectId, page, reload, revision, onAccessLost]);
   const ready = rows.filter(row => !row.item.archived && row.variant?.status === "approved");
   return <div className="space-y-6">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Publishing</h2><p className="text-sm text-muted-foreground">Open approved content to schedule it or check its publishing result.</p></div><Button variant="outline" disabled={refreshing} onClick={() => { setReload(n => n + 1); onRefresh(); }}>Refresh publishing</Button></div>
+    <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">Publishing</h2><p className="mt-1 text-sm text-muted-foreground">Open approved content to schedule it or check its publishing result.</p></div><Button variant="outline" size="icon" className="shrink-0" aria-label="Refresh publishing" title="Refresh publishing" disabled={refreshing} onClick={() => { setReload(n => n + 1); onRefresh(); }}><RefreshCw className={refreshing ? "size-4 animate-spin motion-reduce:animate-none" : "size-4"} aria-hidden="true" /></Button></div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {data && <Card><CardContent className="space-y-1"><p className="text-sm">{data.account ? `Instagram destination: @${data.account.handle}` : "No Instagram destination assigned to this project."}</p><p className="text-sm text-muted-foreground">{data.enabled ? "Only approved versions can be scheduled. Other channels can be published manually and recorded in the content item." : "Automatic publishing is not yet enabled. Continue creating and approving content; you can also publish manually and record the link in its content item."}</p></CardContent></Card>}
     <section className="space-y-3" aria-label="Approved content"><h3 className="font-semibold">Approved content</h3><WorkList rows={ready} onOpen={onOpen} person={person} /></section>
@@ -42,7 +43,7 @@ export default function ProjectPublishing({ projectId, rows, person, onOpen, onA
           const row = rows.find(row => row.item.id === job.itemId && row.variant?.channel === "instagram");
           return <li key={job.id} className="space-y-2 rounded-lg border p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">{job.title}</h4><Badge variant="outline">{labels[job.status] || job.status}</Badge></div><p className="text-sm text-muted-foreground">Instagram · Version {job.version} · {formatInstant(job.scheduledAt)}</p>{job.error && <p className="text-sm text-muted-foreground">{job.error}</p>}<div className="flex flex-wrap items-center gap-3">{row && <Button size="sm" variant="outline" onClick={() => onOpen(row)}>Open content</Button>}{job.url && <a href={job.url} target="_blank" rel="noreferrer" className="text-sm underline">View published post</a>}</div></li>;
         })}</ul>
-        <div className="flex items-center gap-3"><Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage(p => p - 1)}>Previous</Button><span className="text-sm">Page {page}</span><Button variant="outline" size="sm" disabled={!data.hasMore} onClick={() => setPage(p => p + 1)}>Next</Button></div>
+        {(page > 1 || data.hasMore) && <div className="flex items-center gap-3"><Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage(p => p - 1)}>Previous</Button><span className="text-sm">Page {page}</span><Button variant="outline" size="sm" disabled={!data.hasMore} onClick={() => setPage(p => p + 1)}>Next</Button></div>}
       </>}
     </section>
   </div>;

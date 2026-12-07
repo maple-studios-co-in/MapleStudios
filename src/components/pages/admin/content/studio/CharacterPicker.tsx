@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { UserRound, UserRoundX } from "lucide-react";
 import { sessionFetch } from "@/lib/admin/session-client";
 import { cn } from "@/lib/utils";
+import { useAdmin } from "../../AdminShell";
 import { requireTeamSuccess } from "../../team/api";
 import { characterImagePath, type CharacterView } from "./character-options";
 import { createKeyedCache } from "./keyed-cache";
@@ -77,6 +79,9 @@ export function CharacterPicker({ projectId, characters, value, disabled, compac
   compact?: boolean;
   onChoose: (id: string) => void;
 }) {
+  // Characters are created on the owners' screen in Creative settings. Only an owner is sent there.
+  const { account } = useAdmin();
+  const owner = account?.role === "owner";
   const tile = (chosen: boolean) => cn(
     "block w-full rounded-lg border bg-card p-1.5 text-left outline-offset-2 transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60 motion-reduce:transition-none",
     chosen ? "border-primary ring-1 ring-primary" : "hover:border-ring",
@@ -84,11 +89,12 @@ export function CharacterPicker({ projectId, characters, value, disabled, compac
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-2">
       <legend className="text-sm font-medium">Character</legend>
-      <ul className={cn("grid gap-2", compact ? "grid-cols-4" : "grid-cols-3 sm:grid-cols-6")}>
+      {/* With no character to choose there is nothing to pick between, so only the explanation is shown. */}
+      {characters.length > 0 && <ul className={cn("grid gap-2", compact ? "grid-cols-4" : "grid-cols-3 sm:grid-cols-6")}>
         <li className="min-w-0">
-          <button type="button" aria-pressed={!value} onClick={() => onChoose("")} className={tile(!value)}>
+          <button type="button" aria-pressed={!value} aria-label="No character" onClick={() => onChoose("")} className={tile(!value)}>
             <span className="flex aspect-square w-full items-center justify-center rounded-md border bg-muted"><UserRoundX className="size-5 text-muted-foreground" aria-hidden="true" /></span>
-            <span className={cn("mt-1 block truncate text-[11px]", !value ? "font-semibold text-foreground" : "text-muted-foreground")}>No character</span>
+            <span className={cn("mt-1 block truncate text-[11px]", !value ? "font-semibold text-foreground" : "text-muted-foreground")}>{compact ? "None" : "No character"}</span>
           </button>
         </li>
         {characters.map((character) => {
@@ -102,8 +108,15 @@ export function CharacterPicker({ projectId, characters, value, disabled, compac
             </li>
           );
         })}
-      </ul>
-      {!characters.length && <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><UserRound className="size-3.5" aria-hidden="true" />No approved characters in this project yet. An owner creates and approves them.</p>}
+      </ul>}
+      {!characters.length && (
+        <p className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground">
+          <UserRound className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          {owner
+            ? <span>No approved characters in this project yet. Create one and approve its reference images in <Link href={`/admin/content/settings?project=${encodeURIComponent(projectId)}`} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">Creative settings (new tab)</Link>, under Brand &amp; styles, then reload this carousel.</span>
+            : <span>No approved characters in this project yet. An owner creates and approves them in Creative settings.</span>}
+        </p>
+      )}
     </fieldset>
   );
 }

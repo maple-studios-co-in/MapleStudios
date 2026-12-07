@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { channels, type Channel } from "../api";
 import { StudioAlerts } from "./StudioAlerts";
+import { cn } from "@/lib/utils";
 import { selectClass, touchTargets } from "./types";
 import type { StudioController } from "./useCarouselStudio";
 
@@ -46,7 +47,7 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
   return (
     <Dialog open={s.dialog === "export"} onOpenChange={(open) => s.setDialog(open ? "export" : null)}>
       <DialogContent ref={content} className={`maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-3xl ${touchTargets}`} onCloseAutoFocus={onCloseAutoFocus} onPointerDownOutside={keepOpen} onInteractOutside={keepOpen} onFocusOutside={keepOpen}>
-        <DialogHeader className="border-b p-4 pr-12 sm:p-5 sm:pr-12">
+        <DialogHeader className="border-b p-4 pr-12 text-left sm:p-5 sm:pr-12">
           <DialogTitle className="flex items-center gap-2"><Download className="size-5 text-primary" aria-hidden="true" />Export and hand off</DialogTitle>
           <DialogDescription>Save first. PNG and JPEG exports match the canvas. Video downloads here are still posters; the original video stays attached.</DialogDescription>
         </DialogHeader>
@@ -58,7 +59,7 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
             <div className="flex flex-wrap items-end gap-2">
               <div className="space-y-1">
                 <Label htmlFor={`${field}-format`} className="text-xs">Format</Label>
-                <select id={`${field}-format`} aria-label="Slide image format" className={`${selectClass} w-28`} value={s.format} onChange={(event) => s.setFormat(event.target.value as typeof s.format)}>
+                <select id={`${field}-format`} aria-label="Slide image format" className={cn(selectClass, "w-28")} value={s.format} onChange={(event) => s.setFormat(event.target.value as typeof s.format)}>
                   <option value="image/png">PNG</option>
                   <option value="image/jpeg">JPEG</option>
                 </select>
@@ -68,7 +69,7 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
             </div>
           </Block>
           <Block title="Figma handoff">
-            <p className="text-xs leading-5 text-muted-foreground">Import the exported JSON with the Maple Content plugin, then return its JSON here. Text, colors, supported layout settings and slide order sync; media is retained. Imported slides are protected from AI edits.</p>
+            <p className="text-xs leading-5 text-muted-foreground">Import the exported JSON with the Maple Content plugin, then return its JSON here. Text, colours, supported layout settings and slide order sync; media is retained. Imported slides are protected from AI edits.</p>
             <a href="/downloads/maple-content-figma.zip" download className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
               <Download className="size-4" aria-hidden="true" />Download the Maple Content Figma plugin
             </a>
@@ -86,17 +87,13 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
               )}
             </div>
           </Block>
-          {handoff && (
-            <Block title="Canva, Figma and Adobe">
-              <p className="text-xs leading-5 text-muted-foreground">Send this carousel to a design tool, link a finished design, or bring an export back to this item.</p>
-              <HostedNode node={handoff} className="min-w-0" />
-            </Block>
-          )}
+          {/* The handoff panel is a titled card of its own, so it sits here as a peer of the blocks around it rather than inside one. */}
+          {handoff && <HostedNode node={handoff} className="min-w-0" />}
           {s.canApply && canUpload && uploadsEnabled && (
             <Block title="Attach slides to a channel">
               <p className="text-xs leading-5 text-muted-foreground">Append rendered JPEG slides and original video assets to the selected channel, preserving existing attachments. Videos retain their original audio and picture; canvas text is not burned into video. Review and submit from the channel section.</p>
               <div className="flex flex-wrap gap-2">
-                <select aria-label="Channel for rendered slides" className={`${selectClass} max-w-48`} disabled={!!busy || !!attachedAssets} value={channel} onChange={(event) => { s.setChannel(event.target.value as Channel); s.setAttachConfirm(false); }}>
+                <select aria-label="Channel for rendered slides" className={cn(selectClass, "max-w-48")} disabled={!!busy || !!attachedAssets} value={channel} onChange={(event) => { s.setChannel(event.target.value as Channel); s.setAttachConfirm(false); }}>
                   {Object.entries(channels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
                 <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || !mayExport} onClick={() => s.setAttachConfirm(true)}><Upload className="size-4" aria-hidden="true" />Prepare review assets</Button>

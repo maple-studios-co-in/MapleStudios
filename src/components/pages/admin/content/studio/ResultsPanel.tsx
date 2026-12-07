@@ -5,6 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CarouselResultPreview } from "../CarouselResultPreview";
 import { jobCharacterLine } from "./character-options";
+import { resultBlock } from "./generate-flow";
+import { layoutLabel, type LayoutOption } from "./picker-data";
 import { SlideCanvas } from "./SlideCanvas";
 import { jobKindLabel, usd, type Job, type Slide } from "./types";
 import type { StudioController } from "./useCarouselStudio";
@@ -12,21 +14,25 @@ import type { StudioController } from "./useCarouselStudio";
 const stateLabel: Record<Job["state"], string> = { queued: "Queued", running: "Running", generated: "Ready to review", applied: "Applied", failed: "Failed", uncertain: "Uncertain", cancelled: "Cancelled" };
 
 /** Progress, the result gallery with Apply, and earlier saved versions. Nothing here changes the deck until Apply or Save. */
-export function ResultsPanel({ s }: { s: StudioController }) {
+const sentence = (text: string) => { const words = text.replace(/[_-]+/g, " ").trim(); return words ? words[0].toUpperCase() + words.slice(1) : ""; };
+
+export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts?: LayoutOption[] }) {
   const { studio, jobs, busy, pending, slides, allAssets } = s;
   if (!studio) return null;
-  const canvas = (value: Slide, position: number, total: number) => (
-    <SlideCanvas slide={value} index={position} total={total} asset={allAssets.find((a) => a.id === value.assetId)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} size="thumb" explain />
+  // Each gallery is a deck of its own: a collage cover in a result is made of that result's pictures.
+  const assetFor = (value: Slide) => allAssets.find((a) => a.id === value.assetId);
+  const canvas = (value: Slide, position: number, deck: Slide[]) => (
+    <SlideCanvas slide={value} index={position} total={deck.length} asset={assetFor(value)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={{ slides: deck, assetFor }} size="thumb" explain />
   );
   return (
     <div className="space-y-4">
       <section className="space-y-3" aria-label="Generation jobs">
         <div className="flex items-center justify-between gap-3">
-          <h4 className="text-sm font-semibold">Generation history</h4>
+          <h4 className="text-sm font-semibold">Results</h4>
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void s.loadJobs()}><RefreshCw className="size-4" aria-hidden="true" />Refresh</Button>
         </div>
         {s.jobsError && <p role="alert" className="text-sm text-destructive">{s.jobsError}</p>}
-        {!jobs.length && !s.jobsError && <p className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">No generation requests yet. {s.canGenerate ? "Start under “What to make”, then preview and apply your results here." : "Results appear here when someone generates for this item."}</p>}
+        {!jobs.length && !s.jobsError && <p className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">Nothing has been generated for this carousel yet. {s.canGenerate ? "Results are kept here after you generate." : "Results appear here when someone generates for this item."}</p>}
         <div className="divide-y">
           {jobs.map((job) => (
             <article key={job._id} className="space-y-2 py-3">
@@ -36,7 +42,7 @@ export function ResultsPanel({ s }: { s: StudioController }) {
               </div>
               {job.progress && (
                 <div className="space-y-1">
-                  <p role="status" className="text-xs capitalize text-muted-foreground">{job.progress.stage.replace(/[_-]/g, " ")} · {job.progress.completedImages} / {job.progress.totalImages} illustrations</p>
+                  <p role="status" className="text-xs text-muted-foreground">{sentence(job.progress.stage)} · {job.progress.completedImages} of {job.progress.totalImages} illustrations</p>
                   {["queued", "running"].includes(job.state) && job.progress.totalImages > 0 && (
                     <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Illustrations completed" aria-valuemin={0} aria-valuemax={job.progress.totalImages} aria-valuenow={job.progress.completedImages}>
                       <div className="h-full rounded-full bg-primary transition-[width] motion-reduce:transition-none" style={{ width: `${Math.min(100, (job.progress.completedImages / job.progress.totalImages) * 100)}%` }} />
@@ -47,7 +53,7 @@ export function ResultsPanel({ s }: { s: StudioController }) {
               {job.resultStyle && <p className="text-xs text-muted-foreground">{job.resultStyle.name} · style v{job.resultStyle.revision}</p>}
               {jobCharacterLine(job.character) && <p className="text-xs text-muted-foreground">{jobCharacterLine(job.character)}</p>}
               {!!job.quality?.repairs?.length && <div className="text-xs"><p className="text-muted-foreground">Fixed by the self-check before you saw it</p><ul className="list-disc space-y-1 pl-4">{job.quality.repairs.map((repair, n) => <li key={n}>{repair}</li>)}</ul></div>}
-              {!!job.quality?.warnings.length && <div className="text-xs"><p className="text-muted-foreground">Check before you apply</p><ul className="list-disc space-y-1 pl-4">{job.quality.warnings.map((warning, n) => <li key={n}>{warning}</li>)}</ul></div>}
+              {!!job.quality?.warnings.length && <div className="text-xs"><p className="text-muted-foreground">Check before you use it</p><ul className="list-disc space-y-1 pl-4">{job.quality.warnings.map((warning, n) => <li key={n}>{warning}</li>)}</ul></div>}
               {job.notes && (!!job.notes.takeaway || !!job.notes.assumptions.length || !!job.notes.proofWanted.length || !!job.notes.decisions.length) && (
                 <div className="space-y-2 rounded-md border p-3 text-xs">
                   <p className="text-sm font-medium">For your review</p>
@@ -71,8 +77,8 @@ export function ResultsPanel({ s }: { s: StudioController }) {
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                       {job.result.map((value, position) => (
                         <div key={value.id} className="space-y-1.5">
-                          <div className="overflow-hidden rounded-md border">{canvas(value, position, job.result!.length)}</div>
-                          <p className="text-xs text-muted-foreground">Slide {position + 1}{value.locked || value.type === "video" ? " · Protected" : ""}{value.layout ? ` · ${value.layout}` : ""}</p>
+                          <div className="overflow-hidden rounded-md border">{canvas(value, position, job.result!)}</div>
+                          <p className="text-xs text-muted-foreground">Slide {position + 1}{value.locked || value.type === "video" ? " · Protected" : ""}{value.layout ? ` · ${layouts.find((option) => option.id === value.layout)?.name ?? layoutLabel(value.layout)}` : ""}</p>
                         </div>
                       ))}
                     </div>
@@ -80,8 +86,8 @@ export function ResultsPanel({ s }: { s: StudioController }) {
                     const proposed = job.result.find((value) => value.id === job.slideId)
                       ?? job.result.find((value) => value.assetId && !slides.some((old) => old.id === value.id && old.assetId === value.assetId));
                     return proposed && allAssets.some((a) => a.id === proposed.assetId)
-                      ? <div className="max-w-56 overflow-hidden rounded-md border">{canvas(proposed, job.result.findIndex((value) => value.id === proposed.id), job.result.length)}</div>
-                      : <p className="text-xs text-muted-foreground">Image result is ready. Apply it to view the attached image in the canvas.</p>;
+                      ? <div className="max-w-56 overflow-hidden rounded-md border">{canvas(proposed, job.result.findIndex((value) => value.id === proposed.id), job.result)}</div>
+                      : <p className="text-xs text-muted-foreground">The illustration is ready. Use it to see it on the slide.</p>;
                   })() : job.result.map((value, n) => (
                     <div key={value.id} className="border-b pb-3 last:border-0">
                       <p className="text-xs text-muted-foreground">Slide {n + 1}{value.locked ? " · Protected" : ""}</p>
@@ -92,7 +98,11 @@ export function ResultsPanel({ s }: { s: StudioController }) {
                 </CarouselResultPreview>
               )}
               {job.state === "generated" && (
-                <Button size="sm" disabled={!(job.kind === "carousel" ? s.generationClean : s.clean) || !s.canApply || !!busy || !!pending || (job.revision !== undefined && job.revision !== studio.deck.revision)} onClick={() => s.applyJob(job)}>Apply result</Button>
+                <Button size="sm" disabled={!(job.kind === "carousel" ? s.generationClean : s.clean) || !s.canApply || !!busy || !!pending || (job.revision !== undefined && job.revision !== studio.deck.revision)} onClick={() => s.applyJob(job)}>Use this result</Button>
+              )}
+              {/* Why the button above is greyed, in the same words as the line above the slides: never "save first". */}
+              {job.state === "generated" && (job.revision === undefined || job.revision === studio.deck.revision) && resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict }) && (
+                <p className="text-xs leading-5 text-muted-foreground">{resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict })!.reason}</p>
               )}
               {["queued", "running"].includes(job.state) && s.canApply && (
                 <Button size="sm" variant="outline" disabled={!!busy || job.cancelRequested} onClick={() => s.cancelJob(job)}>Cancel request</Button>
@@ -125,7 +135,7 @@ export function ResultsPanel({ s }: { s: StudioController }) {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {s.previewVersion.slides.map((value, position) => (
                   <div key={value.id}>
-                    <div className="overflow-hidden rounded-md border">{canvas(value, position, s.previewVersion!.slides.length)}</div>
+                    <div className="overflow-hidden rounded-md border">{canvas(value, position, s.previewVersion!.slides)}</div>
                     <p className="mt-1 text-xs text-muted-foreground">Slide {position + 1}{value.locked ? " · Protected" : ""}</p>
                   </div>
                 ))}

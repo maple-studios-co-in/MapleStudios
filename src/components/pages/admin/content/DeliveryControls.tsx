@@ -21,9 +21,9 @@ export default function DeliveryControls({item,channel,people,disabled,onDeliver
   const hasPublished=variant?.status==="published"||!!variant?.publications.length;
   return <div className="rounded-lg border bg-muted/20 p-3">
     <div className="flex flex-wrap items-center gap-2"><Badge variant="outline">{channels[channel]}</Badge><Badge variant="secondary">{formatOptions.find(f=>f.value===item.format)?.label||item.format||"Format not set"}</Badge><span className="ml-auto text-xs text-muted-foreground">{people.find(p=>p.id===item.ownerId)?.name??"Unassigned"}</span></div>
-    {canChange&&<details className="mt-3"><summary className="flex cursor-pointer items-center gap-2 text-xs font-medium"><Settings2 className="size-3.5"/>Change format, platform or maker</summary>
+    {canChange&&<details className="mt-3"><summary className="flex cursor-pointer items-center gap-2 text-xs font-medium"><Settings2 className="size-3.5"/>Change format, platform or owner</summary>
       <fieldset disabled={disabled} className="mt-4 space-y-4">
-        {disabled&&<p className="text-xs text-muted-foreground">Save your draft changes before changing delivery or maker.</p>}
+        {disabled&&<p className="text-xs text-muted-foreground">Save your draft changes before changing delivery or owner.</p>}
         {!hasPublished&&<div className="space-y-3"><div className="grid gap-3 sm:grid-cols-2"><Choice label="Platform" value={destination} onChange={v=>setDestination(v as Channel)} options={channelOptions.filter(c=>c.value===channel||!item.variants.some(v=>v.channel===c.value))}/><Choice label="Format" value={chosen} onChange={setFormat} options={choices} disabled={item.variants.length>1}/></div>
           <p className="text-xs text-muted-foreground">Keeps your script and uploads. Changing delivery requires a fresh review.</p>
           <Button size="sm" variant="outline" type="button" disabled={disabled||(destination===channel&&chosen===item.format)} onClick={()=>onDelivery(destination,chosen)}>Save delivery</Button></div>}

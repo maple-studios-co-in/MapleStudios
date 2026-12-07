@@ -15,7 +15,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import { createPortal } from "react-dom";
 import { HostedNode } from "./studio/ExportPanel";
 import { holdDeckThumbnails } from "./studio/DeckThumbnail";
-import { touchTargets } from "./studio/types";
+import { selectClass, touchTargets } from "./studio/types";
 import { Archive, ChevronDown, ChevronUp, Eye, History, Link2, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,8 @@ type EditorProps = {
   uploadsEnabled: boolean;
   currentUser: { id: string; role: string };
   initial: Row | null;
+  /** Set when the item was just made from the one-box start: open the carousel studio, full screen, with this style, and the cost check where the box offered generating. */
+  start?: { styleId?: string; generate?: boolean };
   onSave: (item: Item) => void;
   onClose: () => void;
   onAccessLost: (error: unknown) => void;
@@ -55,11 +57,14 @@ const ItemDirty = createContext<{report:(section:string,dirty:boolean)=>void;any
 const channelKeys = Object.keys(channels) as Channel[];
 const actionLabels = { submit: "Submit for review", approve: "Approve", changes: "Request changes", publish: "Record publication" };
 const historyLabels: Record<string, string> = {
-  studio_edit: "Edited carousel", studio_figma_import: "Imported Figma edits", studio_storyboard_approved: "Approved storyboard", studio_apply_storyboard: "Applied storyboard", studio_apply_image: "Applied generated image",
+  studio_edit: "Edited carousel", studio_figma_import: "Imported Figma edits", studio_storyboard_approved: "Approved slide copy", studio_apply_storyboard: "Applied generated copy", studio_apply_image: "Applied generated image", studio_apply_carousel: "Applied generated carousel",
+  studio_canva_import: "Brought text back from Canva", studio_restore: "Restored an earlier carousel version",
   reel_edit: "Edited reel storyboard", reel_record_edit: "Edited reel production record", reel_cues_import: "Imported reel sound cues", reel_stills_request: "Sent reel stills for review", reel_stills_approve: "Approved reel stills", reel_stills_return: "Returned reel stills", reel_final_attach: "Attached final reel MP4", reel_stills_override: "Attached final reel MP4 without approved stills",
   create: "Created item", edit: "Edited brief", edit_variant: "Edited channel", submit: "Submitted for review",
   approve: "Approved", changes: "Requested changes", publish: "Recorded publication", archive: "Archived item",
 };
+/** An action without a label of its own is shown in words, never as its raw name. */
+const historyFallback = (action: string) => { const words = action.replace(/^studio_/, "carousel ").replace(/_+/g, " ").trim(); return words ? words[0].toUpperCase() + words.slice(1) : "Change"; };
 const editableStatuses = [option("idea", "Idea"), option("ready", "Ready"), option("in_production", "In production")];
 const text = (data: FormData, name: string) => String(data.get(name) ?? "").trim();
 
@@ -282,7 +287,7 @@ function BriefForm({ item, projectId, people, canEdit, canAssign, onSubmit }: {
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="content-campaign" label="Campaign"><Input name="campaign" id="content-campaign" maxLength={240} readOnly={!canEdit} defaultValue={item?.campaign} /></Field>
         <Field id="content-audience" label="Audience"><Input name="audience" id="content-audience" maxLength={240} readOnly={!canEdit} defaultValue={item?.audience} /></Field>
-        <Field id="content-format" label="Format"><select className="h-9 w-full rounded-md border bg-background px-3 text-sm" name="format" id="content-format" disabled={!canEdit} value={preferredFormat} onChange={e=>{formatTouched.current=true;setPreferredFormat(e.target.value);}}><option value="">Choose format</option>{item?.format&&!formatOptions.some(f=>f.value===item.format)&&<option value={item.format}>{item.format}</option>}{formatOptions.map(f=><option key={f.value} value={f.value}>{f.label}</option>)}</select></Field>
+        <Field id="content-format" label="Format"><select className={selectClass} name="format" id="content-format" disabled={!canEdit} value={preferredFormat} onChange={e=>{formatTouched.current=true;setPreferredFormat(e.target.value);}}><option value="">Choose format</option>{item?.format&&!formatOptions.some(f=>f.value===item.format)&&<option value={item.format}>{item.format}</option>}{formatOptions.map(f=><option key={f.value} value={f.value}>{f.label}</option>)}</select></Field>
         <Field id="content-deadline" label="Deadline (IST)"><Input type="datetime-local" name="deadline" id="content-deadline" readOnly={!canEdit} defaultValue={localInput(item?.deadline)} /></Field>
       </div>
       <Choice label="Owner" value={owner} options={owners} disabled={!canAssign} onChange={(value) => { setOwner(value); setDirty(true); }} />
@@ -510,7 +515,7 @@ function VariantPanel({
           <div className="space-y-2">
             {dirty && variant && ["in_review", "approved", "published"].includes(variant.status) &&
               <p className="text-sm text-muted-foreground">{variant.status === "published" ? "These edits start a new working version and preserve publication history." : "Saving changes returns this channel to production unless you select a different working status."}</p>}
-            <div className="flex flex-wrap gap-2"><Button type="submit" variant="outline" disabled={!dirty||assistantPending}>{variant ? "Save draft" : "Add channel"}</Button>{section==="review"&&dirty&&canSubmit&&<Button type="submit" name="intent" value="review" disabled={assistantPending}>Save & submit for review</Button>}</div>
+            <div className="flex flex-wrap items-center gap-2"><Button type="submit" variant="secondary" className="border disabled:opacity-70" disabled={!dirty||assistantPending}>{variant ? "Save draft" : "Add channel"}</Button>{variant&&!dirty&&<span className="text-xs text-muted-foreground">Nothing to save yet.</span>}{section==="review"&&dirty&&canSubmit&&<Button type="submit" name="intent" value="review" disabled={assistantPending}>Save & submit for review</Button>}</div>
             {assistantPending&&<p role="status" className="text-xs text-muted-foreground">Finish the assistant request, apply or discard its proposal, and clear any unsent prompt before saving this channel.</p>}
             {dirty&&<p className="text-xs text-muted-foreground">Unsaved changes — completed uploads will be attached when you save.</p>}
           </div>
@@ -552,7 +557,11 @@ type ActiveUpload={path:string;file:File;resume:UploadResume;resolve:(asset:Asse
 type UploadView=UploadProgress & {name:string;state:'running'|'paused'|'failed'|'checking'|'cancelling'|'cancel_failed';error?:string};
 const uploadSize=(bytes:number)=>bytes>=1024**3?(bytes/1024**3).toFixed(1)+' GiB':(bytes/1024**2).toFixed(1)+' MiB';
 
-export default function ItemEditor({ project, people, uploadsEnabled, currentUser, initial, onSave, onClose, onAccessLost, restoreFocus }: EditorProps) {
+export default function ItemEditor({ project, people, uploadsEnabled, currentUser, initial, start, onSave, onClose, onAccessLost, restoreFocus }: EditorProps) {
+  const opening = useRef(start);
+  // Handed to the studio once. After the studio has acted on it, a studio that is mounted again starts as usual.
+  const [studioStart, setStudioStart] = useState(start);
+  const startUsed = useCallback(() => setStudioStart(undefined), []);
   const openingChannel = useRef(initial?.variant?.channel ?? initial?.item.variants[0]?.channel ?? "instagram");
   const [item, setItem] = useState<Item | null>(null);
   const [initialLoading, setInitialLoading] = useState(!!initial);
@@ -618,6 +627,8 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
         // A carousel's copy is written on its slides, so a carousel still in production opens in the designer.
         const next = item.format === 'carousel' && suggested === 'script' ? 'design' : suggested;
         const nextTab = next === 'brief' ? 'brief' : next === 'design' && item.format === 'carousel' ? 'studio' : openingChannel.current;
+        // Straight from the one-box start: the studio, full screen, whatever stage the new item is at.
+        if (opening.current && item.format === 'carousel') { setStage('design'); setTab('studio'); setStudioOpened(true); setStudioFull(true); return; }
         setStage(next);
         setTab(nextTab);
         if (nextTab === 'studio') setStudioOpened(true);
@@ -694,7 +705,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   }
 
   function navigateStage(next:CreativeStage, channel=selectedChannel){
-    if(!allowCreativeTransition(working,losesCreativeDraft({kind:'platform',from:selectedChannel,to:channel},dirtySections),message=>window.confirm(message),'Switch platforms and discard your unsaved storyboard or design link? Saved drafts will be retained.'))return;
+    if(!allowCreativeTransition(working,losesCreativeDraft({kind:'platform',from:selectedChannel,to:channel},dirtySections),message=>window.confirm(message),'Switch platforms and discard your unsaved carousel edits or design link? Saved drafts are kept.'))return;
     setStage(next);setSelectedChannel(channel);
     const nextTab=next==='brief'?'brief':next==='design'&&item?.format==='carousel'?'studio':channel;
     setTab(nextTab);if(nextTab==='studio')setStudioOpened(true);
@@ -704,20 +715,23 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   const briefKey = item ? JSON.stringify([item.briefRevision, item.deadline, item.ownerId, item.contributorIds]) : "new";
   // Full screen: the sheet covers the window and everything but the studio steps aside.
   const immersive = studioFull && tab === "studio" && !!item;
+  // Carousel designer or finished uploads. Shown in the row under the stages, or, in the designer, in the
+  // studio's own header, so the designer does not spend a row on it. It sits in the same place either way.
+  const designMethod = item && stage==='design' && item.format==='carousel' ? <div className="studio-segments flex gap-1 rounded-lg p-1" role="group" aria-label="Design method"><Button type="button" size="sm" variant={tab==='studio'?'secondary':'ghost'} aria-pressed={tab==='studio'} onClick={()=>{setTab('studio');setStudioOpened(true);}}>Carousel designer</Button><Button type="button" size="sm" variant={tab===selectedChannel?'secondary':'ghost'} aria-pressed={tab===selectedChannel} onClick={()=>setTab(selectedChannel)}>Upload finished assets</Button></div> : null;
   return (
     <ItemDirty.Provider value={{report:reportDirty,any:hasUnsaved}}><ItemPermissions.Provider value={permissions}><Sheet open onOpenChange={(open) => { if (!open && allowCreativeTransition(working&&!canLeaveUpload,hasUnsaved,message=>window.confirm(message))) onClose(); }}>
       <SheetContent
         overlayClassName="bg-black/20"
-        className={`maple-workspace maple-studio w-full gap-0 overflow-hidden ${touchTargets} max-sm:[&>button]:top-2 max-sm:[&>button]:right-2 max-sm:[&>button]:flex max-sm:[&>button]:items-center max-sm:[&>button]:justify-center ${immersive ? "sm:max-w-none" : tab === "studio" ? "sm:max-w-[1360px]" : "sm:max-w-[960px]"}`}
+        className={`maple-workspace maple-studio w-full gap-0 overflow-hidden ${touchTargets} max-sm:[&>button]:top-2 max-sm:[&>button]:right-2 max-sm:[&>button]:flex max-sm:[&>button]:items-center max-sm:[&>button]:justify-center ${tab === "studio" && item ? "sm:max-w-none" : "sm:max-w-[960px]"}`}
         onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
         onEscapeKeyDown={(event) => { if (working && !canLeaveUpload) event.preventDefault(); else if (tab === "studio" && studioEscape.current?.()) event.preventDefault(); }}
         onInteractOutside={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
       >
-        <SheetHeader className={immersive ? "sr-only" : "border-b bg-accent/35 px-5 py-3 pr-12 sm:px-6 sm:pr-12"}>
-          <SheetTitle className="wrap-anywhere text-lg">{item?.title ?? initial?.item.title ?? "New content item"}</SheetTitle>
+        <SheetHeader className={immersive ? "sr-only" : tab === "studio" && item ? "border-b bg-accent/35 px-5 py-2 pr-12 sm:flex-row sm:items-baseline sm:gap-3 sm:px-6 sm:pr-12" : "border-b bg-accent/35 px-5 py-3 pr-12 sm:px-6 sm:pr-12"}>
+          <SheetTitle className={tab === "studio" && item ? "wrap-anywhere text-base sm:truncate" : "wrap-anywhere text-lg"}>{item?.title ?? initial?.item.title ?? "New content item"}</SheetTitle>
           <SheetDescription>{project.title}{item ? ` · Brief revision ${item.briefRevision}` : initial ? "" : " · Define the brief and channels"}</SheetDescription>
         </SheetHeader>
-        <div className={immersive ? "flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 pr-12 sm:p-4 sm:pr-12" : "min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6"} aria-busy={working}>
+        <div className={immersive ? "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 pr-12 sm:p-4 sm:pr-12 lg:overflow-hidden" : tab === "studio" && item ? "min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:px-6 sm:py-3" : "min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6"} aria-busy={working}>
           {failure && <ErrorMessage>{failure}</ErrorMessage>}
           {hasUnsaved&&tab!=='studio'&&<p role="status" className="text-xs text-amber-700 dark:text-amber-300">Unsaved changes · Save each edited section before handing off.</p>}
           {stale && <Button variant="outline" disabled={working} onClick={() => void mutate(() => contentApi(path), "Latest item loaded.", { reload: true })}>Reload item and discard local changes</Button>}
@@ -737,7 +751,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
             <p className="text-xs text-muted-foreground">Only a completed upload can be attached for review. Videos can resume here, or by selecting the same file again within 24 hours.</p>
           </section>}
           {/* The carousel studio applies the same lock itself (see `locked` below), to its shortcuts and dialogs as well, and keeps a field focused while it saves; every other section relies on this fieldset. */}
-          <fieldset className={immersive ? "flex min-h-0 min-w-0 flex-1 flex-col" : "min-w-0"} disabled={(working || stale) && tab !== "studio"}>
+          <fieldset className={immersive ? "min-w-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" : "min-w-0"} disabled={(working || stale) && tab !== "studio"}>
             {initialLoading ? (
               <div className="space-y-3" role="status">
                 <span className="sr-only">Loading item details</span>
@@ -749,16 +763,16 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
               <BriefForm projectId={project.id} key={reloadKey} item={null} people={assignable} canEdit={lead} canAssign={project.capabilities.assignContent===true}
                 onSubmit={(fields) => void mutate(() => contentApi(path, "POST", fields), "Content item created.")} />
             ) : (
-              <Tabs value={tab} className={immersive ? "min-h-0 flex-1 gap-0" : "gap-4"}>
+              <Tabs value={tab} className={immersive ? "gap-0 lg:min-h-0 lg:flex-1" : tab === "studio" ? "gap-3" : "gap-4"}>
                 <fieldset className="min-w-0 space-y-3" hidden={immersive} disabled={working || stale}>
                   <div className="flex flex-wrap items-end gap-3">
                     <Choice label="Platform" className="w-40" value={selectedChannel} onChange={channel=>navigateStage(stage,channel as Channel)} options={channelKeys.filter(channel=>canEdit||item.variants.some(v=>v.channel===channel)).map(channel=>option(channel,channels[channel]))}/>
                     <div className="min-w-0 flex-1 basis-80"><CreativeFlow compact value={tab==='activity'?null:stage} facts={creativeStageFacts(item,item.variants.find(v=>v.channel===selectedChannel))} onChange={next=>navigateStage(next)}/></div>
                     <Button type="button" variant={tab==='activity'?'secondary':'ghost'} size="sm" aria-pressed={tab==='activity'} onClick={()=>setTab(tab==='activity'?(stage==='brief'?'brief':stage==='design'&&item.format==='carousel'?'studio':selectedChannel):'activity')}><History className="size-4" aria-hidden="true"/>Activity & history</Button>
                   </div>
-                  {tab !== 'activity' && <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+                  {tab !== 'activity' && tab !== 'studio' && <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
                     {tab !== 'studio' && <div className="min-w-0"><h3 className="text-lg font-semibold">{currentStage.label}</h3><p className="mt-1 text-sm text-muted-foreground">{currentStage.description}</p></div>}
-                    {stage==='design'&&item.format==='carousel'&&<div className="studio-segments flex gap-1 rounded-lg p-1" role="group" aria-label="Design method"><Button type="button" size="sm" variant={tab==='studio'?'secondary':'ghost'} aria-pressed={tab==='studio'} onClick={()=>{setTab('studio');setStudioOpened(true);}}>Carousel designer</Button><Button type="button" size="sm" variant={tab===selectedChannel?'secondary':'ghost'} aria-pressed={tab===selectedChannel} onClick={()=>setTab(selectedChannel)}>Upload finished assets</Button></div>}
+                    {designMethod}
                     {nextStage && <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => navigateStage(nextStage.id)}>{nextStage.action} →</Button>}
                   </div>}
                 </fieldset>
@@ -771,7 +785,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                     canAssign={!!permissions.assign && !item.archived}
                     onSubmit={(fields) => {
                       const losesStoryboard=losesCreativeDraft({kind:'format',from:item.format,to:typeof fields.format==='string'?fields.format:undefined},dirtySections);
-                      if(!allowCreativeTransition(working,losesStoryboard,message=>window.confirm(message),'Change format and discard your unsaved storyboard edits? The saved storyboard will be retained.'))return;
+                      if(!allowCreativeTransition(working,losesStoryboard,message=>window.confirm(message),'Change format and discard your unsaved carousel edits? The saved carousel is kept.'))return;
                       void mutate(() => contentApi(path, "PATCH", { revision: item.revision, ...fields }), "Brief saved.");
                     }}
                   />
@@ -841,8 +855,8 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                 {handoffNode&&createPortal(<CreativeHandoff projectId={project.id} itemId={item.id} revision={item.revision} resetKey={reloadKey} channel={selectedChannel} disabled={working||stale||Object.entries(dirtySections).some(([section,dirty])=>section!=='handoff'&&dirty)} reportDirty={reportDirty} onBusy={handoffBusy} onSaved={async(message)=>{accept(await contentApi<{item:Item}>(path));if(message)setNotice(message);}}/>,handoffNode)}
                 {/* In the carousel designer the handoff panel lives in the studio's Export dialog; everywhere else it sits here as before. */}
                 <div hidden={stage!=='design'||tab==='activity'||tab==='studio'}>{tab!=='studio'&&<HostedNode node={handoffNode}/>}</div>
-                <TabsContent value="studio" forceMount className={`data-[state=inactive]:hidden ${immersive ? "min-h-0 flex-1" : ""}`}>
-                  {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} fullScreen={immersive} onFullScreen={setStudioFull} escapeRef={studioEscape} handoffNode={handoffNode} item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={studioBusy} locked={stale || ownWorking || Object.entries(busySources).some(([source, busy]) => source !== "studio" && busy)} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
+                <TabsContent value="studio" forceMount className={`data-[state=inactive]:hidden ${immersive ? "lg:min-h-0 lg:flex-1" : ""}`}>
+                  {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} fullScreen={immersive} onFullScreen={setStudioFull} escapeRef={studioEscape} handoffNode={handoffNode} lead={designMethod} start={studioStart} onStartUsed={startUsed} onReview={() => { setStudioFull(false); navigateStage("review"); }} item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={studioBusy} locked={stale || ownWorking || Object.entries(busySources).some(([source, busy]) => source !== "studio" && busy)} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
                 </TabsContent>
                 <TabsContent value="activity" forceMount className="space-y-6 data-[state=inactive]:hidden">
                   <section className="space-y-3">
@@ -874,7 +888,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                     <ol className="divide-y rounded-md border">
                       {[...item.history].reverse().map((entry, index) => (
                         <li key={index} className="space-y-1 p-3 text-sm">
-                          <p className="font-medium">{historyLabels[entry.action] ?? entry.action}{entry.channel && ` · ${channels[entry.channel]}`}</p>
+                          <p className="font-medium">{historyLabels[entry.action] ?? historyFallback(entry.action)}{entry.channel && ` · ${channels[entry.channel]}`}</p>
                           <p className="text-xs text-muted-foreground">{personName(entry.actor)} · {formatInstant(entry.at)}</p>
                           {entry.reason && <p className="wrap-anywhere whitespace-pre-wrap">{entry.reason}</p>}
                           {entry.snapshot && (

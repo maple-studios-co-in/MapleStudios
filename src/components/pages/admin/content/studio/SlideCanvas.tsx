@@ -7,7 +7,8 @@ import { message } from "../../business/api";
 import { renderSlide } from "../carousel-renderer";
 import { cn } from "@/lib/utils";
 import { isAbort, queueRender, renderPriority } from "./render-queue";
-import type { MediaLoader, Slide } from "./types";
+import { collageKey, withoutMedia } from "./layout-module";
+import type { DeckContext, MediaLoader, Slide } from "./types";
 
 const sizes = { full: [1080, 1350], thumb: [324, 405] } as const;
 
@@ -15,13 +16,15 @@ const sizes = { full: [1080, 1350], thumb: [324, 405] } as const;
  * Draws one slide with the shared renderer. Thumbnails keep a small bitmap; the full canvas keeps
  * the last good drawing on screen while a newer one is prepared, so typing does not flicker.
  */
-export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllowed, size = "full", delay = 0, priority = renderPriority.picker, explain = false, className, label, onError }: {
+export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllowed, deck, size = "full", delay = 0, priority = renderPriority.picker, explain = false, className, label, onError }: {
   slide: Slide;
   index: number;
   total: number;
   asset?: Asset;
   loadMedia: MediaLoader;
   previewAllowed: boolean;
+  /** The deck this slide belongs to. A collage cover draws the other slides' pictures from it; without it the cover falls back. */
+  deck?: DeckContext;
   size?: keyof typeof sizes;
   /** Milliseconds to wait for further edits before redrawing. */
   delay?: number;
@@ -43,6 +46,11 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [width, height] = sizes[size];
+  // The deck is read when a drawing starts. A new drawing is started for a collage cover whenever the
+  // pictures it shows change (reorder, replace, remove), and for no other reason to do with the deck.
+  const deckRef = useRef(deck);
+  deckRef.current = deck;
+  const pictures = collageKey(slide.layout, deck && previewAllowed ? deck.slides : undefined, index);
   useEffect(() => {
     let live = true;
     // A render that is superseded or unmounted while it waits is dropped from the queue, not drawn.
@@ -51,7 +59,10 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
     const timer = window.setTimeout(() => {
       void queueRender(async () => {
         if (!live) return;
-        const canvas = await renderSlide(drawing, index, total, asset, loadMedia);
+        const around = deckRef.current;
+        // Someone who may not download media is shown every slide without its picture, the cover included.
+        const canvas = await renderSlide(drawing, index, total, asset, loadMedia,
+          around ? { slides: previewAllowed ? around.slides : withoutMedia(around.slides), asset: around.assetFor } : undefined);
         try {
           const target = ref.current;
           if (!live || !target) return;
@@ -80,7 +91,7 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
       window.clearTimeout(timer);
       superseded.abort();
     };
-  }, [slide, index, total, asset, loadMedia, previewAllowed, width, height, delay, priority]);
+  }, [slide, index, total, asset, loadMedia, previewAllowed, width, height, delay, priority, pictures]);
   useEffect(() => {
     const canvas = ref.current;
     return () => {

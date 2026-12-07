@@ -6,6 +6,11 @@ import type { CarouselSlide, MediaLoader as CarouselMediaLoader } from "../carou
 
 export type Slide = CarouselSlide;
 export type MediaLoader = CarouselMediaLoader<Asset>;
+/**
+ * The deck a slide belongs to, for the layouts that draw from it: a collage cover is made of the
+ * pictures on the deck's other slides, so drawing it needs every slide and a way to find each one's asset.
+ */
+export type DeckContext = { slides: readonly Slide[]; assetFor: (slide: Slide) => Asset | undefined };
 export type CarouselOptions = CarouselRequestOptions;
 export type CarouselNotes = { takeaway?: string; assumptions: string[]; proofWanted: { slideId: string; need: string }[]; decisions: string[] };
 export type SavedVersion = { revision: number; slides: Slide[]; updatedAt: string; updatedBy: string };
@@ -37,6 +42,8 @@ export type Estimate = {
   imageOptions?: ImageRequest;
   /** The character the run will use, where one was chosen and the server offers characters. */
   character?: EstimateCharacter;
+  /** True when the run will open on a cover made of the other slides' pictures, which takes no illustration of its own. */
+  collageCover?: boolean;
 };
 export type GenerationRequest = { options?: CarouselOptions | ImageRequest; contextToken?: string; revision: number; eventId: string; kind: JobKind; slideId?: string };
 export type StudioProps = {
@@ -56,13 +63,28 @@ export type StudioProps = {
    * then refuses every edit, save, shortcut and dialog action, wherever it was triggered from.
    */
   locked?: boolean;
+  /**
+   * Set when the item was just made from the one-box start: the style chosen there, and, for someone
+   * who may generate, the cost check opened straight away. Nothing is set aside or spent by opening it.
+   */
+  start?: { styleId?: string; generate?: boolean };
+  /** Called once the studio has acted on `start`, so the item view can forget it. */
+  onStartUsed?: () => void;
 };
 
+/** The one project where generating with AI is switched on for now. Used only to say why it is not offered elsewhere. */
+export const marketingProjectId = "6b0edcdd63642319d8242c9b";
+/**
+ * A native select drawn like the app's own select: the same height, border and chevron, so the two
+ * kinds look alike wherever they sit side by side. The chevron is a small inline picture.
+ */
 export const selectClass =
-  "h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
+  "h-9 w-full appearance-none rounded-md border border-input bg-background bg-[url('data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2024%2024%27%20fill=%27none%27%20stroke=%27%23737373%27%20stroke-width=%272%27%20stroke-linecap=%27round%27%20stroke-linejoin=%27round%27%3E%3Cpath%20d=%27m6%209%206%206%206-6%27/%3E%3C/svg%3E')] bg-[length:1rem_1rem] bg-[position:right_0.625rem_center] bg-no-repeat pl-3 pr-8 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
+/** A native checkbox at the size and colour of the app's own. */
+export const checkboxClass = "size-4 shrink-0 accent-primary";
 export const usd = (micros: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(micros / 1_000_000);
-export const jobKindLabel = (kind: JobKind) => (kind === "carousel" ? "Complete carousel" : kind === "image" ? "Image" : "Storyboard");
+export const jobKindLabel = (kind: JobKind) => (kind === "carousel" ? "Complete carousel" : kind === "image" ? "One illustration" : "Slide copy");
 
 /**
  * At phone width every control is at least 40px in both directions. Applied to the item view, the

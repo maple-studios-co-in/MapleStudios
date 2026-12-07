@@ -363,6 +363,431 @@ displaced-references line against a real estimate.
 4. **`characterReferences` when a character has none sent.** The estimate line assumes
    `image.characterReferences` is absent or 0 without a character, as the contract shows.
 
+## Phase 3: polish pass (8 December 2026)
+
+Built on `feature/content-creative-agents` at `b008a55` (merged into the branch by fast-forward). Nothing
+new in function. Only files under `src/components/pages/admin/content/` and this document changed; no
+backend, shared, settings or integration file, no API shape, no dependency.
+
+### The five rough edges from the live site
+
+1. **Small controls at phone width.** Three were reported under 40 pixels. Two are checkboxes whose box
+   is 13 to 16 pixels; each sits inside a label 40 pixels tall, and the label is what takes the tap
+   (measured: 283×40 and 316×40). They are now drawn at one size and colour. The third was real: the
+   area on the canvas that opens the footer for editing is the size of the footer text (234×17). At phone
+   width every canvas edit area now takes a tap at least 40 pixels each way, while its outline keeps
+   the size of the text. Checked by hit-testing 19 pixels above and below the footer's centre.
+2. **Bringing text back from Canva.** In a local browser with fixture data the Export dialog itself
+   stayed open after "Apply", but the handoff panel inside it closed and the result was shown only in
+   the item view behind the dialog, which loses the place just the same. The panel now stays open and
+   scrolled where it was, and the result is shown beside the action ("Saved to the slides", with what was
+   and was not changed). Whether it is open and what the last return did are kept across the reload a
+   save causes. The other states are said beside the action too, not at the top of a long panel:
+   reading, nothing to bring back, the list of changes, and a refusal (a heading that says nothing was
+   changed, then the server's sentence at reading width). Where the feature is switched on but the person
+   has no Canva connection, the section says to connect one and offers no button. Where it is switched
+   off nothing is shown, as before.
+3. **Layout picker.** Sections now come from what the shared module says about each layout. The six
+   that draw the whole branded frame (`chrome: "full"`) are the original ones; they are listed last,
+   with Classic, under "Original layouts", after "Full-image layouts" and "Text layouts". Nothing is
+   removed. A kind the module adds later gets a section under its own name, placed before the originals.
+4. **No approved characters.** An owner is told to create one in Creative settings and given the link
+   (new tab, the same project). Anyone else is told that an owner does it, with no link, because the
+   characters screen is shown to owners only. With no character to choose, the lone "No character" tile is
+   not drawn.
+5. **Too many illustrations.** The server refuses a run that asks for more new illustrations than
+   there are slides free to take one. The editor now works that out from the saved deck by the same
+   rule (protected slides keep their place; where the project reuses images first, a slide that has one
+   keeps it) and says so under "Generated illustrations" before the estimate is asked for: how many
+   slides can take one, why the others cannot, and what to do. It does not block the button, because
+   the server decides. If the server refuses, its refusal is shown under the same control, not as a
+   bare error at the top; any other refused estimate is shown beside the estimate button.
+
+### What else changed, and why
+
+Content page
+- Dates read "12 Dec 2026" on cards, lists and queues (they were "2026-12-12").
+- The review status filter is the same segmented control as Board / List; it was three loose buttons.
+- "More filters" is a button that opens the filters below its row. It was a disclosure that pushed
+  Board / List sideways when opened.
+- An empty project offers "New content" inside the empty state, to people who may create.
+- Publishing has the same refresh button as the other views, keeps it beside the heading at phone
+  width, and hides paging when there is one page.
+- Topic cards say "No sources", "1 source", "3 sources" (they said "1 sources").
+- At phone width a board lane grows with the page. It was a second scrolling box inside the page.
+
+One name per thing
+- **Owner** is the one person an item belongs to; **Assigned to** is the filter that also covers
+  contributors. "Maker" and "Designer / editor" are gone from the planner, the delivery controls and
+  the topic inbox. The reel production record still says "maker"; that file belongs to another stream.
+- **AI edits**: the lock button said "AI changes" while the checkbox beside it said "AI edits".
+- **Colours**: the interface mixed both spellings; it now uses the one the newer text uses.
+- Attached images are "Image 1 · PNG" (they were "Asset 1 · png · a1b2c3"); the field is "Image on
+  this slide". Layouts are shown by name, not by id, in results and in the fit note. A generation stage
+  is a sentence ("Create illustrations"), not title case.
+- History shows "Brought text back from Canva", "Restored an earlier carousel version" and "Applied
+  generated carousel"; an action without a label is put into words, never shown as its raw name.
+
+One look
+- Native selects and checkboxes are drawn like the app's own (same height, border, chevron, colour).
+  They sat side by side in the brief form, the inspector, the dialogs and the handoff panel.
+- Dialog headers are left-aligned at every width; at phone width the description was centred under a
+  left-aligned title.
+- The handoff panel has one primary action ("Send saved deck to Canva"), names its design tools with
+  capitals, says why Canva or Adobe actions are greyed, and lets long button names wrap. At phone width
+  "Apply these 3 changes to the saved slides" ran past the edge of the dialog.
+- In the Export dialog the handoff panel is a card beside the others. It was a card inside a card.
+
+Nothing cut off, nothing unexplained
+- Layout names and hints wrap ("Image with copy, left" was "Image with cop…"); the hint is shorter.
+- Illustration size and quality stack in the narrow inspector and sit side by side in the dialog.
+- A greyed "Estimate this image" says why (storyboard not approved, slide protected, video slide, or
+  no visual direction).
+- The result preview row has a chevron, so it reads as something that opens.
+- The stage strip in the item view has room for its second line at phone width.
+
+### Rules that carry over
+
+No capability check was loosened and no control is shown to someone who cannot use it. Checked with a
+read-only account: no Generate, Save, undo, slide actions or canvas edit areas, and every field off.
+The Creative settings link in the character note is for owners only. The illustration note never
+disables the estimate button.
+
+### Tests
+
+169 tests pass (159 before). New: the layout sections (three tests, one against the shared module as it
+stands), room for illustrations by the server's rule, the wording of the note, recognising the server's
+refusal, the Canva return's result, refusal and running states, and who is told to connect Canva.
+
+### Seen in a local browser, with fixture data
+
+Signed in as an owner unless said otherwise. "Looked at" means a screenshot was read; "measured" means
+the page was checked by script for sideways overflow and for controls under 40 pixels.
+
+At 1440×900, looked at:
+- Content page: Production board and list with the filters open, Review queue, Calendar, Topics,
+  Publishing, an empty project.
+- Item view: Brief, Script, Design (designer and "Upload finished assets"), Review, Publish, Activity.
+- Carousel studio: toolbar, slide rail, canvas, inspector Content, Design and Image; layout and style
+  pickers; first-run state.
+- Generate dialog: all three steps; the illustration note before and after a refusal; no characters as
+  an owner and as someone who is not.
+- Export dialog and handoff panel: reading, changes listed, applied, refused, nothing to bring back, no
+  Canva connection.
+- Keyboard: twelve presses of Tab from the first toolbar button went toolbar, slide rail, slide
+  actions in that order, which is the order on screen (canvas areas, zoom and inspector follow in the
+  page). No element has a positive tab index. A focused button shows a 3-pixel ring and a focused slide
+  thumbnail a 2-pixel outline, both in the brand colour.
+
+At 375×812, looked at:
+- Content page: Production board, Calendar, Topics, Publishing.
+- Carousel studio: toolbar, slide rail, canvas, inspector Content and Design, first-run state.
+- Generate dialog: "What to make" and "Results". Export dialog: the top, the handoff panel, and a text
+  return with its changes listed.
+
+At 375×812, measured (no sideways overflow, nothing under 40 pixels; checkboxes counted by their label,
+canvas edit areas by the area that takes the tap):
+- Content page: Review queue, Production list with the filters open.
+- Item view: Brief, Script, Review, Publish, Activity, and the carousel studio.
+- Generate dialog: all three steps. Export dialog with the handoff panel open.
+- A read-only account: no Generate, Save, undo, slide actions or canvas edit areas, every field off.
+  A member who cannot open Creative settings: no link in the character note.
+
+### Not seen
+
+- Anything against the real API, a real Canva connection or a real generation.
+- The Export dialog closing on the live site was not reproduced; what was reproduced and fixed is the
+  panel inside it closing and the result going behind the dialog. Worth one look after release.
+- Review and publishing with real review assets, scheduled posts or a publication in progress: the
+  fixtures have none, so those panels were seen empty or at rest.
+- At 375 pixels the item's Brief, Script, Review, Publish and Activity views, the empty project and
+  the inspector's Image section were measured or not opened, not looked at.
+- The reel studio, the Channels view with connected accounts, and Creative settings: not this stream's
+  files, or no fixture.
+- No screen reader was used. Safari and Firefox were not opened. Touch was not used; taps were
+  checked by hit-testing.
+- The two focus styles (a ring on buttons, an outline on thumbnails and tiles) were left as they are.
+- The installed Next.js in this worktree is 15.5.22; the lockfile says 15.5.29. No install was run.
+
+## Phase 3, second round: a simpler way to make a carousel (8 December 2026)
+
+Asked for by the owner after the polish pass: creating a carousel was too many steps, an image sat boxed
+in the middle with no obvious way to put the text on it, and the slide was small in the item drawer.
+Only files under `src/components/pages/admin/content/` and this document changed. No backend, shared,
+settings or integration file, no API shape, no dependency. Every call is one that existed.
+
+### Creating a carousel
+
+- **One start.** "Make a carousel" is the main button on the Content page; "New content" stays beside
+  it for every other format and field. It opens one box, "What is the carousel about?", with a small
+  visual choice of style for people who may generate. The item is made with the existing create route:
+  the title is the first line or sentence, everything typed becomes the brief (which is what the
+  generator reads), the format is Carousel, the channel is Instagram, and the person who made it owns it
+  where they may assign. The studio then opens full screen.
+- **One screen, one confirmation.** "Generate with AI" opens on the cost: a line saying what will be
+  made, "What it costs", "What the generator will work from", and one button, "Generate carousel · sets
+  aside $X", which stays in view. Slide count, illustrations, size, quality, character, style, writing
+  skills and the copy-only and one-illustration actions are under "More options". Opening the dialog
+  checks the cost with the project's usual choices, and a changed choice checks it again a moment later;
+  a check asks the server for a figure and sets nothing aside. Typing in a brief line does not re-check
+  by itself; "Check the cost again" does. A question the generator must have answered is asked in the
+  same dialog. The confirmation is disabled in exactly the cases it was before.
+- **The result where the person is.** After the confirmation the dialog closes. A line above the
+  slides shows progress, then the result as thumbnails with "Use this carousel", "Details" and "Not
+  now". Results stays as the history.
+- **Someone who cannot generate** gets the same box without a style choice, starter slides, and one
+  line: click the text to write, add a picture under Image, pick a layout under Design, then save,
+  with the reason AI is not offered. No generate control is drawn for them.
+- **The next step, in one line** above the slides: an empty carousel offers Generate with AI or Write
+  it myself; unsaved changes offer Save; a saved deck with a boxed picture offers Put the text on the
+  image; a saved deck offers Export and Send for review. It replaces the two first-run cards.
+- **Words.** Generate with AI, Check the cost, set aside (was reservation and hold), slide copy (was
+  storyboard), "Generate part of it" (was Assisted creation), Use this result (was Apply result).
+
+### Layouts and images
+
+- A slide with an image is shown the "Text on the image" layouts first, then "Text only", then
+  "Original layouts · the image stays in a box". A slide without an image is shown "Text only" first.
+  Headings and order come from what the shared module says of each layout (`placement`, `media`,
+  `chrome`).
+- When a slide's image sits in a box (Classic, an original layout, or a text-only layout), the
+  inspector offers "Put the text on the image" on every tab, and the next-step line offers it for a
+  saved deck. It chooses the first such layout the slide's copy fits, bottom panel first, is one undo
+  step, and never happens unasked. Where the copy is too long for all of them it says so, and why,
+  with no button, because the switch would not show.
+- After a style is chosen the text says each slide's layout stays, names the layouts the style is made
+  for, and offers to use them on this slide or on all slides. A slide with an image gets one that puts
+  the text on it; a slide without gets one that needs no image; protected slides are left alone.
+
+### The slide is the largest thing on screen
+
+At 1440×900 the slide was drawn at 23% in the item drawer on the live site, and at 39% full screen. In
+the drawer it is now 39% (418×523 pixels), and nothing below it scrolls. What changed:
+- the two first-run cards became the one-line next step;
+- the designer / uploads switch sits at the start of the studio's own header, so that row is gone;
+- the drawer's header is one line in the designer, and its padding is tighter;
+- the canvas hint shares the line with the slide count;
+- in the designer the drawer covers the window, which also removes the strip of cut-off sidebar words.
+Full screen still hides the item's steps; its button now says "Full screen" in words.
+
+### The rest of the list
+
+- Step tracker: its second line wraps instead of being cut off, and the arrows have room.
+- Toolbar: Undo, Redo, Reload and Keyboard shortcuts show a label on hover; each has an accessible name.
+- Under the slide rail: "6 of 10 slides" and "Drag to reorder" are two centred lines.
+- Publish step: "Choose project account" is a bordered row with a chevron; a greyed "Save draft" has a
+  filled background and says "Nothing to save yet."
+- Board cards: the title has the card's full width; the picture sits with the format and channel
+  beneath it.
+- At phone width, full screen scrolls as one column instead of overlapping.
+
+### What would need a backend change
+
+1. **Saving the audience and takeaway into the Brief.** What is typed in the dialog goes with the run,
+   and the job records the brief it used. It is not written to the item's Brief, because patching the
+   item raises its revision, which voids the cost check and makes the result unusable for that revision.
+2. **Discarding a result.** "Not now" stops offering it in that browser; the result stays under
+   Results. There is no route to discard one.
+3. **A project's usual channel.** There is none in the API, so the box uses Instagram.
+4. **Knowing before the item exists whether the person may generate.** The studio says so once the
+   item exists. The box chooses its words, and whether to ask for a style, from the account's
+   generation permission and the Marketing project's id.
+5. **A pasted link** is kept as the brief text. Nothing fetches it.
+
+### Tests
+
+175 pass (169 before). New: the title and the create request made from what is typed (three tests);
+layout sections by whether the slide has an image, against a fixture and the shared module; which
+layouts box an image and which carry the text on it; a style's layout for a slide.
+
+### Seen in a local browser, with fixture data and a stub run
+
+No provider was called and nothing was generated; the stub run finishes by itself with fixture slides.
+- At 1440×900, looked at: the box as an owner and as a member without generation; the studio opening
+  full screen; the cost screen and its confirmation; progress and the result line; using nothing (the
+  apply itself was exercised in earlier rounds, not this one); the boxed-picture offer in the inspector
+  and in the next-step line, and the too-long-copy case; the layout sections for a slide with an image;
+  the style's layouts offer; the drawer at 39% with the header on one row; a tooltip on hover; the
+  Publish step; board cards; the upload view.
+- At 375×812, looked at: the box, the cost screen, the result line, full screen, the studio header.
+  Measured there (no sideways overflow, nothing under 40 pixels): the box, the Generate dialog, the
+  studio in the drawer.
+
+### Not seen
+
+- Anything against the real API: creating an item, a real cost check, a real run, using a real result.
+- "Use this carousel" was not clicked in this round; it calls the same apply as before.
+- The second project as an owner ("switched on for Maple Studios Marketing only"): the words are there,
+  the path was not opened.
+- A tooltip on keyboard focus: the preview pane did not show one; hover did.
+- Switching between the designer and "Upload finished assets" changes the drawer's width (full window
+  and 960 pixels), as it did before between 1360 and 960.
+- No screen reader, Safari or Firefox.
+
+## Phase 3, third round: the collage cover, the closing keyword and soft panels in the editor (8 December 2026)
+
+The engine's phase 3 work (`dev/carousel-engine-bca5d3` at `f0d296f`) was merged into this branch inside
+the worktree, and the editor now does what section 10 of `carousel-engine-contract.md` asks of it. Apart
+from the merge, only files under `src/components/pages/admin/content/` and this document changed.
+
+### What the editor does now
+
+1. **The deck goes to the renderer** wherever a deck's slide is drawn: the canvas, the slide rail, the
+   layout picker's tiles, results and saved versions, the result line above the slides, the board
+   thumbnail, and the two export loops (download and attach). `SlideCanvas` takes the deck as an
+   optional prop. Someone who may not download media is given every slide without its picture, so a
+   collage cover falls back to plain type instead of failing to load one.
+2. **The same slides go to `composeSlide`** for the click-to-edit areas, so they sit where the copy is
+   drawn whether the cover is a collage or has fallen back to a headline.
+3. **A collage cover is redrawn when its pictures change**: its canvas depends on
+   `collageSources(slides, index)`, and no other slide is redrawn for it.
+4. **The image tab says what the cover is doing**, in the shared module's own sentence
+   (`collageState(...).note`). While the cover is a collage, "Illustration for slide 1: check the cost"
+   is disabled and says why.
+5. **`surface` is copied with a style**: applying a style sets it or clears it, like the other three
+   optional choices.
+6. **Generate dialog**: when the cost check says the run opens on a collage cover, the cost block says
+   the cover is made from the other slides' pictures and takes no illustration of its own. The new
+   refusal is shown as the server words it, under "Generated illustrations".
+
+### How it meets this branch's own phase 3 work
+
+- **Picker sections.** One "Original layouts" section, last, whether the module marks those layouts by
+  `kind: "original"`, by `chrome: "full"`, or both. Sections are now decided per layout by what it does
+  with an image: "Text on the image" (`placement: "fills"`, which includes the closing keyword),
+  "Cover from the deck's pictures" (`placement: "collage"`, with a line saying it is made from the
+  other slides' pictures and is for the first slide), "Text only" (`media: "none"`), and any other kind
+  under its own name. A slide with an image is still shown "Text on the image" first.
+- **"Put the text on the image" never picks the closing keyword**, and a collage cover with an image of
+  its own is not treated as a boxed picture. The same goes for a style's layouts: the cover is only
+  offered to the first slide and the keyword only to the last.
+- **Where a layout belongs in the deck** is not a field in the shared module's list. The editor keeps
+  the two cases the contract names (`collage` first, `keyword` last) in one small table in
+  `picker-data.ts`, and reads `position` from an entry that carries it. A `position` field on
+  `carouselLayouts` would let the table go.
+- **Thumbnails** on the board and in the result line draw the collage. On the board the collage's
+  pictures are loaded under the same rule as a cover's own image (download access, an image, at most
+  6 MB each); if one of them is not allowed, the thumbnail is the plain cover.
+
+### The one box
+
+The box no longer invites a link. It asks for a topic or a few lines of brief and says that a link is
+kept as text and the page behind it is not read. Routing a link through the item's source reference was
+looked at and left: the only link field on an item is a channel's published-source reference, and the
+topic library's link import has a required confirmation step of its own, which this box should not skip.
+
+### Tests
+
+186 pass on the merged branch (175 before the merge; the engine's tests are among the new ones). New
+here: sections with a collage cover, a keyword and layouts marked original by kind; the cover and the
+keyword keeping their place and never being picked for a boxed picture; the shared module as it
+stands; `surface` set and cleared with a style; the collage refusal recognised by its own words.
+
+### Seen in a local browser, with fixture pictures
+
+A six-slide fixture deck that opens on a collage cover, with numbered pictures so the tiles can be told
+apart. No provider was called.
+- At 1440×900, looked at: four, three and two pictures; the cover's own image as one tile when only one
+  other slide has a picture; the plain headline when none has; moving a slide (the cover's first tile
+  changed with it) and removing one (four tiles became three), then undo; the note in the image tab in
+  each case; the picker's sections with the collage tile showing this deck's pictures; the board
+  thumbnail; a read-only account (plain cover, no error).
+- At 375×812, looked at: four, three and two pictures, both fallbacks, and the cover after a move and a
+  removal. The cost line for a style that opens on a collage cover was read from the page there.
+
+### Not seen
+
+- The new 409 refusal in the dialog: its wording is covered by a test, the screen was not exercised.
+- The closing keyword and a soft surface on a slide: both draw through the shared renderer; neither
+  had a fixture slide.
+- Export and attach of a deck with a collage cover: they pass the deck the same way, and were not run.
+- A collage with a video among the other slides, or more than four pictures.
+- Anything against the real API.
+
+## Review fixes to the simpler creation flow (8 December 2026)
+
+An independent review of `c092056` found no blocker (the server still decides every permission and
+every spend) and nine things to fix. All nine and the smaller points are fixed. The rules that can be
+stated without a screen now live in `studio/generate-flow.ts`, with tests.
+
+1. **The result line no longer tells people to save.** A result is made for one saved revision, and a
+   save moves the deck past it. With unsaved edits the line now says to undo or discard them, says that
+   saving makes the result unusable, and offers "Discard my edits" (it asks first, then puts the slides
+   back to what is saved). While a run is in progress the line says not to save anything on the item.
+   Save itself asks before saving while a result is being made or is waiting for the saved revision,
+   and says the cost is not returned. The same reason is shown under a greyed "Use this result" in
+   Results.
+2. **Re-check and confirm never share a place.** "Check the cost again" is pinned to the left of the
+   dialog's footer at a fixed width and the confirmation to the right; at phone width each has its own
+   full-width row. A cost that has just arrived cannot be confirmed for 0.7 seconds.
+3. **A refused confirmation is followed by a fresh check.** Any 4xx from the confirm drops the cost on
+   screen, the check runs again by itself, and the server's reason stays beside the button ("Nothing
+   was started or set aside. …"). "Check the cost again" is always there as well.
+4. **The box and the studio agree.** The box hands over an explicit flag, and the studio opens the
+   cost check by itself only when the box offered generating. It is handed over once: a studio that is
+   mounted again does not reopen the dialog. The studio also offers no generate control outside the one
+   project where generating is switched on, because the server's capability is by role and its cost
+   check would only be refused there.
+5. **The automatic check leaves the controls alone.** The choices stay enabled and keep focus while the
+   cost is checked. A figure that comes back for choices that have since changed is not shown, and the
+   check runs again for the new ones.
+6. **A refusal never outlives its request.** One function drops a cost and its refusal together, and
+   it is used everywhere a cost is dropped: choosing another slide, saving, reloading, reopening the
+   dialog.
+7. **"Checking the cost…" cannot show forever.** The automatic check is not due while the item is
+   locked, so the placeholder is not shown for a check that cannot start.
+8. **The brief lines are there before a cost is.** Under "More options", "Tell the generator more" is
+   shown until an estimate arrives, and it opens by itself when the check is refused, so the line a
+   refusal is about is on screen.
+9. **A style's layouts are given only where the copy fits.** Each slide gets the first favoured layout
+   that suits it and passes the renderer's own fit check. A slide nothing fits is left as it is, and
+   the notice says how many were changed and how many were left. A numbered list or a comparison only
+   moves to a layout that reads its body the same way; videos are left alone.
+
+Smaller points
+- The boxed-picture offer in the next-step line has "Leave as it is"; the deck then goes on to
+  Export and Send for review. The offer stays in the inspector for each slide.
+- A topic that is only punctuation gets the title "Untitled carousel".
+- The box clears its last error when it is opened again.
+- What a person set aside ("Not now", "Leave as it is") is kept for the browser session only.
+- The next-step line stays mounted behind a dialog, so focus returns to the button that opened it.
+- The copy-only and one-illustration path keeps its own cost and confirmation; the complete carousel's
+  cost check and confirm stand aside while that section is open.
+- A button that changes one slide says, when that slide is protected, that the person's own change
+  still applies.
+- The unused parameter and the misplaced comment are gone.
+
+One thing found while checking and fixed: the re-check button moved sideways when the confirm's label
+changed, so the two could still have swapped under a double click.
+
+### Tests
+
+195 pass. New for these fixes: when the automatic check is due, including never while locked (7); a
+refused request dropping the cost and a retryable failure keeping it (3); which result is at stake and
+what Save asks (1); the result line's wording with unsaved edits, which must not say "save first" (1);
+when the cost check opens by itself, and what the box hands over (4); every place the studio drops a
+cost using the one function (6); a style's layouts given only where they fit, with the count of slides
+left alone (9); a punctuation-only topic.
+
+### Seen in a local browser, with fixture data
+
+At 1440×900: unsaved edits beside a ready result (the reason, "Discard my edits", Save's question, and
+the result usable again after discarding); a click on the confirm straight after a cost arrived sent
+nothing; a select kept focus and stayed enabled through an automatic re-check; a refused confirmation
+followed by a fresh cost with the reason beside it; a refused cost check with the brief lines open; the
+box for someone told AI is not offered (no dialog, no generate control in the studio); a style's
+layouts with every slide left alone and the notice saying so; "Leave as it is"; focus returning to the
+next-step button after a real click and Escape. At 375×812: the footer's three rows, measured for
+overflow and 40-pixel targets.
+
+### Not seen
+
+- A locked item with the dialog open (7) and a studio mounted a second time (4): covered by tests only.
+- The result line with unsaved edits at 375 pixels.
+- Saving another section of the item (the brief, a channel) while a result waits is not warned about by
+  that section's own Save; only the carousel's Save and the next-step line say so.
+- Anything against the real API.
+
 ## Not verified in a browser
 
 Production could not be signed in to. What was seen was a local dev build of this branch with a
@@ -410,6 +835,39 @@ Automated checks on this branch after phase 2 and its review fixes: `node --test
 5. **Board thumbnails cost one studio request per carousel card.** Acceptable for a board of tens; see
    "Still to wire after the merge" if boards grow.
 6. **Non-owners do not see style samples** until the engine branch, which sends them the tokens, is merged.
+8. **The characters link is for owners only**, because Creative settings shows the characters
+   screen to owners only, and only for the Maple Studios Marketing project. If either widens, the note
+   in the Generate dialog should follow.
+9. **"Original layouts" is the heading** for the six first layouts and Classic. Say if another name
+   is wanted, or if they should be collapsed by default.
+10. **The illustration note does not block the estimate.** It warns and the server decides. It could
+    disable the button instead; that is quicker for the person but trusts the editor's copy of the rule.
+11. **Spelling.** The interface now says "colours" throughout. If the house style is American, it is
+    one word to change back in six sentences.
+12. **Money is shown to four decimal places where it has them** ("$1.7547" beside "$0.655"). Left
+    alone, because rounding a reservation is the owner's call.
+13. **A published item with no planned date still reads "Unscheduled"** in lists. Left alone; a
+    different word there is a one-line change.
+14. **Opening the Generate dialog checks the cost by itself**, and again after a choice changes.
+    A check sets nothing aside, but it is a request to the server each time. Say if it should wait for a click.
+15. **The one-box start always makes an Instagram carousel** owned by the person who made it. Say if
+    another channel, or no owner, is the better default.
+16. **"Put the text on the image" from the next-step line changes every unprotected slide with a boxed
+    picture at once**, as one undo step. The inspector's button changes only the slide in view.
+17. **In the designer the item drawer now covers the window.** Full screen differs only by hiding the
+    item's steps. Say if the drawer should keep a margin on very wide screens.
+18. **"Open review →" is no longer in the designer's header row**; Review is in the step tracker and,
+    for a saved deck, in the next-step line.
+19. **The collage cover has a section of its own in the layout picker**, between "Text only" and the
+    original layouts (or after "Text on the image" for a slide that has an image). Say if it should sit
+    with the text layouts instead.
+20. **A collage cover on the board needs every one of its pictures to be within the thumbnail limit**
+    (6 MB each); otherwise the card shows the plain cover.
+21. **Generating is offered only in the Maple Studios Marketing project**, by the editor as well as the
+    server. The project is named in one constant in `studio/types.ts`; when generating is widened that
+    line changes, or better, the server's capability starts to say it per project and the line goes.
+22. **Saving the brief or a channel while a generated result waits makes that result unusable too.**
+    Only the carousel's own Save asks first. Say if those other Save buttons should ask as well.
 7. `complete-carousel-generation.md` still describes the Create, Edit slides, Results and Export tabs.
    Its wording needs updating when this is merged; it was left alone because it is not this stream's
    file.

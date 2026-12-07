@@ -16,8 +16,10 @@ export function ImageChoiceFields({ value, disabled, onChange, className }: {
 }) {
   const field = useId();
   return (
-    <fieldset disabled={disabled} className={cn("grid min-w-0 gap-3 sm:grid-cols-2", className)}>
+    <fieldset disabled={disabled} className={cn("@container min-w-0", className)}>
       <legend className="sr-only">Illustration size and quality</legend>
+      {/* Side by side in a dialog, stacked in the narrow inspector, so neither choice is cut off. */}
+      <div className="grid gap-3 @sm:grid-cols-2">
       <div className="space-y-2">
         <Label htmlFor={`${field}-size`}>Illustration size</Label>
         <select id={`${field}-size`} className={selectClass} value={value.imageSize} onChange={(event) => onChange({ imageSize: event.target.value as ImageSize })}>
@@ -29,6 +31,7 @@ export function ImageChoiceFields({ value, disabled, onChange, className }: {
         <select id={`${field}-quality`} className={selectClass} value={value.imageQuality} onChange={(event) => onChange({ imageQuality: event.target.value as ImageQuality })}>
           {imageQualities.map((quality) => <option key={quality.id} value={quality.id}>{quality.label}</option>)}
         </select>
+      </div>
       </div>
     </fieldset>
   );
