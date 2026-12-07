@@ -704,6 +704,90 @@ apart. No provider was called.
 - A collage with a video among the other slides, or more than four pictures.
 - Anything against the real API.
 
+## Review fixes to the simpler creation flow (8 December 2026)
+
+An independent review of `c092056` found no blocker (the server still decides every permission and
+every spend) and nine things to fix. All nine and the smaller points are fixed. The rules that can be
+stated without a screen now live in `studio/generate-flow.ts`, with tests.
+
+1. **The result line no longer tells people to save.** A result is made for one saved revision, and a
+   save moves the deck past it. With unsaved edits the line now says to undo or discard them, says that
+   saving makes the result unusable, and offers "Discard my edits" (it asks first, then puts the slides
+   back to what is saved). While a run is in progress the line says not to save anything on the item.
+   Save itself asks before saving while a result is being made or is waiting for the saved revision,
+   and says the cost is not returned. The same reason is shown under a greyed "Use this result" in
+   Results.
+2. **Re-check and confirm never share a place.** "Check the cost again" is pinned to the left of the
+   dialog's footer at a fixed width and the confirmation to the right; at phone width each has its own
+   full-width row. A cost that has just arrived cannot be confirmed for 0.7 seconds.
+3. **A refused confirmation is followed by a fresh check.** Any 4xx from the confirm drops the cost on
+   screen, the check runs again by itself, and the server's reason stays beside the button ("Nothing
+   was started or set aside. …"). "Check the cost again" is always there as well.
+4. **The box and the studio agree.** The box hands over an explicit flag, and the studio opens the
+   cost check by itself only when the box offered generating. It is handed over once: a studio that is
+   mounted again does not reopen the dialog. The studio also offers no generate control outside the one
+   project where generating is switched on, because the server's capability is by role and its cost
+   check would only be refused there.
+5. **The automatic check leaves the controls alone.** The choices stay enabled and keep focus while the
+   cost is checked. A figure that comes back for choices that have since changed is not shown, and the
+   check runs again for the new ones.
+6. **A refusal never outlives its request.** One function drops a cost and its refusal together, and
+   it is used everywhere a cost is dropped: choosing another slide, saving, reloading, reopening the
+   dialog.
+7. **"Checking the cost…" cannot show forever.** The automatic check is not due while the item is
+   locked, so the placeholder is not shown for a check that cannot start.
+8. **The brief lines are there before a cost is.** Under "More options", "Tell the generator more" is
+   shown until an estimate arrives, and it opens by itself when the check is refused, so the line a
+   refusal is about is on screen.
+9. **A style's layouts are given only where the copy fits.** Each slide gets the first favoured layout
+   that suits it and passes the renderer's own fit check. A slide nothing fits is left as it is, and
+   the notice says how many were changed and how many were left. A numbered list or a comparison only
+   moves to a layout that reads its body the same way; videos are left alone.
+
+Smaller points
+- The boxed-picture offer in the next-step line has "Leave as it is"; the deck then goes on to
+  Export and Send for review. The offer stays in the inspector for each slide.
+- A topic that is only punctuation gets the title "Untitled carousel".
+- The box clears its last error when it is opened again.
+- What a person set aside ("Not now", "Leave as it is") is kept for the browser session only.
+- The next-step line stays mounted behind a dialog, so focus returns to the button that opened it.
+- The copy-only and one-illustration path keeps its own cost and confirmation; the complete carousel's
+  cost check and confirm stand aside while that section is open.
+- A button that changes one slide says, when that slide is protected, that the person's own change
+  still applies.
+- The unused parameter and the misplaced comment are gone.
+
+One thing found while checking and fixed: the re-check button moved sideways when the confirm's label
+changed, so the two could still have swapped under a double click.
+
+### Tests
+
+195 pass. New for these fixes: when the automatic check is due, including never while locked (7); a
+refused request dropping the cost and a retryable failure keeping it (3); which result is at stake and
+what Save asks (1); the result line's wording with unsaved edits, which must not say "save first" (1);
+when the cost check opens by itself, and what the box hands over (4); every place the studio drops a
+cost using the one function (6); a style's layouts given only where they fit, with the count of slides
+left alone (9); a punctuation-only topic.
+
+### Seen in a local browser, with fixture data
+
+At 1440×900: unsaved edits beside a ready result (the reason, "Discard my edits", Save's question, and
+the result usable again after discarding); a click on the confirm straight after a cost arrived sent
+nothing; a select kept focus and stayed enabled through an automatic re-check; a refused confirmation
+followed by a fresh cost with the reason beside it; a refused cost check with the brief lines open; the
+box for someone told AI is not offered (no dialog, no generate control in the studio); a style's
+layouts with every slide left alone and the notice saying so; "Leave as it is"; focus returning to the
+next-step button after a real click and Escape. At 375×812: the footer's three rows, measured for
+overflow and 40-pixel targets.
+
+### Not seen
+
+- A locked item with the dialog open (7) and a studio mounted a second time (4): covered by tests only.
+- The result line with unsaved edits at 375 pixels.
+- Saving another section of the item (the brief, a channel) while a result waits is not warned about by
+  that section's own Save; only the carousel's Save and the next-step line say so.
+- Anything against the real API.
+
 ## Not verified in a browser
 
 Production could not be signed in to. What was seen was a local dev build of this branch with a
@@ -779,6 +863,11 @@ Automated checks on this branch after phase 2 and its review fixes: `node --test
     with the text layouts instead.
 20. **A collage cover on the board needs every one of its pictures to be within the thumbnail limit**
     (6 MB each); otherwise the card shows the plain cover.
+21. **Generating is offered only in the Maple Studios Marketing project**, by the editor as well as the
+    server. The project is named in one constant in `studio/types.ts`; when generating is widened that
+    line changes, or better, the server's capability starts to say it per project and the line goes.
+22. **Saving the brief or a channel while a generated result waits makes that result unusable too.**
+    Only the carousel's own Save asks first. Say if those other Save buttons should ask as well.
 7. `complete-carousel-generation.md` still describes the Create, Edit slides, Results and Export tabs.
    Its wording needs updating when this is merged; it was left alone because it is not this stream's
    file.
