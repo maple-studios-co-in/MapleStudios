@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadModule } from "./studio/load-module.mjs";
-const { titleFromTopic, startRequest, startTopicLimit } = loadModule("./carousel-start.ts", import.meta.url);
+const { titleFromTopic, startRequest, startTopicLimit, startIntent } = loadModule("./carousel-start.ts", import.meta.url);
 
 test("the title is the first sentence or line of what was typed, cut at a word", () => {
   assert.equal(titleFromTopic("Five checkout fixes small stores can ship this week"), "Five checkout fixes small stores can ship this week");
@@ -12,6 +12,9 @@ test("the title is the first sentence or line of what was typed, cut at a word",
   assert.ok("How small direct to consumer stores can stop losing orders at the last step of checkout without redesigning".startsWith(long.slice(0, -1)));
   assert.equal(titleFromTopic("Pricing"), "Pricing");
   assert.equal(titleFromTopic("   "), "Untitled carousel");
+  // Punctuation alone is not a title, and an empty one would be refused when the item is created.
+  for (const topic of ["...", "???", " . ", "—"]) assert.equal(titleFromTopic(topic), "Untitled carousel", topic);
+  assert.equal(startRequest("???").title, "Untitled carousel");
 });
 
 test("a link on its own is named after where it points; a link in a sentence stays in the sentence", () => {
@@ -25,4 +28,11 @@ test("the item to create carries everything typed as its brief, the carousel for
   assert.deepEqual(startRequest(" Pricing ", { channel: "linkedin", ownerId: "u1" }), { title: "Pricing", brief: "Pricing", format: "carousel", channels: ["linkedin"], ownerId: "u1" });
   assert.equal(startRequest("x".repeat(startTopicLimit + 50)).brief.length, startTopicLimit);
   assert.equal("ownerId" in startRequest("A topic"), false);
+});
+
+test("the box asks the studio to open the cost check only where it offered generating", () => {
+  assert.deepEqual(startIntent(true, "maple-editorial"), { generate: true, styleId: "maple-editorial" });
+  assert.deepEqual(startIntent(true), { generate: true });
+  // Told that AI is not available here: no style is carried and the dialog is not asked for.
+  assert.deepEqual(startIntent(false, "maple-editorial"), { generate: false });
 });

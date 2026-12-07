@@ -103,7 +103,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
   const [active, setActive] = useState<Row | null>();
   // The one-box start: its dialog, and what it asks the item view to open with.
   const [quickOpen, setQuickOpen] = useState(false);
-  const [opening, setOpening] = useState<{ styleId?: string }>();
+  const [opening, setOpening] = useState<{ styleId?: string; generate: boolean }>();
   const opener = useRef<HTMLElement | null>(null);
   const fallback = useRef<HTMLDivElement>(null);
 

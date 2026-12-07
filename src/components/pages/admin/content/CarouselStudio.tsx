@@ -70,9 +70,9 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
   const around = useMemo(() => ({ slides, assetFor: s.assetFor }), [slides, s.assetFor]);
   // The layout that would put a slide's text on its image: the first, of those its style favours and
   // then the rest, that its copy fits. Null when the slide has no image or already carries its text there.
-  const textOnImage = useCallback((value: Slide, favoured?: string[]) => {
+  const textOnImage = useCallback((value: Slide) => {
     if (value.type !== "image" || !value.assetId || !boxesImage(layouts.find((option) => option.id === (value.layout ?? "")), true)) return null;
-    const candidates = textOnImageLayouts(layouts, favoured);
+    const candidates = textOnImageLayouts(layouts);
     if (!candidates.length) return null;
     const check = (id: string) => fitFeedback({ ...value, layout: id } as Slide, fitChecks);
     const fitting = candidates.find((id) => { const fit = check(id); return fit.ok && !fit.moved; });
@@ -236,8 +236,9 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
         </div>
       </header>
       {!dialog && <StudioAlerts s={s} />}
-      {!dialog && <NextStep s={s} starter={starter} boxed={boxed} noAi={noAi} onReview={onReview}
-        onWrite={() => setEditing("heading")} onTextOnImage={() => { s.setLayouts((value) => { const choice = textOnImage(value); return choice?.fits ? choice.id : null; }); }} />}
+      {/* Stays mounted behind a dialog, so focus returns to the button here that opened it. */}
+      <NextStep s={s} starter={starter} boxed={boxed} noAi={noAi} onReview={onReview}
+        onWrite={() => setEditing("heading")} onTextOnImage={() => { s.setLayouts((value) => { const choice = textOnImage(value); return choice?.fits ? choice.id : null; }); }} />
       {slide && report ? (
         <div className="grid min-h-0 min-w-0 flex-1 gap-3 lg:grid-cols-[136px_minmax(0,1fr)_340px]">
           <SlideRail
@@ -248,7 +249,8 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
             ref={stage} slide={slide} index={s.index} total={slides.length} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={around}
             editable={s.mayEdit} canType={s.editable} report={report} editing={editing} highlight={highlight} status={status} onEditing={setEditing} onChange={s.change}
           />
-          <Inspector s={s} slide={slide} report={report} layouts={layouts} styleList={styleList} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} onHighlight={setHighlight} textOnImage={textOnImage} deck={around} />
+          <Inspector s={s} slide={slide} report={report} layouts={layouts} styleList={styleList} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} onHighlight={setHighlight} textOnImage={textOnImage} deck={around}
+            fits={(value, layout) => { const fit = fitFeedback({ ...value, layout } as Slide, fitChecks); return fit.ok && !fit.moved; }} />
         </div>
       ) : (
         <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No carousel has been created for this item.</div>

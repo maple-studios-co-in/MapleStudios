@@ -44,8 +44,8 @@ type EditorProps = {
   uploadsEnabled: boolean;
   currentUser: { id: string; role: string };
   initial: Row | null;
-  /** Set when the item was just made from the one-box start: open the carousel studio, full screen, with this style. */
-  start?: { styleId?: string };
+  /** Set when the item was just made from the one-box start: open the carousel studio, full screen, with this style, and the cost check where the box offered generating. */
+  start?: { styleId?: string; generate?: boolean };
   onSave: (item: Item) => void;
   onClose: () => void;
   onAccessLost: (error: unknown) => void;
@@ -559,6 +559,9 @@ const uploadSize=(bytes:number)=>bytes>=1024**3?(bytes/1024**3).toFixed(1)+' GiB
 
 export default function ItemEditor({ project, people, uploadsEnabled, currentUser, initial, start, onSave, onClose, onAccessLost, restoreFocus }: EditorProps) {
   const opening = useRef(start);
+  // Handed to the studio once. After the studio has acted on it, a studio that is mounted again starts as usual.
+  const [studioStart, setStudioStart] = useState(start);
+  const startUsed = useCallback(() => setStudioStart(undefined), []);
   const openingChannel = useRef(initial?.variant?.channel ?? initial?.item.variants[0]?.channel ?? "instagram");
   const [item, setItem] = useState<Item | null>(null);
   const [initialLoading, setInitialLoading] = useState(!!initial);
@@ -853,7 +856,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                 {/* In the carousel designer the handoff panel lives in the studio's Export dialog; everywhere else it sits here as before. */}
                 <div hidden={stage!=='design'||tab==='activity'||tab==='studio'}>{tab!=='studio'&&<HostedNode node={handoffNode}/>}</div>
                 <TabsContent value="studio" forceMount className={`data-[state=inactive]:hidden ${immersive ? "lg:min-h-0 lg:flex-1" : ""}`}>
-                  {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} fullScreen={immersive} onFullScreen={setStudioFull} escapeRef={studioEscape} handoffNode={handoffNode} lead={designMethod} start={start} onReview={() => { setStudioFull(false); navigateStage("review"); }} item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={studioBusy} locked={stale || ownWorking || Object.entries(busySources).some(([source, busy]) => source !== "studio" && busy)} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
+                  {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} fullScreen={immersive} onFullScreen={setStudioFull} escapeRef={studioEscape} handoffNode={handoffNode} lead={designMethod} start={studioStart} onStartUsed={startUsed} onReview={() => { setStudioFull(false); navigateStage("review"); }} item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={studioBusy} locked={stale || ownWorking || Object.entries(busySources).some(([source, busy]) => source !== "studio" && busy)} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
                 </TabsContent>
                 <TabsContent value="activity" forceMount className="space-y-6 data-[state=inactive]:hidden">
                   <section className="space-y-3">

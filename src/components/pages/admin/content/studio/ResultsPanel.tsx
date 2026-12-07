@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CarouselResultPreview } from "../CarouselResultPreview";
 import { jobCharacterLine } from "./character-options";
+import { resultBlock } from "./generate-flow";
 import { layoutLabel, type LayoutOption } from "./picker-data";
 import { SlideCanvas } from "./SlideCanvas";
 import { jobKindLabel, usd, type Job, type Slide } from "./types";
@@ -98,6 +99,10 @@ export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts
               )}
               {job.state === "generated" && (
                 <Button size="sm" disabled={!(job.kind === "carousel" ? s.generationClean : s.clean) || !s.canApply || !!busy || !!pending || (job.revision !== undefined && job.revision !== studio.deck.revision)} onClick={() => s.applyJob(job)}>Use this result</Button>
+              )}
+              {/* Why the button above is greyed, in the same words as the line above the slides: never "save first". */}
+              {job.state === "generated" && (job.revision === undefined || job.revision === studio.deck.revision) && resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict }) && (
+                <p className="text-xs leading-5 text-muted-foreground">{resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict })!.reason}</p>
               )}
               {["queued", "running"].includes(job.state) && s.canApply && (
                 <Button size="sm" variant="outline" disabled={!!busy || job.cancelRequested} onClick={() => s.cancelJob(job)}>Cancel request</Button>

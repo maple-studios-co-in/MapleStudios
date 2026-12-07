@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -34,9 +34,18 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   const [moreOpen, setMoreOpen] = useState(false);
   const [partsOpen, setPartsOpen] = useState(false);
   const { studio, item, estimate, busy, pending, generationOptions, briefDraft, skillChoice, defaultsLoading, hasRunningJob, generationClean } = s;
+  // When the cost now on screen arrived. See `confirm` below.
+  const arrived = useRef(0);
+  const figure = estimate?.kind === "carousel" && !pending && s.estimateCurrent ? `${estimate.reservationMicros ?? ""}:${estimate.contextToken ?? ""}` : "";
+  useEffect(() => { if (figure) arrived.current = Date.now(); }, [figure]);
+  // Leaving the dialog's own tree puts the complete carousel's cost check back in charge.
+  const leavePart = s.setPartOnly;
+  useEffect(() => () => leavePart(false), [leavePart]);
   if (!studio) return null;
   const screen = !s.canGenerate || s.generateStep === "results" ? "results" : "generate";
-  const locked = defaultsLoading || !!busy || !!pending || hasRunningJob;
+  // The choices stay usable while the cost is being checked: a check that starts by itself must not take
+  // the control out of the hand that is using it. Anything else that is running does lock them.
+  const locked = defaultsLoading || (!!busy && busy !== "estimate") || !!pending || hasRunningJob;
   const carousel = estimate?.kind === "carousel" && !pending ? estimate : null;
   const imageLines = imageEstimateLines(carousel?.image, usd);
   const characterLine = characterEstimateLine(carousel?.character);
@@ -56,7 +65,14 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   const checking = busy === "estimate";
   const cannotCheck = defaultsLoading || !generationClean || !!busy || !!pending || hasRunningJob || !!s.stylesError || !styleList.length;
   // The options open by themselves when one of them is what stands in the way.
-  const showMore = moreOpen || !!roomNote || !!s.stylesError;
+  // When the check is refused before there is a cost to show, the brief lines it may be about are in there too.
+  const showMore = moreOpen || !!roomNote || !!s.stylesError || (!!refusal && !carousel);
+  // A cost that has just arrived cannot be confirmed for a moment, so a second click meant for
+  // "Check the cost again" never lands on a figure nobody has read.
+  const confirm = () => { if (Date.now() - arrived.current >= 700) void s.queue(); };
+  // The copy-only and one-illustration path has its own cost and its own confirmation; the complete carousel's stand aside while it is open.
+  const setParts = (open: boolean) => { setPartsOpen(open); s.setPartOnly(open); };
+
   const tabs: { id: "generate" | "results"; label: string }[] = [
     { id: "generate", label: "Generate" },
     { id: "results", label: `Results${hasRunningJob ? " · Running" : s.hasReadyJob ? " · Ready" : ""}` },
@@ -130,11 +146,25 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                         </fieldset>
                       </details>
                     )}
+                    {!carousel?.brief && (
+                      <details className="rounded-lg border bg-card p-3" open={!!refusal && !roomRefused ? true : undefined}>
+                        <summary className="cursor-pointer text-sm font-medium">Tell the generator more (optional)</summary>
+                        <p className="mt-2 text-xs leading-5 text-muted-foreground">Leave a line blank and the cost check shows what is taken from the project or assumed instead. Facts are never assumed.</p>
+                        <fieldset disabled={locked} className="mt-3 grid gap-3 sm:grid-cols-2">
+                          {editableBrief.map(([key, label, placeholder]) => (
+                            <div key={key} className="space-y-2">
+                              <Label htmlFor={`${field}-brief-${key}`}>{label}</Label>
+                              <Input id={`${field}-brief-${key}`} maxLength={300} placeholder={placeholder} value={briefDraft[key] ?? ""} onChange={(event) => s.setBriefDraft((current) => ({ ...current, [key]: event.target.value }))} />
+                            </div>
+                          ))}
+                        </fieldset>
+                      </details>
+                    )}
                     <details className="rounded-lg border bg-card p-3">
                       <summary className="cursor-pointer text-sm font-medium">Source brief</summary>
                       <p className="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">{item.brief || "This item has no written brief. The generator works from the title and from what you tell it below."}</p>
                     </details>
-                    <details className="rounded-lg border bg-card p-3" onToggle={(event) => setPartsOpen(event.currentTarget.open)}>
+                    <details className="rounded-lg border bg-card p-3" onToggle={(event) => setParts(event.currentTarget.open)}>
                       <summary className="cursor-pointer text-sm font-medium">Generate only the copy, or one illustration</summary>
                       {/* Mounted only while open, so nothing in it is loaded for a section nobody is looking at. */}
                       {partsOpen && <AssistedCreation s={s} className="mt-3" />}
@@ -143,14 +173,15 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                 </details>
               </div>
 
-              {!carousel && (checking || s.costCheckDue) && (
+              {partsOpen && <p className="text-sm text-muted-foreground">The cost and the confirmation for the copy or one illustration are in the section you opened above. Close it to generate the complete carousel.</p>}
+              {!partsOpen && !carousel && (checking || s.costCheckDue) && (
                 <div role="status" className="space-y-2 rounded-lg border p-4">
                   <p className="text-sm text-muted-foreground">Checking the cost…</p>
                   <Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/2" />
                 </div>
               )}
 
-              {carousel && (
+              {!partsOpen && carousel && (
                 <div className="rounded-lg border bg-background p-4">
                   <p className="text-sm font-medium">What it costs</p>
                   <p className="mt-1 text-sm leading-6">{carousel.reservationMicros === undefined ? "Your role cannot see costs. Ask an owner to check this request." : <>Set aside for this run: <strong>{usd(carousel.reservationMicros)}</strong>. That covers all the slide copy, the illustrations{carousel.repairReserveMicros ? <> and up to {usd(carousel.repairReserveMicros)} for one correction pass, sent only if the self-check finds a problem</> : null}. You are charged what the run actually uses; the rest is released.</>}</p>
@@ -161,7 +192,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                 </div>
               )}
 
-              {carousel?.brief && (
+              {!partsOpen && carousel?.brief && (
                 <div className="space-y-3 rounded-lg border p-4">
                   <div>
                     <p className="text-sm font-medium">What the generator will work from</p>
@@ -202,25 +233,23 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
           {screen === "results" && <ResultsPanel s={s} layouts={layouts} />}
         </div>
         {/* The confirmation is always in view, under whatever is being read above it. */}
-        {screen === "generate" && (
+        {screen === "generate" && !partsOpen && (
           <div className="space-y-2 border-t bg-card p-4 sm:px-5">
             {!generationClean && <p className="text-sm text-muted-foreground">Save your edits before generating a complete carousel.</p>}
             {hasRunningJob && <p className="text-sm text-muted-foreground">A request is already running. Wait for it to finish, or cancel it under Results.</p>}
+            {s.confirmRefusal && <p role="alert" className="text-sm text-destructive">Nothing was started or set aside. {s.confirmRefusal} {carousel ? "The cost has been checked again; read it before you confirm." : "The cost is being checked again."}</p>}
             {refusal && !roomRefused && <p role="alert" className="text-sm text-destructive">The cost could not be checked. {refusal}</p>}
             {roomRefused && <p role="alert" className="text-sm text-destructive">The cost could not be checked because of the number of illustrations. See the note under “Generated illustrations”.</p>}
-            {carousel && s.estimateCurrent ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button disabled={!!busy || !generationClean || hasRunningJob || carousel.reservationMicros === undefined || !carousel.contextToken || carousel.ready === false} onClick={() => void s.queue()}>
-                  <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : `Generate carousel${carousel.reservationMicros !== undefined ? ` · sets aside ${usd(carousel.reservationMicros)}` : ""}`}
-                </Button>
-                <Button variant="ghost" disabled={!!busy} onClick={() => s.setDialog(null)}>Not now</Button>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button variant={carousel ? "default" : "outline"} disabled={cannotCheck} onClick={() => void s.getEstimate("carousel")}>{checking ? "Checking the cost…" : carousel ? "Check the cost again" : "Check the cost"}</Button>
-                {carousel && <p role="status" className="text-sm text-muted-foreground">You changed something, so the cost above is out of date.</p>}
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Re-check is pinned to the left at a fixed width and the confirmation to the right, whatever either says, so a second click meant for one can never land on the other. */}
+              <Button variant="outline" className="w-48 max-sm:w-full" disabled={cannotCheck} onClick={() => void s.getEstimate("carousel")}>{checking ? "Checking the cost…" : carousel ? "Check the cost again" : "Check the cost"}</Button>
+              <Button variant="ghost" disabled={busy === "generation"} onClick={() => s.setDialog(null)}>Not now</Button>
+              <Button className="ml-auto max-sm:w-full" disabled={!carousel || !s.estimateCurrent || !!busy || !generationClean || hasRunningJob || carousel.reservationMicros === undefined || !carousel.contextToken || carousel.ready === false} onClick={confirm}>
+                <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : `Generate carousel${carousel && s.estimateCurrent && carousel.reservationMicros !== undefined ? ` · sets aside ${usd(carousel.reservationMicros)}` : ""}`}
+              </Button>
+            </div>
+            {carousel && !s.estimateCurrent && <p role="status" className="text-sm text-muted-foreground">You changed something, so the cost above is out of date. Check it again to generate.</p>}
+            {!carousel && !checking && !s.costCheckDue && !refusal && <p className="text-xs text-muted-foreground">Check the cost to see what will be made and what is set aside. Nothing is spent by checking.</p>}
           </div>
         )}
       </DialogContent>

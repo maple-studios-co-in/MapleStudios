@@ -20,10 +20,20 @@ export function titleFromTopic(topic: string): string {
   const firstLine = topic.split(/\r?\n/).map((line) => line.replace(/\s+/g, " ").trim()).find(Boolean) ?? text;
   const sentence = firstLine.match(/^.{12,}?[.!?](?=\s|$)/)?.[0] ?? firstLine;
   const clean = sentence.replace(/[.!?:;,\s]+$/, "");
+  // Nothing but punctuation is not a title; the item still needs one to be created.
+  if (!/[\p{L}\p{N}]/u.test(clean)) return "Untitled carousel";
   if (clean.length <= titleLimit) return clean;
   const cut = clean.slice(0, titleLimit + 1);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40)).replace(/[,:;\s]+$/, "")}…`;
 }
+
+/** What the item view is asked to open with after the box makes an item. */
+export type StartIntent = { generate: boolean; styleId?: string };
+/**
+ * The studio opens full screen either way. It opens the cost check by itself only where the box
+ * offered generating: someone the box told AI is not available here must not land in a Generate dialog.
+ */
+export const startIntent = (mayGenerate: boolean, styleId?: string): StartIntent => (mayGenerate ? { generate: true, ...(styleId ? { styleId } : {}) } : { generate: false });
 
 export type StartRequest = { title: string; brief: string; format: "carousel"; channels: string[]; ownerId?: string };
 /**

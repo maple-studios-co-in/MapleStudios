@@ -169,12 +169,41 @@ export function textOnImageLayouts(options: LayoutOption[], favoured: string[] =
  * the image for a slide that has one, and one that needs no image for a slide that has none. Null when
  * the style favours nothing that suits, so the slide keeps the layout it has.
  */
-export function styleLayoutFor(favoured: string[], options: LayoutOption[], hasImage: boolean, at?: { index: number; total: number }): string | null {
+export function styleLayoutChoices(favoured: string[], options: LayoutOption[], hasImage: boolean, at?: { index: number; total: number }): string[] {
   // A cover is only offered to the first slide and a closing layout only to the last.
   const inPlace = (option: LayoutOption) => !option.position || (!!at && (option.position === "first" ? at.index === 0 : at.index === at.total - 1));
   const known = favoured.map((id) => options.find((option) => option.id === id)).filter((option): option is LayoutOption => !!option && inPlace(option));
-  const pick = hasImage ? known.find(fillsImage) ?? known.find((option) => option.media !== "none") : known.find((option) => option.media !== "required");
-  return pick?.id ?? null;
+  const suited = hasImage ? [...known.filter(fillsImage), ...known.filter((option) => !fillsImage(option) && option.media !== "none")] : known.filter((option) => option.media !== "required");
+  return [...new Set(suited.map((option) => option.id))];
+}
+/** The first of those, or null when the style favours nothing that suits, so the slide keeps the layout it has. */
+export function styleLayoutFor(favoured: string[], options: LayoutOption[], hasImage: boolean, at?: { index: number; total: number }): string | null {
+  return styleLayoutChoices(favoured, options, hasImage, at)[0] ?? null;
+}
+
+export type LayoutPlan = { changes: Record<string, string>; skipped: number };
+type PlanSlide = { id: string; layout?: string; type?: string; assetId?: string; locked?: boolean };
+/**
+ * Which slides get which of a style's layouts. Each slide gets the first layout the style favours that
+ * suits it and that its copy fits (`fits` is the renderer's own check); a slide nothing fits is left as
+ * it is and counted. Protected slides and videos are not touched unless one is named. A slide whose
+ * layout reads its body in a special way (a numbered list, two columns) only moves to a layout that
+ * reads it the same way, so a list is never flattened into a paragraph.
+ */
+export function styleLayoutPlan<T extends PlanSlide>(slides: T[], favoured: string[], options: LayoutOption[], fits: (slide: T, layout: string) => boolean, only?: string): LayoutPlan {
+  const plan: LayoutPlan = { changes: {}, skipped: 0 };
+  const reading = (id: string | undefined) => options.find((option) => option.id === (id ?? ""))?.body ?? "plain";
+  slides.forEach((slide, index) => {
+    if (only ? slide.id !== only : slide.locked || slide.type === "video") return;
+    const current = slide.layout ?? "";
+    const choices = styleLayoutChoices(favoured, options, slide.type !== "video" && !!slide.assetId, { index, total: slides.length })
+      .filter((id) => reading(current) === "plain" || reading(id) === reading(current));
+    if (choices.includes(current) && fits(slide, current)) return;
+    const layout = choices.find((id) => id !== current && fits(slide, id));
+    if (layout) plan.changes[slide.id] = layout;
+    else plan.skipped++;
+  });
+  return plan;
 }
 
 export type ImageGuidance = { kind: "needs-image" | "cropped" | "unused"; message: string };

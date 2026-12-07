@@ -13,7 +13,7 @@ import type { EditField } from "./canvas-geometry";
 import { fieldLevel, notesFor, type FitField, type FitReport } from "./fit-feedback";
 import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
-import { imageGuidance, styleLayoutFor, type LayoutOption, type StyleView } from "./picker-data";
+import { imageGuidance, styleLayoutPlan, type LayoutOption, type StyleView } from "./picker-data";
 import { AssistedCreation } from "./AssistedCreation";
 import { collageInfo, footerUse } from "./layout-module";
 import { selectClass, type DeckContext, type Slide } from "./types";
@@ -32,7 +32,7 @@ function FieldNotes({ report, field, id }: { report: FitReport; field: FitField;
 }
 
 /** The inspector for the selected slide: Content, Design and Image. It edits the same slide the canvas does. */
-export function Inspector({ s, slide, report, layouts, styleList, canUpload, uploadsEnabled, onHighlight, textOnImage, deck }: {
+export function Inspector({ s, slide, report, layouts, styleList, canUpload, uploadsEnabled, onHighlight, textOnImage, deck, fits }: {
   s: StudioController;
   slide: Slide;
   report: FitReport;
@@ -42,8 +42,10 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
   uploadsEnabled: boolean;
   onHighlight: (field: EditField | null) => void;
   /** The layout that would put this slide's text on its image, or null when there is nothing to offer. */
-  textOnImage: (value: Slide, favoured?: string[]) => { id: string; fits: boolean; why?: string } | null;
+  textOnImage: (value: Slide) => { id: string; fits: boolean; why?: string } | null;
   deck?: DeckContext;
+  /** The renderer's own check: whether a slide's copy fits a layout as that layout, without falling back. */
+  fits: (value: Slide, layout: string) => boolean;
 }) {
   const field = useId();
   const [section, setSection] = useState("content");
@@ -60,10 +62,18 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
   // Offered, never done unasked: the slide's image sits in a box and a layout exists that carries the text on it.
   const onImage = textOnImage(slide);
   const onImageName = layouts.find((option) => option.id === onImage?.id)?.name;
-  const hasImage = slide.type === "image" && !!slide.assetId;
   // A cover made of the deck's other pictures: the shared module's own sentence about what it is showing.
   const cover = collageInfo(slide.layout, s.slides, s.index);
-  const place = (value: Slide) => ({ index: s.slides.findIndex((entry) => entry.id === value.id), total: s.slides.length });
+  // Said beside a button that changes this one slide: protection is from AI edits and bulk changes, not from the person's own choice.
+  const protectedNote = slide.locked ? " This slide is protected; a change you make to it yourself still applies." : "";
+  /** Gives slides the style's layouts where their copy fits, and says how many were changed and how many were left. */
+  function applyStyleLayouts(favoured: string[], name: string, only?: string) {
+    const plan = styleLayoutPlan(s.slides, favoured, layouts, fits, only);
+    const changed = Object.keys(plan.changes).length;
+    if (changed) s.setLayouts((value) => plan.changes[value.id] ?? null, only);
+    const left = plan.skipped ? ` ${plan.skipped === 1 ? "One slide was" : `${plan.skipped} slides were`} left as ${plan.skipped === 1 ? "it was" : "they were"}, because ${plan.skipped === 1 ? "its" : "their"} copy does not fit any layout ${name} is made for.` : "";
+    s.setNotice(changed ? `${changed === 1 ? "One slide now uses" : `${changed} slides now use`} a ${name} layout. Undo puts ${changed === 1 ? "it" : "them"} back.${left}` : `No slide was changed.${left || ` Every slide ${name} can be used on already has one of its layouts.`}`);
+  }
   const bodyHint = layout?.body === "lines" ? "One item per line. Numbers are added for you." : layout?.body === "two-blocks" ? "Two blocks separated by a blank line. The first line of each is its label." : "";
   const withSamples = styleList.filter((style) => style.sample);
   const text = (key: "heading" | "body", rows: number) => {
@@ -138,7 +148,7 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
               {onImage.fits ? (
                 <>
                   <Button type="button" size="sm" onClick={() => { s.setLayouts(() => onImage.id, slide.id); }}>Put the text on the image</Button>
-                  <p className="text-muted-foreground">Switches this slide to {onImageName ?? "a full-image layout"}. Undo puts it back, and the other layouts are under Design.</p>
+                  <p className="text-muted-foreground">Switches this slide to {onImageName ?? "a full-image layout"}. Undo puts it back, and the other layouts are under Design.{protectedNote}</p>
                 </>
               ) : (
                 <p className="text-muted-foreground">Not with this much copy, though: text on an image has less room. {onImage.why} Shorten it, and this offer becomes a button.</p>
@@ -195,20 +205,21 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" variant="outline" onClick={() => s.applyStyleLook(lookStyle.sample!, "slide")}>Apply to this slide</Button>
                   <Button type="button" size="sm" variant="outline" onClick={() => s.applyStyleLook(lookStyle.sample!, "deck")}>Apply to all slides</Button>
-                  <p className="basis-full text-xs leading-4 text-muted-foreground">Sets colours, type style and footer from {lookStyle.name}. The copy, the images and <span className="font-medium text-foreground">each slide&apos;s layout stay as they are</span>. “All slides” leaves protected slides alone.</p>
+                  <p className="basis-full text-xs leading-4 text-muted-foreground">Sets colours, type style and footer from {lookStyle.name}. The copy, the images and <span className="font-medium text-foreground">each slide&apos;s layout stay as they are</span>. “All slides” leaves protected slides alone.{protectedNote}</p>
                   {(() => {
                     // A style is made with certain layouts in mind. Using them is a second, separate choice.
                     const names = lookStyle.layouts.map((id) => layouts.find((option) => option.id === id)?.name).filter(Boolean);
-                    const forThis = styleLayoutFor(lookStyle.layouts, layouts, hasImage, place(slide));
+                    const forThis = styleLayoutPlan(s.slides, lookStyle.layouts, layouts, fits, slide.id);
                     if (!names.length) return null;
                     return (
                       <div className="basis-full space-y-2 rounded-lg border p-2.5">
                         <p className="text-xs leading-4">{lookStyle.name} is made for these layouts: {names.join(", ")}.</p>
                         <div className="flex flex-wrap gap-2">
-                          {forThis && forThis !== (slide.layout ?? "") && <Button type="button" size="sm" variant="outline" onClick={() => { s.setLayouts(() => forThis, slide.id); }}>Use its layout on this slide</Button>}
-                          <Button type="button" size="sm" variant="outline" onClick={() => { s.setLayouts((value) => styleLayoutFor(lookStyle.layouts, layouts, value.type === "image" && !!value.assetId, place(value))); }}>Use its layouts on all slides</Button>
+                          {!!Object.keys(forThis.changes).length && <Button type="button" size="sm" variant="outline" onClick={() => applyStyleLayouts(lookStyle.layouts, lookStyle.name, slide.id)}>Use its layout on this slide</Button>}
+                          <Button type="button" size="sm" variant="outline" onClick={() => applyStyleLayouts(lookStyle.layouts, lookStyle.name)}>Use its layouts on all slides</Button>
                         </div>
-                        <p className="text-xs leading-4 text-muted-foreground">A slide with an image gets one that puts the text on it; a slide without gets one that needs no image. Protected slides are left alone. One undo puts them back.</p>
+                        {forThis.skipped > 0 && <p className="text-xs leading-4 text-muted-foreground">None of them fits this slide&apos;s copy as it is.</p>}
+                        <p className="text-xs leading-4 text-muted-foreground">A slide gets the first of these its copy fits: one that puts the text on the image where it has one, one that needs no image where it has none. Slides nothing fits, protected slides and videos are left alone. One undo puts them back.{Object.keys(forThis.changes).length ? protectedNote : ""}</p>
                       </div>
                     );
                   })()}

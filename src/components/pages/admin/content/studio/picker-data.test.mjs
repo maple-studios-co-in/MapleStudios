@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as shared from "../../../../../../shared/carousel-layout.mjs";
 import { loadModule } from "./load-module.mjs";
-const { layoutOptions, layoutSource, layoutLabel, knownLayouts, withLayout, styleViews, styleTokens, applyStyle, optionalStyleTokens, imageGuidance, layoutGroups, boxesImage, textOnImageLayouts, styleLayoutFor } = loadModule("./picker-data.ts", import.meta.url);
+const { layoutOptions, layoutSource, layoutLabel, knownLayouts, withLayout, styleViews, styleTokens, applyStyle, optionalStyleTokens, imageGuidance, layoutGroups, boxesImage, textOnImageLayouts, styleLayoutFor, styleLayoutPlan } = loadModule("./picker-data.ts", import.meta.url);
 const ids = (options) => options.map((option) => option.id);
 
 const unlisted = { layoutGeometry: shared.layoutGeometry };
@@ -253,4 +253,36 @@ test("in the shared module as it stands, the collage cover has its own section a
   assert.ok(ids(groups[0].items).includes("keyword"));
   assert.deepEqual(ids(groups[2].items), ["collage"]);
   assert.ok(!textOnImageLayouts(layoutOptions(shared)).includes("keyword"));
+});
+
+test("a style's layouts go only to slides whose copy fits them, and the ones left alone are counted", () => {
+  const options = layoutOptions({ carouselLayouts: [
+    { id: "headline", media: "none", placement: "none", body: "plain" }, { id: "stat", media: "none", placement: "none", body: "plain" },
+    { id: "list", media: "none", placement: "none", body: "lines" }, { id: "panel-bottom", media: "required", placement: "fills", body: "plain" },
+    { id: "panel-left", media: "required", placement: "fills", body: "plain" },
+  ] });
+  const favoured = ["headline", "stat", "panel-bottom", "panel-left"];
+  const slides = [
+    { id: "short", layout: "cover", heading: "Short" },
+    { id: "long", layout: "cover", heading: "A heading far too long for a headline" },
+    { id: "steps", layout: "list", heading: "Three steps" },
+    { id: "pictured", layout: "closing", heading: "Short", assetId: "a1", type: "image" },
+    { id: "wordy", layout: "closing", heading: "A heading far too long for any panel", assetId: "a2", type: "image" },
+    { id: "kept", layout: "cover", heading: "Short", locked: true },
+    { id: "film", layout: "cover", heading: "Short", type: "video", assetId: "v1" },
+    { id: "already", layout: "headline", heading: "Short" },
+  ];
+  // The renderer's check, stood in for: long headings fit only the big-number layout, and never a panel.
+  const fits = (slide, layout) => slide.heading.length < 20 || layout === "stat";
+  const plan = styleLayoutPlan(slides, favoured, options, fits);
+  assert.deepEqual(plan.changes, { short: "headline", long: "stat", pictured: "panel-bottom" });
+  // The numbered list has no favoured layout that reads a list, and the wordy picture fits no panel: both are left and counted.
+  assert.equal(plan.skipped, 2);
+  // Protected and video slides are neither changed nor counted, and a slide already on a fitting favoured layout is left.
+  assert.ok(!("kept" in plan.changes) && !("film" in plan.changes) && !("already" in plan.changes));
+  // A named slide is changed even when protected, and nothing else is.
+  assert.deepEqual(styleLayoutPlan(slides, favoured, options, fits, "kept"), { changes: { kept: "headline" }, skipped: 0 });
+  assert.deepEqual(styleLayoutPlan(slides, favoured, options, fits, "wordy"), { changes: {}, skipped: 1 });
+  // Nothing fits anything: nothing changes and every candidate slide is counted.
+  assert.deepEqual(styleLayoutPlan(slides.slice(0, 2), favoured, options, () => false), { changes: {}, skipped: 2 });
 });

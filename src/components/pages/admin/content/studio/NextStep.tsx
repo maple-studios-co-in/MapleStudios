@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Check, Download, ImageIcon, PenLine, Save, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { resultBlock, whileRunning } from "./generate-flow";
 import { SlideCanvas } from "./SlideCanvas";
 import type { JobKind } from "./types";
 import type { StudioController } from "./useCarouselStudio";
@@ -45,7 +46,7 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
         <Sparkles className="size-4 shrink-0 text-primary" aria-hidden="true" />
         <p role="status" className="min-w-0 flex-1 text-sm max-sm:basis-full">
           <span className="font-medium">Generating{runningJob.kind === "carousel" ? " your carousel" : ""}…</span>{" "}
-          <span className="text-muted-foreground">{runningJob.cancelRequested ? "Cancelling." : progress ? `${sentence(progress.stage)}${progress.totalImages ? ` · ${progress.completedImages} of ${progress.totalImages} illustrations` : ""}.` : "It will show here when it is ready."} Your slides stay as they are until you use the result.</span>
+          <span className="text-muted-foreground">{runningJob.cancelRequested ? "Cancelling." : progress ? `${sentence(progress.stage)}${progress.totalImages ? ` · ${progress.completedImages} of ${progress.totalImages} illustrations` : ""}.` : "It will show here when it is ready."} {whileRunning}</span>
         </p>
         <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("results")}>See progress</Button>
       </Bar>
@@ -53,7 +54,8 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
   }
   if (readyJob?.result) {
     const words = made[readyJob.kind];
-    const blocked = !s.canApply ? "Your role cannot change this carousel." : !(readyJob.kind === "carousel" ? s.generationClean : s.clean) ? "Save your own edits first, then use it." : "";
+    // A result is made for one saved revision. Unsaved edits are discarded to use it, never saved first.
+    const blocked = resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict });
     const checks = readyJob.quality?.warnings.length ?? 0;
     const shown = readyJob.kind === "image" ? readyJob.result.filter((value) => value.id === readyJob.slideId) : readyJob.result;
     return (
@@ -67,7 +69,12 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
           <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("results")}>Details</Button>
           <Button type="button" size="sm" variant="ghost" title="It stays under Results" onClick={() => s.dismissResult(readyJob._id)}>Not now</Button>
         </div>
-        {blocked && <p className="text-xs text-muted-foreground">{blocked}</p>}
+        {blocked && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber-500/40 bg-amber-50/70 p-2.5">
+            <p role="status" className="min-w-0 flex-1 text-xs leading-5 max-sm:basis-full">{blocked.reason}</p>
+            {blocked.action === "discard" && <Button type="button" size="sm" variant="outline" disabled={!!busy} onClick={() => { s.discardEdits(); }}>Discard my edits</Button>}
+          </div>
+        )}
         {readyJob.kind !== "storyboard" && shown.length > 0 && (
           <ul className="flex gap-2 overflow-x-auto pb-1" aria-label="Generated slides">
             {shown.map((value) => {
@@ -105,17 +112,18 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
   if (s.dirty) {
     return (
       <Bar>
-        <p className="min-w-0 flex-1 text-sm max-sm:basis-full"><span className="font-medium">You have unsaved changes.</span> <span className="text-muted-foreground">Save to keep them and to export or generate.</span></p>
+        <p className="min-w-0 flex-1 text-sm max-sm:basis-full"><span className="font-medium">You have unsaved changes.</span> <span className="text-muted-foreground">Save to keep them and to export or generate.{s.resultStake === "ready" ? " A generated result under Results was made for the saved slides; saving makes it unusable." : ""}</span></p>
         <Button type="button" size="sm" variant="outline" disabled={!s.canSave} onClick={s.save}><Save className="size-4" aria-hidden="true" />{busy === "save" ? "Saving…" : "Save carousel"}</Button>
       </Bar>
     );
   }
-  if (boxed > 0) {
+  if (boxed > 0 && !s.boxedKept) {
     return (
       <Bar>
         <ImageIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
         <p className="min-w-0 flex-1 text-sm max-sm:basis-full"><span className="font-medium">{boxed === 1 ? "One slide has" : `${boxed} slides have`} a picture in a box between the text.</span> <span className="text-muted-foreground">It can fill the slide with the text on it. You can undo this.</span></p>
         <Button type="button" size="sm" disabled={!s.mayEdit} onClick={onTextOnImage}>Put the text on the image</Button>
+        <Button type="button" size="sm" variant="ghost" title="The offer stays in the inspector for each slide" onClick={s.keepBoxed}>Leave as it is</Button>
       </Bar>
     );
   }

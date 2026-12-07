@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { canAccess, type PermissionAccount } from "@/lib/admin/permissions";
 import { message } from "../business/api";
 import { contentApi, itemCollection, type Item } from "./api";
-import { startRequest, startTopicLimit } from "./carousel-start";
+import { startIntent, startRequest, startTopicLimit, type StartIntent } from "./carousel-start";
 import { StylePicker } from "./studio/StylePicker";
 import { styleViews, type StyleView } from "./studio/picker-data";
 import { marketingProjectId, touchTargets } from "./studio/types";
@@ -26,7 +26,7 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
   account: PermissionAccount;
   /** The person to own the new item, where they may assign content. */
   ownerId?: string;
-  onCreated: (item: Item, start: { styleId?: string }) => void;
+  onCreated: (item: Item, start: StartIntent) => void;
 }) {
   const field = useId();
   const [topic, setTopic] = useState("");
@@ -52,6 +52,8 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
     }).catch(() => { /* without styles the project's usual style is used and can be changed in the studio */ });
     return () => { live = false; };
   }, [open, mayGenerate, projectId]);
+  // A box that is opened again starts without the last attempt's error.
+  useEffect(() => { if (open) setError(""); }, [open]);
   async function create() {
     if (busy || !topic.trim()) return;
     setBusy(true);
@@ -59,7 +61,7 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
     try {
       const { item } = await contentApi<{ item: Item }>(itemCollection(projectId), "POST", startRequest(topic, { ownerId }));
       setTopic("");
-      onCreated(item, mayGenerate && styleId ? { styleId } : {});
+      onCreated(item, startIntent(mayGenerate, styleId));
     } catch (e) {
       setError(message(e));
     } finally {
