@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { Download, Keyboard, Layers, ListChecks, Maximize2, Minimize2, Redo2, RefreshCw, Save, Sparkles, Undo2 } from "lucide-react";
+import { Download, Keyboard, Layers, ListChecks, Maximize2, Minimize2, PenLine, Redo2, RefreshCw, Save, Sparkles, Undo2 } from "lucide-react";
 import * as layoutModule from "../../../../../shared/carousel-layout.mjs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { deckStatus } from "./carousel-draft";
 import { CanvasStage, type CanvasStageHandle } from "./studio/CanvasStage";
 import { ExportPanel } from "./studio/ExportPanel";
 import { GeneratePanel } from "./studio/GeneratePanel";
@@ -145,8 +146,10 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
         )}
       </div>
     );
-  const status = s.dirty ? "Unsaved changes" : s.unsavedDeck ? "New draft" : "Saved";
-  const starter = !studio.deck.slides.length && s.canGenerate && !s.dirty;
+  const deck = deckStatus(studio.deck.slides.length, s.dirty, s.unsavedDeck);
+  const status = deck.label;
+  // An untouched starter deck: say what can be done with it rather than leaving two blank slides to explain themselves.
+  const starter = deck.starter && s.canEditDeck;
   return (
     <section
       ref={root}
@@ -189,10 +192,20 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
       </header>
       {!dialog && <StudioAlerts s={s} />}
       {starter && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-accent/40 p-3">
-          <p className="text-sm">This carousel has no saved slides yet. Generate a complete draft, or write straight onto the canvas below.</p>
-          <Button type="button" size="sm" onClick={() => s.openGenerate("make")}><Sparkles className="size-4" aria-hidden="true" />Generate a carousel</Button>
-        </div>
+        <section aria-label="Start this carousel" className={cn("grid gap-3 rounded-xl border bg-accent/40 p-3", s.canGenerate && "sm:grid-cols-2")}>
+          {s.canGenerate && (
+            <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
+              <h4 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary" aria-hidden="true" />Generate a carousel</h4>
+              <p className="text-xs leading-5 text-muted-foreground">Choose a style and slide count, check the brief and the cost, then review the draft before it replaces anything.</p>
+              <Button type="button" size="sm" className="mt-auto self-start" onClick={() => s.openGenerate("make")}><Sparkles className="size-4" aria-hidden="true" />Generate a carousel</Button>
+            </div>
+          )}
+          <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
+            <h4 className="flex items-center gap-2 text-sm font-semibold"><PenLine className="size-4 text-primary" aria-hidden="true" />Write it yourself</h4>
+            <p className="text-xs leading-5 text-muted-foreground">The two starter slides below are yours to change: click the text on the slide, or use the inspector. Nothing is saved until you save.</p>
+            <Button type="button" size="sm" variant="outline" className="mt-auto self-start" disabled={!s.mayEdit} onClick={() => setEditing("heading")}><PenLine className="size-4" aria-hidden="true" />Start writing on the slide</Button>
+          </div>
+        </section>
       )}
       {slide && report ? (
         <div className="grid min-h-0 min-w-0 flex-1 gap-3 lg:grid-cols-[136px_minmax(0,1fr)_340px]">

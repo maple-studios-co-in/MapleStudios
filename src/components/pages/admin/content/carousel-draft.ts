@@ -16,3 +16,14 @@ export function afterConflict(label: string, dirty: boolean): "lock" | "refresh"
   if (!lockingActions.includes(label)) return "none";
   return label === "figma-import" && !dirty ? "refresh" : "lock";
 }
+
+export type DeckStatus = { label: string; starter: boolean; unsaved: boolean };
+/**
+ * What the studio says about the draft. A deck with nothing saved opens on starter slides; until one
+ * of them is changed that is a starting point, not unsaved work, and is never called "Unsaved changes".
+ */
+export function deckStatus(savedSlides: number, dirty: boolean, differsFromSaved: boolean): DeckStatus {
+  if (dirty) return { label: "Unsaved changes", starter: false, unsaved: true };
+  if (!savedSlides && differsFromSaved) return { label: "Starter slides · nothing saved yet", starter: true, unsaved: false };
+  return { label: "Saved", starter: false, unsaved: false };
+}
