@@ -1,4 +1,4 @@
-import { layoutGeometry, checkCarouselFit, contrastRatio, composeSlide, headingText, layoutIds, type Layout, type DrawOp, type SlideMeasure, type TextFamily } from "../../../../../shared/carousel-layout.mjs";
+import { layoutGeometry, checkCarouselFit, contrastRatio, composeSlide, headingText, layoutIds, type Layout, type DrawOp, type PathCommand, type SlideMeasure, type TextFamily } from "../../../../../shared/carousel-layout.mjs";
 /** One canvas renderer for previews, downloads and channel attachments. */
 export type CarouselLayout = Layout;
 export type CarouselSlide = {
@@ -8,12 +8,17 @@ export type CarouselSlide = {
   accent?: string; font?: "sans" | "serif"; footer?: string;
   /** Drawn by the full-bleed layouts only: one spec line and one button label. */
   spec?: string; button?: string;
-  /** Style choices a slide carries from its style pack. */
-  panelShape?: "curve" | "straight" | "slant" | "arch"; accentStyle?: "benefit" | "button" | "both"; headingCase?: "upper";
+  /** Style choices a slide carries from its style pack. `surface: "soft"` gives its panels a soft gradient; without it they are flat. */
+  panelShape?: "curve" | "straight" | "slant" | "arch"; accentStyle?: "benefit" | "button" | "both"; headingCase?: "upper"; surface?: "soft";
 };
 /** The layout list and helpers, so pickers read layouts from data instead of a hard-coded list. */
-export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, slideColors, listItems, compareColumns, footerGeometry, panelPath, extrasFit } from "../../../../../shared/carousel-layout.mjs";
+export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, fillsSlide, slideColors, listItems, compareColumns, footerGeometry, panelPath, extrasFit, collageSources, collageState, panelShade } from "../../../../../shared/carousel-layout.mjs";
 export type MediaLoader<A> = (asset: A) => Promise<HTMLImageElement | HTMLVideoElement>;
+/**
+ * The deck a slide belongs to: every slide in order, and how to find a slide's asset. Only the collage cover reads it,
+ * to draw the other slides' pictures. Without it that cover is drawn as if the deck had no other pictures.
+ */
+export type RenderDeck<A> = { slides: readonly CarouselSlide[]; asset: (slide: CarouselSlide) => A | undefined };
 type Box = { x: number; y: number; width: number; height: number; size: number };
 export type Composition = { heading: Box; body: Box; media?: Box };
 const box = (x: number, y: number, width: number, height: number, size = 0): Box => ({ x, y, width, height, size });
@@ -76,8 +81,23 @@ async function loadStudioFonts() {
   try { await Promise.all([400, 700, 800].map(weight => fonts.load(`${weight} 48px "Geist Sans"`))); } catch { /* the fallback face is used */ }
 }
 const alpha = (value: number) => Math.round(value * 255).toString(16).padStart(2, "0");
-/** Executes the shared draw list of the full-bleed and newer typographic layouts on a canvas. */
-function paint(ctx: CanvasRenderingContext2D, ops: DrawOp[], serif: boolean, logo: HTMLImageElement | undefined, media: Frame | undefined) {
+function trace(ctx: CanvasRenderingContext2D, commands: PathCommand[]) {
+  ctx.beginPath();
+  for (const command of commands) {
+    if (command[0] === "M") ctx.moveTo(command[1], command[2]);
+    else if (command[0] === "L") ctx.lineTo(command[1], command[2]);
+    else if (command[0] === "Q") ctx.quadraticCurveTo(command[1], command[2], command[3], command[4]);
+    else if (command[0] === "C") ctx.bezierCurveTo(command[1], command[2], command[3], command[4], command[5], command[6]);
+    else ctx.closePath();
+  }
+}
+/** Draws a frame scaled to cover a box, cropped from its centre. */
+function cover(ctx: CanvasRenderingContext2D, media: Frame, box: { x: number; y: number; width: number; height: number }) {
+  const size = frameSize(media), scale = Math.max(box.width / size.width, box.height / size.height), width = box.width / scale, height = box.height / scale;
+  ctx.drawImage(media, (size.width - width) / 2, (size.height - height) / 2, width, height, box.x, box.y, box.width, box.height);
+}
+/** Executes the shared draw list of the full-bleed and newer typographic layouts on a canvas. `pictures` are a collage's images, by deck position. */
+function paint(ctx: CanvasRenderingContext2D, ops: DrawOp[], serif: boolean, logo: HTMLImageElement | undefined, media: Frame | undefined, pictures?: Map<number, Frame>) {
   for (const op of ops) {
     if (op.op === "fill") { ctx.fillStyle = op.color; ctx.fillRect(0, 0, 1080, 1350); }
     else if (op.op === "rect") { ctx.fillStyle = op.color; ctx.fillRect(op.x, op.y, op.width, op.height); }
@@ -87,15 +107,19 @@ function paint(ctx: CanvasRenderingContext2D, ops: DrawOp[], serif: boolean, log
       for (const [at, opacity] of op.stops) gradient.addColorStop(at, op.color + alpha(opacity));
       ctx.fillStyle = gradient; ctx.fillRect(op.x, op.y, op.width, op.height);
     } else if (op.op === "path") {
-      ctx.beginPath();
-      for (const command of op.commands) {
-        if (command[0] === "M") ctx.moveTo(command[1], command[2]);
-        else if (command[0] === "L") ctx.lineTo(command[1], command[2]);
-        else if (command[0] === "Q") ctx.quadraticCurveTo(command[1], command[2], command[3], command[4]);
-        else if (command[0] === "C") ctx.bezierCurveTo(command[1], command[2], command[3], command[4], command[5], command[6]);
-        else ctx.closePath();
-      }
-      ctx.fillStyle = op.color; ctx.fill();
+      trace(ctx, op.commands);
+      if (op.fade) {
+        const gradient = ctx.createLinearGradient(0, op.fade.y + op.fade.height, 0, op.fade.y);
+        for (const [at, opacity] of op.fade.stops) gradient.addColorStop(at, op.color + alpha(opacity));
+        ctx.fillStyle = gradient;
+      } else ctx.fillStyle = op.color;
+      ctx.fill();
+    } else if (op.op === "tile") {
+      // The tile is the accent colour until its picture is drawn over it, clipped to the tile's rounded outline.
+      trace(ctx, op.commands); ctx.fillStyle = op.color; ctx.fill();
+      const picture = pictures?.get(op.slide);
+      if (!picture) continue;
+      ctx.save(); trace(ctx, op.commands); ctx.clip(); cover(ctx, picture, op); ctx.restore();
     } else if (op.op === "pill") {
       // An outlined button is drawn inside its box so both kinds occupy the same space.
       const inset = op.filled ? 0 : 1.5, x = op.x + inset, y = op.y + inset, width = op.width - inset * 2, height = op.height - inset * 2, radius = Math.min(op.radius, height / 2);
@@ -110,9 +134,7 @@ function paint(ctx: CanvasRenderingContext2D, ops: DrawOp[], serif: boolean, log
       ctx.moveTo(op.x + op.width - head, op.y - head); ctx.lineTo(op.x + op.width, op.y); ctx.lineTo(op.x + op.width - head, op.y + head);
       ctx.strokeStyle = op.color; ctx.lineWidth = op.weight; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke();
     } else if (op.op === "image") {
-      if (!media) continue;
-      const size = frameSize(media), scale = Math.max(op.width / size.width, op.height / size.height), width = op.width / scale, height = op.height / scale;
-      ctx.drawImage(media, (size.width - width) / 2, (size.height - height) / 2, width, height, op.x, op.y, op.width, op.height);
+      if (media) cover(ctx, media, op);
     } else if (op.op === "logo") {
       if (!logo) continue;
       // A white plaque keeps the original brand mark legible with custom style colors.
@@ -126,7 +148,7 @@ function paint(ctx: CanvasRenderingContext2D, ops: DrawOp[], serif: boolean, log
   }
   ctx.textAlign = "left";
 }
-export async function renderSlide<A>(slide: CarouselSlide, index: number, total: number, asset: A | undefined, loadMedia: MediaLoader<A>) {
+export async function renderSlide<A>(slide: CarouselSlide, index: number, total: number, asset: A | undefined, loadMedia: MediaLoader<A>, deck?: RenderDeck<A>) {
   const canvas = document.createElement("canvas"); canvas.width = 1080; canvas.height = 1350;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("This browser cannot create a slide image.");
@@ -144,7 +166,7 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
     width(text, size, weight, kind) { ctx.font = studioFont(weight, size, kind, serif); return ctx.measureText(text).width; },
   };
   let composed: ReturnType<typeof composeSlide> = null;
-  try { composed = composeSlide({ ...slide, layout: effectiveLayout }, index, total, !!slide.assetId, measure); }
+  try { composed = composeSlide({ ...slide, layout: effectiveLayout }, index, total, !!slide.assetId, measure, deck?.slides); }
   catch (e) {
     // Real metrics can be tighter than the conservative check. The editorial layout is the free fallback, unless it would drop a spec line or button.
     if (slide.spec || slide.button) throw e;
@@ -152,14 +174,20 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
   }
   if (composed) {
     let media: Frame | undefined;
-    if (slide.assetId) {
-      if (!asset) throw new Error("The slide's media is unavailable. Reload the studio or choose another attached asset.");
-      media = await loadMedia(asset);
-      const size = frameSize(media);
+    const load = async (source: A | undefined, missing: string) => {
+      if (!source) throw new Error(missing);
+      const frame = await loadMedia(source), size = frameSize(frame);
       if (!size.width || !size.height) throw new Error("The media has no readable frame.");
-    }
+      return frame;
+    };
+    // A collage cover draws other slides' pictures, and its own only when it has fewer than two of theirs; every other layout draws its own.
+    const pictures = new Map<number, Frame>();
+    for (const op of composed.ops) if (op.op === "tile" && !pictures.has(op.slide)) pictures.set(op.slide, op.slide === index
+      ? await load(asset, "The slide's media is unavailable. Reload the studio or choose another attached asset.")
+      : await load(deck!.asset(deck!.slides[op.slide]!), `The picture on slide ${op.slide + 1} is unavailable for the cover collage. Reload the studio or choose another attached asset.`));
+    if (slide.assetId && composed.ops.some(op => op.op === "image")) media = await load(asset, "The slide's media is unavailable. Reload the studio or choose another attached asset.");
     // Full-bleed slides carry no brand mark, so the logo is loaded only for the layouts that draw it.
-    paint(ctx, composed.ops, serif, composed.ops.some(op => op.op === "logo") ? await loadLogo() : undefined, media);
+    paint(ctx, composed.ops, serif, composed.ops.some(op => op.op === "logo") ? await loadLogo() : undefined, media, pictures);
     return canvas;
   }
   let plan = composition(effectiveLayout, !!slide.assetId);

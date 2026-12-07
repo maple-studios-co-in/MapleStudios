@@ -409,3 +409,96 @@ test("the studio-layouts fixture imports and returns unchanged, so it can be use
   assert.equal(exported.type, "manifest", exported.text); assert.deepEqual(exported.notes, []);
   exported.manifest.frames.forEach((frame, i) => { for (const key of ["heading", "body", "background", "textColor", "accent", "layout", "spec", "button", "panelShape", "accentStyle", "headingCase"]) assert.equal(frame[key], source.slides[i][key], `${source.slides[i].id}: ${key}`); });
 });
+
+test("a collage cover is built from the other slides' pictures and a closing keyword from its pill, and both return unchanged", async () => {
+  const value = { ...deck(), slides: [
+    { ...tokens, id: "cover", layout: "collage", heading: "Small rooms that feel bigger", body: "Five changes that cost less than a weekend.", footer: "maplestudios.ai", panelShape: "arch" },
+    { ...tokens, id: "one", layout: "panel-left", heading: "Start with light", body: "Open the window wall.", assetId: "asset-1", embeddedImage: pixel },
+    { ...tokens, id: "two", layout: "list", heading: "Three checks", body: "Measure\nClear\nChoose" },
+    { ...tokens, id: "three", layout: "panel-bottom", heading: "One large rug", body: "It joins the room.", assetId: "asset-2" },
+    { ...tokens, id: "clip", type: "video", layout: "editorial", heading: "A walk through", body: "The clip stays in Maple.", assetId: "asset-3" },
+    { ...tokens, id: "four", layout: "overlay-left", heading: "Mirrors", body: "Opposite the window.", assetId: "asset-4", embeddedImage: pixel },
+    { ...tokens, id: "close", layout: "keyword", heading: "SAVE", body: "Keep this for your next free weekend.", footer: "maplestudios.ai", assetId: "asset-2" },
+  ] };
+  const r = runtime(); assert.equal((await load(r, value)).type, "status");
+  const [cover, , , , , , close] = r.figma.currentPage.selection;
+  // Three pictures (the video is left out, and an image used twice counts once), in deck order, in auto-layout columns.
+  const tiles = r.role(cover, "tile");
+  assert.deepEqual(tiles.map(tile => tile.name), ["Collage · slide 2", "Collage · slide 4 · place its image here", "Collage · slide 6"]);
+  assert.deepEqual(tiles.map(tile => tile.parent.name), ["Column 1", "Column 2", "Column 2"]); assert.equal(tiles[0].parent.parent.name, "Collage");
+  for (const layer of cover.findAll(layer => layer.type === "FRAME")) assert.ok(["VERTICAL", "HORIZONTAL"].includes(layer.layoutMode), layer.name);
+  assert.equal(cover.findAll(layer => layer.layoutPositioning === "ABSOLUTE").length, 0, "nothing on the cover is placed by hand");
+  // A picture the deck carries is the tile's fill, cropped to it; one it does not carry is a placeholder to drop the image on.
+  assert.equal(tiles[0].fills.length, 1); assert.equal(tiles[0].fills[0].type, "IMAGE"); assert.equal(tiles[0].fills[0].scaleMode, "FILL"); assert.equal(styleName(r, tiles[1]), "Maple/Media placeholder");
+  assert.ok(tiles.every(tile => tile.layoutSizingHorizontal === "FILL" && tile.layoutSizingVertical === "FILL"));
+  // The style's arch gives the first picture one large corner; the rest take the curved panels' 36px.
+  assert.deepEqual([tiles[0].topLeftRadius, tiles[0].topRightRadius, tiles[0].bottomRightRadius, tiles[0].bottomLeftRadius], [152, 36, 36, 36]); assert.equal(tiles[1].topLeftRadius, 36);
+  assert.equal(r.role(cover, "heading").length, 1); assert.equal(r.role(cover, "body").length, 1); assert.deepEqual(r.role(cover, "footer").map(layer => layer.characters), ["maplestudios.ai"]);
+  assert.deepEqual({ ...r.role(cover, "heading")[0].fontName }, { family: "Inter", style: "Extra Bold" });
+  // The closing keyword: its image pinned behind, the word in a fully rounded accent pill, one bold line and the brand line.
+  const word = r.role(close, "heading")[0], pill = word.parent;
+  assert.equal(word.characters, "SAVE"); assert.equal(pill.name, "Keyword"); assert.equal(pill.cornerRadius, 120); assert.equal(pill.height, 240); assert.equal(styleName(r, pill), "Maple/Accent");
+  assert.equal(word.fontSize, 164); assert.equal(styleName(r, word), "Maple/Button text");
+  assert.equal(pill.parent.name, "Keyword zone"); assert.equal(pill.parent.fills[0].type, "GRADIENT_LINEAR");
+  assert.equal(r.role(close, "media").length, 1); assert.equal(r.role(close, "media")[0].layoutPositioning, "ABSOLUTE");
+  assert.deepEqual(r.role(close, "footer").map(layer => layer.characters), ["maplestudios.ai"]); assert.deepEqual({ ...r.role(close, "body")[0].fontName }, { family: "Inter", style: "Bold" });
+  // A longer keyword steps down until it fits its pill on one line.
+  const long = runtime(), wide = JSON.parse(JSON.stringify(value)); wide.slides[6].heading = "CHECKLIST";
+  assert.equal((await load(long, wide)).type, "status"); const stepped = long.role(long.figma.currentPage.selection[6], "heading")[0];
+  assert.ok(stepped.fontSize < 164 && stepped.fontSize >= 72 && stepped.width <= 784, `${stepped.fontSize}px, ${stepped.width}px wide`);
+  // One that Maple's fit check does not pass is drawn by Maple as an editorial slide, so the plugin builds that, instead of
+  // a pill Maple would not draw or a refusal of the whole deck. It still returns as the slide it is.
+  const moved = runtime(); wide.slides[6].heading = "Checklist templates"; wide.slides[6].headingCase = "upper";
+  assert.equal((await load(moved, wide)).type, "status"); const last = moved.figma.currentPage.selection[6];
+  assert.ok(names(last).includes("Header") && names(last).includes("Footer") && !names(last).includes("Keyword"), names(last).join());
+  assert.equal(moved.role(last, "heading")[0].characters, "Checklist templates");
+  const back = (await exportIt(moved)).manifest.frames[6]; assert.deepEqual([back.layout, back.heading, back.headingCase], ["keyword", "Checklist templates", "upper"]);
+  // A closing keyword with no line beneath it keeps a hidden body layer, which returns as an empty body.
+  const quiet = runtime(), silent = JSON.parse(JSON.stringify(value)); silent.slides[6].body = ""; silent.slides[0].body = "";
+  await load(quiet, silent); const frames = quiet.figma.currentPage.selection;
+  assert.equal(quiet.role(frames[6], "body")[0].visible, false); assert.equal(quiet.role(frames[0], "body")[0].visible, false); assert.notEqual(quiet.role(frames[1], "body")[0].visible, false);
+  const returned = (await exportIt(quiet)).manifest.frames; assert.equal(returned[6].body, ""); assert.equal(returned[0].body, "");
+  // The brand line of the closing keyword has the keyword's own width to fit in, as in Maple's renderer.
+  assert.equal(r.role(close, "footer")[0].width, 784);
+  // Untouched, the deck returns exactly what Maple sent; an edited keyword and cover headline come back as text.
+  const untouched = await exportIt(r);
+  assert.equal(untouched.type, "manifest", untouched.text); assert.deepEqual(untouched.notes, []);
+  value.slides.forEach((slide, i) => { for (const key of ["heading", "body", "background", "textColor", "layout", "accent", "font", "footer", "panelShape"]) assert.equal(untouched.manifest.frames[i][key], slide[key], `${slide.id}: ${key}`); });
+  word.characters = "KEEP"; r.role(cover, "heading")[0].characters = "Small rooms, bigger";
+  const edited = (await exportIt(r)).manifest.frames;
+  assert.equal(edited[6].heading, "KEEP"); assert.equal(edited[6].textColor, tokens.textColor); assert.equal(edited[0].heading, "Small rooms, bigger");
+  // With no pictures on the other slides the cover is the opening headline, layer for layer.
+  const bare = runtime(), plain = JSON.parse(JSON.stringify(value)); for (const slide of plain.slides) { delete slide.assetId; delete slide.embeddedImage; }
+  await load(bare, plain); const headline = runtime(); plain.slides[0].layout = "headline"; await load(headline, plain);
+  assert.deepEqual(names(bare.figma.currentPage.selection[0]), names(headline.figma.currentPage.selection[0])); assert.equal(bare.role(bare.figma.currentPage.selection[0], "tile").length, 0);
+});
+
+test("soft panels import with one shade layer over each panel, follow a side panel's outline, and return unchanged", async () => {
+  const value = studio(); for (const slide of value.slides) slide.surface = "soft";
+  const flat = runtime(), r = runtime(); await load(flat, studio()); assert.equal((await load(r, value)).type, "status");
+  const frames = r.figma.currentPage.selection, before = flat.figma.currentPage.selection;
+  frames.forEach((frame, i) => {
+    const shades = r.role(frame, "shade"), layout = value.slides[i].layout;
+    assert.equal(shades.length, layout.startsWith("overlay") ? 0 : 1, layout);
+    // Apart from that layer the frame is what a flat slide builds.
+    assert.deepEqual(names(frame).filter(name => name !== "Panel shade"), names(before[i]), layout);
+    if (!shades.length) return;
+    const [shade] = shades, fill = shade.fills[0];
+    assert.equal(fill.type, "GRADIENT_LINEAR"); assert.equal(shade.layoutPositioning, "ABSOLUTE"); assert.equal(shade.fillStyleId, "");
+    // Opaque at the bottom, gone at the top, in the tone the shared rule gives.
+    // The corner panel ends 1100px down a 1350px slide, so its tone stops at the strength Maple's full-height fade has reached there.
+    const reach = layout === "panel-corner" ? 1100 / 1350 : 1;
+    assert.equal(fill.gradientStops.length, 2); assert.deepEqual([fill.gradientStops[0].position, fill.gradientStops[0].color.a, fill.gradientStops[1].position], [0, 0, 1]); assert.ok(Math.abs(fill.gradientStops[1].color.a - reach) < 1e-9, `${layout}: ${fill.gradientStops[1].color.a}`);
+    assert.equal(Math.round(fill.gradientStops[1].color.r * 255), Math.round(0xFB * 0.86 + 0x8D * 0.14), "the background with 14% of the accent in it");
+    if (layout === "panel-left" || layout === "panel-right" || layout === "panel-corner") {
+      const panel = r.role(frame, "panel")[0];
+      assert.equal(shade.type, "VECTOR"); assert.equal(shade.vectorPaths[0].data, panel.vectorPaths[0].data); assert.equal(shade.x, panel.x);
+      assert.ok(frame.children.indexOf(shade) === frame.children.indexOf(panel) + 1, "the shade sits directly over the panel, behind the copy");
+    } else { assert.equal(shade.type, "RECTANGLE"); assert.ok(["Slide", "Panel", "Band"].some(name => shade.parent.name === name || shade.parent === frame), shade.parent.name); assert.equal(shade.parent.children.indexOf(shade), shade.parent === frame && frame.children[0].name.startsWith("Media") ? 1 : 0); }
+  });
+  // The background still reads from the frame, and the choice returns with every slide.
+  const exported = await exportIt(r);
+  assert.equal(exported.type, "manifest", exported.text);
+  exported.manifest.frames.forEach((frame, i) => { assert.equal(frame.surface, "soft"); assert.equal(frame.background, value.slides[i].background); });
+  assert.ok((await exportIt(flat)).manifest.frames.every(frame => !("surface" in frame)));
+});

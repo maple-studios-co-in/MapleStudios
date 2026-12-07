@@ -32,13 +32,25 @@ export const layoutCatalog = [
   { id: "compare", name: "Comparison", kind: "typographic", media: "none", placement: "none", chrome: "none", slots: ["heading", "body"], body: "two-blocks", description: "Two columns. Separate them with a blank line; the first line of each is its label." },
   { id: "testimonial", name: "Testimonial", kind: "typographic", media: "none", placement: "none", chrome: "none", slots: ["heading", "body"], body: "plain", description: "A quotation under a large quotation mark, with the speaker in the body." },
   { id: "cta", name: "Closing call", kind: "typographic", media: "none", placement: "none", chrome: "none", slots: ["heading", "body", "button"], body: "plain", description: "Centred closing slide: the takeaway, one line, and one button." },
+  { id: "collage", name: "Collage cover", kind: "typographic", media: "optional", placement: "collage", chrome: "none", slots: ["heading", "body"], body: "plain", description: "Opens a deck with a collage of the pictures on its other slides, above a large headline. Nothing is stored on the cover, so it follows the deck." },
+  { id: "keyword", name: "Closing keyword", kind: "full-bleed", media: "required", placement: "fills", chrome: "none", slots: ["heading", "body"], body: "plain", description: "Closes a deck: one keyword in a very large pill over the image, with one line beneath it." },
 ];
-/** The same list under the name the editor's pickers look for first. */
-export const carouselLayouts = layoutCatalog;
 export const layoutIds = layoutCatalog.map(entry => entry.id);
 const bleedIds = ["panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right"];
-const composedIds = [...bleedIds, "headline", "list", "stat", "compare", "testimonial", "cta"];
+const originalIds = ["cover", "split", "editorial", "quote", "steps", "closing"];
+const composedIds = [...bleedIds, "headline", "list", "stat", "compare", "testimonial", "cta", "collage", "keyword"];
+/**
+ * The list pickers show, under the name the editor's pickers look for first: the current layouts in the order a deck
+ * uses them, then the six original layouts under a kind of their own ("original"), so a picker that groups by kind
+ * lists them last under their own heading. They still draw exactly as they did; `layoutCatalog` keeps their kind.
+ */
+export const carouselLayouts = [...["headline", "collage", "list", "stat", "compare", "testimonial", "cta", ...bleedIds, "keyword"].map(id => layoutCatalog.find(entry => entry.id === id)),
+  ...layoutCatalog.filter(entry => originalIds.includes(entry.id)).map(entry => ({ ...entry, kind: "original" }))];
 export const isBleedLayout = layout => bleedIds.includes(layout);
+/** Layouts whose own image covers the whole slide: the full-bleed panels and the closing keyword. */
+export const fillsSlide = layout => bleedIds.includes(layout) || layout === "keyword";
+// Layouts that place the slide's own image themselves; any other newer layout that carries one falls back to the boxed composition.
+const placesMedia = layout => fillsSlide(layout) || layout === "collage";
 export const panelShapes = ["curve", "straight", "slant", "arch"];
 
 const mirror = commands => commands.map(command => command.map((value, i) => typeof value === "number" && i % 2 === 1 ? WIDTH - value : value));
@@ -87,6 +99,63 @@ const copyAt = (x, y, width, height, size, leading, min) => ({ x, y, width, heig
 /** The button of a full-bleed slide: a rounded block with its label and an arrow. */
 export const BUTTON = { height: 68, size: 28, min: 22, padX: 26, radius: 12, arrow: 26, arrowGap: 14 };
 /**
+ * The collage cover's picture area: 48px in from the slide's edges, tiles 16px apart, 48px above the copy.
+ * `short` is the height of the smaller tile in a column of two; `lead` the width of the first picture's column.
+ */
+export const COLLAGE = { x: 48, top: 48, width: 984, gap: 16, after: 48, short: 250, lead: 572, max: 4 };
+/** The very large pill of the closing keyword slide. */
+export const PILL = { height: 240, padX: 84, size: 164, min: 72, gap: 48, wash: 300, lift: 36 };
+/**
+ * The pictures a collage cover is made of: the still images on the deck's other slides, in deck order, each image once,
+ * four at most. Videos are left out, and so is the cover's own image. Derived every time the cover is drawn; nothing is stored.
+ */
+export function collageSources(slides, index) {
+  const seen = new Set(), sources = [];
+  (slides ?? []).forEach((slide, at) => {
+    if (at === index || !slide || slide.type === "video" || !slide.assetId || seen.has(slide.assetId)) return;
+    seen.add(slide.assetId);
+    if (sources.length < COLLAGE.max) sources.push({ slide: at, assetId: slide.assetId });
+  });
+  return sources;
+}
+const slideList = numbers => numbers.length < 2 ? `slide ${numbers[0]}` : `slides ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
+/**
+ * How a collage cover is drawn for this deck, and what to tell the person about it: "collage" with pictures on two or
+ * more other slides, otherwise "single" (the cover's own image in the picture area) or "plain" (an opening headline).
+ */
+export function collageState(slides, index) {
+  const sources = collageSources(slides, index), own = !!slides?.[index]?.assetId;
+  const others = (slides ?? []).filter((slide, at) => at !== index && slide?.assetId), videos = others.filter(slide => slide.type === "video").length;
+  const left = new Set(others.filter(slide => slide.type !== "video").map(slide => slide.assetId)).size - sources.length;
+  if (sources.length >= 2) return { mode: "collage", sources, note: `This cover is made from the pictures on ${slideList(sources.map(source => source.slide + 1))}. It follows the deck: reorder, replace or remove those pictures and the cover changes with them.`
+    + (left > 0 ? ` Only the first ${COLLAGE.max} pictures are used.` : "") + (videos ? " Videos are left out." : "") + (own ? " This slide's own image is not shown while the deck has two or more other pictures." : "") };
+  const need = "A collage cover is made from the pictures on the deck's other slides and needs at least two." + (videos ? " Videos do not count." : "");
+  return { mode: own ? "single" : "plain", sources, note: `${need} Until then it ${own ? "shows this slide's own image" : "is drawn as a plain opening headline"}.` };
+}
+/** A rectangle with one radius per corner (top left, top right, bottom right, bottom left), as path commands. */
+export function roundedRectPath(x, y, width, height, radii) {
+  const k = 0.5523, [a, b, c, d] = radii.map(radius => Math.min(radius, width / 2, height / 2)), right = x + width, bottom = y + height;
+  return [["M", x + a, y], ["L", right - b, y], ["C", right - b + b * k, y, right, y + b - b * k, right, y + b], ["L", right, bottom - c], ["C", right, bottom - c + c * k, right - c + c * k, bottom, right - c, bottom],
+    ["L", x + d, bottom], ["C", x + d - d * k, bottom, x, bottom - d + d * k, x, bottom - d], ["L", x, y + a], ["C", x, y + a - a * k, x + a - a * k, y, x + a, y], ["Z"]];
+}
+/**
+ * The tiles of a collage, in deck order, for a picture area `height` tall. One picture fills the area; two stand side by
+ * side, the first wider; three put the first at full height beside two stacked; four are two staggered columns, so no two
+ * tiles in a row share a height and the result does not read as a contact sheet. Corners follow the style's panel shape:
+ * the button's 12px for straight and slanted panels, 36px for curved ones, and for the arch one large corner on the first tile.
+ */
+export function collageTiles(count, height, shape) {
+  const { x, top, width, gap, short } = COLLAGE, corner = shape === "straight" || shape === "slant" ? 12 : 36;
+  const tile = (left, y, w, h) => ({ x: left, y, width: w, height: h, radii: [corner, corner, corner, corner] });
+  const wide = count === 4 ? (width - gap) / 2 : COLLAGE.lead, narrow = width - gap - wide, right = x + wide + gap, half = Math.floor((height - gap) / 2), tall = height - gap - short;
+  const tiles = count <= 1 ? [tile(x, top, width, height)]
+    : count === 2 ? [tile(x, top, wide, height), tile(right, top, narrow, height)]
+    : count === 3 ? [tile(x, top, wide, height), tile(right, top, narrow, half), tile(right, top + half + gap, narrow, height - gap - half)]
+    : [tile(x, top, wide, tall), tile(right, top, narrow, short), tile(x, top + tall + gap, wide, short), tile(right, top + short + gap, narrow, tall)];
+  if (shape === "arch") tiles[0].radii[0] = 152;
+  return tiles;
+}
+/**
  * Full-bleed layouts carry no header, rule or footer: only the copy, set large, and the button.
  * Copy is stacked from its real height (see arrangeFlow), so box positions here are where each part sits at its tallest.
  */
@@ -114,6 +183,21 @@ export function layoutGeometry(layout, hasMedia) {
     ...(hasMedia ? { media: box(72, 380, 936, 570) } : {}),
   };
   if (isBleedLayout(layout)) return bleedGeometry(layout);
+  if (layout === "collage") {
+    // The copy of an opening headline, a size smaller, stacked up from the brand line; the pictures take whatever is left above it.
+    const plan = { heading: copyAt(64, 0, 952, 300, 92, 1.02, 48), body: copyAt(64, 0, 900, 170, 44, 1.25, 28), collage: true, flow: { top: 0, bottom: 1180, align: "bottom", gaps: { body: 28, spec: 0, button: 0 } }, poster: { top: 96, bottom: 1180, brand: "first" } };
+    const at = arrangeFlow(plan, { heading: plan.heading.height, body: plan.body.height, spec: 0, button: 0 });
+    plan.flow.top = at.top; plan.heading.y = at.heading; plan.body.y = at.body;
+    return plan;
+  }
+  if (layout === "keyword") {
+    // One keyword on one line in a very large pill, one line beneath it, and the brand line; the image fills the slide behind them.
+    const plan = { heading: copyAt(64 + PILL.padX, 0, 952 - PILL.padX * 2, PILL.size, PILL.size, 1, PILL.min), body: copyAt(140, 0, 800, 180, 48, 1.12, 28), media: box(0, 0, WIDTH, HEIGHT), pill: true, centre: true,
+      flow: { top: 0, bottom: 1180, align: "bottom", gaps: { body: PILL.gap, spec: 0, button: 0 } }, poster: { top: 96, bottom: 1180, brand: "always" } };
+    const at = arrangeFlow(plan, { heading: PILL.height, body: plan.body.height, spec: 0, button: 0 });
+    plan.flow.top = at.top; plan.heading.y = at.heading + (PILL.height - PILL.size) / 2; plan.body.y = at.body;
+    return plan;
+  }
   if (hasMedia && layout === "split") return {
     heading: box(72, 230, 440, 350, 66), body: box(72, 630, 440, 570, 36), media: box(560, 230, 448, 880),
   };
@@ -143,7 +227,7 @@ export function layoutGeometry(layout, hasMedia) {
  * (which is drawn with the standard boxed-image composition) have a footer; everything newer returns null.
  */
 export function footerGeometry(layout, hasMedia = false) {
-  if (composedIds.includes(layout) && (isBleedLayout(layout) || !hasMedia)) return null;
+  if (composedIds.includes(layout) && (placesMedia(layout) || !hasMedia)) return null;
   return { rule: box(72, 1248, 936, 2), text: box(72, 1270, 790, 60, 24), right: 1008, baseline: 1295, countBaseline: 1310 };
 }
 /** Numbered-list items: one per line, with any marker the writer typed ("1.", "2)", "-", "•") removed. */
@@ -194,7 +278,10 @@ export function checkCarouselFit(slide) {
   const hasMedia = !!slide.assetId;
   const inspect = layout => {
     const plan = layoutGeometry(layout, hasMedia), issues = [];
-    if (!fits(headingText(slide), plan.heading, plan.heading.min ?? 36, 0, plan.heading.leading)) issues.push("Heading exceeds readable space.");
+    // The keyword of a closing pill is one line and is never broken, so it is checked against the height of one line at its
+    // smallest size, not against a box a second line would also fit. Every renderer then agrees with the check.
+    const headingBox = plan.pill ? { ...plan.heading, height: plan.heading.min * plan.heading.leading } : plan.heading;
+    if (!fits(headingText(slide), headingBox, plan.heading.min ?? 36, 0, plan.heading.leading)) issues.push("Heading exceeds readable space.");
     const body = plan.columns ? compareColumns(slide.body).every((column, i) => fits([column.label, column.text].filter(Boolean).join("\n"), plan.columns[i], 24, plan.columnGap))
       : plan.list ? fits(listItems(slide.body).join("\n"), plan.body, 24, plan.list.gap) : fits(slide.body, plan.body, plan.body.min ?? 24, 0, plan.body.leading);
     if (!body) issues.push("Body exceeds readable space.");
@@ -231,6 +318,24 @@ export function slideColors(slide) {
     buttonFilled: filled, buttonText: filled ? [background, text, "#FFFFFF", "#000000"].find(color => contrastRatio(color, accent) >= 4.5) ?? "#000000" : text };
 }
 
+const mix = (from, to, share) => "#" + [1, 3, 5].map(i => Math.round(parseInt(from.slice(i, i + 2), 16) * (1 - share) + parseInt(to.slice(i, i + 2), 16) * share).toString(16).padStart(2, "0")).join("").toUpperCase();
+/**
+ * A soft panel (`surface: "soft"`) runs from its background colour at the top to a deeper tone at the bottom. This is that tone:
+ * the background with a little of the accent in it, or, where that would make text harder to read, the background moved a
+ * little away from the text colour. Null when the slide's panels are flat, or when neither tone keeps every colour the slide
+ * sets text in as readable on it as the rules above require (4.5:1 for copy, 3:1 for display type).
+ */
+export function panelShade(slide) {
+  if (slide.surface !== "soft") return null;
+  const colors = slideColors(slide), text = slide.textColor;
+  const readable = tone => contrastRatio(text, tone) >= 4.5 && ((colors.benefit !== colors.accent && colors.label !== colors.accent) || colors.accent === text || contrastRatio(colors.accent, tone) >= 4.5)
+    && (colors.display !== colors.accent || colors.accent === text || contrastRatio(colors.accent, tone) >= 3);
+  const away = contrastRatio(text, "#FFFFFF") > contrastRatio(text, "#000000") ? "#FFFFFF" : "#000000";
+  return [mix(slide.background, colors.accent, SHADE.tint), mix(slide.background, away, SHADE.lift)].find(tone => tone !== slide.background.toUpperCase() && readable(tone)) ?? null;
+}
+/** How much of the accent, or of white or black, the deeper tone of a soft panel takes, and how it fades up the panel. */
+export const SHADE = { tint: 0.14, lift: 0.45, stops: [[0, 1], [1, 0]] };
+
 /**
  * Draw list for the full-bleed and newer typographic layouts, shared by the browser canvas and the
  * editable deck file so the two cannot drift. Returns null for the original layouts (and for any
@@ -239,9 +344,12 @@ export function slideColors(slide) {
  * and width(text, size, weight, family) -> pixels. `family` is "slide" (the slide's font), "display"
  * (the slide's font at its heaviest, for large names and figures) or "ui" (the header and footer).
  */
-export function composeSlide(slide, index, total, hasMedia, measure) {
+export function composeSlide(slide, index, total, hasMedia, measure, deck) {
   const layout = slide.layout;
-  if (!composedIds.includes(layout) || (hasMedia && !isBleedLayout(layout))) return null;
+  if (!composedIds.includes(layout) || (hasMedia && !placesMedia(layout))) return null;
+  // A collage cover with fewer than two pictures to draw on, and no image of its own, is an opening headline.
+  const pictures = layout === "collage" ? collageSources(deck, index) : [];
+  if (layout === "collage" && pictures.length < 2 && !hasMedia) return { layout, ops: composeSlide({ ...slide, layout: "headline" }, index, total, false, measure).ops };
   const plan = layoutGeometry(layout, hasMedia), colors = slideColors(slide), ops = [], text = slide.textColor;
   // `whole` keeps large type from breaking inside a word: the size steps down until every word fits on a line of its own.
   const block = (paragraphs, bounds, minimum, gap, label, family = "slide", whole = false) => {
@@ -278,7 +386,62 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
     ops.push({ op: "text", text: slide.button, x: x + BUTTON.padX, y: middle, size: button.size, weight: 700, color: colors.buttonText, baseline: "middle", align: "left", family: "slide", role: "button", part: 0 });
     ops.push({ op: "arrow", color: colors.buttonText, x: x + button.width - BUTTON.padX - BUTTON.arrow, y: middle, width: BUTTON.arrow, weight: 3 });
   };
+  // One quiet brand line, on the opening and closing slides only.
+  const brandLine = (centred) => {
+    const brand = slide.footer ?? "Maple Studios";
+    let size = 30;
+    while (size > 16 && measure.width(brand, size, 700, "slide") > plan.heading.width) size -= 2;
+    if (measure.width(brand, size, 700, "slide") > plan.heading.width) throw new Error("This slide has more text than fits readably. Shorten the footer or choose an editorial layout.");
+    if (brand.trim()) ops.push({ op: "text", text: brand, x: centred ? WIDTH / 2 : 64, y: 1270, size, weight: 700, color: text, baseline: "alphabetic", align: centred ? "center" : "left", family: "slide", role: "footer", part: 0 });
+  };
   ops.push({ op: "fill", color: slide.background });
+  // A soft panel: its deeper tone at the bottom, fading to nothing at the top of the panel. A flat panel adds nothing.
+  const shade = panelShade(slide);
+  const soften = bounds => { if (shade) ops.push({ op: "fade", color: shade, x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, solid: "bottom", stops: SHADE.stops }); };
+
+  if (plan.collage) {
+    soften(box(0, 0, WIDTH, HEIGHT));
+    // The pictures come from the deck (or, with fewer than two, from this slide), so the cover follows it. Each tile is the accent
+    // colour until its picture is drawn over it, which is what a renderer that cannot draw a picture leaves in its place.
+    const shown = pictures.length >= 2 ? pictures : [{ slide: index, assetId: slide.assetId }];
+    const fitted = { heading: heading.trim() ? block([{ text: heading, weight: 800 }], plan.heading, plan.heading.min, 0, "heading", "display", true) : null, body: slide.body.trim() ? block([{ text: slide.body }], plan.body, plan.body.min, 0, "body") : null };
+    const at = arrangeFlow(plan, { heading: fitted.heading?.height ?? 0, body: fitted.body?.height ?? 0, spec: 0, button: 0 });
+    collageTiles(shown.length, at.top - COLLAGE.after - COLLAGE.top, slide.panelShape).forEach((tile, n) =>
+      ops.push({ op: "tile", slide: shown[n].slide, color: colors.accent, ...tile, commands: roundedRectPath(tile.x, tile.y, tile.width, tile.height, tile.radii) }));
+    if (fitted.heading) lines(fitted.heading, plan.heading.x, at.heading, 0, () => ({ weight: 800, color: text }), "left", "heading");
+    if (fitted.body) lines(fitted.body, plan.body.x, at.body, 0, () => ({ weight: 400, color: text }));
+    if (index === 0) brandLine(false);
+    return { layout, ops };
+  }
+
+  if (plan.pill) {
+    // The keyword is one line. It steps down until it fits its pill, and is refused before it is broken.
+    const word = heading.trim();
+    let size = PILL.size, width = 0;
+    if (word) {
+      for (; size >= PILL.min; size -= 4) { width = Math.ceil(measure.width(word, size, 800, "display")); if (width <= plan.heading.width) break; }
+      if (size < PILL.min) throw new Error("The keyword is too long for its pill. Shorten the heading to a word or two.");
+    }
+    const body = slide.body.trim() ? block([{ text: slide.body, weight: 700 }], plan.body, plan.body.min, 0, "body") : null;
+    const at = arrangeFlow(plan, { heading: word ? PILL.height : 0, body: body?.height ?? 0, spec: 0, button: 0 });
+    rect(colors.accent, box(0, 0, WIDTH, HEIGHT));
+    if (hasMedia) ops.push({ op: "image", mode: "cover", x: 0, y: 0, width: WIDTH, height: HEIGHT });
+    // The picture fades into the background colour behind the pill, and is solid from just above the line beneath it.
+    const solid = (body ? at.body : at.bottom) - PILL.lift;
+    ops.push({ op: "fade", color: slide.background, x: 0, y: solid - PILL.wash, width: WIDTH, height: PILL.wash, solid: "bottom", stops: [[0, 1], [0.35, 0.82], [1, 0]] });
+    rect(slide.background, box(0, solid, WIDTH, HEIGHT - solid)); soften(box(0, solid, WIDTH, HEIGHT - solid));
+    if (word) {
+      // On a picture the pill is the accent colour; where the accent is kept for text, or there is no picture yet, it is the
+      // background colour inside an accent ring, so the keyword is always readable.
+      const filled = colors.buttonFilled && hasMedia, x = Math.round((WIDTH - width) / 2) - PILL.padX, span = width + PILL.padX * 2;
+      ops.push({ op: "pill", color: filled ? colors.accent : slide.background, filled: true, radius: PILL.height / 2, x, y: at.heading, width: span, height: PILL.height });
+      if (!filled) ops.push({ op: "pill", color: colors.accent, filled: false, radius: PILL.height / 2, x, y: at.heading, width: span, height: PILL.height });
+      ops.push({ op: "text", text: word, x: WIDTH / 2, y: at.heading + PILL.height / 2, size, weight: 800, color: filled ? colors.buttonText : text, baseline: "middle", align: "center", family: "display", role: "heading", part: 0 });
+    }
+    if (body) lines(body, WIDTH / 2, at.body, 0, () => ({ weight: 700, color: text }), "center");
+    brandLine(true);
+    return { layout, ops };
+  }
 
   if (plan.bleed) {
     const fitted = {
@@ -291,9 +454,13 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
     // Without an image the picture area is a flat field of the accent colour, so the composition still reads.
     rect(colors.accent, box(0, 0, WIDTH, HEIGHT));
     if (hasMedia) ops.push({ op: "image", mode: "cover", x: 0, y: 0, width: WIDTH, height: HEIGHT });
-    if (plan.panel === "side" || plan.panel === "corner") ops.push({ op: "path", color: slide.background, commands: panelPath(slide) });
-    else if (plan.panel === "bottom") { const solid = at.top - 56; ops.push({ op: "fade", color: slide.background, x: 0, y: solid - 240, width: WIDTH, height: 240, solid: "bottom", stops: [[0, 1], [0.35, 0.82], [1, 0]] }); rect(slide.background, box(0, solid, WIDTH, HEIGHT - solid)); }
-    else if (plan.panel === "band") rect(slide.background, box(0, 0, WIDTH, at.bottom + 64));
+    if (plan.panel === "side" || plan.panel === "corner") {
+      ops.push({ op: "path", color: slide.background, commands: panelPath(slide) });
+      // The same outline again, filled with the fade, so the soft tone follows the panel's curve.
+      if (shade) ops.push({ op: "path", color: shade, commands: panelPath(slide), fade: { y: 0, height: HEIGHT, stops: SHADE.stops } });
+    }
+    else if (plan.panel === "bottom") { const solid = at.top - 56; ops.push({ op: "fade", color: slide.background, x: 0, y: solid - 240, width: WIDTH, height: 240, solid: "bottom", stops: [[0, 1], [0.35, 0.82], [1, 0]] }); rect(slide.background, box(0, solid, WIDTH, HEIGHT - solid)); soften(box(0, solid, WIDTH, HEIGHT - solid)); }
+    else if (plan.panel === "band") { rect(slide.background, box(0, 0, WIDTH, at.bottom + 64)); soften(box(0, 0, WIDTH, at.bottom + 64)); }
     else {
       // No panel: a wash of the background colour, solid under most of the copy and gone before the middle of the slide.
       const solid = 440, fade = 360;
@@ -310,6 +477,7 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
   // The newer typographic layouts follow the full-bleed standard: no header, rule or footer, large heavy type, and the
   // whole block set a little above the middle of the slide. Only the opening headline and the closing slide name the brand.
   const centre = !!plan.centre, align = centre ? "center" : "left", at = bounds => centre ? WIDTH / 2 : bounds.x, figure = layout === "stat", quote = layout === "testimonial";
+  soften(box(0, 0, WIDTH, HEIGHT));
   const from = ops.length;
   let y = plan.poster.top;
   if (plan.lead) { rect(colors.accent, { ...plan.lead.rule, y }); y += plan.lead.rule.height + plan.lead.gap; }
@@ -353,13 +521,6 @@ export function composeSlide(slide, index, total, hasMedia, measure) {
   }
   const shift = Math.max(0, Math.floor((plan.poster.bottom - y) * 0.45));
   for (const op of ops.slice(from)) op.y += shift;
-  if (plan.poster.brand === "always" || (plan.poster.brand === "first" && index === 0)) {
-    // One quiet brand line, on the opening and closing slides only.
-    const brand = slide.footer ?? "Maple Studios";
-    let size = 30;
-    while (size > 16 && measure.width(brand, size, 700, "slide") > plan.heading.width) size -= 2;
-    if (measure.width(brand, size, 700, "slide") > plan.heading.width) throw new Error("This slide has more text than fits readably. Shorten the footer or choose an editorial layout.");
-    if (brand.trim()) ops.push({ op: "text", text: brand, x: centre ? WIDTH / 2 : plan.heading.x, y: 1270, size, weight: 700, color: text, baseline: "alphabetic", align, family: "slide", role: "footer", part: 0 });
-  }
+  if (plan.poster.brand === "always" || (plan.poster.brand === "first" && index === 0)) brandLine(centre);
   return { layout, ops };
 }
