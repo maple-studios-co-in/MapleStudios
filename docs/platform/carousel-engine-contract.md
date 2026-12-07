@@ -619,7 +619,8 @@ Built on 8 December 2026 on `dev/carousel-engine-bca5d3`. Not released. The full
 
 - A still is generated through the same guarded call the characters feature uses (`generateReferencedImage`): its own hold under the caps, reported usage recorded, nothing retried. The run is modelled on a character's reference sheet (`reel-stills.ts`).
 - The size is the existing `portrait` (1024×1536); no new size or hold was added. The stored still is the centre 864×1536 (`REEL_FRAME`).
+- Access follows carousel generation (`generation.run` in the generation project, `content.update` and `content.upload` on the item), with no owner check of its own. Recording an unknown charge is owner-only.
 - The prompt is `reelStillPrompt`. It reuses the no-text rule and the character rule of the carousel image prompt, and the style travels through `portableStyle`, exactly as for a slide's image.
 - Records: `content_reel_stills` (`kind: "still"` with `sceneId`, `assetId`, `storyboardRevision`, `sceneHash`, `runId`, `frame`; `kind: "strip"` with the stills it was composed from) and `content_reel_still_runs`. The current still of a scene is its newest record; `sceneHash(scene)` says whether it is outdated.
 - **For phase 2:** a clip should start from the still a reviewer approved, not merely the newest one. `GET …/generated-stills` gives each still's `reviewed` flag; the approved strip's record lists the exact asset of every scene. The image bytes are read with the asset route, so a video provider that wants an upload gets the stored PNG, and one that wants a URL needs a signed, short-lived link, which Maple does not have yet.
-- `png-lite.ts` is general: any later feature that needs to cut or tile PNGs on the server can use it.
+- `png-lite.ts` reads only 8-bit colour and colour-with-alpha PNGs within fixed size limits, and refuses everything else by name. A later feature that cuts or tiles PNGs on the server can use it on those terms.

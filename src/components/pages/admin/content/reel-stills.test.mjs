@@ -9,7 +9,7 @@ new Function('module', 'exports', 'require', code)(loaded, loaded.exports, () =>
 const { stillsSummary, stillMarks, activeRun, runLine, uncertainStills, estimateLines, confirmLabel, reviewReadiness, estimateQuery, runBody, money } = loaded.exports;
 
 const still = (over = {}) => ({ assetId: 'a'.repeat(24), mime: 'image/png', size: 1000, createdAt: '2026-12-08T00:00:00.000Z', storyboardRevision: 1, outdated: false, ...over });
-const view = (scenes, over = {}) => ({ storyboardRevision: 1, frame: '864x1536', scenes: scenes.map((s, i) => ({ sceneId: 'scene-' + (i + 1), position: i + 1, ...(s ? { still: s } : {}) })), runs: [], review: { status: 'none', stripFromStills: false }, capabilities: { generate: true, compose: true }, ...over });
+const view = (scenes, over = {}) => ({ storyboardRevision: 1, frame: '864x1536', scenes: scenes.map((s, i) => ({ sceneId: 'scene-' + (i + 1), position: i + 1, ...(s ? { still: s } : {}) })), runs: [], review: { status: 'none', stripFromStills: false }, capabilities: { generate: true, reconcile: true, compose: true }, ...over });
 const estimate = (over = {}) => ({ stills: [{ sceneId: 'scene-1', position: 1, replaces: false }, { sceneId: 'scene-2', position: 2, replaces: false }, { sceneId: 'scene-3', position: 3, replaces: false }], image: { size: 'portrait', quality: 'low', pixels: '1024x1536', frame: '864x1536', count: 3, references: 0, earlierStill: true, holdMicros: 490000, totalHoldMicros: 1390000 }, reservationMicros: 1390000, style: { id: 'maple-editorial', name: 'Maple Editorial', revision: 1 }, model: 'm', storyboardRevision: 4, contextToken: 'f'.repeat(64), ...over });
 
 test('says where the stills stand against the saved storyboard', () => {
@@ -31,6 +31,8 @@ test('marks a still as outdated, approved, waiting or not reviewed, and only whe
   assert.deepEqual(stillMarks(still({ reviewed: false, inStrip: false }), { status: 'approved', stripFromStills: true }), ['Not reviewed: made after the strip was approved']);
   assert.deepEqual(stillMarks(still({ inStrip: true }), { status: 'requested', stripFromStills: true }), ['In the strip waiting for review']);
   assert.deepEqual(stillMarks(still({ inStrip: false }), { status: 'requested', stripFromStills: true }), ['Not in the strip waiting for review']);
+  // A still Maple could not cut to the frame is kept, and says so.
+  assert.deepEqual(stillMarks(still({ uncropped: true }), none), ['Not cut to 9:16: kept as the image provider sent it. Generate it again before sending the stills for review']);
   // A strip someone uploaded by hand says nothing about which generated stills it shows.
   assert.deepEqual(stillMarks(still(), { status: 'approved', stripFromStills: false }), []);
 });
@@ -83,8 +85,11 @@ test('sends stills for review only when every scene has a current one and no rou
   assert.equal(reviewReadiness(view([still()], { review: { status: 'requested', stripFromStills: true } })).reason, 'A stills strip is waiting for review.');
   assert.match(reviewReadiness(view([still()], { review: { status: 'approved', stripFromStills: true } })).reason, /approved\. A new round starts when the storyboard changes/);
   assert.equal(reviewReadiness(view([still()], { runs: [{ id: 'r', state: 'running', stills: [] }] })).ready, false);
-  assert.deepEqual(reviewReadiness(view([still()], { capabilities: { generate: false, compose: false } })), { ready: false, reason: '' });
+  assert.deepEqual(reviewReadiness(view([still()], { capabilities: { generate: false, reconcile: false, compose: false } })), { ready: false, reason: '' });
   assert.deepEqual(reviewReadiness(view([])), { ready: false, reason: '' });
+  // A still kept as the provider sent it cannot go on a strip.
+  assert.deepEqual(reviewReadiness(view([still(), still({ uncropped: true })])), { ready: false, reason: 'The still for scene 2 was kept as the image provider sent it and cannot go on a strip. Generate it again first.' });
+  assert.match(reviewReadiness(view([still({ uncropped: true }), still(), still({ uncropped: true })])).reason, /^The stills for scenes 1 and 3 were kept as the image provider sent them .* Generate them again first\.$/);
   // A returned or outdated round does not stop a new one.
   for (const status of ['returned', 'outdated', 'none']) assert.equal(reviewReadiness(view([still()], { review: { status, stripFromStills: true } })).ready, true, status);
 });

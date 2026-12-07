@@ -20,8 +20,9 @@ reelRoutes.post(path+'/cues/import',async(req,res)=>{const p=params(req),c=chann
 reelRoutes.post(path+'/stills',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,assetId:id}).strict().parse(req.body);res.status(201).json(await requestStills(req,p.projectId,p.itemId,c,input.revision,input.assetId));});
 reelRoutes.post(path+'/stills/:decision',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),decision=z.enum(['approve','return']).parse(req.params.decision),input=z.object({revision,round:z.number().int().min(1).max(50),notes:z.string().trim().min(1).max(2000).optional()}).strict().parse(req.body);res.json(await decideStills(req,p.projectId,p.itemId,c,input.revision,{round:input.round,decision,notes:input.notes}));});
 reelRoutes.post(path+'/final',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,assetId:id,acknowledgeUnapprovedStills:z.boolean().optional()}).strict().parse(req.body);res.json(await attachFinalMp4(req,p.projectId,p.itemId,c,input.revision,input));});
-// Stills generated from the storyboard: one image per scene. Reading follows the reel; estimating, generating and reconciling are owner-only
-// and limited to the project generation is allowed for; composing the strip needs the right to change the item and add images to it.
+// Stills generated from the storyboard: one image per scene. Reading follows the reel. Estimating and generating are for the same people
+// as a carousel generation (generation.run in the one project generation is allowed for, and the right to change the item and add images
+// to it). Recording what an unknown request was charged is owner-only. Composing the strip needs the right to change the item and add images.
 const generated=path+'/generated-stills';
 const listed=(value:unknown)=>typeof value==='string'&&value?value.split(','):Array.isArray(value)?value.map(String):undefined;
 reelRoutes.get(generated,async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.set('Cache-Control','private, no-store').json(await reelStillsWire(req,p.projectId,p.itemId,c));});

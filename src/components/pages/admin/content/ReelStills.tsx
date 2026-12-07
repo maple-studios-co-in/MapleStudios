@@ -86,12 +86,12 @@ export function ReelStills({projectId,path,storyboardRevision,locked,blocked,upl
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
   {latest&&<p role="status" className={`text-sm ${latest.state==='failed'||latest.state==='uncertain'?'text-amber-700 dark:text-amber-300':'text-muted-foreground'}`}>{runLine(latest,position)}{latest.costMicros!==undefined&&latest.state!=='queued'&&latest.state!=='running'?` Charged so far for this run: ${money(latest.costMicros)}.`:''}</p>}
   {open_.map(item=><div key={item.runId+item.sceneId} className="space-y-2 rounded-md border border-amber-300 p-2 text-sm">
-   <p>Scene {position(item.sceneId)??'removed'}: the request was sent but its outcome is not known{item.holdMicros!==undefined?`, so ${money(item.holdMicros)} stays set aside`:''}. Check the image provider&apos;s usage page, then record what happened.</p>
-   {view.capabilities.generate&&<div className="flex flex-wrap items-end gap-2">
+   <p>Scene {position(item.sceneId)??'removed'}: the request was sent but its outcome is not known{item.holdMicros!==undefined?`, so ${money(item.holdMicros)} stays set aside`:''}.{view.capabilities.reconcile?' Check the image provider\u2019s usage page, then record what happened.':''}</p>
+   {view.capabilities.reconcile?<div className="flex flex-wrap items-end gap-2">
     <Button type="button" size="sm" variant="outline" disabled={busy} onClick={()=>void reconcile(item.runId,item.sceneId,'not_charged')}>It was not charged</Button>
     <label htmlFor={`${field}-charged`} className="grid gap-1 text-xs">Charged, in dollars<Input id={`${field}-charged`} inputMode="decimal" className="h-8 w-28" value={charged} onChange={e=>setCharged(e.target.value)} placeholder="0.04"/></label>
     <Button type="button" size="sm" variant="outline" disabled={busy||!charged.trim()} onClick={()=>void reconcile(item.runId,item.sceneId,'charged',item.holdMicros)}>Record the charge</Button>
-   </div>}
+   </div>:<p className="text-xs text-muted-foreground">An organisation owner records what happened.</p>}
   </div>)}
   {view.scenes.length>0&&<ol className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{view.scenes.map(scene=>{const marks=stillMarks(scene.still,view.review);return <li key={scene.sceneId} className="space-y-1">
    {scene.still?<Still projectId={projectId} file={scene.still} alt={`Still for scene ${scene.position}`}/>:<div className="flex aspect-[9/16] items-center justify-center rounded-md border border-dashed bg-muted/40 p-2 text-center text-xs text-muted-foreground">No still yet</div>}

@@ -25,7 +25,7 @@ import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imageSizes,image
 import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
 import {readReel,stillsStatus} from './reel.js';
 import type {ReelScene} from './reel-schema.js';
-import {decodePng,encodePng,cropCentre,composeSheet} from './png-lite.js';
+import {decodePng,encodePng,cropCentre,composeSheet,pngSize,PNG_LIMITS} from './png-lite.js';
 /**
  * Stills for a reel, generated from its saved storyboard: one image per scene, in the reel's vertical frame.
  *
@@ -106,8 +106,9 @@ const usd=(micros:number)=>'$'+(micros/1000000).toFixed(2);
  */
 async function stillsContext(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
  if(await restoreBlocked())throw AppError.conflict('Studio generation is paused by a backup or restore. Complete recovery before continuing.');
- // Owners only, in the one project generation is allowed for, with the right to change this item and add images to it.
- assertScope(id.parse(projectId));await owner(req);await assertPermission(req,'generation','run',{projectId});
+ // The same people as a carousel generation: generation.run in the one project generation is allowed for, with the right to
+ // change this item and add images to it. No owner check of its own.
+ assertScope(id.parse(projectId));await assertPermission(req,'generation','run',{projectId});
  const item=await readReel(req,projectId,itemId,channel,'update');
  await assertPermission(req,'content','upload',accessContext(item,req.admin!.id));
  const reel=item.reels?.[channel];if(!reel)throw AppError.conflict('Save the storyboard first.');
@@ -201,10 +202,14 @@ export async function queueReelStills(req:PolicyRequest,projectId:string,itemId:
 }
 async function actorRequest(run:Run):Promise<PolicyRequest>{const a=await AdminUser.findById(run.actor);if(!a)throw AppError.forbidden();return {admin:{id:run.actor,email:a.email,role:a.role,tokenVersion:run.tokenVersion}};}
 const stream=(bytes:Buffer)=>{const out=Readable.from([bytes]) as unknown as Request;out.get=((name:string)=>name==='content-type'?'image/png':name==='content-length'?String(bytes.length):undefined) as Request['get'];return out;};
-/** The image as it is stored: cut from its centre to the reel's frame. One this code cannot read is kept as the provider sent it, and marked so. */
+/**
+ * The image as it is stored: cut from its centre to the reel's frame. One this code does not read (see png-lite: anything but
+ * an 8-bit colour PNG within its size limits) is kept exactly as the provider sent it and marked as not cut, with its own pixel
+ * size when the header gives one, so a still that was paid for is never lost to a format surprise.
+ */
 export function frameStill(bytes:Buffer){
  try{const picture=cropCentre(decodePng(bytes),REEL_FRAME.ratio[0],REEL_FRAME.ratio[1]);return {bytes:encodePng(picture),frame:{width:picture.width,height:picture.height,cropped:true}};}
- catch{return {bytes,frame:{width:0,height:0,cropped:false}};}
+ catch{const size=pngSize(bytes),known=size&&size.width<=PNG_LIMITS.side&&size.height<=PNG_LIMITS.side;return {bytes,frame:{width:known?size.width:0,height:known?size.height:0,cropped:false}};}
 }
 /**
  * Generates a queued run's stills one after another, each through the guarded reference call. Runs inside the content write
@@ -287,14 +292,15 @@ export async function reelStillsWire(req:PolicyRequest,projectId:string,itemId:s
  const seen=new Set(strip?.stills.map(s=>s.assetId)??[]);
  const recent=await runs().find({projectId,itemId,channel}).sort({createdAt:-1}).limit(5).toArray();
  let generate=false,reason:string|undefined;
- try{assertScope(projectId);generate=await can(req,'generation','run',{projectId})&&await can(req,'content','update',ctx)&&await can(req,'content','upload',ctx)&&!!await AdminUser.exists({_id:req.admin!.id,role:'owner',active:{$ne:false}})&&await can(req,'generation','update');if(!generate)reason='Only an organisation owner who may generate can make stills with AI.';}
+ try{assertScope(projectId);generate=await can(req,'generation','run',{projectId})&&await can(req,'content','update',ctx)&&await can(req,'content','upload',ctx);if(!generate)reason='Generating stills needs the right to run generation in Maple Studios Marketing and to change this item and add images to it.';}
  catch{reason='Generating with AI is available for Maple Studios Marketing only.';}
  return {storyboardRevision:reel?.revision??null,frame:REEL_FRAME.pixels,
   scenes:scenes.map((scene,index)=>{const still=stills.get(scene.id),file=still?files.get(still.assetId):undefined;
-   return {sceneId:scene.id,position:index+1,...(still&&file?{still:{assetId:still.assetId,mime:file.mime,size:file.size,createdAt:still.createdAt,storyboardRevision:still.storyboardRevision,outdated:still.sceneHash!==sceneHash(scene),...(strip?{reviewed:seen.has(still.assetId)&&last!.status==='approved',inStrip:seen.has(still.assetId)}:{})}}:{})};}),
+   return {sceneId:scene.id,position:index+1,...(still&&file?{still:{assetId:still.assetId,mime:file.mime,size:file.size,createdAt:still.createdAt,storyboardRevision:still.storyboardRevision,outdated:still.sceneHash!==sceneHash(scene),...(still.frame?.cropped===false?{uncropped:true}:{}),...(strip?{reviewed:seen.has(still.assetId)&&last!.status==='approved',inStrip:seen.has(still.assetId)}:{})}}:{})};}),
   runs:recent.map(run=>runWire(run,costs)),
   review:{status:stillsStatus(reel),stripFromStills:!!strip},
-  capabilities:{generate,...(reason?{reason}:{}),compose:await can(req,'content','update',ctx)&&await can(req,'content','upload',ctx)}};
+  // Recording what a provider charged for a request with no known outcome changes the money record, so it stays with owners.
+  capabilities:{generate,...(reason?{reason}:{}),reconcile:await can(req,'generation','update')&&!!await AdminUser.exists({_id:req.admin!.id,role:'owner',active:{$ne:false}}),compose:await can(req,'content','update',ctx)&&await can(req,'content','upload',ctx)}};
 }
 const reconcileInput=z.object({runId:z.string().min(1).max(200),sceneId:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),outcome:z.enum(['not_charged','charged']),costMicros:z.number().int().min(0).optional()}).strict();
 /**
@@ -345,7 +351,7 @@ export async function composeReelStrip(req:PolicyRequest,projectId:string,itemId
   for(const [index,scene] of reel.scenes.entries()){
    const still=stills.get(scene.id)!,image=await imageBytes(projectId,itemId,still.assetId,32*1024*1024);
    if(!image||image.mime!=='image/png')throw AppError.conflict(`The still for scene ${index+1} could not be read. Generate it again.`);
-   try{frames.push({picture:decodePng(image.bytes),label:String(index+1).padStart(2,'0')});}catch{throw AppError.conflict(`The still for scene ${index+1} could not be read. Generate it again.`);}
+   try{frames.push({picture:decodePng(image.bytes),label:String(index+1).padStart(2,'0')});}catch{throw AppError.conflict(`The still for scene ${index+1} was kept as the provider sent it and cannot be put on a strip. Generate it again.`);}
   }
   const bytes=encodePng(composeSheet(frames)),asset=await upload(stream(bytes),projectId,itemId,async()=>{await check();});
   const row:Strip={_id:new mongoose.mongo.ObjectId(),kind:'strip',projectId,itemId,channel,assetId:asset.id,storyboardRevision:reel.revision,stills:reel.scenes.map(scene=>({sceneId:scene.id,assetId:stills.get(scene.id)!.assetId})),createdBy:req.admin!.id,createdAt:new Date().toISOString()};

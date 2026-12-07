@@ -24,31 +24,54 @@ describe('reading and writing',()=>{
   const smooth=encodePng(picture(256,256,(x,y)=>[x,y,(x+y)>>1]));expect(smooth.length).toBeLessThan(256*256*3/20);
   expect(new Set(Array.from({length:23},(_,y)=>{const stride=37*3+1;return decodePngFilters(bytes,stride)[y];})).size).toBeGreaterThan(1);
  });
- it('reads the image the app ships and every 8-bit kind a tool may write: colour, alpha, grey, grey with alpha, palette',()=>{
+ it('reads the two kinds the image provider returns and this code writes: 8-bit colour, and 8-bit colour with alpha',()=>{
+  // The mark the app ships is 8-bit colour with alpha.
   const mark=decodePng(readFileSync(new URL('../../assets/carousel/maple-mark.png',import.meta.url)));expect(mark.width).toBeGreaterThan(0);expect(mark.data.length).toBe(mark.width*mark.height*3);
   expect(pixel(decodePng(raw(2,1,2,[[10,20,30,40,50,60]])),1,0)).toEqual([40,50,60]);
   // Transparency is laid over white: a half-transparent black is mid grey, a fully transparent pixel is white.
   expect(pixel(decodePng(raw(2,1,6,[[0,0,0,128,9,9,9,0]])),0,0)).toEqual([127,127,127]);expect(pixel(decodePng(raw(2,1,6,[[0,0,0,128,9,9,9,0]])),1,0)).toEqual([255,255,255]);
-  expect(pixel(decodePng(raw(2,1,0,[[7,200]])),1,0)).toEqual([200,200,200]);expect(pixel(decodePng(raw(1,1,4,[[0,0]])),0,0)).toEqual([255,255,255]);
-  const palette=chunk('PLTE',Buffer.from([255,0,0,0,255,0,0,0,255])),clear=chunk('tRNS',Buffer.from([255,0]));
-  expect(pixel(decodePng(raw(3,1,3,[[2,0,1]],[palette])),0,0)).toEqual([0,0,255]);expect(pixel(decodePng(raw(3,1,3,[[2,0,1]],[palette,clear])),2,0)).toEqual([255,255,255]);
   // Each row filter is undone: the same pixels come back from rows stored as differences.
   const flat=[[10,20,30,10,20,30],[10,20,30,10,20,30]];
   expect(pixel(decodePng(raw(2,2,2,[[10,20,30,0,0,0],[0,0,0,0,0,0]],[],{filter:1})),1,0)).toEqual([10,20,30]);
-  expect(pixel(decodePng(raw(2,2,2,[flat[0]!,[0,0,0,0,0,0]].map((row,y)=>y?row:row),[],{filter:2})),1,1)).toEqual([10,20,30]);
+  expect(pixel(decodePng(raw(2,2,2,[flat[0]!,[0,0,0,0,0,0]],[],{filter:2})),1,1)).toEqual([10,20,30]);
+  // Pixel data split over several chunks, and chunks it has no use for, are read through.
+  const whole=encodePng(picture(8,8,(x,y)=>[x*30,y*30,7])),at=whole.indexOf('IDAT','latin1')-4,length=whole.readUInt32BE(at),body=whole.subarray(at+8,at+8+length);
+  const split=Buffer.concat([whole.subarray(0,at),chunk('tEXt',Buffer.from('Comment\0made by a test')),chunk('IDAT',body.subarray(0,5)),chunk('IDAT',body.subarray(5)),chunk('IEND',Buffer.alloc(0))]);
+  expect(Buffer.from(decodePng(split).data).equals(Buffer.from(decodePng(whole).data))).toBe(true);
  });
- it('refuses, by name, what it does not read, and anything out of bounds, before reading pixels',()=>{
+ it('refuses, by name and as an ordinary error, every kind it does not read',()=>{
   expect(()=>decodePng(Buffer.from('not a png at all, just some text that is long enough'))).toThrow(/it is not a PNG/);
-  expect(()=>decodePng(raw(1,1,2,[[0,0,0,0,0,0]],[],{depth:16}))).toThrow(/only 8-bit/);
-  expect(()=>decodePng(raw(1,1,2,[[0,0,0]],[],{interlace:1}))).toThrow(/interlaced/);
-  expect(()=>decodePng(raw(PNG_LIMITS.side+1,1,2,[[0,0,0]]))).toThrow(/pixel size is out of range/);
-  expect(()=>decodePng(raw(2,2,2,[[0,0,0,0,0,0]]))).toThrow();
-  expect(()=>decodePng(raw(1,1,3,[[0]]))).toThrow(/palette is missing/);
-  expect(()=>decodePng(raw(1,1,3,[[5]],[chunk('PLTE',Buffer.from([1,2,3]))]))).toThrow(/palette does not have/);
+  expect(()=>decodePng(raw(1,1,2,[[0,0,0,0,0,0]],[],{depth:16}))).toThrow(/only 8-bit images are read/);
+  expect(()=>decodePng(raw(1,1,6,[[0,0,0,0,0,0,0,0]],[],{depth:16}))).toThrow(/only 8-bit images are read/);
+  expect(()=>decodePng(raw(8,1,0,[[255]],[],{depth:1}))).toThrow(/only 8-bit images are read/);
+  expect(()=>decodePng(raw(2,1,0,[[7,200]]))).toThrow(/greyscale images are not read/);
+  expect(()=>decodePng(raw(1,1,4,[[0,0]]))).toThrow(/greyscale images are not read/);
+  expect(()=>decodePng(raw(3,1,3,[[2,0,1]],[chunk('PLTE',Buffer.from([255,0,0,0,255,0,0,0,255]))]))).toThrow(/palette images are not read/);
+  expect(()=>decodePng(raw(1,1,5,[[0]]))).toThrow(/colour type is not known/);
+  expect(()=>decodePng(raw(1,1,2,[[0,0,0]],[],{interlace:1}))).toThrow(/interlaced images are not read/);
   expect(()=>decodePng(raw(1,1,2,[[0,0,0]],[],{filter:7}))).toThrow(/unknown row filter/);
-  expect(()=>decodePng(encodePng(picture(4,4,()=>[1,2,3])).subarray(0,60))).toThrow();
   expect(pngSize(Buffer.from('short'))).toBeNull();
   expect(()=>encodePng({width:2,height:2,data:new Uint8Array(5)})).toThrow(/not a whole image/);
+ });
+ it('refuses anything out of bounds before unpacking a pixel, and never unpacks more than the header promises',()=>{
+  // Sides, then the unpacked size: 4096 by 4096 with alpha would be 64 MiB of pixel data, over the fixed limit.
+  expect(()=>decodePng(raw(PNG_LIMITS.side+1,1,2,[[0,0,0]]))).toThrow(/pixel size is out of range/);
+  expect(()=>decodePng(raw(1,PNG_LIMITS.side+1,2,[[0,0,0]]))).toThrow(/pixel size is out of range/);
+  expect(()=>decodePng(raw(0,1,2,[[0,0,0]]))).toThrow(/pixel size is out of range/);
+  expect(PNG_LIMITS.unpacked).toBe(52*1024*1024);
+  expect(()=>decodePng(raw(4096,4096,6,[[0,0,0,0]]))).toThrow(/too large once unpacked/);
+  expect(()=>decodePng(Buffer.concat([encodePng(picture(2,2,()=>[1,2,3])),Buffer.alloc(PNG_LIMITS.bytes)]))).toThrow(/it is too large/);
+  // A small file whose pixel data unpacks to far more than its 2 by 2 header allows: stopped at the promised size.
+  const bomb=raw(2,2,2,[Array.from({length:4*1024*1024},()=>0)]);expect(bomb.length).toBeLessThan(8192);
+  expect(()=>decodePng(bomb)).toThrow(/damaged or longer than its size allows/);
+  // Too little pixel data, none at all, data that is not a zlib stream, and a file cut short.
+  expect(()=>decodePng(raw(2,2,2,[[0,0,0,0,0,0]]))).toThrow(/wrong length/);
+  const none=raw(1,1,2,[[0,0,0]]),idat=none.indexOf('IDAT','latin1')-4;
+  expect(()=>decodePng(Buffer.concat([none.subarray(0,idat),chunk('IEND',Buffer.alloc(0))]))).toThrow(/no pixel data/);
+  expect(()=>decodePng(Buffer.concat([none.subarray(0,idat),chunk('IDAT',Buffer.from('this is not compressed data')),chunk('IEND',Buffer.alloc(0))]))).toThrow(/damaged or longer/);
+  expect(()=>decodePng(encodePng(picture(4,4,()=>[1,2,3])).subarray(0,60))).toThrow(/This PNG cannot be read/);
+  // Every refusal is the same plain error, never a crash of another kind.
+  for(const bad of [bomb,none.subarray(0,40),raw(1,1,3,[[0]]),raw(1,1,2,[[0,0,0,0,0,0]],[],{depth:16})])expect(()=>decodePng(bad)).toThrow(/^This PNG cannot be read \(/);
  });
 });
 /** The filter byte of each row of an encoded PNG, read back from its pixel stream. */

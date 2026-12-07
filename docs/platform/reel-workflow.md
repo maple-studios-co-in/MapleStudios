@@ -85,7 +85,7 @@ In the production record, **Stills** shows one place per scene. **Generate still
 ### What is generated
 
 - **One still per scene, not per shot.** A scene always exists and always has visual direction, narration and a duration. Shots are optional and a scene may have twelve, which would be 240 images for a full reel. A review strip is one frame per scene, and in phase 2 one still becomes one clip of about a scene's length. A scene's first shot, when it has one, goes into the prompt as the opening shot.
-- **The frame.** The image model is asked for its existing portrait size, 1024×1536, so the costed sizes and holds are the ones carousels use. Maple cuts the centre 864×1536 out of it, which is exactly 9:16, and stores that. The prompt tells the model about the cut. An image Maple cannot read to cut it is kept as the provider sent it, and the still's record says so.
+- **The frame.** The image model is asked for its existing portrait size, 1024×1536, so the costed sizes and holds are the ones carousels use. Maple cuts the centre 864×1536 out of it, which is exactly 9:16, and stores that. The prompt tells the model about the cut. An image Maple does not read (see "How the strip is composed") has still been paid for, so it is stored exactly as the provider sent it, its record says it was not cut, the screen marks it "Not cut to 9:16", and it cannot go on a strip until that scene is generated again.
 - **Each still is its own stored image** of the content item: private, read with the same permissions as any other image of the item, counted in the same storage quota. Its record (`content_reel_stills`) ties it to its scene, the channel, the storyboard revision it was made from, the run that made it and a fingerprint of what the scene said. That is what phase 2 needs to send each one to a video model as a first frame.
 - **What goes into a request.** The scene's visual direction and opening shot (what to draw), its narration and on-screen text (to understand the moment; never rendered), the reel's title and house-style notes, the project's default carousel style with its art direction and reference images, the project's creative preferences, and, when one is chosen, an approved character with its reference images and its fixed description. The image is asked to carry no text at all, to keep its subject inside the central four fifths of the width, and to keep the lower fifth calm for captions.
 - **One look across the scenes.** Every scene is generated separately. Besides the style, the first still of a reel travels with each later request as a reference image ("match its palette, lighting and rendering, not its composition"), so the scenes read as one set. It takes one of the three reference places after a character's own images. It can be switched off under "More options".
@@ -97,14 +97,15 @@ The same path as a character's reference sheet.
 
 - **Check the cost** asks for a figure and sets nothing aside. It says which scenes get a still, the size and quality, what travels with each request, and what is set aside per still and in total (to people who may see costs).
 - Generating needs an explicit confirmation and the token of that cost check. A changed storyboard, style, character or setting needs a new check.
-- The whole run must fit under the per-run cap. If it does not, the check refuses and says how many stills fit in one run, so a long reel is generated in two runs.
+- The whole run must fit under the per-run cap. If it does not, the check refuses and says how many stills fit in one run, so a long reel is generated in two runs. A storyboard has at most twenty scenes; at the default quality with the shared look, twenty stills would set aside $9.72, and the default $5 cap lets ten through.
+- The number of stills and the total are stated before the confirmation and on the button itself ("Generate 10 stills · sets aside $4.82"). A run can only be the scenes that were costed. With nothing chosen, a check covers the scenes that have no current still, so a second run is the remainder and never the whole reel again.
 - Each still's own hold is taken under the daily and monthly caps just before it is sent, and what the provider reports is recorded after. At the default quality a still sets aside $0.41, plus $0.08 for each reference image sent with it.
 - Nothing is retried. A run stops at the first still that is not stored. A request refused before it leaves Maple holds nothing; a rejected one is settled at what the provider reported; one with no known outcome keeps its hold until an owner records what the provider's usage page shows for it.
 - The worker runs inside the content write gate: while a backup has writes paused, a queued run stays queued and nothing is spent.
 
 ### Rules the server enforces
 
-- **Who.** Estimating, generating and recording an unknown outcome are for organisation owners with `generation.run`, in Maple Studios Marketing only (the one project generation is allowed for), with `content.update` and `content.upload` on the item. Reading the stills follows the reel (`content.read`). Composing the strip needs `content.update` and `content.upload`. Every new route is in `route-manifest.ts`.
+- **Who.** Estimating and generating are for the same people as a carousel generation: `generation.run` in Maple Studios Marketing (the one project generation is allowed for), with `content.update` and `content.upload` on the item. There is no owner check of its own, so whoever may run a carousel generation may run stills, and a change to those grants changes both together. Recording what the provider charged for a request with no known outcome is the one owner-only action, because it changes the money record; someone else who meets one is told that an organisation owner records it. Reading the stills follows the reel (`content.read`). Composing the strip needs `content.update` and `content.upload`. Every new route is in `route-manifest.ts`.
 - **Generating does not touch the item.** It changes neither the storyboard nor the item's revision, history or review state, so it never reopens a channel review.
 - **Outdated.** A still is outdated when its scene's visual direction, narration, on-screen text or first shot has changed since it was made, or its scene is gone. A change to timing, beats or claims does not make it outdated. By default a run covers the scenes that have no current still.
 - **One still again.** Any scene can be generated again on its own, costed and confirmed the same way. The earlier image stays stored and on record; the newest still of a scene is its current one.
@@ -114,7 +115,14 @@ The same path as a character's reference sheet.
 
 ### How the strip is composed without a new dependency
 
-`backend/src/modules/content/png-lite.ts` reads and writes PNGs with Node's own zlib: 8-bit, non-interlaced greyscale, colour and palette images, with or without transparency, which is what an image model returns. It cuts a picture to a shape from its centre, scales by averaging, and lays frames out on a sheet with numbers drawn from a small built-in digit font. Sizes are bounded before any pixel is read. No package file changed.
+`backend/src/modules/content/png-lite.ts` reads and writes PNGs with Node's own zlib. It cuts a picture to a shape from its centre, scales by averaging, and lays frames out on a sheet with numbers drawn from a small built-in digit font. No package file changed.
+
+It is deliberately narrow:
+
+- **Read:** 8 bits a channel, colour (PNG colour type 2) or colour with alpha (type 6), not interlaced. Transparency is laid over white. That is what the image provider is expected to return and what this code writes; the local run with real keys is where the provider's actual format is checked.
+- **Refused, each by name:** 16-bit and other bit depths, greyscale, palette, interlaced, an unknown row filter, a file over 32 MiB, a side over 4,096 pixels, pixel data over 52 MiB once unpacked (checked from the header before anything is unpacked), and pixel data that unpacks to more than its header promises (the unpacking stops at the promised size).
+- **A refusal is never a server error.** While generating, the paid image is kept whole and marked. While composing a strip, the answer is 409 naming the scene to generate again.
+- **Written:** 8-bit colour, type 2, with the standard row filters.
 
 ### Backup and recovery
 
@@ -127,8 +135,8 @@ All under `/api/v1/content/projects/:projectId/items/:itemId/reel/:channel/gener
 | Method and path | Who | What |
 | --- | --- | --- |
 | `GET` | `content.read` | Each scene with its current still (`assetId`, `outdated`, and `reviewed` / `inStrip` when a strip made from stills is in review), the five latest runs, the review status and what this person may do. Costs only with `generation.costs`. |
-| `GET /estimate` | owner | Query: `sceneIds` (comma-separated; default the scenes without a current still), `imageQuality`, `characterId`, `anchor`. Reserves and sends nothing. Answers the stills, the image choice, the holds, a `reviewNotice` when a strip is in review, and `contextToken`. |
-| `POST /runs` | owner | `{ eventId, storyboardRevision, sceneIds, imageQuality, anchor, characterId?, acknowledgeStrip?, contextToken, confirmed: true }` → 202 `{ run: { id, state } }`. 409 `STILLS_STRIP_IN_REVIEW` without `acknowledgeStrip` while a strip is waiting or approved. |
+| `GET /estimate` | `generation.run`, `content.update`, `content.upload` | Query: `sceneIds` (comma-separated; default the scenes without a current still), `imageQuality`, `characterId`, `anchor`. Reserves and sends nothing. Answers the stills, the image choice, the holds, a `reviewNotice` when a strip is in review, and `contextToken`. |
+| `POST /runs` | the same | `{ eventId, storyboardRevision, sceneIds, imageQuality, anchor, characterId?, acknowledgeStrip?, contextToken, confirmed: true }` → 202 `{ run: { id, state } }`. 409 `STILLS_STRIP_IN_REVIEW` without `acknowledgeStrip` while a strip is waiting or approved. |
 | `POST /reconcile` | owner | `{ runId, sceneId, outcome: "not_charged" \| "charged", costMicros? }` for a still whose outcome is not known. Sends nothing. |
 | `POST /strip` | `content.update` and `content.upload` | Composes the strip and stores it; answers `{ strip: { assetId, … } }`. Send that `assetId` to the existing `POST …/stills`. |
 
@@ -136,14 +144,14 @@ A still's image is read with the existing asset route, `GET /projects/:projectId
 
 ### Verified
 
-- `reel-stills.test.ts` (11 tests, every provider call a stand-in): the estimate and its holds; confirmation, token and stale-storyboard refusals; the per-run cap message and the daily cap stopping a run; one request per scene in order with the first still as a reference; each still stored at exactly 9:16 and tied to its scene; that generating leaves the item untouched; outdated stills and regenerating one; stopping at the first failure, the kept hold and an owner's reconciliation; recovery of a stopped worker; owners only, the project limit and what a non-owner sees; composing the strip and the unchanged review round; that an approved strip is never changed.
-- `png-lite.test.ts` (6): round trips, every supported kind of PNG and each refusal, the 9:16 cut, scaling and the sheet layout.
+- `reel-stills.test.ts` (13 tests, every provider call a stand-in): the estimate and its holds; confirmation, token and stale-storyboard refusals; a twenty-scene reel refused at the per-run cap, costed for ten, and its second run covering only the rest; the per-run cap message and the daily cap stopping a run; one request per scene in order with the first still as a reference; each still stored at exactly 9:16 and tied to its scene; that generating leaves the item untouched; outdated stills and regenerating one; stopping at the first failure, the kept hold and an owner's reconciliation; recovery of a stopped worker; a paid image that cannot be cut kept whole, marked and kept off the strip; the same people as a carousel generation and no others, an owner alone recording a charge, the project limit and what someone without cost access sees; composing the strip and the unchanged review round; that an approved strip is never changed.
+- `png-lite.test.ts` (7): round trips, the two kinds of PNG that are read, each refusal by name, the size limits and a small file that would unpack into a large one, the 9:16 cut, scaling and the sheet layout.
 - `reel-stills-recovery.test.ts` (5): the manifest, tamper and loss detection, the record rules, paid images kept through offline cleanup, restored runs closed, and older manifests.
 - `reel-stills.test.mjs` (6): the words on the screen for every state.
 
 ### Not verified
 
 - The screen was type-checked, linted and tested as logic. It has not been opened in a browser against a running backend.
-- The real provider run is described under "Local run with real keys" once it has been done.
+- No real provider image has been through this code yet. The run with real keys has not been made: it is described under "Local run with real keys" once it has. Until then, the provider's PNG format and whether the cut file opens in an ordinary viewer are assumptions backed only by synthetic images.
 - Whether a still generated this way is a good first frame for a video model is a phase 2 question: no video model has been called.
 

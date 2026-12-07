@@ -1,5 +1,6 @@
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
+import {deflateSync,crc32} from 'node:zlib';
 import mongoose from 'mongoose';
 import {AdminUser} from '../modules/auth/admin.model.js';
 import {AccessRole} from '../modules/access/model.js';
@@ -26,6 +27,10 @@ const member:PolicyRequest={admin:{id:maker,email:'maker@test.com',role:'member'
 const scene=(n:number,over:Partial<ReelScene>={}):ReelScene=>({id:'scene-'+n,durationMs:4000,onScreenText:'Step '+n,narration:'Narration for scene '+n+'.',visualDirection:['A bright small living room with a low sofa','Hands rolling out a large rug','A mirror opposite a window'][n-1]??'A tidy shelf',...over});
 // A portrait image as the provider returns one, in miniature (2:3), a different colour each time so stills can be told apart.
 const shot=(n:number)=>{const data=new Uint8Array(96*144*3);for(let i=0;i<data.length;i+=3){data[i]=40*n;data[i+1]=(i/3)%96*2;data[i+2]=90;}return encodePng({width:96,height:144,data} as Picture);};
+/** A valid PNG the frame cutter does not read: colour at 16 bits a channel. */
+const sixteenBit=(width:number,height:number)=>{const chunk=(name:string,body:Buffer)=>{const head=Buffer.alloc(8);head.writeUInt32BE(body.length,0);head.write(name,4,'latin1');const tail=Buffer.alloc(4);tail.writeUInt32BE(crc32(body,crc32(head.subarray(4))),0);return Buffer.concat([head,body,tail]);};
+ const header=Buffer.alloc(13);header.writeUInt32BE(width,0);header.writeUInt32BE(height,4);header[8]=16;header[9]=2;
+ return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',deflateSync(Buffer.alloc((width*6+1)*height,90))),chunk('IEND',Buffer.alloc(0))]);};
 const painter=()=>{let n=0;return vi.fn(async(_prompt:string,_expected?:unknown,_request?:{size?:string;quality?:string;references?:ReferenceImage[]})=>({bytes:shot(++n),costMicros:200,usage:{input_tokens:10,output_tokens:5},model:'test'}));};
 let itemId:string;
 const stored=async()=>(await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!;
@@ -80,6 +85,25 @@ describe('the cost is shown first, and nothing is set aside until a still is abo
   expect(paint).not.toHaveBeenCalled();expect(await runOf(first._id)).toMatchObject({state:'failed',stills:[{state:'unsent'},{state:'pending'},{state:'pending'}]});expect(await receipts()).toEqual([]);
   await expect(queueReelStills(req,marketingProject,itemId,channel,{...body,eventId:randomUUID(),confirmed:true})).rejects.toThrow(/storyboard changed|changed\. Check the cost again/);
  });
+ it('never turns a long reel into a large run by accident: the cap refuses it, the cost check states the count and the total, and the second run covers only what is left',async()=>{
+  // The longest storyboard there can be: twenty scenes, none with a still. The saved per-run cap is $5.
+  await saveReel(req,marketingProject,itemId,channel,1,{scenes:Array.from({length:20},(_,n)=>scene(n+1))});
+  await expect(estimate()).rejects.toMatchObject({statusCode:409,message:'Stills for 20 scenes would set aside $9.72, which is more than the saved per-run cap of $5.00. 10 fit in one run: choose fewer scenes and generate the rest in a second run.'});
+  expect(await receipts()).toEqual([]);expect(await db().collection('content_reel_still_runs').countDocuments({})).toBe(0);
+  // Ten do fit, and the cost check says so in numbers before anything can be confirmed.
+  const ten=Array.from({length:10},(_,n)=>'scene-'+(n+1)),quote=await estimate({sceneIds:ten});
+  expect(quote.stills).toHaveLength(10);expect(quote.image.count).toBe(10);expect(quote.reservationMicros).toBe(410000+9*490000);expect(quote.image.totalHoldMicros).toBe(quote.reservationMicros);
+  // A run may only be what was costed: more scenes than the check covered is refused, as is a run with no confirmation.
+  const body={eventId:randomUUID(),storyboardRevision:quote.storyboardRevision,sceneIds:[...ten,'scene-11'],imageQuality:quote.image.quality,anchor:quote.image.earlierStill,contextToken:quote.contextToken,confirmed:true};
+  await expect(queueReelStills(req,marketingProject,itemId,channel,body)).rejects.toMatchObject({statusCode:409});
+  await expect(queueReelStills(req,marketingProject,itemId,channel,{...body,sceneIds:ten,confirmed:false})).rejects.toBeTruthy();
+  expect(await receipts()).toEqual([]);
+  const {run,paint}=await generate({sceneIds:ten});expect(paint).toHaveBeenCalledTimes(10);expect(run.state).toBe('generated');
+  // With nothing chosen, the next check covers the ten scenes that still have no still, and no others.
+  const rest=await estimate();expect(rest.stills.map(s=>s.sceneId)).toEqual(Array.from({length:10},(_,n)=>'scene-'+(n+11)));expect(rest.image.count).toBe(10);expect(rest.reservationMicros).toBe(10*490000);
+  // And once every scene has a current still there is nothing to generate by default.
+  await generate();await expect(estimate()).rejects.toMatchObject({statusCode:409});
+ });
  it('refuses a run over the per-run cap and says how many stills fit; stops at the daily cap with nothing more sent',async()=>{
   await settings().updateOne({_id:marketingProject},{$set:{'generation.perRunUsd':1}});
   await expect(estimate()).rejects.toMatchObject({statusCode:409,message:'Stills for 3 scenes would set aside $1.39, which is more than the saved per-run cap of $1.00. 2 fit in one run: choose fewer scenes and generate the rest in a second run.'});
@@ -117,7 +141,7 @@ describe('a run makes one stored still per scene',()=>{
   // The production record lists each scene with its still.
   const view=await wire();
   expect(view.scenes.map(s=>[s.sceneId,s.position,s.still?.assetId,s.still?.outdated])).toEqual(rows.map((row,n)=>[row.sceneId,n+1,row.assetId,false]));
-  expect(view.capabilities).toEqual({generate:true,compose:true});expect(view.runs[0]).toMatchObject({id:run._id,state:'generated',costMicros:600});expect(view.review).toEqual({status:'none',stripFromStills:false});
+  expect(view.capabilities).toEqual({generate:true,reconcile:true,compose:true});expect(view.runs[0]).toMatchObject({id:run._id,state:'generated',costMicros:600});expect(view.review).toEqual({status:'none',stripFromStills:false});
   // With every scene covered there is nothing left to generate unless a scene is named.
   await expect(estimate()).rejects.toThrow('Every scene already has a still for the saved storyboard. Choose a scene to generate its still again.');
  });
@@ -171,23 +195,59 @@ describe('a run makes one stored still per scene',()=>{
  it('keeps an image it cannot cut to the frame as the provider sent it, and says so',()=>{
   const odd=Buffer.from('not a png the frame cutter can read, kept whole'),kept=frameStill(odd);
   expect(kept.bytes).toBe(odd);expect(kept.frame).toEqual({width:0,height:0,cropped:false});
+  // A real PNG of a kind that is not read (16 bits a channel) is kept too, with the pixel size its header gives.
+  const deep=sixteenBit(96,144),whole=frameStill(deep);expect(whole.bytes).toBe(deep);expect(whole.frame).toEqual({width:96,height:144,cropped:false});
   const cut=frameStill(shot(1));expect(cut.frame).toEqual({width:81,height:144,cropped:true});expect(decodePng(cut.bytes).width).toBe(81);expect(REEL_FRAME).toEqual({ratio:[9,16],size:'portrait',pixels:'864x1536'});
+ });
+ it('stores a paid still it cannot cut, marks it, and refuses to put it on a strip, without an error of its own',async()=>{
+  // The provider answers the first scene with a 16-bit PNG: charged, so it is kept as it came rather than lost.
+  let n=0;const paint=vi.fn(async()=>({bytes:++n===1?sixteenBit(96,144):shot(n),costMicros:200,usage:{input_tokens:10,output_tokens:5},model:'test'}));
+  const {run}=await generate({},paint as never);
+  expect(run).toMatchObject({state:'generated',costMicros:600,stills:[{state:'stored'},{state:'stored'},{state:'stored'}]});
+  const rows=await stillRows();expect(rows.map(r=>r.frame)).toEqual([{width:96,height:144,cropped:false},{width:81,height:144,cropped:true},{width:81,height:144,cropped:true}]);
+  const kept=await imageBytes(marketingProject,itemId,rows[0]!.assetId,1024*1024);expect(kept!.bytes.equals(sixteenBit(96,144))).toBe(true);
+  const view=await wire();expect(view.scenes.map(s=>s.still?.uncropped)).toEqual([true,undefined,undefined]);
+  await expect(composeReelStrip(req,marketingProject,itemId,channel)).rejects.toMatchObject({statusCode:409,message:'The still for scene 1 was kept as the provider sent it and cannot be put on a strip. Generate it again.'});
+  // Generating that one scene again replaces it with a still that can be cut, and the strip then composes.
+  await generate({sceneIds:['scene-1']});
+  expect((await wire()).scenes[0]!.still).not.toHaveProperty('uncropped');
+  await expect(composeReelStrip(req,marketingProject,itemId,channel)).resolves.toMatchObject({strip:{scenes:3}});
  });
 });
 
 describe('who may generate, and where',()=>{
- it('is for owners, in the generation project, with the right to change the item; everyone who can read the reel sees the stills',async()=>{
-  const role=await AccessRole.create({name:'Maker',grants:['generation.run','generation.read','content.read','content.update','content.upload','content.download'].map(g=>({resource:g.split('.')[0],action:g.split('.')[1],scope:'all'}))});
+ it('is for the same people as a carousel generation, in the generation project; recording a charge stays with owners; everyone who can read the reel sees the stills',async()=>{
+  const grant=(names:string[])=>names.map(g=>({resource:g.split('.')[0],action:g.split('.')[1],scope:'all'}));
+  const role=await AccessRole.create({name:'Maker',grants:grant(['content.read','content.update','content.upload','content.download'])});
+  const give=(names:string[])=>AccessRole.updateOne({_id:role._id},{$set:{grants:grant(names)}});
   await AdminUser.updateOne({_id:maker},{$set:{accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
-  // A maker with every content and generation grant, who is not an owner, cannot estimate or queue.
-  await expect(estimate({},member)).rejects.toMatchObject({statusCode:403});
-  await expect(queueReelStills(member,marketingProject,itemId,channel,{eventId:randomUUID(),storyboardRevision:1,sceneIds:['scene-1'],imageQuality:'low',anchor:true,contextToken:'a'.repeat(64),confirmed:true})).rejects.toMatchObject({statusCode:403});
-  // They do see the stills, and are told why the action is not theirs. They never see what was set aside or charged.
+  const ask=()=>queueReelStills(member,marketingProject,itemId,channel,{eventId:randomUUID(),storyboardRevision:1,sceneIds:['scene-1'],imageQuality:'low',anchor:true,contextToken:'a'.repeat(64),confirmed:true});
+  // Someone who may change the item and add images to it, but may not run generation, cannot estimate or queue, and is told why.
+  await expect(estimate({},member)).rejects.toMatchObject({statusCode:403});await expect(ask()).rejects.toMatchObject({statusCode:403});
+  expect((await wire(member)).capabilities).toEqual({generate:false,reason:'Generating stills needs the right to run generation in Maple Studios Marketing and to change this item and add images to it.',reconcile:false,compose:true});
+  // Nor can someone who may run generation but may not add images to the item, or may not change it.
+  await give(['generation.run','content.read','content.update','content.download']);await expect(estimate({},member)).rejects.toMatchObject({statusCode:403});
+  await give(['generation.run','content.read','content.upload','content.download']);await expect(estimate({},member)).rejects.toMatchObject({statusCode:403});
+  expect(await receipts()).toEqual([]);
+  // With generation.run, content.update and content.upload, a person who is not an owner estimates, confirms and generates,
+  // exactly as they may for a carousel. The holds and receipts are theirs.
+  await give(['generation.run','content.read','content.update','content.upload','content.download']);
+  const quote=await estimate({sceneIds:['scene-1']},member);expect(quote.stills.map(s=>s.sceneId)).toEqual(['scene-1']);
+  expect(quote).not.toHaveProperty('reservationMicros');expect(quote.image).not.toHaveProperty('holdMicros');
+  expect((await wire(member)).capabilities).toEqual({generate:true,reconcile:false,compose:true});
+  const mine=await queueReelStills(member,marketingProject,itemId,channel,{eventId:randomUUID(),storyboardRevision:quote.storyboardRevision,sceneIds:['scene-1'],imageQuality:quote.image.quality,anchor:quote.image.earlierStill,contextToken:quote.contextToken,confirmed:true});
+  await processReelStills(mine._id,{generateImage:painter() as never});
+  expect(await runOf(mine._id)).toMatchObject({state:'generated',actor:maker,stills:[{sceneId:'scene-1',state:'stored'}]});
+  expect((await stillRows()).map(r=>r.createdBy)).toEqual([maker]);expect((await receipts()).map(r=>[r.state,String(r._id).startsWith(`studio:${maker}:reference:`)])).toEqual([['settled',true]]);
+  // Recording what an unknown request was charged changes the money record: owners only.
+  await expect(reconcileReelStill(member,marketingProject,itemId,channel,{runId:mine._id,sceneId:'scene-1',outcome:'not_charged'})).rejects.toMatchObject({statusCode:403});
+  expect((await wire()).capabilities).toEqual({generate:true,reconcile:true,compose:true});
+  // They see the stills. Without generation.costs they never see what was set aside or charged.
   await generate();
   const view=await wire(member);
-  expect(view.scenes.every(s=>!!s.still)).toBe(true);expect(view.capabilities).toEqual({generate:false,reason:'Only an organisation owner who may generate can make stills with AI.',compose:true});
+  expect(view.scenes.every(s=>!!s.still)).toBe(true);
   expect(view.runs[0]).not.toHaveProperty('costMicros');expect(view.runs[0]).not.toHaveProperty('reservationMicros');expect(view.runs[0]!.stills[0]).not.toHaveProperty('holdMicros');
-  expect((await wire()).runs[0]).toMatchObject({costMicros:600,reservationMicros:1390000});
+  expect((await wire()).runs[0]).toHaveProperty('costMicros');expect((await wire()).runs[0]).toHaveProperty('reservationMicros');
   // Someone with no access to the item sees nothing at all.
   await AdminUser.updateOne({_id:maker},{$set:{accessRoles:[]}});
   await expect(wire(member)).rejects.toMatchObject({statusCode:403});

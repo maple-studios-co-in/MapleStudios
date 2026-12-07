@@ -1,12 +1,14 @@
 import {inflateSync,deflateSync,crc32} from 'node:zlib';
 /**
  * Just enough PNG to crop a generated image to a frame and to lay several out on one sheet, with Node's own zlib and
- * nothing else. It reads 8-bit, non-interlaced PNGs (greyscale, colour, palette, with or without alpha), which is what an
- * image model returns, and writes 8-bit colour PNGs. Anything else is refused by name, so a caller can keep the original.
- * Sizes are bounded before any pixel is read.
+ * nothing else. It reads exactly two kinds of PNG, which is what the image provider returns and what this code writes:
+ * 8 bits a channel, colour (type 2) or colour with alpha (type 6), not interlaced. Greyscale, palette, 16-bit and interlaced
+ * images are refused by name, as is anything too large, so a caller can keep the original instead. The file size, the pixel
+ * size and the unpacked size are all checked against fixed limits before any pixel data is unpacked.
  */
 export type Picture={width:number;height:number;/** Red, green, blue for each pixel, row by row. */data:Uint8Array};
-export const PNG_LIMITS={side:4096,pixels:4096*4096,bytes:32*1024*1024};
+/** `unpacked` is the most pixel data, in bytes, that is ever inflated: enough for 4096 by 4096 in colour, or 3072 by 4096 with alpha. */
+export const PNG_LIMITS={side:4096,pixels:4096*4096,bytes:32*1024*1024,unpacked:52*1024*1024};
 const signature=Buffer.from([137,80,78,71,13,10,26,10]);
 const refuse=(why:string)=>new Error(`This PNG cannot be read (${why}).`);
 /** Pixel size from the header alone, or null when the bytes are not a PNG. */
@@ -19,20 +21,24 @@ export function decodePng(bytes:Buffer):Picture{
  const size=pngSize(bytes);if(!size)throw refuse('it is not a PNG');
  const {width,height}=size,depth=bytes[24]!,kind=bytes[25]!,interlace=bytes[28]!;
  if(!width||!height||width>PNG_LIMITS.side||height>PNG_LIMITS.side||width*height>PNG_LIMITS.pixels)throw refuse('its pixel size is out of range');
- const channels=({0:1,2:3,3:1,4:2,6:4} as Record<number,number>)[kind];
- if(!channels||depth!==8)throw refuse('only 8-bit greyscale, colour and palette images are read');
+ if(depth!==8)throw refuse('only 8-bit images are read');
+ const channels=kind===2?3:kind===6?4:0;
+ if(!channels)throw refuse(kind===3?'palette images are not read':kind===0||kind===4?'greyscale images are not read':'its colour type is not known');
  if(interlace)throw refuse('interlaced images are not read');
- let palette:Buffer|undefined,alpha:Buffer|undefined;const parts:Buffer[]=[];
+ const stride=width*channels,unpacked=(stride+1)*height;
+ if(unpacked>PNG_LIMITS.unpacked)throw refuse('it is too large once unpacked');
+ const parts:Buffer[]=[];
  for(let at=8;at+12<=bytes.length;){
   const length=bytes.readUInt32BE(at),name=bytes.toString('latin1',at+4,at+8),end=at+8+length;
   if(end+4>bytes.length)throw refuse('it is cut short');
   const body=bytes.subarray(at+8,end);
-  if(name==='PLTE')palette=body;else if(name==='tRNS')alpha=body;else if(name==='IDAT')parts.push(body);else if(name==='IEND')break;
+  if(name==='IDAT')parts.push(body);else if(name==='IEND')break;
   at=end+4;
  }
- if(kind===3&&(!palette||palette.length%3))throw refuse('its palette is missing');
- const stride=width*channels,raw=inflateSync(Buffer.concat(parts),{maxOutputLength:(stride+1)*height});
- if(raw.length!==(stride+1)*height)throw refuse('its pixel data is the wrong length');
+ if(!parts.length)throw refuse('it has no pixel data');
+ // Never inflates past the size the header promises, so a small file cannot unpack into a large one.
+ let raw:Buffer;try{raw=inflateSync(Buffer.concat(parts),{maxOutputLength:unpacked});}catch{throw refuse('its pixel data is damaged or longer than its size allows');}
+ if(raw.length!==unpacked)throw refuse('its pixel data is the wrong length');
  // Undo the row filters in place. `previous` is the row above, already restored.
  const rows=Buffer.alloc(stride*height);
  for(let y=0;y<height;y++){
@@ -50,10 +56,7 @@ export function decodePng(bytes:Buffer):Picture{
  const data=new Uint8Array(width*height*3),over=(value:number,opacity:number)=>Math.round(value*opacity/255+255-opacity);
  for(let i=0,p=0,o=0;i<width*height;i++,p+=channels,o+=3){
   if(kind===2){data[o]=rows[p]!;data[o+1]=rows[p+1]!;data[o+2]=rows[p+2]!;}
-  else if(kind===6){const a=rows[p+3]!;data[o]=over(rows[p]!,a);data[o+1]=over(rows[p+1]!,a);data[o+2]=over(rows[p+2]!,a);}
-  else if(kind===0){data[o]=data[o+1]=data[o+2]=rows[p]!;}
-  else if(kind===4){data[o]=data[o+1]=data[o+2]=over(rows[p]!,rows[p+1]!);}
-  else{const index=rows[p]!;if(index*3+2>=palette!.length)throw refuse('a pixel names a colour its palette does not have');const a=alpha&&index<alpha.length?alpha[index]!:255;data[o]=over(palette![index*3]!,a);data[o+1]=over(palette![index*3+1]!,a);data[o+2]=over(palette![index*3+2]!,a);}
+  else{const a=rows[p+3]!;data[o]=over(rows[p]!,a);data[o+1]=over(rows[p+1]!,a);data[o+2]=over(rows[p+2]!,a);}
  }
  return {width,height,data};
 }

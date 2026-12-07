@@ -1,9 +1,9 @@
 /** Shapes and pure rules for the stills generated from a reel's storyboard. The server decides; this says it in words. */
-export type StillFile={assetId:string;mime:string;size:number;createdAt:string;storyboardRevision:number;outdated:boolean;reviewed?:boolean;inStrip?:boolean};
+export type StillFile={assetId:string;mime:string;size:number;createdAt:string;storyboardRevision:number;outdated:boolean;/** Kept as the provider sent it: Maple could not cut it to the frame. */uncropped?:boolean;reviewed?:boolean;inStrip?:boolean};
 export type SceneStill={sceneId:string;position:number;still?:StillFile};
 export type RunStill={sceneId:string;state:'pending'|'sent'|'stored'|'unsent'|'failed'|'uncertain';assetId?:string;error?:string;holdMicros?:number;costMicros?:number};
 export type StillsRun={id:string;state:'queued'|'running'|'generated'|'failed'|'uncertain';storyboardRevision:number;imageQuality:string;character?:{id:string;name:string;revision:number};stills:RunStill[];reservationMicros?:number;costMicros?:number;error?:string;createdAt:string;finishedAt?:string};
-export type StillsView={storyboardRevision:number|null;frame:string;scenes:SceneStill[];runs:StillsRun[];review:{status:'none'|'requested'|'returned'|'approved'|'outdated';stripFromStills:boolean};capabilities:{generate:boolean;reason?:string;compose:boolean}};
+export type StillsView={storyboardRevision:number|null;frame:string;scenes:SceneStill[];runs:StillsRun[];review:{status:'none'|'requested'|'returned'|'approved'|'outdated';stripFromStills:boolean};capabilities:{generate:boolean;reason?:string;reconcile:boolean;compose:boolean}};
 export type StillsEstimate={stills:{sceneId:string;position:number;replaces:boolean}[];image:{size:string;quality:string;pixels:string;frame:string;count:number;references:number;earlierStill:boolean;characterReferences?:number;referencesSkipped?:number;holdMicros?:number;totalHoldMicros?:number};
  reservationMicros?:number;character?:{id:string;name:string;revision:number;references:number};style:{id:string;name:string;revision:number};model:string;storyboardRevision:number;reviewNotice?:string;contextToken:string};
 export const stillQualities=[{id:'low',label:'Low (cheapest)'},{id:'medium',label:'Medium'},{id:'high',label:'High'}] as const;
@@ -25,6 +25,7 @@ export function stillMarks(still:StillFile|undefined,review:StillsView['review']
  if(!still)return ['No still yet'];
  const marks:string[]=[];
  if(still.outdated)marks.push('Outdated: this scene changed after its still was made');
+ if(still.uncropped)marks.push('Not cut to 9:16: kept as the image provider sent it. Generate it again before sending the stills for review');
  // Only when a strip made from stills is waiting or approved does "reviewed" mean anything.
  if(review.stripFromStills&&!still.outdated){
   if(review.status==='approved')marks.push(still.reviewed?'Approved':'Not reviewed: made after the strip was approved');
@@ -66,6 +67,8 @@ export function reviewReadiness(view:StillsView):{ready:boolean;reason:string}{
  if(view.review.status==='approved')return {ready:false,reason:'The stills for this storyboard are approved. A new round starts when the storyboard changes.'};
  if(summary.todo.length)return {ready:false,reason:`${summary.todo.length===1?'Scene':'Scenes'} ${list(summary.todo)} ${summary.todo.length===1?'needs':'need'} a current still before the stills can be sent for review.`};
  if(activeRun(view))return {ready:false,reason:'Wait for the stills that are being generated.'};
+ const whole=view.scenes.filter(scene=>scene.still?.uncropped).map(scene=>scene.position);
+ if(whole.length)return {ready:false,reason:`${whole.length===1?'The still for scene':'The stills for scenes'} ${list(whole)} ${whole.length===1?'was':'were'} kept as the image provider sent ${whole.length===1?'it':'them'} and cannot go on a strip. Generate ${whole.length===1?'it':'them'} again first.`};
  if(!view.capabilities.compose)return {ready:false,reason:''};
  return {ready:true,reason:'Maple puts the stills on one strip, numbered by scene, and sends it for review. Each round is kept.'};
 }
