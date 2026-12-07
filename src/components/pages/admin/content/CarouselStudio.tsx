@@ -44,7 +44,11 @@ type Props = StudioProps & {
 function Tip({ label, children }: { label: string; children: ReactNode }) {
   return <TooltipProvider delayDuration={200}><Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent className="maple-studio">{label}</TooltipContent></Tooltip></TooltipProvider>;
 }
-const fitChecks = { checkCarouselFit: layoutModule.checkCarouselFit, contrastRatio: layoutModule.contrastRatio };
+const fitChecks = {
+  checkCarouselFit: layoutModule.checkCarouselFit, contrastRatio: layoutModule.contrastRatio,
+  // The closing keyword's pill, as the shared module's geometry marks it.
+  oneLineHeading: (layout: string | undefined) => { try { return !!(layoutModule.layoutGeometry(layout as never, true) as { pill?: unknown }).pill; } catch { return false; } },
+};
 
 /**
  * The carousel workspace: a slide rail, a canvas that is edited in place and an inspector, with

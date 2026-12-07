@@ -6,6 +6,8 @@ export type FitSlide = { heading: string; body: string; assetId?: string; layout
 export type FitChecks = {
   checkCarouselFit: (slide: { heading: string; body: string; assetId?: string; layout?: never }) => { layout: string | undefined; valid: boolean; issues: string[] };
   contrastRatio: (a: string, b: string) => number;
+  /** True for a layout that sets its heading as one unbroken line (the closing keyword's pill), where the shared module says so. */
+  oneLineHeading?: (layout: string | undefined) => boolean;
 };
 export type FitField = "heading" | "body" | "colors" | "spec" | "button" | "footer" | "other";
 export type FitNote = { field: FitField; level: "error" | "warning" | "info"; message: string; why: string };
@@ -57,7 +59,12 @@ export function fitFeedback(slide: FitSlide, checks: FitChecks): FitReport {
     } else if (moved) {
       // Find which field forced the move by checking each one alone in the chosen layout.
       const alone = check({ ...slide, heading: field === "heading" ? slide.heading : "", body: field === "body" ? slide.body : "" });
-      if (alone.layout !== slide.layout) notes.push({
+      // A keyword is one line and is never broken, so "too long" there means something much shorter than anywhere else.
+      if (alone.layout !== slide.layout && field === "heading" && checks.oneLineHeading?.(slide.layout)) notes.push({
+        field, level: "warning", message: "The keyword has to fit on one line.",
+        why: `The ${layoutName(slide.layout)} layout sets the heading as a single keyword, a word or two (about nine characters), and never breaks it. This heading is longer, so the slide is drawn with the ${layoutName(result.layout)} layout instead. Shorten the heading to a word or two to keep ${layoutName(slide.layout)}.`,
+      });
+      else if (alone.layout !== slide.layout) notes.push({
         field, level: "warning", message: `${label[field]} is too long for the ${layoutName(slide.layout)} layout.`,
         why: `It does not fit that layout's ${field} box at a readable size, so this slide is drawn with the ${layoutName(result.layout)} layout instead. Shorten the ${field} to keep ${layoutName(slide.layout)}.`,
       });

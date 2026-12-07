@@ -583,9 +583,10 @@ Full screen still hides the item's steps; its button now says "Full screen" in w
 
 ### What would need a backend change
 
-1. **Saving the audience and takeaway into the Brief.** What is typed in the dialog goes with the run,
-   and the job records the brief it used. It is not written to the item's Brief, because patching the
-   item raises its revision, which voids the cost check and makes the result unusable for that revision.
+1. **Saving the audience and takeaway into the Brief.** Done on the engine branch since this was
+   written (contract section 11): when a result is used, the server keeps the audience typed for that
+   run in the Brief if that field is empty, and the takeaway with the deck. The editor does not write
+   them itself; the dialog says they are kept.
 2. **Discarding a result.** "Not now" stops offering it in that browser; the result stays under
    Results. There is no route to discard one.
 3. **A project's usual channel.** There is none in the API, so the box uses Instagram.
@@ -787,6 +788,35 @@ overflow and 40-pixel targets.
 - Saving another section of the item (the brief, a channel) while a result waits is not warned about by
   that section's own Save; only the carousel's Save and the next-step line say so.
 - Anything against the real API.
+
+## Last pass before merge: the engine at b22d741 (8 December 2026)
+
+`dev/carousel-engine-bca5d3` was merged in again at `b22d741`, inside the worktree. Three seams were
+checked and what was the editor's was fixed.
+
+1. **The closing keyword's fit.** At this commit the shared module moves a keyword that needs a second
+   line to the Editorial layout, as it does any copy that does not fit, rather than refusing it. The
+   editor's note for that case now says what the layout asks for: "The keyword has to fit on one line",
+   a word or two, about nine characters, and that the slide is drawn with Editorial until the heading is
+   shortened. Which layouts are one line is read from the shared module's geometry (`pill`). A short
+   keyword draws in its pill.
+2. **An image for a collage cover.** The control was already disabled while the cover is a collage. If
+   the request is reached anyway (an older tab), the server's refusal is shown beside the buttons: at
+   the cost check as before, and at the confirmation too. The second was a gap from the review fixes: a
+   refused confirmation of a single image or of new copy was kept only for the complete carousel's
+   footer. It is now kept by kind and shown in the section that asked.
+3. **The kept audience and takeaway.** The dialog now says that who it is for and the takeaway typed
+   there are kept when the result is used. The history shows "Kept the audience and takeaway typed for
+   the generated carousel" for `studio_brief_saved`. Using a result already reloads the item as well as
+   the deck. The note above that said these were not saved is corrected.
+
+196 tests pass on the merged branch. Seen at 1440×900 with fixtures: a keyword slide with a long
+heading (the note, drawn as Editorial) and with a short one (the pill). Not seen: the two refusals for
+a collage cover's own image, which need the server; they use the same display as the other refusals.
+
+Seven screenshots for the owner, taken from the local browser with fixture data, are in the shared
+notes folder under `carousel-editor-007fc9-screens/`. They are 800 pixels wide: the browser pane scales
+a 1440-pixel window down to that.
 
 ## Not verified in a browser
 

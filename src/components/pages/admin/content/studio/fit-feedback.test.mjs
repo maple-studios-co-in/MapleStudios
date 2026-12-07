@@ -94,3 +94,25 @@ test("a slide held in its layout by a spec line or button says why it was not mo
   const plain = fitFeedback(slide({ layout: "editorial" }), checks);
   assert.match(notesFor(plain, "heading")[0].why, /Even in the roomier Editorial layout/);
 });
+
+test("a keyword that needs a second line is told it must fit one line, a word or two", () => {
+  // The shared module moves a keyword that does not fit to Editorial; the note must say what the layout asks for.
+  const checks = {
+    contrastRatio: () => 10,
+    checkCarouselFit: (value) => ({ layout: value.layout === "keyword" && value.heading.length > 9 ? "editorial" : value.layout, valid: true, issues: [] }),
+    oneLineHeading: (layout) => layout === "keyword",
+  };
+  const base = { heading: "Book a free review today", body: "One line.", layout: "keyword", background: "#FFFFFF", textColor: "#111111" };
+  const long = fitFeedback(base, checks);
+  assert.equal(long.ok, true);
+  assert.equal(long.moved, true);
+  assert.equal(long.drawnLayout, "editorial");
+  const [note] = notesFor(long, "heading");
+  assert.equal(note.message, "The keyword has to fit on one line.");
+  assert.match(note.why, /a word or two/);
+  assert.match(note.why, /drawn with the Editorial layout instead/);
+  assert.equal(fitFeedback({ ...base, heading: "Start now" }, checks).moved, false);
+  // Any other layout keeps the usual wording, and so does a module that does not say which layouts are one line.
+  assert.match(notesFor(fitFeedback({ ...base, layout: "cover" }, { ...checks, checkCarouselFit: () => ({ layout: "editorial", valid: true, issues: [] }) }), "heading")[0].message, /too long for the Cover layout/);
+  assert.match(notesFor(fitFeedback(base, { ...checks, oneLineHeading: undefined }), "heading")[0].message, /too long for the Keyword layout/);
+});

@@ -75,7 +75,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   const [estimateError, setEstimateError] = useState<{ kind: JobKind; text: string } | null>(null);
   const dropEstimate = useCallback(() => { setEstimate(null); setEstimateError(null); }, []);
   // What the server said when it refused a confirmation. Kept beside the confirm button while the cost is checked again, so the new figure does not appear unexplained.
-  const [confirmRefusal, setConfirmRefusal] = useState("");
+  const [confirmRefusal, setConfirmRefusal] = useState<{ kind: JobKind; text: string } | null>(null);
   // True while the person is on the copy-only or one-illustration path of the Generate dialog, which has its own cost check and confirmation.
   const [partOnly, setPartOnly] = useState(false);
   // Whether the project keeps a slide's existing image in a new run. It decides how many slides can take a new illustration.
@@ -473,7 +473,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     };
     setPending(request);
     pendingRef.current = request;
-    setConfirmRefusal("");
+    setConfirmRefusal(null);
     await run("generation", async () => {
       try {
         const { job } = await contentApi<{ job: { id: string; state: Job["state"] } }>(`${path}/jobs`, "POST", request);
@@ -491,7 +491,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
         if (e instanceof TeamRequestError && e.status < 500) setPending(null);
         // Refused for what it carried: the cost on screen is no longer one to confirm, so it is dropped and
         // checked again, and the server's reason stays beside the confirm button meanwhile.
-        if (refusalDropsEstimate(e instanceof TeamRequestError ? e.status : undefined)) { dropEstimate(); setConfirmRefusal(message(e)); return; }
+        if (refusalDropsEstimate(e instanceof TeamRequestError ? e.status : undefined)) { dropEstimate(); setConfirmRefusal({ kind: request.kind, text: message(e) }); return; }
         throw e;
       }
     });
@@ -631,7 +631,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     setDialog("generate");
     // A refusal from an earlier visit is not what this one is about; the cost is checked afresh.
     if (estimateError) dropEstimate();
-    setConfirmRefusal("");
+    setConfirmRefusal(null);
   }
   /** Sets the layout of the named slide, or of every unprotected slide, to what `pick` returns for it. One undo step. */
   function setLayouts(pick: (value: Slide) => string | null | undefined, only?: string) {
