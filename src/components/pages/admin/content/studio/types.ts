@@ -1,6 +1,7 @@
 import type { Asset, Channel, Item } from "../api";
-import type { CarouselRequestOptions, Guidance, ImageChoice, ResolvedBrief, SkillUse } from "../carousel-brief";
-import type { ImageEstimate } from "./image-options";
+import type { CarouselRequestOptions, Guidance, ResolvedBrief, SkillUse } from "../carousel-brief";
+import type { EstimateCharacter } from "./character-options";
+import type { ImageEstimate, ImageRequest } from "./image-options";
 import type { CarouselSlide, MediaLoader as CarouselMediaLoader } from "../carousel-renderer";
 
 export type Slide = CarouselSlide;
@@ -23,6 +24,8 @@ export type Job = {
   resultStyle?: { id: string; revision: number; name: string };
   quality?: { checks: string[]; warnings: string[]; repairs?: string[] };
   notes?: CarouselNotes; brief?: ResolvedBrief; skills?: SkillUse[];
+  /** The character the run used, where the server records one. */
+  character?: EstimateCharacter;
 };
 export type Estimate = {
   brief?: ResolvedBrief; ready?: boolean; guidance?: Guidance; repairReserveMicros?: number; skills?: SkillUse[];
@@ -30,10 +33,12 @@ export type Estimate = {
   reservationMicros?: number; model: string; revision: number; kind: JobKind; slideId?: string;
   /** What the run will generate as images and what is held for them. Carousel and single-image estimates only. */
   image?: ImageEstimate;
-  /** The size and quality a single-image estimate was made for. */
-  imageOptions?: ImageChoice;
+  /** The size, quality and character a single-image estimate was made for. */
+  imageOptions?: ImageRequest;
+  /** The character the run will use, where one was chosen and the server offers characters. */
+  character?: EstimateCharacter;
 };
-export type GenerationRequest = { options?: CarouselOptions | ImageChoice; contextToken?: string; revision: number; eventId: string; kind: JobKind; slideId?: string };
+export type GenerationRequest = { options?: CarouselOptions | ImageRequest; contextToken?: string; revision: number; eventId: string; kind: JobKind; slideId?: string };
 export type StudioProps = {
   item: Item;
   projectId: string;

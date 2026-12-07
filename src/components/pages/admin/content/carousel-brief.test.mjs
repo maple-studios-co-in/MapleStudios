@@ -83,3 +83,18 @@ test("changing the image size or quality makes the estimate on screen stale", ()
   const plain = { ...options, imageCount: 0 };
   assert.equal(sameRequest(carouselRequest({ ...plain, imageSize: "square", imageQuality: "low" }, {}, automatic), carouselRequest({ ...plain, imageSize: "portrait", imageQuality: "high" }, {}, automatic)), true);
 });
+
+test("a character is part of an illustrated request only, and no choice sends no field", () => {
+  const id = "0123456789abcdef01234567";
+  const withCharacter = carouselRequest({ ...options, characterId: id }, {}, automatic);
+  assert.equal(withCharacter.characterId, id);
+  assert.equal(new URLSearchParams(estimateQuery(withCharacter)).get("characterId"), id);
+  const none = carouselRequest({ ...options, characterId: "" }, {}, automatic);
+  assert.equal("characterId" in none, false);
+  assert.deepEqual(none, carouselRequest(options, {}, automatic), "a run without a character is the request it always was");
+  assert.equal(new URLSearchParams(estimateQuery(none)).has("characterId"), false);
+  assert.equal("characterId" in carouselRequest({ ...options, imageCount: 0, characterId: id }, {}, automatic), false, "no illustrations, no character");
+  assert.equal(sameRequest(withCharacter, carouselRequest({ ...options, characterId: id }, {}, automatic)), true);
+  assert.equal(sameRequest(withCharacter, none), false, "choosing or removing a character makes the estimate stale");
+  assert.equal(sameRequest(withCharacter, carouselRequest({ ...options, characterId: "fedcba9876543210fedcba98" }, {}, automatic)), false);
+});

@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CarouselResultPreview } from "../CarouselResultPreview";
+import { jobCharacterLine } from "./character-options";
 import { SlideCanvas } from "./SlideCanvas";
 import { jobKindLabel, usd, type Job, type Slide } from "./types";
 import type { StudioController } from "./useCarouselStudio";
@@ -44,6 +45,7 @@ export function ResultsPanel({ s }: { s: StudioController }) {
                 </div>
               )}
               {job.resultStyle && <p className="text-xs text-muted-foreground">{job.resultStyle.name} · style v{job.resultStyle.revision}</p>}
+              {jobCharacterLine(job.character) && <p className="text-xs text-muted-foreground">{jobCharacterLine(job.character)}</p>}
               {!!job.quality?.repairs?.length && <div className="text-xs"><p className="text-muted-foreground">Fixed by the self-check before you saw it</p><ul className="list-disc space-y-1 pl-4">{job.quality.repairs.map((repair, n) => <li key={n}>{repair}</li>)}</ul></div>}
               {!!job.quality?.warnings.length && <div className="text-xs"><p className="text-muted-foreground">Check before you apply</p><ul className="list-disc space-y-1 pl-4">{job.quality.warnings.map((warning, n) => <li key={n}>{warning}</li>)}</ul></div>}
               {job.notes && (!!job.notes.takeaway || !!job.notes.assumptions.length || !!job.notes.proofWanted.length || !!job.notes.decisions.length) && (

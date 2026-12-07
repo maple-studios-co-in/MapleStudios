@@ -63,3 +63,20 @@ test("someone who may not see costs still sees the choice, and a run without ima
   assert.deepEqual(imageEstimateLines(undefined, money), []);
   assert.equal(describeChoice("wide", "ultra"), "wide · ultra quality", "an unknown value is shown as sent");
 });
+
+test("a chosen character travels with a single-image request and makes an estimate for another choice stale", () => {
+  const choice = { imageSize: "square", imageQuality: "low" }, id = "0123456789abcdef01234567";
+  assert.deepEqual(imageRequest(choice, id), { ...choice, characterId: id });
+  assert.deepEqual(imageRequest(choice, ""), choice, "no character, no field");
+  assert.equal(imageQuery(choice, id), `imageSize=square&imageQuality=low&characterId=${id}`);
+  assert.equal(imageEstimateStale({ ...choice, characterId: id }, choice, id), false);
+  assert.equal(imageEstimateStale({ ...choice, characterId: id }, choice, ""), true);
+  assert.equal(imageEstimateStale(choice, choice, id), true);
+  assert.equal(imageEstimateStale(choice, choice, undefined), false);
+});
+
+test("the estimate says how many reference images are the character's and that they are in the hold", () => {
+  const lines = imageEstimateLines({ size: "portrait", quality: "medium", pixels: "1024x1536", count: 2, references: 3, characterReferences: 2, holdMicros: 815000, totalHoldMicros: 1630000 }, money);
+  assert.equal(lines[2], "3 reference images are sent with each one (2 of the character and 1 of the style), and counted in the hold.");
+  assert.equal(imageEstimateLines({ size: "square", quality: "low", count: 1, references: 3, characterReferences: 3 }, money).at(-1), "3 reference images are sent with each one (3 of the character).");
+});

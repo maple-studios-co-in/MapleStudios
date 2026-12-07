@@ -37,17 +37,20 @@ export function withImageChoice(current: ImageChoice, patch: { imageSize?: unkno
   return { imageSize: isSize(patch.imageSize) ? patch.imageSize : current.imageSize, imageQuality: isQuality(patch.imageQuality) ? patch.imageQuality : current.imageQuality };
 }
 
-/** The options a single-image request carries, and the same as estimate query parameters. */
-export const imageRequest = (choice: ImageChoice): ImageChoice => ({ imageSize: choice.imageSize, imageQuality: choice.imageQuality });
-export const imageQuery = (choice: ImageChoice) => new URLSearchParams(imageRequest(choice)).toString();
+export type ImageRequest = ImageChoice & { characterId?: string };
+/** The options a single-image request carries, and the same as estimate query parameters. A character is named only when one is chosen. */
+export const imageRequest = (choice: ImageChoice, characterId?: string): ImageRequest => ({ imageSize: choice.imageSize, imageQuality: choice.imageQuality, ...(characterId ? { characterId } : {}) });
+export const imageQuery = (choice: ImageChoice, characterId?: string) => new URLSearchParams(imageRequest(choice, characterId)).toString();
 
-/** True when a single-image estimate on screen was made for a different size or quality than is now chosen. */
-export function imageEstimateStale(estimated: Partial<ImageChoice> | undefined, current: ImageChoice) {
-  return !!estimated && (estimated.imageSize !== current.imageSize || estimated.imageQuality !== current.imageQuality);
+/** True when a single-image estimate on screen was made for a different size, quality or character than is now chosen. */
+export function imageEstimateStale(estimated: Partial<ImageRequest> | undefined, current: ImageChoice, characterId?: string) {
+  return !!estimated && (estimated.imageSize !== current.imageSize || estimated.imageQuality !== current.imageQuality || (estimated.characterId ?? "") !== (characterId ?? ""));
 }
 
 export type ImageEstimate = {
   size?: string; quality?: string; pixels?: string; count?: number; references?: number; referencesSkipped?: number;
+  /** How many of `references` are the chosen character's. */
+  characterReferences?: number;
   /** Per image and in total. Present only for people who may see costs. */
   holdMicros?: number; totalHoldMicros?: number;
 };
@@ -68,7 +71,13 @@ export function imageEstimateLines(image: ImageEstimate | undefined, money: (mic
     const total = image.totalHoldMicros ?? image.holdMicros * count;
     lines.push(count === 1 ? `Held for it: ${money(image.holdMicros)}.` : `Held for them: ${money(image.holdMicros)} each, ${money(total)} in total.`);
   }
-  if (image.references) lines.push(`${image.references} style reference image${image.references === 1 ? " is" : "s are"} sent with each one.`);
+  if (image.references) {
+    const fromCharacter = Math.min(image.characterReferences ?? 0, image.references), fromStyle = image.references - fromCharacter;
+    const kinds = [fromCharacter ? `${fromCharacter} of the character` : "", fromStyle ? `${fromStyle} of the style` : ""].filter(Boolean).join(" and ");
+    lines.push(fromCharacter
+      ? `${image.references} reference image${image.references === 1 ? " is" : "s are"} sent with each one (${kinds})${image.holdMicros !== undefined ? ", and counted in the hold" : ""}.`
+      : `${image.references} style reference image${image.references === 1 ? " is" : "s are"} sent with each one.`);
+  }
   if (image.referencesSkipped) lines.push(`${image.referencesSkipped} reference image${image.referencesSkipped === 1 ? " was" : "s were"} left out because ${image.referencesSkipped === 1 ? "it is" : "they are"} not available to you in this project.`);
   return lines;
 }
