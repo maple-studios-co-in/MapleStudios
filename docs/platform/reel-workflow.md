@@ -12,7 +12,7 @@ Exports use the saved storyboard and require content download permission:
 
 MP4 export runs in real time, takes the reel's duration, and is bounded to 180 seconds, 100 MiB and a duration-plus-15-second timeout. It stops on cancellation, tab hiding, encoder failure or unmount and releases media tracks, animation frames and event listeners. The browser download is not automatically uploaded, approved, scheduled or published. Review the result and upload the final MP4 through the existing channel asset flow.
 
-No new dependencies, server render queue, GPU service, ComfyUI instance, paid generation call or executable model output is involved. A future server fallback would need a single bounded worker, private temporary files, fixed FFmpeg arguments with no shell interpolation or remote inputs, resource/timeout limits, cleanup, and item revision/permission checks before attaching a completed asset. That fallback is not implemented here.
+No new dependencies, server render queue, GPU service, ComfyUI instance, paid generation call or executable model output is involved in the template MP4. (Stills can be generated with a paid image model since December 2026; see "Stills generated from the storyboard" below.) A future server fallback would need a single bounded worker, private temporary files, fixed FFmpeg arguments with no shell interpolation or remote inputs, resource/timeout limits, cleanup, and item revision/permission checks before attaching a completed asset. That fallback is not implemented here.
 
 ## Production record for reels rendered outside Maple
 
@@ -74,4 +74,76 @@ The storyboard (scenes, beats, shots, claims) keeps its ten saved versions. The 
 
 ### Out of scope, not built
 
-Rendering video on the server, uploading or transcribing audio, sound mixing or mastering, any AI generation, fetching assets from the internet, and parsing .xlsx files.
+Rendering video on the server, turning stills into video clips, uploading or transcribing audio, sound mixing or mastering, fetching assets from the internet, and parsing .xlsx files. The only AI generation is the stills described below.
+
+## Stills generated from the storyboard
+
+Built on 8 December 2026 on branch `dev/carousel-engine-bca5d3`. Not released. It is phase 1 of generating a reel inside Maple: the stills. Turning each still into a clip with a video model is phase 2 and is not built; nothing here calls a video provider.
+
+In the production record, **Stills** shows one place per scene. **Generate stills with AI** opens on the cost; nothing is generated until the cost is confirmed. The stills then appear by scene as each is made. **Send these stills for review** puts them on one strip and starts the existing review round, which is unchanged. Uploading a strip made outside Maple still works.
+
+### What is generated
+
+- **One still per scene, not per shot.** A scene always exists and always has visual direction, narration and a duration. Shots are optional and a scene may have twelve, which would be 240 images for a full reel. A review strip is one frame per scene, and in phase 2 one still becomes one clip of about a scene's length. A scene's first shot, when it has one, goes into the prompt as the opening shot.
+- **The frame.** The image model is asked for its existing portrait size, 1024×1536, so the costed sizes and holds are the ones carousels use. Maple cuts the centre 864×1536 out of it, which is exactly 9:16, and stores that. The prompt tells the model about the cut. An image Maple cannot read to cut it is kept as the provider sent it, and the still's record says so.
+- **Each still is its own stored image** of the content item: private, read with the same permissions as any other image of the item, counted in the same storage quota. Its record (`content_reel_stills`) ties it to its scene, the channel, the storyboard revision it was made from, the run that made it and a fingerprint of what the scene said. That is what phase 2 needs to send each one to a video model as a first frame.
+- **What goes into a request.** The scene's visual direction and opening shot (what to draw), its narration and on-screen text (to understand the moment; never rendered), the reel's title and house-style notes, the project's default carousel style with its art direction and reference images, the project's creative preferences, and, when one is chosen, an approved character with its reference images and its fixed description. The image is asked to carry no text at all, to keep its subject inside the central four fifths of the width, and to keep the lower fifth calm for captions.
+- **One look across the scenes.** Every scene is generated separately. Besides the style, the first still of a reel travels with each later request as a reference image ("match its palette, lighting and rendering, not its composition"), so the scenes read as one set. It takes one of the three reference places after a character's own images. It can be switched off under "More options".
+- **Never a real person.** With a character chosen, the title, the house-style notes and every chosen scene's visual direction, first shot, narration and on-screen text are checked with the character rules, and a run is refused before any spend if one names or points at a real person or an existing character. Every prompt that carries a character states the rule outside the data.
+
+### Money
+
+The same path as a character's reference sheet.
+
+- **Check the cost** asks for a figure and sets nothing aside. It says which scenes get a still, the size and quality, what travels with each request, and what is set aside per still and in total (to people who may see costs).
+- Generating needs an explicit confirmation and the token of that cost check. A changed storyboard, style, character or setting needs a new check.
+- The whole run must fit under the per-run cap. If it does not, the check refuses and says how many stills fit in one run, so a long reel is generated in two runs.
+- Each still's own hold is taken under the daily and monthly caps just before it is sent, and what the provider reports is recorded after. At the default quality a still sets aside $0.41, plus $0.08 for each reference image sent with it.
+- Nothing is retried. A run stops at the first still that is not stored. A request refused before it leaves Maple holds nothing; a rejected one is settled at what the provider reported; one with no known outcome keeps its hold until an owner records what the provider's usage page shows for it.
+- The worker runs inside the content write gate: while a backup has writes paused, a queued run stays queued and nothing is spent.
+
+### Rules the server enforces
+
+- **Who.** Estimating, generating and recording an unknown outcome are for organisation owners with `generation.run`, in Maple Studios Marketing only (the one project generation is allowed for), with `content.update` and `content.upload` on the item. Reading the stills follows the reel (`content.read`). Composing the strip needs `content.update` and `content.upload`. Every new route is in `route-manifest.ts`.
+- **Generating does not touch the item.** It changes neither the storyboard nor the item's revision, history or review state, so it never reopens a channel review.
+- **Outdated.** A still is outdated when its scene's visual direction, narration, on-screen text or first shot has changed since it was made, or its scene is gone. A change to timing, beats or claims does not make it outdated. By default a run covers the scenes that have no current still.
+- **One still again.** Any scene can be generated again on its own, costed and confirmed the same way. The earlier image stays stored and on record; the newest still of a scene is its current one.
+- **The strip.** Maple composes it on the server: every scene's current still scaled to 270×480, five to a row, numbered, on one PNG. It needs a current still for every scene, and it is not composed while a strip is waiting for review or approved. Each strip is a new image.
+- **An approved strip is never changed.** A round is appended and never rewritten. While a strip is waiting for review or approved, generating a still needs one more confirmation, and the new still is marked "not reviewed" (or "not in the strip waiting for review"). The approved strip and its round stay exactly as they were. A new round starts when the storyboard changes, as before.
+- One run of stills per reel at a time.
+
+### How the strip is composed without a new dependency
+
+`backend/src/modules/content/png-lite.ts` reads and writes PNGs with Node's own zlib: 8-bit, non-interlaced greyscale, colour and palette images, with or without transparency, which is what an image model returns. It cuts a picture to a shape from its centre, scales by averaging, and lays frames out on a sheet with numbers drawn from a small built-in digit font. Sizes are bounded before any pixel is read. No package file changed.
+
+### Backup and recovery
+
+Backup manifests are now version 10 and authenticate `content_reel_stills` and `content_reel_still_runs`; older manifests refuse a restore that holds such records. Verification holds every record to an existing creative of the same project and to an image filed under it. Offline cleanup never reclaims an image a still, a strip or a run names, however old. A restored queued or running run is closed as uncertain without sending anything; the stills it had stored stay.
+
+### Routes
+
+All under `/api/v1/content/projects/:projectId/items/:itemId/reel/:channel/generated-stills`.
+
+| Method and path | Who | What |
+| --- | --- | --- |
+| `GET` | `content.read` | Each scene with its current still (`assetId`, `outdated`, and `reviewed` / `inStrip` when a strip made from stills is in review), the five latest runs, the review status and what this person may do. Costs only with `generation.costs`. |
+| `GET /estimate` | owner | Query: `sceneIds` (comma-separated; default the scenes without a current still), `imageQuality`, `characterId`, `anchor`. Reserves and sends nothing. Answers the stills, the image choice, the holds, a `reviewNotice` when a strip is in review, and `contextToken`. |
+| `POST /runs` | owner | `{ eventId, storyboardRevision, sceneIds, imageQuality, anchor, characterId?, acknowledgeStrip?, contextToken, confirmed: true }` → 202 `{ run: { id, state } }`. 409 `STILLS_STRIP_IN_REVIEW` without `acknowledgeStrip` while a strip is waiting or approved. |
+| `POST /reconcile` | owner | `{ runId, sceneId, outcome: "not_charged" \| "charged", costMicros? }` for a still whose outcome is not known. Sends nothing. |
+| `POST /strip` | `content.update` and `content.upload` | Composes the strip and stores it; answers `{ strip: { assetId, … } }`. Send that `assetId` to the existing `POST …/stills`. |
+
+A still's image is read with the existing asset route, `GET /projects/:projectId/assets/:assetId`.
+
+### Verified
+
+- `reel-stills.test.ts` (11 tests, every provider call a stand-in): the estimate and its holds; confirmation, token and stale-storyboard refusals; the per-run cap message and the daily cap stopping a run; one request per scene in order with the first still as a reference; each still stored at exactly 9:16 and tied to its scene; that generating leaves the item untouched; outdated stills and regenerating one; stopping at the first failure, the kept hold and an owner's reconciliation; recovery of a stopped worker; owners only, the project limit and what a non-owner sees; composing the strip and the unchanged review round; that an approved strip is never changed.
+- `png-lite.test.ts` (6): round trips, every supported kind of PNG and each refusal, the 9:16 cut, scaling and the sheet layout.
+- `reel-stills-recovery.test.ts` (5): the manifest, tamper and loss detection, the record rules, paid images kept through offline cleanup, restored runs closed, and older manifests.
+- `reel-stills.test.mjs` (6): the words on the screen for every state.
+
+### Not verified
+
+- The screen was type-checked, linted and tested as logic. It has not been opened in a browser against a running backend.
+- The real provider run is described under "Local run with real keys" once it has been done.
+- Whether a still generated this way is a good first frame for a video model is a phase 2 question: no video model has been called.
+
