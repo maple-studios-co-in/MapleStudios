@@ -6,6 +6,42 @@ import { sessionFetch } from "@/lib/admin/session-client";
 import { cn } from "@/lib/utils";
 import { requireTeamSuccess } from "../../team/api";
 import { characterImagePath, type CharacterView } from "./character-options";
+import { createKeyedCache } from "./keyed-cache";
+import { createQueue } from "./render-queue";
+
+// Reference images are full-size originals behind the session. Each is fetched once per character
+// revision for the session, two at a time, and kept as a small picture; the original is let go.
+const faces = createKeyedCache<string>({ limit: 24, onEvict: (url) => URL.revokeObjectURL(url) });
+const downloads = createQueue({ concurrency: 2, timeout: 30000, timeoutMessage: "The picture took too long to load." });
+const faceSize = 192;
+
+async function loadFace(projectId: string, character: CharacterView, assetId: string): Promise<string> {
+  const response = await sessionFetch(`/api/v2/content${characterImagePath(projectId, character.id, assetId)}`);
+  await requireTeamSuccess(response);
+  if (!response.headers.get("content-type")?.startsWith("image/")) throw new Error("Not an image.");
+  const original = URL.createObjectURL(await response.blob());
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new window.Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error("This picture could not be decoded."));
+      element.src = original;
+    });
+    const canvas = document.createElement("canvas");
+    const side = Math.min(image.naturalWidth, image.naturalHeight);
+    canvas.width = faceSize;
+    canvas.height = faceSize;
+    // The centre square, as the tile shows it.
+    canvas.getContext("2d")?.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, faceSize, faceSize);
+    const small = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    canvas.width = 0;
+    canvas.height = 0;
+    if (!small) throw new Error("This picture could not be prepared.");
+    return URL.createObjectURL(small);
+  } finally {
+    URL.revokeObjectURL(original);
+  }
+}
 
 /** A character's first approved reference image. It needs the session, so it is fetched and shown as a blob. */
 function CharacterFace({ projectId, character }: { projectId: string; character: CharacterView }) {
@@ -13,23 +49,13 @@ function CharacterFace({ projectId, character }: { projectId: string; character:
   const assetId = character.referenceIds[0];
   useEffect(() => {
     if (!assetId) return;
-    const controller = new AbortController();
-    let objectUrl = "";
-    void (async () => {
-      const response = await sessionFetch(`/api/v2/content${characterImagePath(projectId, character.id, assetId)}`, { signal: controller.signal });
-      await requireTeamSuccess(response);
-      if (!response.headers.get("content-type")?.startsWith("image/")) throw new Error("Not an image.");
-      const blob = await response.blob();
-      if (controller.signal.aborted) return;
-      objectUrl = URL.createObjectURL(blob);
-      setUrl(objectUrl);
-    })().catch(() => { /* the initial stands in for a picture that cannot be loaded */ });
-    return () => {
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      setUrl("");
-    };
-  }, [projectId, character.id, assetId]);
+    let live = true;
+    void faces.get(`${projectId}:${character.id}:${character.revision}:${assetId}`, () => downloads.run(() => loadFace(projectId, character, assetId)))
+      .then((face) => { if (live) setUrl(face); })
+      .catch(() => { /* the initial stands in for a picture that cannot be loaded */ });
+    return () => { live = false; setUrl(""); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names everything the picture depends on
+  }, [projectId, character.id, character.revision, assetId]);
   return (
     <span className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-md border bg-muted">
       {/* eslint-disable-next-line @next/next/no-img-element -- a private blob, not an optimisable public image */}

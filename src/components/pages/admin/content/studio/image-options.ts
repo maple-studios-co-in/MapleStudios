@@ -51,6 +51,8 @@ export type ImageEstimate = {
   size?: string; quality?: string; pixels?: string; count?: number; references?: number; referencesSkipped?: number;
   /** How many of `references` are the chosen character's. */
   characterReferences?: number;
+  /** Style reference images left out to make room for the character's. Present only when some were. */
+  referencesDisplaced?: number;
   /** Per image and in total. Present only for people who may see costs. */
   holdMicros?: number; totalHoldMicros?: number;
 };
@@ -78,6 +80,7 @@ export function imageEstimateLines(image: ImageEstimate | undefined, money: (mic
       ? `${image.references} reference image${image.references === 1 ? " is" : "s are"} sent with each one (${kinds})${image.holdMicros !== undefined ? ", and counted in the hold" : ""}.`
       : `${image.references} style reference image${image.references === 1 ? " is" : "s are"} sent with each one.`);
   }
+  if (image.referencesDisplaced) lines.push(`${image.referencesDisplaced} of the style's reference image${image.referencesDisplaced === 1 ? " is" : "s are"} left out to make room for the character's; the style's art direction still travels as text.`);
   if (image.referencesSkipped) lines.push(`${image.referencesSkipped} reference image${image.referencesSkipped === 1 ? " was" : "s were"} left out because ${image.referencesSkipped === 1 ? "it is" : "they are"} not available to you in this project.`);
   return lines;
 }

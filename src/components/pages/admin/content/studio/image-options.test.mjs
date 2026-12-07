@@ -80,3 +80,10 @@ test("the estimate says how many reference images are the character's and that t
   assert.equal(lines[2], "3 reference images are sent with each one (2 of the character and 1 of the style), and counted in the hold.");
   assert.equal(imageEstimateLines({ size: "square", quality: "low", count: 1, references: 3, characterReferences: 3 }, money).at(-1), "3 reference images are sent with each one (3 of the character).");
 });
+
+test("the estimate says when a character's references pushed out some of the style's", () => {
+  const lines = imageEstimateLines({ size: "square", quality: "low", pixels: "1024x1024", count: 2, references: 3, characterReferences: 3, referencesDisplaced: 2, holdMicros: 540000, totalHoldMicros: 1080000 }, money);
+  assert.equal(lines.at(-1), "2 of the style's reference images are left out to make room for the character's; the style's art direction still travels as text.");
+  assert.equal(imageEstimateLines({ size: "square", quality: "low", count: 1, references: 3, characterReferences: 2, referencesDisplaced: 1 }, money).at(-1), "1 of the style's reference image is left out to make room for the character's; the style's art direction still travels as text.");
+  assert.equal(imageEstimateLines({ size: "square", quality: "low", count: 1, references: 2, characterReferences: 1 }, money).some((line) => line.includes("left out")), false, "nothing is said when nothing was displaced");
+});

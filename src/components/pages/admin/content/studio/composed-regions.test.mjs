@@ -31,10 +31,11 @@ test("each field is found where its lines were drawn, in drawing order", () => {
     { op: "pill", color: "#c00", filled: true, radius: 40, x: 72, y: 780, width: 300, height: 80 },
     text("See the range", 112, 820, 30, { baseline: "middle", color: "#ffffff" }),
   ];
-  const regions = composedRegions(ops, { heading: "Built to last", body: "One clear benefit.", spec: "Oak · 120 cm", button: "See the range" }, { heading: 408, body: 408 }, opWidth);
+  const regions = composedRegions(ops, { heading: "Built to last", body: "One clear benefit.", spec: "Oak · 120 cm", button: "See the range" }, { heading: 408, body: 408 }, opWidth, { leading: { heading: 1.04 } });
   assert.deepEqual(regions.map((region) => region.field), ["heading", "body", "spec", "button"]);
   const [heading, body, spec, button] = regions;
   assert.deepEqual([heading.x, heading.y, heading.width, heading.height, heading.lines, heading.lineHeight], [72, 300, 408, 208, 2, 104]);
+  assert.equal(composedRegions(ops, { heading: "Built to last" }, { heading: 408 }, opWidth)[0].lineHeight, 125, "without a line spacing from the layout, 1.25 times the type size");
   assert.equal(body.width, 408, "a body keeps its column so typed text wraps where the layout wraps");
   assert.equal(spec.width, opWidth(ops[4]), "a single line is as wide as it was drawn");
   assert.equal(button.y, 820 - (30 * 1.2) / 2, "a middle baseline is centred on its line");
@@ -75,4 +76,42 @@ test("regions are found in the shared module's own draw list for every layout th
     for (const slot of entry.slots) assert.ok(fields.includes(slot), `${entry.id}: ${slot} found (${fields})`);
     for (const region of composedRegions(composed.ops, slide, {}, opWidth)) assert.ok(region.y >= 0 && region.y + region.height <= 1350 && region.height > 0, `${entry.id} ${region.field} is on the slide`);
   }
+});
+
+test("a comparison body is never one editable area: a label and its text, or two columns, are not a run", () => {
+  const body = "Before\nSlow manual checks\n\nAfter\nOne automatic pass";
+  const slide = { heading: "Checks, compared", body, background: "#F7F4EF", textColor: "#1B1B1F", accent: "#C2410C", layout: "compare", footer: "Maple Studios" };
+  const composed = shared.composeSlide(slide, 2, 6, false, measure);
+  assert.ok(composed, "the comparison layout is drawn from the shared list");
+  assert.deepEqual(composedRegions(composed.ops, slide, {}, opWidth).map((region) => region.field).filter((field) => field === "body"), [], "the style rule alone keeps the body out");
+  assert.equal(composedRegions(composed.ops, slide, {}, opWidth, { skip: ["body"] }).some((region) => region.field === "body"), false);
+  // The same with a hand-made list: two columns drawn one after the other at different x.
+  const columns = [text("Before", 72, 500, 40), text("Slow manual checks", 72, 560, 36, { weight: 400 }), text("After", 560, 500, 40), text("One automatic pass", 560, 560, 36, { weight: 400 })];
+  assert.deepEqual(composedRegions(columns, { body }, {}, opWidth), []);
+});
+
+test("a one-item list body would match as a run, so the layout's body mode keeps it out", () => {
+  const slide = { heading: "One step", body: "Guest checkout on by default", background: "#F7F4EF", textColor: "#1B1B1F", accent: "#C2410C", layout: "list", footer: "Maple Studios" };
+  const composed = shared.composeSlide(slide, 2, 6, false, measure);
+  const mode = shared.carouselLayouts.find((entry) => entry.id === "list").body;
+  assert.equal(mode, "lines");
+  assert.equal(composedRegions(composed.ops, slide, {}, opWidth, { skip: mode === "plain" ? [] : ["body"] }).some((region) => region.field === "body"), false);
+  assert.equal(composedRegions(composed.ops, slide, {}, opWidth, { skip: ["body"] }).some((region) => region.field === "heading"), true, "the heading is still offered");
+});
+
+test("line height comes from the type size and the layout's spacing, so a blank line between paragraphs does not double it", () => {
+  const body = "First line\n\nSecond para";
+  const slide = { heading: "A statement", body, background: "#F7F4EF", textColor: "#1B1B1F", accent: "#C2410C", layout: "headline", footer: "Maple Studios" };
+  const plan = shared.layoutGeometry("headline", false), composed = shared.composeSlide(slide, 0, 6, false, measure);
+  const region = composedRegions(composed.ops, slide, { body: plan.body.width }, opWidth, { leading: { heading: plan.heading.leading, body: plan.body.leading } }).find((entry) => entry.field === "body");
+  assert.ok(region, "a plain body with two paragraphs is one run");
+  const rows = composed.ops.filter((op) => op.op === "text" && (op.text === "First line" || op.text === "Second para"));
+  assert.equal(rows.length, 2);
+  assert.equal(region.lineHeight, region.size * (plan.body.leading ?? 1.25));
+  assert.ok(rows[1].y - rows[0].y > region.lineHeight * 1.5, "the drawn gap spans the blank row");
+  assert.equal(region.lines, 3, "two drawn rows and the blank one between them");
+  assert.ok(region.y + region.height >= rows[1].y + region.size, "the area reaches the end of the last row");
+  // Hand-made: three rows 50 apart with one blank row skipped.
+  const gapped = composedRegions([text("One", 72, 100, 40), text("Two", 72, 200, 40)], { body: "One\n\nTwo" }, {}, opWidth)[0];
+  assert.deepEqual([gapped.lineHeight, gapped.lines, gapped.height], [50, 3, 150]);
 });
