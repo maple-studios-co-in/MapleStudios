@@ -1,26 +1,29 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { Download, Keyboard, Layers, ListChecks, Maximize2, Minimize2, PenLine, Redo2, RefreshCw, Save, Sparkles, Undo2 } from "lucide-react";
+import { Download, Keyboard, Layers, ListChecks, Maximize2, Minimize2, Redo2, RefreshCw, Save, Sparkles, Undo2 } from "lucide-react";
 import * as layoutModule from "../../../../../shared/carousel-layout.mjs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { canAccess } from "@/lib/admin/permissions";
 import { cn } from "@/lib/utils";
+import { useAdmin } from "../AdminShell";
 import { deckStatus } from "./carousel-draft";
 import { CanvasStage, type CanvasStageHandle } from "./studio/CanvasStage";
 import { ExportPanel } from "./studio/ExportPanel";
 import { GeneratePanel } from "./studio/GeneratePanel";
 import { Inspector } from "./studio/Inspector";
+import { NextStep } from "./studio/NextStep";
 import { SlideRail } from "./studio/SlideRail";
 import { StudioAlerts } from "./studio/StudioAlerts";
 import type { EditField } from "./studio/canvas-geometry";
 import { fitFeedback } from "./studio/fit-feedback";
 import { commandAllowedFrom, commandCanChange, editorCommand, isTypingTarget, shortcuts } from "./studio/keyboard-map";
 import { maxSlides, minSlides } from "./studio/slide-ops";
-import { layoutOptions, styleViews } from "./studio/picker-data";
-import { touchTargets, type StudioProps } from "./studio/types";
+import { boxesImage, layoutOptions, styleViews, textOnImageLayouts } from "./studio/picker-data";
+import { marketingProjectId, touchTargets, type Slide, type StudioProps } from "./studio/types";
 import { useCarouselStudio } from "./studio/useCarouselStudio";
 
 type Props = StudioProps & {
@@ -31,6 +34,8 @@ type Props = StudioProps & {
   escapeRef?: MutableRefObject<(() => boolean) | null>;
   /** The item's design-tool handoff panel, shown inside the Export dialog. */
   handoffNode?: HTMLElement | null;
+  /** Opens the item's Review step. */
+  onReview?: () => void;
 };
 const fitChecks = { checkCarouselFit: layoutModule.checkCarouselFit, contrastRatio: layoutModule.contrastRatio };
 
@@ -38,8 +43,9 @@ const fitChecks = { checkCarouselFit: layoutModule.checkCarouselFit, contrastRat
  * The carousel workspace: a slide rail, a canvas that is edited in place and an inspector, with
  * generation and export launched from the toolbar. State and rules live in `useCarouselStudio`.
  */
-export default function CarouselStudio({ fullScreen = false, onFullScreen, escapeRef, handoffNode, ...props }: Props) {
+export default function CarouselStudio({ fullScreen = false, onFullScreen, escapeRef, handoffNode, onReview, ...props }: Props) {
   const s = useCarouselStudio(props);
+  const { account } = useAdmin();
   const { studio, slides, slide, selected, jobs, busy, pending, dialog } = s;
   const root = useRef<HTMLElement>(null);
   const stage = useRef<CanvasStageHandle>(null);
@@ -53,6 +59,25 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
   ].filter(Boolean).sort().join(","), [slides, jobs, styleList]);
   const layouts = useMemo(() => layoutOptions(layoutModule as unknown as Record<string, unknown>, usedLayouts.split(",")), [usedLayouts]);
   const report = useMemo(() => (slide ? fitFeedback(slide, fitChecks) : null), [slide]);
+  // The layout that would put a slide's text on its image: the first, of those its style favours and
+  // then the rest, that its copy fits. Null when the slide has no image or already carries its text there.
+  const textOnImage = useCallback((value: Slide, favoured?: string[]) => {
+    if (value.type !== "image" || !value.assetId || !boxesImage(layouts.find((option) => option.id === (value.layout ?? "")), true)) return null;
+    const candidates = textOnImageLayouts(layouts, favoured);
+    if (!candidates.length) return null;
+    const check = (id: string) => fitFeedback({ ...value, layout: id } as Slide, fitChecks);
+    const fitting = candidates.find((id) => { const fit = check(id); return fit.ok && !fit.moved; });
+    if (fitting) return { id: fitting, fits: true as const };
+    // The copy is too long for every such layout. Say so instead of offering a switch that would not show.
+    const first = check(candidates[0]);
+    return { id: candidates[0], fits: false as const, why: first.notes.find((note) => note.level !== "info")?.message ?? "The copy is too long for the layouts that put text on the image." };
+  }, [layouts]);
+  const boxed = useMemo(() => slides.filter((value) => !value.locked && textOnImage(value)?.fits).length, [slides, textOnImage]);
+  // Said only to someone who could otherwise expect it: why generating with AI is not offered here.
+  const noAi = s.canGenerate || !s.canEditDeck ? ""
+    : !canAccess(account, "generation", "run") ? "Generating with AI is not part of your role, so it is not offered here."
+    : props.projectId !== marketingProjectId ? "Generating with AI is switched on for the Maple Studios Marketing project only for now."
+    : "Generating with AI is not available for this item.";
 
   // The in-place editor closes only when editing is no longer possible at all. It stays open, and keeps
   // focus, while the studio saves, and follows an undo or redo to the slide it lands on.
@@ -155,7 +180,7 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
       ref={root}
       tabIndex={-1}
       aria-label="Carousel studio"
-      className={cn("flex min-w-0 flex-col gap-3 outline-none", fullScreen ? "h-full min-h-0" : "lg:h-[max(620px,calc(100dvh-15.5rem))]")}
+      className={cn("flex min-w-0 flex-col gap-3 outline-none", fullScreen ? "lg:h-full lg:min-h-0" : "lg:h-[max(620px,calc(100dvh-15.5rem))]")}
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="mr-auto min-w-0">
@@ -172,7 +197,7 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
           </div>
         )}
         <div className="flex flex-wrap items-center gap-1.5">
-          {s.canGenerate && <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate()}><Sparkles className="size-4" aria-hidden="true" />Generate</Button>}
+          {s.canGenerate && <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate()}><Sparkles className="size-4" aria-hidden="true" />Generate with AI</Button>}
           <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("results")}>
             <ListChecks className="size-4" aria-hidden="true" />Results
             {(s.hasRunningJob || s.hasReadyJob) && <Badge variant="secondary" className="ml-0.5">{s.hasRunningJob ? "Running" : "Ready"}</Badge>}
@@ -191,22 +216,8 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
         </div>
       </header>
       {!dialog && <StudioAlerts s={s} />}
-      {starter && (
-        <section aria-label="Start this carousel" className={cn("grid gap-3 rounded-xl border bg-accent/40 p-3", s.canGenerate && "sm:grid-cols-2")}>
-          {s.canGenerate && (
-            <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
-              <h4 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary" aria-hidden="true" />Generate a carousel</h4>
-              <p className="text-xs leading-5 text-muted-foreground">Choose a style and slide count, check the brief and the cost, then review the draft before it replaces anything.</p>
-              <Button type="button" size="sm" className="mt-auto self-start" onClick={() => s.openGenerate("make")}><Sparkles className="size-4" aria-hidden="true" />Generate a carousel</Button>
-            </div>
-          )}
-          <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
-            <h4 className="flex items-center gap-2 text-sm font-semibold"><PenLine className="size-4 text-primary" aria-hidden="true" />Write it yourself</h4>
-            <p className="text-xs leading-5 text-muted-foreground">The two starter slides below are yours to change: click the text on the slide, or use the inspector. Nothing is saved until you save.</p>
-            <Button type="button" size="sm" variant="outline" className="mt-auto self-start" disabled={!s.mayEdit} onClick={() => setEditing("heading")}><PenLine className="size-4" aria-hidden="true" />Start writing on the slide</Button>
-          </div>
-        </section>
-      )}
+      {!dialog && <NextStep s={s} starter={starter} boxed={boxed} noAi={noAi} onReview={onReview}
+        onWrite={() => setEditing("heading")} onTextOnImage={() => { s.setLayouts((value) => { const choice = textOnImage(value); return choice?.fits ? choice.id : null; }); }} />}
       {slide && report ? (
         <div className="grid min-h-0 min-w-0 flex-1 gap-3 lg:grid-cols-[136px_minmax(0,1fr)_340px]">
           <SlideRail
@@ -217,7 +228,7 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
             ref={stage} slide={slide} index={s.index} total={slides.length} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export}
             editable={s.mayEdit} canType={s.editable} report={report} editing={editing} highlight={highlight} status={status} onEditing={setEditing} onChange={s.change}
           />
-          <Inspector s={s} slide={slide} report={report} layouts={layouts} styleList={styleList} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} onHighlight={setHighlight} />
+          <Inspector s={s} slide={slide} report={report} layouts={layouts} styleList={styleList} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} onHighlight={setHighlight} textOnImage={textOnImage} />
         </div>
       ) : (
         <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No carousel has been created for this item.</div>

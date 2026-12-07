@@ -50,11 +50,11 @@ test("the estimate's image block reads as what is generated, what is held and wh
   const image = { size: "portrait", quality: "high", pixels: "1024x1536", count: 2, references: 1, referencesSkipped: 1, holdMicros: 820000, totalHoldMicros: 1640000 };
   assert.deepEqual(imageEstimateLines(image, money), [
     "2 illustrations: Portrait · 1024 × 1536 · high quality.",
-    "Held for them: $0.82 each, $1.64 in total.",
+    "Set aside for them: $0.82 each, $1.64 in total.",
     "1 style reference image is sent with each one.",
     "1 reference image was left out because it is not available to you in this project.",
   ]);
-  assert.deepEqual(imageEstimateLines({ size: "square", quality: "low", pixels: "1024x1024", count: 1, holdMicros: 300000, totalHoldMicros: 300000 }, money), ["1 illustration: Square · 1024 × 1024 · low quality.", "Held for it: $0.30."]);
+  assert.deepEqual(imageEstimateLines({ size: "square", quality: "low", pixels: "1024x1024", count: 1, holdMicros: 300000, totalHoldMicros: 300000 }, money), ["1 illustration: Square · 1024 × 1024 · low quality.", "Set aside for it: $0.30."]);
 });
 
 test("someone who may not see costs still sees the choice, and a run without images says nothing", () => {
@@ -77,7 +77,7 @@ test("a chosen character travels with a single-image request and makes an estima
 
 test("the estimate says how many reference images are the character's and that they are in the hold", () => {
   const lines = imageEstimateLines({ size: "portrait", quality: "medium", pixels: "1024x1536", count: 2, references: 3, characterReferences: 2, holdMicros: 815000, totalHoldMicros: 1630000 }, money);
-  assert.equal(lines[2], "3 reference images are sent with each one (2 of the character and 1 of the style), and counted in the hold.");
+  assert.equal(lines[2], "3 reference images are sent with each one (2 of the character and 1 of the style), and counted in what is set aside.");
   assert.equal(imageEstimateLines({ size: "square", quality: "low", count: 1, references: 3, characterReferences: 3 }, money).at(-1), "3 reference images are sent with each one (3 of the character).");
 });
 

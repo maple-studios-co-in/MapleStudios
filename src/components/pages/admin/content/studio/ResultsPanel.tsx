@@ -25,11 +25,11 @@ export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts
     <div className="space-y-4">
       <section className="space-y-3" aria-label="Generation jobs">
         <div className="flex items-center justify-between gap-3">
-          <h4 className="text-sm font-semibold">Generation history</h4>
+          <h4 className="text-sm font-semibold">Results</h4>
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void s.loadJobs()}><RefreshCw className="size-4" aria-hidden="true" />Refresh</Button>
         </div>
         {s.jobsError && <p role="alert" className="text-sm text-destructive">{s.jobsError}</p>}
-        {!jobs.length && !s.jobsError && <p className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">No generation requests yet. {s.canGenerate ? "Start under “What to make”, then preview and apply your results here." : "Results appear here when someone generates for this item."}</p>}
+        {!jobs.length && !s.jobsError && <p className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">Nothing has been generated for this carousel yet. {s.canGenerate ? "Results are kept here after you generate." : "Results appear here when someone generates for this item."}</p>}
         <div className="divide-y">
           {jobs.map((job) => (
             <article key={job._id} className="space-y-2 py-3">
@@ -50,7 +50,7 @@ export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts
               {job.resultStyle && <p className="text-xs text-muted-foreground">{job.resultStyle.name} · style v{job.resultStyle.revision}</p>}
               {jobCharacterLine(job.character) && <p className="text-xs text-muted-foreground">{jobCharacterLine(job.character)}</p>}
               {!!job.quality?.repairs?.length && <div className="text-xs"><p className="text-muted-foreground">Fixed by the self-check before you saw it</p><ul className="list-disc space-y-1 pl-4">{job.quality.repairs.map((repair, n) => <li key={n}>{repair}</li>)}</ul></div>}
-              {!!job.quality?.warnings.length && <div className="text-xs"><p className="text-muted-foreground">Check before you apply</p><ul className="list-disc space-y-1 pl-4">{job.quality.warnings.map((warning, n) => <li key={n}>{warning}</li>)}</ul></div>}
+              {!!job.quality?.warnings.length && <div className="text-xs"><p className="text-muted-foreground">Check before you use it</p><ul className="list-disc space-y-1 pl-4">{job.quality.warnings.map((warning, n) => <li key={n}>{warning}</li>)}</ul></div>}
               {job.notes && (!!job.notes.takeaway || !!job.notes.assumptions.length || !!job.notes.proofWanted.length || !!job.notes.decisions.length) && (
                 <div className="space-y-2 rounded-md border p-3 text-xs">
                   <p className="text-sm font-medium">For your review</p>
@@ -84,7 +84,7 @@ export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts
                       ?? job.result.find((value) => value.assetId && !slides.some((old) => old.id === value.id && old.assetId === value.assetId));
                     return proposed && allAssets.some((a) => a.id === proposed.assetId)
                       ? <div className="max-w-56 overflow-hidden rounded-md border">{canvas(proposed, job.result.findIndex((value) => value.id === proposed.id), job.result.length)}</div>
-                      : <p className="text-xs text-muted-foreground">Image result is ready. Apply it to view the attached image in the canvas.</p>;
+                      : <p className="text-xs text-muted-foreground">The illustration is ready. Use it to see it on the slide.</p>;
                   })() : job.result.map((value, n) => (
                     <div key={value.id} className="border-b pb-3 last:border-0">
                       <p className="text-xs text-muted-foreground">Slide {n + 1}{value.locked ? " · Protected" : ""}</p>
@@ -95,7 +95,7 @@ export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts
                 </CarouselResultPreview>
               )}
               {job.state === "generated" && (
-                <Button size="sm" disabled={!(job.kind === "carousel" ? s.generationClean : s.clean) || !s.canApply || !!busy || !!pending || (job.revision !== undefined && job.revision !== studio.deck.revision)} onClick={() => s.applyJob(job)}>Apply result</Button>
+                <Button size="sm" disabled={!(job.kind === "carousel" ? s.generationClean : s.clean) || !s.canApply || !!busy || !!pending || (job.revision !== undefined && job.revision !== studio.deck.revision)} onClick={() => s.applyJob(job)}>Use this result</Button>
               )}
               {["queued", "running"].includes(job.state) && s.canApply && (
                 <Button size="sm" variant="outline" disabled={!!busy || job.cancelRequested} onClick={() => s.cancelJob(job)}>Cancel request</Button>

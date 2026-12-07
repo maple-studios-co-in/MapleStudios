@@ -59,26 +59,41 @@ function toOption(id: unknown, details?: unknown): LayoutOption | null {
 }
 
 export type LayoutGroup<T> = { id: string; title: string; items: T[] };
-/** Plain headings for the kinds the shared module names today. Any other kind is shown under its own name. */
-const kindTitles: Record<string, string> = { "full-bleed": "Full-image layouts", typographic: "Text layouts" };
 export const originalGroup = "original";
+const fillsImage = (option: LayoutOption) => option.placement === "fills";
+/**
+ * A section's heading says what its layouts do with an image, from what the shared module says of
+ * each: the text sits on the image, or there is no image at all. Anything else is named after its kind.
+ */
+function sectionTitle(kind: string, options: LayoutOption[]) {
+  if (options.every(fillsImage)) return "Text on the image";
+  if (options.every((option) => option.media === "none")) return "Text only";
+  return kind ? layoutLabel(kind) : "Other layouts";
+}
 /**
  * The picker's sections, in the shared module's order. The layouts that draw the whole branded frame are
  * the ones the studio started with; no built-in style favours them, so they are listed last, together
  * with Classic, under their own heading. Nothing is removed, so a deck that uses one keeps it.
  * With nothing to tell layouts apart there is one untitled section.
  */
-export function layoutGroups<T>(entries: T[], optionOf: (entry: T) => LayoutOption): LayoutGroup<T>[] {
+export function layoutGroups<T>(entries: T[], optionOf: (entry: T) => LayoutOption, hasImage?: boolean): LayoutGroup<T>[] {
   if (!entries.some((entry) => optionOf(entry).kind || optionOf(entry).chrome)) return entries.length ? [{ id: "", title: "", items: entries }] : [];
   const groups = new Map<string, LayoutGroup<T>>();
   for (const entry of entries) {
     const option = optionOf(entry);
     const id = !option.id || option.chrome === "full" ? originalGroup : option.kind ?? "";
-    const group = groups.get(id) ?? { id, title: id === originalGroup ? "Original layouts" : kindTitles[id] ?? (id ? layoutLabel(id) : "Other layouts"), items: [] };
+    const group = groups.get(id) ?? { id, title: id === originalGroup ? "Original layouts" : "", items: [] };
     group.items.push(entry);
     groups.set(id, group);
   }
-  const ordered = [...groups.values()].filter((group) => group.id !== originalGroup);
+  const ordered = [...groups.values()].filter((group) => group.id !== originalGroup)
+    .map((group) => ({ ...group, title: sectionTitle(group.id, group.items.map(optionOf)) }));
+  // A slide with an image is shown the layouts that put its text on the image first; a slide without
+  // one is shown them after the layouts it can use as it is. The module's order decides the rest.
+  if (hasImage !== undefined) {
+    const rank = (group: LayoutGroup<T>) => (group.items.some((entry) => fillsImage(optionOf(entry))) === hasImage ? 0 : 1);
+    ordered.sort((first, second) => rank(first) - rank(second));
+  }
   const original = groups.get(originalGroup);
   if (!ordered.length) return original ? [{ ...original, title: "" }] : [];
   if (original) {
@@ -118,6 +133,33 @@ export function layoutOptions(module: Record<string, unknown>, seen: (string | u
     if (option && !options.has(option.id)) options.set(option.id, option);
   }
   return [...options.values()];
+}
+
+/**
+ * True when the slide has an image and its layout does not put the text on it: Classic and the original
+ * layouts draw the image in a box between or beside the text, and a text-only layout falls back to that.
+ */
+export function boxesImage(layout: LayoutOption | undefined, hasImage: boolean) {
+  return hasImage && !!layout && !fillsImage(layout);
+}
+/**
+ * The layouts that put the text on the image, best first: the ones the slide's style favours, then the
+ * bottom panel (the least likely to cover the picture's subject), then the rest in the module's order.
+ * Empty when the shared module names no such layout.
+ */
+export function textOnImageLayouts(options: LayoutOption[], favoured: string[] = []): string[] {
+  const fills = options.filter(fillsImage).map((option) => option.id);
+  return [...new Set([...favoured.filter((id) => fills.includes(id)), ...fills.filter((id) => id === "panel-bottom"), ...fills])];
+}
+/**
+ * The layout a style would give a slide, from the layouts the style favours: one that puts the text on
+ * the image for a slide that has one, and one that needs no image for a slide that has none. Null when
+ * the style favours nothing that suits, so the slide keeps the layout it has.
+ */
+export function styleLayoutFor(favoured: string[], options: LayoutOption[], hasImage: boolean): string | null {
+  const known = favoured.map((id) => options.find((option) => option.id === id)).filter((option): option is LayoutOption => !!option);
+  const pick = hasImage ? known.find(fillsImage) ?? known.find((option) => option.media !== "none") : known.find((option) => option.media !== "required");
+  return pick?.id ?? null;
 }
 
 export type ImageGuidance = { kind: "needs-image" | "cropped" | "unused"; message: string };

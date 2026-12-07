@@ -13,7 +13,7 @@ import type { EditField } from "./canvas-geometry";
 import { fieldLevel, notesFor, type FitField, type FitReport } from "./fit-feedback";
 import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
-import { imageGuidance, type LayoutOption, type StyleView } from "./picker-data";
+import { imageGuidance, styleLayoutFor, type LayoutOption, type StyleView } from "./picker-data";
 import { AssistedCreation } from "./AssistedCreation";
 import { footerUse } from "./layout-module";
 import { selectClass, type Slide } from "./types";
@@ -32,7 +32,7 @@ function FieldNotes({ report, field, id }: { report: FitReport; field: FitField;
 }
 
 /** The inspector for the selected slide: Content, Design and Image. It edits the same slide the canvas does. */
-export function Inspector({ s, slide, report, layouts, styleList, canUpload, uploadsEnabled, onHighlight }: {
+export function Inspector({ s, slide, report, layouts, styleList, canUpload, uploadsEnabled, onHighlight, textOnImage }: {
   s: StudioController;
   slide: Slide;
   report: FitReport;
@@ -41,6 +41,8 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
   canUpload: boolean;
   uploadsEnabled: boolean;
   onHighlight: (field: EditField | null) => void;
+  /** The layout that would put this slide's text on its image, or null when there is nothing to offer. */
+  textOnImage: (value: Slide, favoured?: string[]) => { id: string; fits: boolean; why?: string } | null;
 }) {
   const field = useId();
   const [section, setSection] = useState("content");
@@ -54,6 +56,10 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
   const extra = slide as Slide & { spec?: string; button?: string };
   const footer = footerUse(report.drawnLayout ?? slide.layout, !!slide.assetId, s.index);
   const guidance = imageGuidance(layout, !!slide.assetId);
+  // Offered, never done unasked: the slide's image sits in a box and a layout exists that carries the text on it.
+  const onImage = textOnImage(slide);
+  const onImageName = layouts.find((option) => option.id === onImage?.id)?.name;
+  const hasImage = slide.type === "image" && !!slide.assetId;
   const bodyHint = layout?.body === "lines" ? "One item per line. Numbers are added for you." : layout?.body === "two-blocks" ? "Two blocks separated by a blank line. The first line of each is its label." : "";
   const withSamples = styleList.filter((style) => style.sample);
   const text = (key: "heading" | "body", rows: number) => {
@@ -122,6 +128,19 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
               )}
             </div>
           )}
+          {onImage && (
+            <div role="note" className="space-y-2 rounded-lg border border-primary/30 bg-accent/60 p-3 text-xs leading-5">
+              <p><span className="font-medium">The image sits in a box {layout?.placement === "side" ? "beside" : "between"} the text on this layout.</span> It can fill the slide with the text on it instead.</p>
+              {onImage.fits ? (
+                <>
+                  <Button type="button" size="sm" onClick={() => { s.setLayouts(() => onImage.id, slide.id); }}>Put the text on the image</Button>
+                  <p className="text-muted-foreground">Switches this slide to {onImageName ?? "a full-image layout"}. Undo puts it back, and the other layouts are under Design.</p>
+                </>
+              ) : (
+                <p className="text-muted-foreground">Not with this much copy, though: text on an image has less room. {onImage.why} Shorten it, and this offer becomes a button.</p>
+              )}
+            </div>
+          )}
           <TabsContent value="content" className="space-y-4">
             {text("heading", 3)}
             {text("body", 6)}
@@ -172,7 +191,23 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" variant="outline" onClick={() => s.applyStyleLook(lookStyle.sample!, "slide")}>Apply to this slide</Button>
                   <Button type="button" size="sm" variant="outline" onClick={() => s.applyStyleLook(lookStyle.sample!, "deck")}>Apply to all slides</Button>
-                  <p className="basis-full text-xs leading-4 text-muted-foreground">Sets colours, type style and footer from {lookStyle.name}. Copy, layout and images stay. “All slides” leaves protected slides as they are.</p>
+                  <p className="basis-full text-xs leading-4 text-muted-foreground">Sets colours, type style and footer from {lookStyle.name}. The copy, the images and <span className="font-medium text-foreground">each slide&apos;s layout stay as they are</span>. “All slides” leaves protected slides alone.</p>
+                  {(() => {
+                    // A style is made with certain layouts in mind. Using them is a second, separate choice.
+                    const names = lookStyle.layouts.map((id) => layouts.find((option) => option.id === id)?.name).filter(Boolean);
+                    const forThis = styleLayoutFor(lookStyle.layouts, layouts, hasImage);
+                    if (!names.length) return null;
+                    return (
+                      <div className="basis-full space-y-2 rounded-lg border p-2.5">
+                        <p className="text-xs leading-4">{lookStyle.name} is made for these layouts: {names.join(", ")}.</p>
+                        <div className="flex flex-wrap gap-2">
+                          {forThis && forThis !== (slide.layout ?? "") && <Button type="button" size="sm" variant="outline" onClick={() => { s.setLayouts(() => forThis, slide.id); }}>Use its layout on this slide</Button>}
+                          <Button type="button" size="sm" variant="outline" onClick={() => { s.setLayouts((value) => styleLayoutFor(lookStyle.layouts, layouts, value.type === "image" && !!value.assetId)); }}>Use its layouts on all slides</Button>
+                        </div>
+                        <p className="text-xs leading-4 text-muted-foreground">A slide with an image gets one that puts the text on it; a slide without gets one that needs no image. Protected slides are left alone. One undo puts them back.</p>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>

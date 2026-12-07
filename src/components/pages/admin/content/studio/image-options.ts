@@ -103,13 +103,13 @@ export function imageEstimateLines(image: ImageEstimate | undefined, money: (mic
   const lines = [`${count} illustration${plural}: ${describeChoice(image.size, image.quality, image.pixels)}.`];
   if (image.holdMicros !== undefined) {
     const total = image.totalHoldMicros ?? image.holdMicros * count;
-    lines.push(count === 1 ? `Held for it: ${money(image.holdMicros)}.` : `Held for them: ${money(image.holdMicros)} each, ${money(total)} in total.`);
+    lines.push(count === 1 ? `Set aside for it: ${money(image.holdMicros)}.` : `Set aside for them: ${money(image.holdMicros)} each, ${money(total)} in total.`);
   }
   if (image.references) {
     const fromCharacter = Math.min(image.characterReferences ?? 0, image.references), fromStyle = image.references - fromCharacter;
     const kinds = [fromCharacter ? `${fromCharacter} of the character` : "", fromStyle ? `${fromStyle} of the style` : ""].filter(Boolean).join(" and ");
     lines.push(fromCharacter
-      ? `${image.references} reference image${image.references === 1 ? " is" : "s are"} sent with each one (${kinds})${image.holdMicros !== undefined ? ", and counted in the hold" : ""}.`
+      ? `${image.references} reference image${image.references === 1 ? " is" : "s are"} sent with each one (${kinds})${image.holdMicros !== undefined ? ", and counted in what is set aside" : ""}.`
       : `${image.references} style reference image${image.references === 1 ? " is" : "s are"} sent with each one.`);
   }
   if (image.referencesDisplaced) lines.push(`${image.referencesDisplaced} of the style's reference image${image.referencesDisplaced === 1 ? " is" : "s are"} left out to make room for the character's; the style's art direction still travels as text.`);

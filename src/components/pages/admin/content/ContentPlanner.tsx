@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Columns3, List, Plus, RefreshCw, Search, SlidersHorizontal, UserRound } from "lucide-react";
+import { Columns3, List, Plus, RefreshCw, Search, SlidersHorizontal, Sparkles, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ import { contentApi, dayKey, getItems, isAccessDenied, summarizeItem, type ItemS
 import CreativeFlow, {creativeStages} from "./CreativeFlow";
 import {productionStageCounts,matchesProductionStage,type CreativeStage} from "./creative-flow";
 import ItemEditor from "./ItemEditor";
+import CarouselQuickStart from "./CarouselQuickStart";
 import {canAccess} from "@/lib/admin/permissions";
 import IdeaInbox from "./IdeaInbox";
 import ProjectPublishing from "./ProjectPublishing";
@@ -100,6 +101,9 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [active, setActive] = useState<Row | null>();
+  // The one-box start: its dialog, and what it asks the item view to open with.
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [opening, setOpening] = useState<{ styleId?: string }>();
   const opener = useRef<HTMLElement | null>(null);
   const fallback = useRef<HTMLDivElement>(null);
 
@@ -138,6 +142,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
 
   function open(row: Row | null) {
     if (loading || error) return;
+    setOpening(undefined);
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setActive(row);
   }
@@ -186,7 +191,11 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
     }catch(e){setError(message(e));}
   };
 
-  const newContent = project.capabilities.createContent && <Button disabled={loading||!!error} onClick={()=>open(null)}><Plus className="size-4" aria-hidden="true"/>New content</Button>;
+  // One clear way to start a carousel, beside the full form that covers every format and field.
+  const newContent = project.capabilities.createContent && <div className="flex flex-wrap gap-2">
+    <Button disabled={loading||!!error} onClick={()=>setQuickOpen(true)}><Sparkles className="size-4" aria-hidden="true"/>Make a carousel</Button>
+    <Button variant="outline" disabled={loading||!!error} onClick={()=>open(null)}><Plus className="size-4" aria-hidden="true"/>New content</Button>
+  </div>;
   return (
     <div className="min-w-0 space-y-5 outline-none" ref={fallback} tabIndex={-1}>
       {actionSlot && newContent && createPortal(newContent, actionSlot)}
@@ -221,11 +230,21 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
           <h3 className="font-medium">{!items.length ? project.capabilities.createContent ? 'Start your first creative' : 'No creatives yet' : workspaceView === 'review' ? 'No creatives in this review view' : 'No creatives match this view'}</h3>
           <p className="text-sm text-muted-foreground">{!items.length ? project.capabilities.createContent ? 'Save a brief, then write, design and send it for review.' : 'Creatives will appear here when your team adds them.' : hasFilters ? 'Clear the filters or choose another stage to see more work.' : workspaceView === 'review' ? 'Choose another review status above to see more work.' : 'Your team’s active creatives will appear here.'}</p>
           {!!items.length && hasFilters && <Button variant="outline" size="sm" onClick={()=>{setFlowFilter(null);setSearch("");setMine(false);setChannel("all");setAssignee("all");setStatus("active");setStart("");setEnd("");}}>Clear filters</Button>}
-          {!items.length && project.capabilities.createContent && <Button size="sm" disabled={loading||!!error} onClick={()=>open(null)}><Plus className="size-4" aria-hidden="true"/>New content</Button>}
+          {!items.length && project.capabilities.createContent && <div className="flex flex-wrap gap-2"><Button size="sm" disabled={loading||!!error} onClick={()=>setQuickOpen(true)}><Sparkles className="size-4" aria-hidden="true"/>Make a carousel</Button><Button size="sm" variant="outline" disabled={loading||!!error} onClick={()=>open(null)}><Plus className="size-4" aria-hidden="true"/>New content</Button></div>}
         </div> : workspaceView==="calendar"?<WorkCalendar rows={rows} onOpen={open} person={person}/>:workspaceView==="review"?<WorkList rows={rows} onOpen={open} person={person}/>:view==="board"?<WorkBoard rows={rows} onOpen={open} person={person}/>:<WorkList rows={rows} onOpen={open} person={person}/>}
       </>}
+      {project.capabilities.createContent && <CarouselQuickStart open={quickOpen} onOpenChange={setQuickOpen} projectId={projectId} account={account}
+        ownerId={project.capabilities.assignContent && project.memberships.some(membership => membership.userId === account.id && membership.role !== "viewer") ? account.id : undefined}
+        onCreated={(item, chosen) => {
+          const summary = summarizeItem(item);
+          setData(current => current && ({ ...current, items: [...current.items.filter(entry => entry.id !== item.id), summary] }));
+          setQuickOpen(false);
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          setOpening(chosen);
+          setActive({ item: summary, variant: summary.variants[0] });
+        }} />}
       {active !== undefined && (
-        <ItemEditor project={project} people={people} currentUser={account} uploadsEnabled={uploadsEnabled} initial={active}
+        <ItemEditor project={project} people={people} currentUser={account} uploadsEnabled={uploadsEnabled} initial={active} start={opening}
           onSave={(item) => {
             if(item.deleted){setData(current=>current&&({...current,items:current.items.filter(entry=>entry.id!==item.id)}));return;}
             const summary = summarizeItem(item);
@@ -237,7 +256,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
             }));
           }}
           onAccessLost={onAccessLost}
-          onClose={() => setActive(undefined)}
+          onClose={() => { setActive(undefined); setOpening(undefined); }}
           restoreFocus={() => (opener.current?.isConnected ? opener.current : fallback.current)?.focus()}
         />
       )}

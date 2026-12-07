@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 import type { Asset } from "../api";
 import { SlideCanvas } from "./SlideCanvas";
-import { layoutGroups, withLayout, type LayoutOption } from "./picker-data";
+import { layoutGroups, originalGroup, withLayout, type LayoutOption } from "./picker-data";
 import type { MediaLoader, Slide } from "./types";
 
 /** Each layout drawn with the current slide's own copy, colors and image, so the choice is visible before it is made. */
@@ -26,13 +26,15 @@ export function LayoutPicker({ slide, index, total, options, asset, loadMedia, p
     return options.map((option) => ({ option, slide: withLayout(base as Slide & { layout?: string }, option.id) as Slide }));
   }, [key, options]);
   // Sections come from what the shared module says about each layout; without that they are one list.
-  const groups = layoutGroups(previews, (preview) => preview.option);
+  // A slide with an image is shown the layouts that put the text on it first.
+  const hasImage = slide.type === "image" && !!slide.assetId;
+  const groups = layoutGroups(previews, (preview) => preview.option, hasImage);
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-2">
       <legend className="text-sm font-medium">Layout</legend>
       {groups.map((group) => (
         <div key={group.id || "all"} role="group" aria-label={group.title || undefined} className="space-y-1.5">
-          {group.title && <p className="text-xs font-medium text-muted-foreground">{group.title}</p>}
+          {group.title && <p className="text-xs font-medium text-muted-foreground">{group.title}{group.id === originalGroup && hasImage ? " · the image stays in a box" : ""}</p>}
           <ul className="grid grid-cols-3 items-start gap-2">
             {group.items.map(({ option, slide: preview }) => {
               const chosen = option.id === current;

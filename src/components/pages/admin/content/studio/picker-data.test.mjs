@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as shared from "../../../../../../shared/carousel-layout.mjs";
 import { loadModule } from "./load-module.mjs";
-const { layoutOptions, layoutSource, layoutLabel, knownLayouts, withLayout, styleViews, styleTokens, applyStyle, optionalStyleTokens, imageGuidance, layoutGroups } = loadModule("./picker-data.ts", import.meta.url);
+const { layoutOptions, layoutSource, layoutLabel, knownLayouts, withLayout, styleViews, styleTokens, applyStyle, optionalStyleTokens, imageGuidance, layoutGroups, boxesImage, textOnImageLayouts, styleLayoutFor } = loadModule("./picker-data.ts", import.meta.url);
 const ids = (options) => options.map((option) => option.id);
 
 const unlisted = { layoutGeometry: shared.layoutGeometry };
@@ -143,13 +143,18 @@ test("the image guidance follows what the shared module says a layout does with 
 const same = (option) => option;
 test("the layouts that draw the whole frame are listed last with Classic, under their own heading", () => {
   const listed = { carouselLayouts: [
-    { id: "cover", kind: "typographic", chrome: "full" }, { id: "closing", kind: "typographic", chrome: "full" },
-    { id: "panel-left", kind: "full-bleed", chrome: "none" }, { id: "headline", kind: "typographic", chrome: "none" }, { id: "collage", kind: "collage", chrome: "none" },
+    { id: "cover", kind: "typographic", chrome: "full", media: "optional", placement: "boxed" }, { id: "closing", kind: "typographic", chrome: "full", media: "optional", placement: "boxed" },
+    { id: "headline", kind: "typographic", chrome: "none", media: "none", placement: "none" }, { id: "panel-left", kind: "full-bleed", chrome: "none", media: "required", placement: "fills" },
+    { id: "collage", kind: "collage", chrome: "none", media: "optional", placement: "grid" },
   ] };
   const groups = layoutGroups(layoutOptions(listed), same);
   assert.deepEqual(groups.map((group) => [group.title, ids(group.items)]), [
-    ["Full-image layouts", ["panel-left"]], ["Text layouts", ["headline"]], ["Collage", ["collage"]], ["Original layouts", ["cover", "closing", ""]],
+    ["Text only", ["headline"]], ["Text on the image", ["panel-left"]], ["Collage", ["collage"]], ["Original layouts", ["cover", "closing", ""]],
   ]);
+  // A slide with an image is shown the layouts that put the text on it first; one without is shown them last of the newer ones.
+  const titles = (hasImage) => layoutGroups(layoutOptions(listed), same, hasImage).map((group) => group.title);
+  assert.deepEqual(titles(true), ["Text on the image", "Text only", "Collage", "Original layouts"]);
+  assert.deepEqual(titles(false), ["Text only", "Collage", "Text on the image", "Original layouts"]);
   // Nothing is dropped: every option is in exactly one section.
   assert.equal(groups.flatMap((group) => group.items).length, layoutOptions(listed).length);
 });
@@ -170,4 +175,42 @@ test("in the shared module as it stands, the six original layouts come after eve
   assert.deepEqual(ids(last.items), ["cover", "split", "editorial", "quote", "steps", "closing", ""]);
   assert.ok(groups.length > 1);
   for (const group of groups.slice(0, -1)) assert.ok(group.items.every((option) => option.chrome !== "full" && option.id), group.title);
+});
+
+test("in the shared module as it stands, a slide with an image is offered text on the image first", () => {
+  if (!Array.isArray(shared.carouselLayouts)) return;
+  const first = layoutGroups(layoutOptions(shared), same, true)[0];
+  assert.equal(first.title, "Text on the image");
+  assert.ok(first.items.every((option) => option.placement === "fills"));
+  assert.equal(layoutGroups(layoutOptions(shared), same, false)[0].title, "Text only");
+});
+
+test("a layout boxes the image unless it fills the slide with it, and only when there is an image", () => {
+  const options = layoutOptions({ carouselLayouts: [
+    { id: "closing", chrome: "full", media: "optional", placement: "boxed" }, { id: "split", chrome: "full", media: "optional", placement: "side" },
+    { id: "headline", media: "none", placement: "none" }, { id: "panel-left", media: "required", placement: "fills" }, { id: "panel-bottom", media: "required", placement: "fills" },
+  ] });
+  const by = (id) => options.find((option) => option.id === id);
+  for (const id of ["", "closing", "split", "headline"]) assert.equal(boxesImage(by(id), true), true, id || "classic");
+  assert.equal(boxesImage(by("panel-left"), true), false);
+  assert.equal(boxesImage(by("closing"), false), false);
+  assert.equal(boxesImage(undefined, true), false);
+  // The bottom panel leads unless the style favours another; a layout that does not fill is never offered.
+  assert.deepEqual(textOnImageLayouts(options), ["panel-bottom", "panel-left"]);
+  assert.deepEqual(textOnImageLayouts(options, ["closing", "panel-left"]), ["panel-left", "panel-bottom"]);
+  assert.deepEqual(textOnImageLayouts(layoutOptions(unlisted)), []);
+});
+
+test("a style's layouts are offered by whether the slide has an image, and never one that does not suit", () => {
+  const options = layoutOptions({ carouselLayouts: [
+    { id: "cover", media: "optional", placement: "boxed" }, { id: "headline", media: "none", placement: "none" },
+    { id: "panel-left", media: "required", placement: "fills" }, { id: "panel-bottom", media: "required", placement: "fills" },
+  ] });
+  assert.equal(styleLayoutFor(["headline", "panel-bottom", "panel-left"], options, true), "panel-bottom");
+  assert.equal(styleLayoutFor(["headline", "panel-bottom"], options, false), "headline");
+  assert.equal(styleLayoutFor(["cover"], options, true), "cover");
+  assert.equal(styleLayoutFor(["panel-left"], options, false), null);
+  assert.equal(styleLayoutFor(["headline"], options, true), null);
+  assert.equal(styleLayoutFor(["unknown"], options, true), null);
+  assert.equal(styleLayoutFor([], options, true), null);
 });
