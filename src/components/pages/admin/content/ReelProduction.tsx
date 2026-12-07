@@ -8,6 +8,7 @@ import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {contentApi,readAsset,uploadAsset} from './api';
 import {message} from '../business/api';
+import {ReelStills} from './ReelStills';
 import {cleanRegister,cueSheetProblem,cuesByScene,registerProblems,seconds,stillsLabels,type Reel,type ReelWire,type RegisterAsset} from './reel-plan';
 
 /**
@@ -55,10 +56,13 @@ export function ReelProduction({reel,viewerId,capabilities,projectId,path,locked
   {dirty&&<p className="text-xs text-amber-700 dark:text-amber-300">Unsaved asset register or style notes · Save them before other actions here.</p>}
   {!uploadsEnabled&&capabilities.upload&&<p className="text-xs text-muted-foreground">Private uploads are switched off in this environment, so stills and the final MP4 cannot be attached here.</p>}
 
+  <ReelStills projectId={projectId} path={path} storyboardRevision={reel.storyboardRevision} locked={locked} blocked={dirty} uploadsEnabled={uploadsEnabled}
+   onSendStrip={assetId=>write(()=>contentApi<ReelWire>(path+'/stills','POST',{revision:reel.revision,assetId}),'Stills sent for review.')}/>
+
   <div className={block}>
    <h4 className="text-sm font-semibold">Stills review</h4>
    <p className={`text-sm ${status==='approved'?'text-muted-foreground':'text-amber-700 dark:text-amber-300'}`}>{stillsLabels[status]}</p>
-   <p className="text-xs text-muted-foreground">Render stills at the seconds in question, tile them into one image, and send it here before any full render. Each round is kept.</p>
+   <p className="text-xs text-muted-foreground">Send the stills above for review, or upload a strip made outside Maple: render stills at the seconds in question and tile them into one image. Each round is kept.</p>
    {status!=='requested'&&status!=='approved'&&capabilities.edit&&<><input ref={stripFile} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" aria-label="Stills strip image" onChange={pick(stripFile,sendStrip)}/><Button type="button" size="sm" variant="outline" disabled={!canUpload} onClick={()=>stripFile.current?.click()}><Send className="size-4"/>Upload a stills strip and request review</Button></>}
    {waiting&&capabilities.review&&<div className="space-y-2">
     {latest.requestedBy===viewerId&&<p className="text-xs text-muted-foreground">You sent this strip. Only an organisation owner can decide their own strip, and must record a reason below.</p>}

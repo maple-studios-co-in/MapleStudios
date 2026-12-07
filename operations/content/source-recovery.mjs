@@ -65,6 +65,43 @@ export async function characterAssetReferenced(db,asset){
  if(await db.collection('content_studio_characters').findOne({_id:asset.itemId,projectId:asset.projectId,'references.assetId':assetId},{projection:{_id:1}}))return true;
  return !!await db.collection('content_studio_character_sheets').findOne({projectId:asset.projectId,characterId:asset.itemId,'candidates.assetId':assetId},{projection:{_id:1}});
 }
+/** Stills generated from a reel's storyboard, the strips composed from them, and the runs that made them. */
+export const reelStillCollections=['content_reel_stills','content_reel_still_runs'];
+const stillStates=['pending','sent','stored','unsent','failed','uncertain'];
+/**
+ * A generated still, and a strip composed from stills, is an image of the creative it was made for: every record must name
+ * an existing creative of the same project and an image asset filed under it. A run must belong to such a creative too, and
+ * each of its stills has an image exactly when it was stored.
+ */
+export async function verifyReelStills(db){
+ const records=db.collection('content_reel_stills'),runs=db.collection('content_reel_still_runs'),assets=db.collection('content_assets'),items=db.collection('content_items');
+ const parent=async(projectId,itemId)=>validId(projectId)&&validId(itemId)&&!!await items.findOne({_id:new ObjectId(itemId),projectId},{projection:{_id:1}});
+ const filed=async(projectId,itemId,assetId)=>validId(assetId)&&!!await assets.findOne({_id:new ObjectId(assetId),projectId,itemId,mime:{$in:imageMimes}},{projection:{_id:1}});
+ for await(const record of records.find()){
+  if(!['still','strip'].includes(record.kind)||typeof record.channel!=='string'||!record.channel||!Number.isSafeInteger(record.storyboardRevision)||record.storyboardRevision<0)throw Error('Invalid reel still record identity');
+  if(!await parent(record.projectId,record.itemId))throw Error('Missing parent creative for reel still');
+  if(!await filed(record.projectId,record.itemId,record.assetId))throw Error('Invalid reel still image');
+  if(record.kind==='still'&&(typeof record.sceneId!=='string'||!record.sceneId||typeof record.sceneHash!=='string'||!/^[a-f0-9]{64}$/.test(record.sceneHash)))throw Error('Invalid reel still record identity');
+  if(record.kind==='strip'){
+   if(!Array.isArray(record.stills)||record.stills.length<1||record.stills.length>40)throw Error('Invalid reel still strip');
+   for(const still of record.stills)if(typeof still?.sceneId!=='string'||!await filed(record.projectId,record.itemId,still.assetId))throw Error('Invalid reel still strip');
+  }
+ }
+ for await(const run of runs.find()){
+  if(typeof run._id!=='string'||!run._id||typeof run.channel!=='string'||!['queued','running','generated','failed','uncertain'].includes(run.state)||!Array.isArray(run.stills)||run.stills.length<1||run.stills.length>20)throw Error('Invalid reel still run identity');
+  if(!await parent(run.projectId,run.itemId))throw Error('Missing parent creative for reel still run');
+  for(const still of run.stills){
+   if(!stillStates.includes(still?.state)||typeof still.sceneId!=='string'||(still.state==='stored')!==(still.assetId!==undefined))throw Error('Invalid reel still run entry');
+   if(still.assetId!==undefined&&!await filed(run.projectId,run.itemId,still.assetId))throw Error('Invalid reel still run image');
+  }
+ }
+}
+/** Whether a reel still uses an asset: as a still, in or as a strip, or as the image a run stored. Paid images are never reclaimed as orphans. */
+export async function reelStillReferenced(db,asset){
+ const assetId=String(asset._id),scope={projectId:asset.projectId,itemId:asset.itemId};
+ if(await db.collection('content_reel_stills').findOne({...scope,$or:[{assetId},{'stills.assetId':assetId}]},{projection:{_id:1}}))return true;
+ return !!await db.collection('content_reel_still_runs').findOne({...scope,'stills.assetId':assetId},{projection:{_id:1}});
+}
 export async function validateSource(db,source){
  if(!validId(source._id)||!validId(source.projectId)||!validId(source.actorId)||source.referenceOnly!==true||!['document','url','visual'].includes(source.kind))throw Error('Invalid source import identity');
  if(!await db.collection('businessprojects').findOne({_id:new ObjectId(source.projectId)},{projection:{_id:1}}))throw Error('Missing parent project for source import');
