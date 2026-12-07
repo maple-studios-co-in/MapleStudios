@@ -21,7 +21,7 @@ it('authenticates immutable client handoffs and their parent/source links throug
    const records:Record<string,unknown[]>={};for(const collection of await source().listCollections().toArray())records[collection.name]=await source().collection(collection.name).find().toArray();await writeFile(args.find(a=>a.startsWith('--archive='))!.slice(10),mongoose.mongo.BSON.EJSON.stringify(records));
   }}));
   await decryptFile(receipt.archive,join(directory,'archive'),key);await decryptFile(receipt.manifest,join(directory,'manifest'),key);
-  const manifest=JSON.parse(await readFile(join(directory,'manifest'),'utf8'));expect(manifest.schema).toBe(8);expect(manifest.evidence.client_sales_handoffs.count).toBe(1);
+  const manifest=JSON.parse(await readFile(join(directory,'manifest'),'utf8'));expect(manifest.schema).toBe(9);expect(manifest.evidence.client_sales_handoffs.count).toBe(1);
   const records=mongoose.mongo.BSON.EJSON.parse(await readFile(join(directory,'archive'),'utf8')) as Record<string,mongoose.mongo.Document[]>;for(const [name,documents] of Object.entries(records))if(documents.length)await restored().collection(name).insertMany(documents);
   await expect(verify(restored(),manifest,source().databaseName)).resolves.toEqual({count:0,bytes:0});
   await expect(verify(restored(),{...manifest,schema:7},source().databaseName)).rejects.toThrow(/Legacy.*client handoff/);
@@ -31,6 +31,6 @@ it('authenticates immutable client handoffs and their parent/source links throug
   await restored().collection('client_sales_handoffs').updateOne({_id:String(leadId) as never},{$set:{acceptedScope:'Tampered'}});await expect(verify(restored(),manifest,source().databaseName)).rejects.toThrow(/snapshot/);
   await restored().collection('client_sales_handoffs').deleteMany({});await expect(verify(restored(),manifest,source().databaseName)).rejects.toThrow(/Missing completed/);
   // Old schema7 data without the new marker/capsule stays restorable.
-  await restored().collection('leads').updateOne({_id:leadId},{$unset:{deliveryContextRetained:''}});const legacy={...manifest,schema:7,evidence:{...manifest.evidence}};delete legacy.evidence.client_sales_handoffs;await expect(verify(restored(),legacy,source().databaseName)).resolves.toEqual({count:0,bytes:0});
+  await restored().collection('leads').updateOne({_id:leadId},{$unset:{deliveryContextRetained:''}});const legacy={...manifest,schema:7,evidence:{...manifest.evidence}};delete legacy.evidence.client_sales_handoffs;for(const name of ['content_studio_characters','content_studio_character_versions','content_studio_character_sheets'])delete legacy.evidence[name];await expect(verify(restored(),legacy,source().databaseName)).resolves.toEqual({count:0,bytes:0});
  }finally{await rm(directory,{recursive:true,force:true});}
 });

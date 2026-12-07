@@ -26,6 +26,7 @@ async function snapshot(){
 function legacy(manifest:Awaited<ReturnType<typeof snapshot>>,schema:number){
  manifest.schema=schema;
  delete manifest.evidence.sales_proposals;delete manifest.evidence.client_sales_handoffs;
+ for(const name of ['content_studio_characters','content_studio_character_versions','content_studio_character_sheets'])delete manifest.evidence[name];
  for(const name of studioStyleCollections)delete manifest.evidence[name];
  if(schema<5)for(const name of studioCollections)delete manifest.evidence[name];
  if(schema<4){delete manifest.evidence.content_publishing_jobs;delete manifest.evidence.content_publish_destinations;}
@@ -34,9 +35,9 @@ function legacy(manifest:Awaited<ReturnType<typeof snapshot>>,schema:number){
  return manifest;
 }
 
-it('authenticates both style namespaces in schema8 and detects consistent paired tampering',async()=>{
+it('authenticates both style namespaces in schema9 and detects consistent paired tampering',async()=>{
  await seedStyle();const manifest=await snapshot();
- expect(manifest.schema).toBe(8);
+ expect(manifest.schema).toBe(9);
  for(const name of studioStyleCollections)expect(manifest.evidence[name].count).toBe(1);
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});
  await database().collection('content_studio_styles').updateOne({_id:profile.id as never},{$set:{markdown:'Changed guidance'}});
