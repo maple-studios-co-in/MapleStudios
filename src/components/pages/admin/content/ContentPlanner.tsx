@@ -197,9 +197,9 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
         {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
         <ProjectPublishing projectId={projectId} rows={items.flatMap(item => item.variants.map(variant => ({ item, variant })))} person={person} onOpen={open} onAccessLost={onAccessLost} onRefresh={refresh} refreshing={loading} revision={items.map(item => `${item.id}:${item.revision}`).join(",")} />
       </> : <>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="text-xl font-semibold tracking-tight">{workspaceView==="review"?"Review queue":workspaceView==="calendar"?"Content calendar":"Production"}</h2><p className="mt-1 text-sm text-muted-foreground">{workspaceView==="review"?`${pending} waiting for review`:workspaceView==="calendar"?"See what is planned and what still needs a date.":`${items.filter(i=>!i.archived).length} active creatives`}</p></div>
-          <div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Refresh planner" disabled={loading} onClick={refresh}><RefreshCw className={loading?"size-4 animate-spin motion-reduce:animate-none":"size-4"} aria-hidden="true"/></Button>{!actionSlot&&newContent}</div>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">{workspaceView==="review"?"Review queue":workspaceView==="calendar"?"Content calendar":"Production"}</h2><p className="mt-1 text-sm text-muted-foreground">{workspaceView==="review"?`${pending} waiting for review`:workspaceView==="calendar"?"See what is planned and what still needs a date.":`${items.filter(i=>!i.archived).length} active creatives`}</p></div>
+          <div className="flex shrink-0 gap-2"><Button variant="outline" size="icon" aria-label="Refresh planner" disabled={loading} onClick={refresh}><RefreshCw className={loading?"size-4 animate-spin motion-reduce:animate-none":"size-4"} aria-hidden="true"/></Button>{!actionSlot&&newContent}</div>
         </div>
         {workspaceView === "production" && <section aria-label="Production flow" className="space-y-2">
           <CreativeFlow value={flowFilter} facts={{brief:`${stageCounts.brief} need a platform`,script:`${stageCounts.production} drafts`,design:'Work on visuals',review:`${stageCounts.review} awaiting review`,publish:`${stageCounts.approved} ready to publish`}} onChange={stage=>{setFlowFilter(stage);setStatus("active");}}/>

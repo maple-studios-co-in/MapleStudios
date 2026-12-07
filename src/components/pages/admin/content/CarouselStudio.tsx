@@ -226,7 +226,7 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
       <ExportPanel s={s} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} handoff={handoffNode} onCloseAutoFocus={restoreFocus} />
       <Dialog open={help} onOpenChange={setHelp}>
         <DialogContent className={cn("maple-studio sm:max-w-md", touchTargets)} onCloseAutoFocus={restoreFocus}>
-          <DialogHeader>
+          <DialogHeader className="text-left">
             <DialogTitle>Keyboard shortcuts</DialogTitle>
             <DialogDescription>Shortcuts work while the studio has focus. Plain keys are ignored while you type.</DialogDescription>
           </DialogHeader>

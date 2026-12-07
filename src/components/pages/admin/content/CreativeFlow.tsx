@@ -44,14 +44,14 @@ export default function CreativeFlow({ value, facts, onChange, disabled = false,
     buttons.current[next]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   return <nav ref={strip} aria-label="Creative stages" className={`min-w-0 overflow-x-auto rounded-xl border bg-card ${compact ? 'p-1' : 'p-1.5'}`}>
-    <ol className={`flex items-stretch gap-1 ${compact ? 'min-w-[520px]' : 'min-w-[590px]'}`}>
+    <ol className={`flex items-stretch gap-1 ${compact ? 'min-w-[520px] max-sm:min-w-[640px]' : 'min-w-[590px]'}`}>
       {creativeStages.map(({ id, label, icon: Icon }, index) => <li key={id} className="flex min-w-0 flex-1 items-center gap-1">
         <button ref={node => { buttons.current[index] = node; }} type="button" disabled={disabled}
           onClick={() => onChange(id)} onKeyDown={event => moveFocus(event, index)}
           aria-current={value === id ? 'step' : undefined}
           className={`flex h-full w-full flex-col items-start justify-center rounded-lg px-3 text-left ${compact ? 'min-h-11 gap-0.5 py-1.5' : 'min-h-20 gap-1.5 py-2.5'} transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px] disabled:opacity-50 ${value === id ? 'bg-accent text-accent-foreground' : 'hover:bg-muted'}`}>
           <span className="flex items-center gap-2 text-sm font-semibold"><Icon aria-hidden="true" className="size-4 shrink-0" />{label}</span>
-          <span className={`${compact ? 'max-w-full truncate text-[11px] leading-4' : 'text-xs leading-4'} ${value === id ? 'text-accent-foreground' : 'text-muted-foreground'}`}>{facts[id]}</span>
+          <span title={compact ? facts[id] : undefined} className={`${compact ? 'max-w-full truncate text-[11px] leading-4' : 'text-xs leading-4'} ${value === id ? 'text-accent-foreground' : 'text-muted-foreground'}`}>{facts[id]}</span>
         </button>
         {index < creativeStages.length - 1 && <ArrowRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
       </li>)}

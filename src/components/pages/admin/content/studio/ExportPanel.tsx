@@ -47,7 +47,7 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
   return (
     <Dialog open={s.dialog === "export"} onOpenChange={(open) => s.setDialog(open ? "export" : null)}>
       <DialogContent ref={content} className={`maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-3xl ${touchTargets}`} onCloseAutoFocus={onCloseAutoFocus} onPointerDownOutside={keepOpen} onInteractOutside={keepOpen} onFocusOutside={keepOpen}>
-        <DialogHeader className="border-b p-4 pr-12 sm:p-5 sm:pr-12">
+        <DialogHeader className="border-b p-4 pr-12 text-left sm:p-5 sm:pr-12">
           <DialogTitle className="flex items-center gap-2"><Download className="size-5 text-primary" aria-hidden="true" />Export and hand off</DialogTitle>
           <DialogDescription>Save first. PNG and JPEG exports match the canvas. Video downloads here are still posters; the original video stays attached.</DialogDescription>
         </DialogHeader>
@@ -87,12 +87,8 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
               )}
             </div>
           </Block>
-          {handoff && (
-            <Block title="Canva, Figma and Adobe">
-              <p className="text-xs leading-5 text-muted-foreground">Send this carousel to a design tool, link a finished design, or bring an export back to this item.</p>
-              <HostedNode node={handoff} className="min-w-0" />
-            </Block>
-          )}
+          {/* The handoff panel is a titled card of its own, so it sits here as a peer of the blocks around it rather than inside one. */}
+          {handoff && <HostedNode node={handoff} className="min-w-0" />}
           {s.canApply && canUpload && uploadsEnabled && (
             <Block title="Attach slides to a channel">
               <p className="text-xs leading-5 text-muted-foreground">Append rendered JPEG slides and original video assets to the selected channel, preserving existing attachments. Videos retain their original audio and picture; canvas text is not burned into video. Review and submit from the channel section.</p>

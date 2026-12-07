@@ -150,7 +150,7 @@ export function WorkBoard({ rows, onOpen, person }: Props) {
     const grouped=rows.filter(row=>lane.states.includes(row.item.archived?"archived":row.variant?.status??"unplanned"));
     return <section key={lane.key} aria-label={lane.title} className="studio-board-lane min-w-0 rounded-xl p-3" data-lane={lane.key}>
       <div className="studio-lane-heading mb-4 flex items-center gap-2"><span className={cn("size-2 rounded-full",lane.color)}/><h3 className="text-xs font-semibold">{lane.title}</h3><span className="ml-auto text-xs tabular-nums text-muted-foreground">{grouped.length}</span></div>
-      <div className="studio-lane-items space-y-3">{grouped.map(row=>{
+      <div className="studio-lane-items space-y-3 max-md:max-h-none! max-md:overflow-visible!">{grouped.map(row=>{
         return <button key={rowKey(row)} type="button" onClick={()=>onOpen(row)} aria-label={`${row.item.title}, ${channelText(row)}, ${row.item.archived ? "Archived" : row.variant ? statuses[row.variant.status] : "No channel"}, ${person(row.item.ownerId)}`} className="studio-creative-card flex w-full cursor-pointer flex-col gap-3 rounded-xl border bg-card p-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
           <span className="flex w-full items-start gap-3">
             <CreativeThumb row={row} className="w-14" />

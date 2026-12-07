@@ -53,7 +53,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   return (
     <Dialog open={s.dialog === "generate"} onOpenChange={(open) => s.setDialog(open ? "generate" : null)}>
       <DialogContent className={cn("maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-4xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
-        <DialogHeader className="border-b p-4 pr-12 sm:p-5 sm:pr-12">
+        <DialogHeader className="border-b p-4 pr-12 text-left sm:p-5 sm:pr-12">
           <DialogTitle className="flex items-center gap-2"><Sparkles className="size-5 text-primary" aria-hidden="true" />{s.canGenerate ? "Generate a carousel" : "Results and versions"}</DialogTitle>
           <DialogDescription>{s.canGenerate ? "Choose what to make, check the brief and the cost, then review the result before applying it. Approval is separate." : "Generated results and saved versions for this carousel."}</DialogDescription>
           {visible.length > 1 && (

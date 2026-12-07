@@ -26,6 +26,7 @@ type ReturnChange={slide:number;slideId:string;field:'heading'|'body'|'footer'|'
 type ReturnStatus={status:'in_progress'}|{status:'failed';message:string}|{status:'ready';changes:ReturnChange[];notes:string[];digest:string};
 type TextReturn={jobId:string;changes?:ReturnChange[];notes?:string[];digest?:string};
 const returnFields={heading:'Heading',body:'Body',footer:'Footer',spec:'Spec line',button:'Button'};
+const providerNames={canva:'Canva',figma:'Figma',adobe:'Adobe'};
 /**
  * The action exists only where the deployment has switched it on, for a person who may edit the draft,
  * has their own Canva connection and is looking at a draft with a linked Canva design.
@@ -146,8 +147,8 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
  async function downloadFigma(){await action(async current=>{const value=await contentApi<{revision:number;slides:unknown[]}>(base+'/studio/export');if(!current())return;if(value.revision!==revision)throw Error('This creative changed. Reload before exporting.');if(value.slides.length<2)throw Error('Create and save at least two carousel slides before exporting an editable Figma deck.');const objectUrl=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));const anchor=document.createElement('a');anchor.href=objectUrl;anchor.download=`maple-${itemId}-figma.json`;anchor.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);setNotice('Editable deck downloaded. Import it with the Maple Content plugin in Figma.');});}
  async function attachFigmaFrames(){await action(async current=>{const result=await contentApi<{attached:number;skippedVideo:number}>(base+'/figma-frame-attachments','POST',{revision,channel,format:channel==='instagram'?'jpg':'png'});if(!current())return;const message=`${result.attached} ${result.attached===1?'frame':'frames'} from Figma attached to the ${channel} draft. Review them under Review assets.${result.skippedVideo?` ${result.skippedVideo} video ${result.skippedVideo===1?'slide was':'slides were'} left out; attach the original video from Carousel Studio.`:''}`;setNotice(message);await onSaved?.(message);});}
  return <details className="rounded-xl border bg-card p-4" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
-  <summary className="cursor-pointer font-medium">Edit with Canva, Figma or Adobe</summary>
-  <div className="mt-4 space-y-4">
+  <summary className="cursor-pointer text-sm font-semibold">Edit with Canva, Figma or Adobe</summary>
+  <div className="mt-4 space-y-4 [&_button]:h-auto [&_button]:min-h-8 [&_button]:max-w-full [&_button]:py-1.5 [&_button]:text-left [&_button]:whitespace-normal">
    <p className="text-xs text-muted-foreground">Link a working design for this {channel} draft. Finish editing in your design tool, then upload the finished exports here for review. Saving a link shares that link with people who can access this draft; it does not change the design’s sharing permissions.</p>
    {error&&said==='panel'&&<p role="alert" className="text-sm text-destructive">{error}</p>}
    {notice&&said==='panel'&&<p role="status" className="text-sm">{notice}</p>}
@@ -163,7 +164,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
     <Button type="button" variant="outline" disabled={!url} onClick={()=>void action(async current=>{const links=await contentApi<Links>(base+'/handoffs','PUT',{revision,provider,url,linkVersion:data?.links.find(l=>l.provider===provider)?.version??0});if(current()){setData(links);setUrl('');setPrivateDesign(undefined);setNotice('Design link saved.');}})}>Save link</Button>
    </fieldset>
    {data?.links.map(link=><div key={link.provider} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
-    <Badge variant="secondary">{link.provider}</Badge><a href={link.url} target="_blank" rel="noopener noreferrer" className="text-sm text-primary underline">Open design</a>
+    <Badge variant="secondary">{providerNames[link.provider]}</Badge><a href={link.url} target="_blank" rel="noopener noreferrer" className="text-sm text-primary underline">Open design</a>
     {link.provider!=='adobe'&&<Button type="button" size="sm" variant="outline" disabled={disabled||busy||(link.provider==='canva'&&!config?.canva.connected)||(link.provider==='figma'&&!!figma&&!figma.connected)} onClick={()=>void inspect(link.provider as 'canva'|'figma')}>Check with my {link.provider==='canva'?'Canva':'Figma'} account</Button>}
     {link.stale&&<span className="text-xs text-muted-foreground">Content has changed since this design was linked. Review the design against the latest draft.</span>}
    </div>)}
@@ -175,13 +176,15 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
    <div className="space-y-2 border-t pt-3">
     <p className="text-sm font-medium">Start an editable design</p>
     <div className="flex flex-wrap gap-2">
-     <Button type="button" size="sm" disabled={disabled||busy||!data?.canEdit||!config?.canva.connected} onClick={()=>void action(async current=>{const links=await contentApi<Links>(base+'/canva/designs','POST',{revision,requestId:createRequest.current??(createRequest.current=crypto.randomUUID())});if(current()){setData(links);setPrivateDesign(undefined);createRequest.current=null;setNotice('Blank Canva design created. Open it to add your content; Canva removes unedited blank designs after seven days.');}})}>Create blank Canva design</Button>
      <Button type="button" size="sm" disabled={disabled||busy||!data?.canEdit||!config?.canva.connected} onClick={()=>void sendDeck()}>Send saved deck to Canva</Button>
+     <Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canEdit||!config?.canva.connected} onClick={()=>void action(async current=>{const links=await contentApi<Links>(base+'/canva/designs','POST',{revision,requestId:createRequest.current??(createRequest.current=crypto.randomUUID())});if(current()){setData(links);setPrivateDesign(undefined);createRequest.current=null;setNotice('Blank Canva design created. Open it to add your content; Canva removes unedited blank designs after seven days.');}})}>Create blank Canva design</Button>
      {importJob&&<Button type="button" size="sm" variant="outline" disabled={disabled||busy} onClick={()=>void action(current=>followImport(importJob,current))}>Check Canva import</Button>}
      <Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canDownload} onClick={()=>void downloadFigma()}>Download editable Figma deck</Button>
      <a href="/downloads/maple-content-figma.zip" download className="inline-flex items-center px-2 text-xs text-primary underline">Figma plugin</a>
      <Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canEdit||!config?.adobe.enabled} onClick={()=>void action(async current=>{if(!config)return;const sdk=await adobe(config.adobe.clientId,config.adobe.appName);if(current())sdk.editor.create({canvasSize:{width:1080,height:format==='mp4'?1920:1350}},{callbacks:{onError:()=>setError('Adobe could not open this editor. Check app approval and allowed domains.'),onCancel:()=>setNotice('Adobe editor closed.')}},[{id:'download',label:'Download',action:{target:'download'},style:{uiType:'button'}}]);})}>Open Adobe Express</Button>
     </div>
+    {config&&!config.canva.connected&&data?.canEdit&&<p className="text-xs text-muted-foreground">The Canva actions need your own Canva account. Connect it in My connections, then refresh here.</p>}
+    {config&&!config.adobe.enabled&&<p className="text-xs text-muted-foreground">Adobe Express is not set up for this workspace yet.</p>}
     <p className="text-xs text-muted-foreground">Sending the deck copies this draft’s saved carousel text, colours and still images to your own Canva account as a new editable design, and links it here. Nothing is sent until you choose it. Canva may substitute fonts; video slides are left for you to place.</p>
     <p className="text-xs text-muted-foreground">The Figma deck contains saved carousel text, colours and supported layouts as editable layers. Install the plugin from its included README and import the JSON. Return supported edits through Carousel Studio’s Figma import; upload finished frame exports separately. Images and video need manual placement. Connecting Figma enables file checks; it does not write designs.</p>
    </div>
