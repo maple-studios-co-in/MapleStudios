@@ -26,7 +26,7 @@ test('explicit discard reload and a different item or platform reset the design-
 });
 
 // Bringing text back from Canva is switched off unless the server says otherwise.
-const {offersCanvaTextReturn,CanvaTextReturn}=loaded.exports;
+const {offersCanvaTextReturn,needsCanvaForTextReturn,CanvaTextReturn}=loaded.exports;
 const connected={revision:1,manage:false,canva:{configured:true,connected:true,redirectUri:''},adobe:{clientId:'',appName:'',enabled:false},figma:{mode:'',download:''}};
 const link={provider:'canva',url:'https://www.canva.com/design/DAdeck/edit',sourceRevision:1,stale:false,updatedAt:'',version:1};
 const links={revision:1,links:[link],canEdit:true,canDownload:true};
@@ -54,4 +54,26 @@ test('the Canva text return says what does not come back and shows each change b
   assert.match(ready,/page numbers stay in Canva/);assert.match(ready,/Apply these 2 changes to the saved slides/);assert.doesNotMatch(ready,/Check Canva text/);
   // Nothing to apply when the text matches.
   assert.doesNotMatch(renderToStaticMarkup(jsx.jsx(CanvaTextReturn,{disabled:false,onRead:noop,onCheck:noop,onApply:noop,textReturn:{jobId:'RET1',digest:'d',notes:[],changes:[]}})),/Apply/);
+});
+
+test('someone who could bring text back but has no Canva connection is told to connect, and nobody else is',()=>{
+  const on={...connected,canva:{...connected.canva,editableReturn:true}},off={...on,canva:{...on.canva,connected:false}};
+  assert.equal(needsCanvaForTextReturn(off,link,links),true);
+  assert.equal(needsCanvaForTextReturn(on,link,links),false);
+  assert.equal(needsCanvaForTextReturn({...connected,canva:{...connected.canva,connected:false}},link,links),false);
+  assert.equal(needsCanvaForTextReturn(off,undefined,links),false);
+  assert.equal(needsCanvaForTextReturn(off,link,{...links,canEdit:false}),false);
+  assert.equal(needsCanvaForTextReturn(undefined,link,links),false);
+});
+
+test('the result of a text return, a refusal and a running request are shown beside the action',()=>{
+  const noop=()=>{},base={disabled:false,onRead:noop,onCheck:noop,onApply:noop};
+  const applied=renderToStaticMarkup(jsx.jsx(CanvaTextReturn,{...base,outcome:'3 text changes from Canva applied to the saved slides.'}));
+  assert.match(applied,/role="status"/);assert.match(applied,/Saved to the slides/);assert.match(applied,/3 text changes from Canva applied/);assert.doesNotMatch(applied,/role="alert"/);
+  const refused=renderToStaticMarkup(jsx.jsx(CanvaTextReturn,{...base,outcome:'An earlier result.',error:'Slide 4: the text box in Canva does not match any of this slide.'}));
+  assert.match(refused,/role="alert"/);assert.match(refused,/the saved slides are unchanged/);assert.match(refused,/Slide 4: the text box/);assert.doesNotMatch(refused,/An earlier result/);
+  assert.match(renderToStaticMarkup(jsx.jsx(CanvaTextReturn,{...base,running:'read'})),/Reading text from Canva…/);
+  const listed={jobId:'RET1',digest:'d',notes:[],changes:[{slide:1,slideId:'s1',field:'heading',from:'Old',to:'New'}]};
+  assert.match(renderToStaticMarkup(jsx.jsx(CanvaTextReturn,{...base,textReturn:listed})),/Read text from Canva again/);
+  assert.match(renderToStaticMarkup(jsx.jsx(CanvaTextReturn,{...base,textReturn:listed,running:'apply'})),/Applying…/);
 });

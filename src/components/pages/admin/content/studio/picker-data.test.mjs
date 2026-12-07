@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as shared from "../../../../../../shared/carousel-layout.mjs";
 import { loadModule } from "./load-module.mjs";
-const { layoutOptions, layoutSource, layoutLabel, knownLayouts, withLayout, styleViews, styleTokens, applyStyle, optionalStyleTokens, imageGuidance } = loadModule("./picker-data.ts", import.meta.url);
+const { layoutOptions, layoutSource, layoutLabel, knownLayouts, withLayout, styleViews, styleTokens, applyStyle, optionalStyleTokens, imageGuidance, layoutGroups } = loadModule("./picker-data.ts", import.meta.url);
 const ids = (options) => options.map((option) => option.id);
 
 const unlisted = { layoutGeometry: shared.layoutGeometry };
@@ -138,4 +138,36 @@ test("the image guidance follows what the shared module says a layout does with 
   assert.deepEqual(imageGuidance(made[1], false), { kind: "needs-image", message: "Poster is built around an image that fills the slide. Until this slide has one, the picture area is a flat field of the accent colour." });
   assert.equal(imageGuidance(made[1], true).kind, "cropped");
   assert.equal(imageGuidance(made[2], true).kind, "unused");
+});
+
+const same = (option) => option;
+test("the layouts that draw the whole frame are listed last with Classic, under their own heading", () => {
+  const listed = { carouselLayouts: [
+    { id: "cover", kind: "typographic", chrome: "full" }, { id: "closing", kind: "typographic", chrome: "full" },
+    { id: "panel-left", kind: "full-bleed", chrome: "none" }, { id: "headline", kind: "typographic", chrome: "none" }, { id: "collage", kind: "collage", chrome: "none" },
+  ] };
+  const groups = layoutGroups(layoutOptions(listed), same);
+  assert.deepEqual(groups.map((group) => [group.title, ids(group.items)]), [
+    ["Full-image layouts", ["panel-left"]], ["Text layouts", ["headline"]], ["Collage", ["collage"]], ["Original layouts", ["cover", "closing", ""]],
+  ]);
+  // Nothing is dropped: every option is in exactly one section.
+  assert.equal(groups.flatMap((group) => group.items).length, layoutOptions(listed).length);
+});
+
+test("with nothing to tell layouts apart the picker is one untitled list, in its usual order", () => {
+  const groups = layoutGroups(layoutOptions(unlisted), same);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].title, "");
+  assert.deepEqual(ids(groups[0].items), ["", ...knownLayouts]);
+  assert.deepEqual(layoutGroups([], same), []);
+});
+
+test("in the shared module as it stands, the six original layouts come after every newer one", () => {
+  if (!Array.isArray(shared.carouselLayouts)) return;
+  const groups = layoutGroups(layoutOptions(shared), same);
+  const last = groups.at(-1);
+  assert.equal(last.title, "Original layouts");
+  assert.deepEqual(ids(last.items), ["cover", "split", "editorial", "quote", "steps", "closing", ""]);
+  assert.ok(groups.length > 1);
+  for (const group of groups.slice(0, -1)) assert.ok(group.items.every((option) => option.chrome !== "full" && option.id), group.title);
 });

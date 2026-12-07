@@ -7,7 +7,7 @@ import { message } from "../../business/api";
 import { afterConflict, hasCarouselEdits } from "../carousel-draft";
 import { carouselRequest, estimateQuery, sameRequest, type CarouselBrief, type ImageChoice, type SkillChoice } from "../carousel-brief";
 import { characterViews, keptCharacter, type CharacterView } from "./character-options";
-import { clampIllustrations, defaultImageChoice, fallbackImageChoice, imageEstimateStale, imageQuery, imageRequest, withImageChoice } from "./image-options";
+import { clampIllustrations, defaultImageChoice, fallbackImageChoice, illustrationRoom, imageEstimateStale, imageQuery, imageRequest, withImageChoice } from "./image-options";
 import type { CopywritingSkills } from "../copywriting";
 import { renderSlide } from "../carousel-renderer";
 import { canRedo, canUndo, createHistory, record, redo, select, undo, type History } from "./editor-history";
@@ -63,6 +63,10 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   const [expandedResultId, setExpandedResultId] = useState<string | null>(null);
   const [jobsError, setJobsError] = useState("");
   const [estimate, setEstimate] = useState<Estimate | null>(null);
+  // A refused estimate is shown beside the control that asked for it, not at the top of the dialog.
+  const [estimateError, setEstimateError] = useState<{ kind: JobKind; text: string } | null>(null);
+  // Whether the project keeps a slide's existing image in a new run. It decides how many slides can take a new illustration.
+  const [reuseFirst, setReuseFirst] = useState(false);
   const [generationOptions, setGenerationOptions] = useState<CarouselOptions>({ slideCount: 5, imageCount: 0, styleId: "maple-retro-editorial" });
   // Size and quality of generated illustrations, for a complete carousel and for a single image alike.
   const [imageChoice, setImageChoiceState] = useState<ImageChoice>(fallbackImageChoice);
@@ -164,6 +168,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
         });
         setImageChoiceState(defaultImageChoice(saved.defaults));
       }
+      setReuseFirst((saved.defaults as { reuseFirst?: unknown }).reuseFirst === true);
       setEstimate(null);
       setStylesError("");
     }).catch((e) => { if (live) setStylesError(message(e)); }).finally(() => { if (live) setDefaultsLoading(false); });
@@ -395,29 +400,38 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
       return { ...next, imageCount: clampIllustrations(next.imageCount, next.slideCount) };
     });
     setEstimate(null);
+    setEstimateError(null);
   }
   /** A character adds its reference images to every illustration and to the hold, so any estimate on screen is dropped. */
   function setCharacter(id: string) {
     generationTouched.current = true;
     setCharacterId(keptCharacter(id, characters));
     setEstimate(null);
+    setEstimateError(null);
   }
   /** Changing the size or quality changes the hold, so any estimate on screen is dropped. */
   function setImageChoice(patch: Partial<ImageChoice>) {
     generationTouched.current = true;
     setImageChoiceState((current) => withImageChoice(current, patch));
     setEstimate(null);
+    setEstimateError(null);
   }
   async function getEstimate(kind: JobKind) {
     if (!(kind === "carousel" ? generationClean : clean) || !studio || requestInProgress(kind, kind === "image" ? slide?.id : undefined)) return;
+    setEstimateError(null);
     await run("estimate", async () => {
       const slideId = kind === "image" ? slide?.id : undefined;
-      const next = await contentApi<Omit<Estimate, "kind" | "slideId">>(
-        `${path}/estimate?kind=${kind}${slideId ? `&slideId=${encodeURIComponent(slideId)}` : ""}${kind === "carousel" ? `&${estimateQuery(currentRequest)}` : kind === "image" ? `&${imageQuery(imageChoice, chosenCharacter)}` : ""}`,
-      );
-      if (next.revision !== studio.deck.revision) throw new Error("The deck changed. Reload before starting generation.");
-      setEstimate({ ...next, kind, ...(kind === "carousel" ? { options: currentRequest } : kind === "image" ? { imageOptions: imageRequest(imageChoice, chosenCharacter) } : {}), ...(slideId ? { slideId } : {}) });
-      if (kind === "carousel") setGenerateStep("cost");
+      try {
+        const next = await contentApi<Omit<Estimate, "kind" | "slideId">>(
+          `${path}/estimate?kind=${kind}${slideId ? `&slideId=${encodeURIComponent(slideId)}` : ""}${kind === "carousel" ? `&${estimateQuery(currentRequest)}` : kind === "image" ? `&${imageQuery(imageChoice, chosenCharacter)}` : ""}`,
+        );
+        if (next.revision !== studio.deck.revision) throw new Error("The deck changed. Reload before starting generation.");
+        setEstimate({ ...next, kind, ...(kind === "carousel" ? { options: currentRequest } : kind === "image" ? { imageOptions: imageRequest(imageChoice, chosenCharacter) } : {}), ...(slideId ? { slideId } : {}) });
+        if (kind === "carousel") setGenerateStep("cost");
+      } catch (e) {
+        // An estimate reserves nothing and changes nothing, so a refusal is kept beside the button that asked.
+        setEstimateError({ kind, text: message(e) });
+      }
     });
   }
   async function queue() {
@@ -583,6 +597,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     setDialog("generate");
   }
   const previewVersion = studio?.deck.versions?.find((version) => version.revision === previewRevision);
+  // Judged on the saved deck, which is what a run starts from.
+  const room = illustrationRoom(studio?.deck.slides ?? [], generationOptions.slideCount, reuseFirst);
 
   return {
     item, projectId, path, studio, slides, selected, slide, index, allAssets, assetFor, loadMedia,
@@ -594,7 +610,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     dialog, setDialog, generateStep, setGenerateStep, openGenerate,
     styles, stylesError, defaultsLoading, generationOptions, setGeneration, imageChoice, setImageChoice, imageEstimateCurrent, characters, characterId: chosenCharacter, setCharacter, briefDraft, setBriefDraft,
     skillLibrary, skillChoice, setSkillChoice, activeSkills,
-    estimate, estimateCurrent, requiredQuestion, getEstimate, queue, requestInProgress, hasRunningJob, hasReadyJob,
+    estimate, estimateError, illustrationRoom: room, estimateCurrent, requiredQuestion, getEstimate, queue, requestInProgress, hasRunningJob, hasReadyJob,
     jobs, jobsError, loadJobs, expandedResultId, setExpandedResultId, applyJob, cancelJob, approveStoryboard,
     previewRevision, setPreviewRevision, previewVersion, restoreVersion,
     format, setFormat, exportImages, exportFigma, importFigma,

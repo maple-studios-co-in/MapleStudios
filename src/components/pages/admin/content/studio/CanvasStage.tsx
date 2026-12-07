@@ -203,6 +203,8 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
               onClick={() => onEditing(region.field)}
               className={cn(
                 "absolute cursor-text rounded-sm outline-dashed outline-1 -outline-offset-1 transition-[outline-color] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+                // The outline keeps the size of the text. At phone width the area that takes a tap is at least 40px each way.
+                "max-sm:after:absolute max-sm:after:left-1/2 max-sm:after:top-1/2 max-sm:after:h-full max-sm:after:min-h-10 max-sm:after:w-full max-sm:after:min-w-10 max-sm:after:-translate-x-1/2 max-sm:after:-translate-y-1/2 max-sm:after:content-['']",
                 highlight === region.field ? "outline-primary" : "outline-transparent hover:outline-primary/70",
               )}
             />

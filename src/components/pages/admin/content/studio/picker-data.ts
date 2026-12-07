@@ -13,6 +13,8 @@ export type LayoutOption = {
   body?: string;
   /** What an image does on this layout, for example "fills" (the whole slide) or "boxed". */
   placement?: string;
+  /** How much of the branded frame (brand row, footer, page number) the layout draws: "full" or "none". */
+  chrome?: string;
 };
 /** Style choices a style may set beyond colors, type and footer. They are slide fields of the same name. */
 export const optionalStyleTokens = ["panelShape", "accentStyle", "headingCase"] as const;
@@ -48,12 +50,43 @@ function toOption(id: unknown, details?: unknown): LayoutOption | null {
   const info = isRecord(details) ? details : {};
   if (info.hidden === true) return null;
   const media = info.media === "none" || info.media === "optional" || info.media === "required" ? info.media : undefined;
-  const description = text(info.description), kind = text(info.kind), body = text(info.body), placement = text(info.placement);
+  const description = text(info.description), kind = text(info.kind), body = text(info.body), placement = text(info.placement), chrome = text(info.chrome);
   const slots = Array.isArray(info.slots) ? info.slots.filter((slot): slot is string => typeof slot === "string") : undefined;
   return {
     id, name: text(info.name) ?? text(info.label) ?? layoutLabel(id), ...(description ? { description } : {}), ...(media ? { media } : {}),
-    ...(kind ? { kind } : {}), ...(slots?.length ? { slots } : {}), ...(body ? { body } : {}), ...(placement ? { placement } : {}),
+    ...(kind ? { kind } : {}), ...(slots?.length ? { slots } : {}), ...(body ? { body } : {}), ...(placement ? { placement } : {}), ...(chrome ? { chrome } : {}),
   };
+}
+
+export type LayoutGroup<T> = { id: string; title: string; items: T[] };
+/** Plain headings for the kinds the shared module names today. Any other kind is shown under its own name. */
+const kindTitles: Record<string, string> = { "full-bleed": "Full-image layouts", typographic: "Text layouts" };
+export const originalGroup = "original";
+/**
+ * The picker's sections, in the shared module's order. The layouts that draw the whole branded frame are
+ * the ones the studio started with; no built-in style favours them, so they are listed last, together
+ * with Classic, under their own heading. Nothing is removed, so a deck that uses one keeps it.
+ * With nothing to tell layouts apart there is one untitled section.
+ */
+export function layoutGroups<T>(entries: T[], optionOf: (entry: T) => LayoutOption): LayoutGroup<T>[] {
+  if (!entries.some((entry) => optionOf(entry).kind || optionOf(entry).chrome)) return entries.length ? [{ id: "", title: "", items: entries }] : [];
+  const groups = new Map<string, LayoutGroup<T>>();
+  for (const entry of entries) {
+    const option = optionOf(entry);
+    const id = !option.id || option.chrome === "full" ? originalGroup : option.kind ?? "";
+    const group = groups.get(id) ?? { id, title: id === originalGroup ? "Original layouts" : kindTitles[id] ?? (id ? layoutLabel(id) : "Other layouts"), items: [] };
+    group.items.push(entry);
+    groups.set(id, group);
+  }
+  const ordered = [...groups.values()].filter((group) => group.id !== originalGroup);
+  const original = groups.get(originalGroup);
+  if (!ordered.length) return original ? [{ ...original, title: "" }] : [];
+  if (original) {
+    // Classic is listed first in the options; within its section it reads better after the named layouts.
+    const named = original.items.filter((entry) => optionOf(entry).id), classic = original.items.filter((entry) => !optionOf(entry).id);
+    ordered.push({ ...original, items: [...named, ...classic] });
+  }
+  return ordered;
 }
 
 function exported(module: Record<string, unknown>): LayoutOption[] | null {

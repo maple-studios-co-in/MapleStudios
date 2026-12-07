@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadModule } from "./load-module.mjs";
-const { imageSizes, imageQualities, maxIllustrations, fallbackImageChoice, defaultImageChoice, illustrationChoices, clampIllustrations, withImageChoice, imageRequest, imageQuery, imageEstimateStale, imageEstimateLines, describeChoice } = loadModule("./image-options.ts", import.meta.url);
+const { imageSizes, imageQualities, maxIllustrations, fallbackImageChoice, defaultImageChoice, illustrationChoices, clampIllustrations, withImageChoice, imageRequest, imageQuery, imageEstimateStale, imageEstimateLines, describeChoice, illustrationRoom, illustrationRoomMessage, isIllustrationRoomRefusal } = loadModule("./image-options.ts", import.meta.url);
 const money = (micros) => `$${(micros / 1_000_000).toFixed(2)}`;
 
 test("the choices on offer are the ones the estimate route accepts", () => {
@@ -86,4 +86,34 @@ test("the estimate says when a character's references pushed out some of the sty
   assert.equal(lines.at(-1), "2 of the style's reference images are left out to make room for the character's; the style's art direction still travels as text.");
   assert.equal(imageEstimateLines({ size: "square", quality: "low", count: 1, references: 3, characterReferences: 2, referencesDisplaced: 1 }, money).at(-1), "1 of the style's reference image is left out to make room for the character's; the style's art direction still travels as text.");
   assert.equal(imageEstimateLines({ size: "square", quality: "low", count: 1, references: 2, characterReferences: 1 }, money).some((line) => line.includes("left out")), false, "nothing is said when nothing was displaced");
+});
+
+// The server's rule (carouselSlots in the backend): a protected slide keeps its place and takes no new
+// illustration; where the project reuses images first, an image slide that has one keeps it.
+const plain = { type: "image" }, pictured = { type: "image", assetId: "a1" }, locked = { type: "image", locked: true }, video = { type: "video", assetId: "v1" };
+
+test("room for new illustrations follows the server's rule for the saved deck", () => {
+  assert.deepEqual(illustrationRoom([], 6, false), { free: 6, protectedSlides: 0, keptImages: 0 });
+  // Without reuse-first an existing image is replaced, so only protected slides take room away.
+  assert.deepEqual(illustrationRoom([plain, pictured, plain, locked, plain, plain], 6, false), { free: 5, protectedSlides: 1, keptImages: 0 });
+  assert.deepEqual(illustrationRoom([plain, pictured, plain, locked, plain, plain], 6, true), { free: 4, protectedSlides: 1, keptImages: 1 });
+  // A video is protected whether or not it is locked, and a locked slide with an image counts once.
+  assert.deepEqual(illustrationRoom([video, { ...pictured, locked: true }], 4, true), { free: 2, protectedSlides: 2, keptImages: 0 });
+  // Only positions inside the requested slide count matter; new positions past the saved deck are free.
+  assert.deepEqual(illustrationRoom([plain, plain, locked], 2, true), { free: 2, protectedSlides: 0, keptImages: 0 });
+  assert.deepEqual(illustrationRoom([locked], 5, false), { free: 4, protectedSlides: 1, keptImages: 0 });
+});
+
+test("too many illustrations is explained with the numbers and what to do, and enough room says nothing", () => {
+  const room = illustrationRoom([plain, pictured, plain, locked, plain, plain], 6, true);
+  assert.equal(illustrationRoomMessage(room, 6, 4), null);
+  assert.equal(illustrationRoomMessage(room, 6, 5), "Only 4 of the 6 slides can take a new illustration: 1 is protected and 1 keeps the image it has. Choose 4 or fewer, or unprotect a slide or remove a slide's image and save first.");
+  assert.equal(illustrationRoomMessage(illustrationRoom([locked, locked, plain], 3, false), 3, 2), "Only 1 of the 3 slides can take a new illustration: 2 are protected. Choose 1 or fewer, or unprotect a slide and save first.");
+  assert.equal(illustrationRoomMessage(illustrationRoom([pictured, pictured], 2, true), 2, 1), "None of the 2 slides can take a new illustration: 2 keep the images they have. Choose no illustrations, or remove a slide's image and save first.");
+});
+
+test("the server's refusal for too many illustrations is recognised by its own words and nothing else is", () => {
+  assert.equal(isIllustrationRoomRefusal("There are not enough empty, unprotected slides for new illustrations. Reduce the image count or remove an existing image."), true);
+  assert.equal(isIllustrationRoomRefusal("The deck changed. Reload before starting generation."), false);
+  assert.equal(isIllustrationRoomRefusal(undefined), false);
 });

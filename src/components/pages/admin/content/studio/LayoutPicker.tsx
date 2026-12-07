@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 import type { Asset } from "../api";
 import { SlideCanvas } from "./SlideCanvas";
-import { layoutLabel, withLayout, type LayoutOption } from "./picker-data";
+import { layoutGroups, withLayout, type LayoutOption } from "./picker-data";
 import type { MediaLoader, Slide } from "./types";
 
 /** Each layout drawn with the current slide's own copy, colors and image, so the choice is visible before it is made. */
@@ -25,15 +25,14 @@ export function LayoutPicker({ slide, index, total, options, asset, loadMedia, p
     const base = JSON.parse(key) as Slide;
     return options.map((option) => ({ option, slide: withLayout(base as Slide & { layout?: string }, option.id) as Slide }));
   }, [key, options]);
-  // Layouts are grouped when the shared module says what kind each is; otherwise they are one list.
-  const kinds = [...new Set(previews.map(({ option }) => option.kind ?? ""))];
-  const groups = kinds.length > 1 ? kinds.map((kind) => ({ kind, items: previews.filter(({ option }) => (option.kind ?? "") === kind) })) : [{ kind: "", items: previews }];
+  // Sections come from what the shared module says about each layout; without that they are one list.
+  const groups = layoutGroups(previews, (preview) => preview.option);
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-2">
       <legend className="text-sm font-medium">Layout</legend>
       {groups.map((group) => (
-        <div key={group.kind || "all"} className="space-y-1.5">
-          {groups.length > 1 && <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{group.kind ? layoutLabel(group.kind) : "Basic"}</p>}
+        <div key={group.id || "all"} role="group" aria-label={group.title || undefined} className="space-y-1.5">
+          {group.title && <p className="text-xs font-medium text-muted-foreground">{group.title}</p>}
           <ul className="grid grid-cols-3 gap-2">
             {group.items.map(({ option, slide: preview }) => {
               const chosen = option.id === current;

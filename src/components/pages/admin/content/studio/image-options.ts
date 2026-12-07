@@ -30,6 +30,38 @@ export function illustrationChoices(slideCount: number): number[] {
   const most = Math.max(0, Math.min(maxIllustrations, Math.floor(slideCount) || 0));
   return Array.from({ length: most + 1 }, (_, n) => n);
 }
+/** How many slides of the next run can take a new illustration, and why the others cannot. */
+export type IllustrationRoom = { free: number; protectedSlides: number; keptImages: number };
+/**
+ * The server's rule for a complete carousel, applied to the saved deck: a protected slide (locked, or a
+ * video) keeps its place and is never illustrated, and where the project reuses existing images first,
+ * a slide that already has one keeps it. Every other position, up to the slide count, can take one.
+ */
+export function illustrationRoom(saved: { locked?: boolean; type?: string; assetId?: string }[], slideCount: number, reuseFirst: boolean): IllustrationRoom {
+  let protectedSlides = 0, keptImages = 0;
+  const count = Math.max(0, Math.floor(slideCount) || 0);
+  for (let position = 0; position < count; position++) {
+    const slide = saved[position];
+    if (!slide) continue;
+    if (slide.locked || slide.type === "video") protectedSlides++;
+    else if (reuseFirst && slide.type === "image" && slide.assetId) keptImages++;
+  }
+  return { free: count - protectedSlides - keptImages, protectedSlides, keptImages };
+}
+/** The server's own sentence when it refuses a run for asking for more illustrations than there is room for. */
+export const isIllustrationRoomRefusal = (message: string | undefined) => !!message && /empty, unprotected slides/i.test(message);
+/** Why this many illustrations will be refused and what to do about it, or null when there is room. */
+export function illustrationRoomMessage(room: IllustrationRoom, slideCount: number, imageCount: number): string | null {
+  if (imageCount <= room.free) return null;
+  const reasons = [
+    room.protectedSlides ? `${room.protectedSlides} ${room.protectedSlides === 1 ? "is" : "are"} protected` : "",
+    room.keptImages ? `${room.keptImages} ${room.keptImages === 1 ? "keeps the image it has" : "keep the images they have"}` : "",
+  ].filter(Boolean).join(" and ");
+  const fixes = [room.protectedSlides ? "unprotect a slide" : "", room.keptImages ? "remove a slide's image" : ""].filter(Boolean).join(" or ");
+  const can = room.free <= 0 ? `None of the ${slideCount} slides can take a new illustration` : `Only ${room.free} of the ${slideCount} slides can take a new illustration`;
+  const choose = room.free <= 0 ? "Choose no illustrations" : `Choose ${room.free} or fewer`;
+  return `${can}${reasons ? `: ${reasons}` : ""}. ${choose}${fixes ? `, or ${fixes} and save first` : ""}.`;
+}
 export const clampIllustrations = (imageCount: number, slideCount: number) => Math.max(0, Math.min(imageCount, slideCount, maxIllustrations));
 
 /** A change to the size or quality that keeps the other and ignores anything the route would refuse. */

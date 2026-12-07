@@ -40,6 +40,7 @@ export function AssistedCreation({ s, className }: { s: StudioController; classN
           </>
         )}
       </div>
+      {s.estimateError && s.estimateError.kind !== "carousel" && <p role="alert" className="text-xs leading-5 text-destructive">The {s.estimateError.kind === "image" ? "image" : "storyboard"} estimate was refused. {s.estimateError.text}</p>}
       {s.hasRunningJob && <p className="text-xs text-muted-foreground">An active request disables another request of the same kind for that slide. Wait for it to finish or cancel it in Generation history.</p>}
       {!clean && <p className="text-xs text-muted-foreground">Save all edits before requesting a generation estimate.</p>}
       {estimate && estimate.kind !== "carousel" && !pending && (

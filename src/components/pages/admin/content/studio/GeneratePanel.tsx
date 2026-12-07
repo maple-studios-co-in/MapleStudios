@@ -12,7 +12,7 @@ import { AssistedCreation } from "./AssistedCreation";
 import { CharacterPicker } from "./CharacterPicker";
 import { characterEstimateLine } from "./character-options";
 import { ImageChoiceFields } from "./ImageChoiceFields";
-import { illustrationChoices, imageEstimateLines } from "./image-options";
+import { illustrationChoices, illustrationRoomMessage, imageEstimateLines, isIllustrationRoomRefusal } from "./image-options";
 import { ResultsPanel } from "./ResultsPanel";
 import { StudioAlerts } from "./StudioAlerts";
 import { StylePicker } from "./StylePicker";
@@ -43,6 +43,13 @@ export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioCon
   const visible = steps.filter((entry) => s.canGenerate || entry.id === "results");
   const imageLines = imageEstimateLines(carousel?.image, usd);
   const characterLine = characterEstimateLine(carousel?.character);
+  // A refused estimate is shown where it can be acted on: under the illustration count when that is what
+  // the server refused, otherwise beside the estimate button.
+  const refusal = s.estimateError?.kind === "carousel" ? s.estimateError.text : "";
+  const roomRefused = isIllustrationRoomRefusal(refusal);
+  const roomNote = illustrationRoomMessage(s.illustrationRoom, generationOptions.slideCount, generationOptions.imageCount)
+    ?? (roomRefused ? "There are not enough slides free for this many new illustrations. Choose fewer, or unprotect a slide or remove a slide's image, save, and estimate again." : null);
+  const estimateRefusal = refusal && !roomRefused ? <p role="alert" className="text-sm text-destructive">The estimate was refused. {refusal}</p> : null;
   return (
     <Dialog open={s.dialog === "generate"} onOpenChange={(open) => s.setDialog(open ? "generate" : null)}>
       <DialogContent className={cn("maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-4xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
@@ -80,9 +87,10 @@ export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioCon
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor={`${field}-image-count`}>Generated illustrations</Label>
-                  <select id={`${field}-image-count`} className={selectClass} value={generationOptions.imageCount} onChange={(event) => s.setGeneration({ imageCount: Number(event.target.value) })}>
+                  <select id={`${field}-image-count`} className={selectClass} aria-invalid={roomNote ? true : undefined} aria-describedby={roomNote ? `${field}-image-room` : undefined} value={generationOptions.imageCount} onChange={(event) => s.setGeneration({ imageCount: Number(event.target.value) })}>
                     {illustrationChoices(generationOptions.slideCount).map((n) => <option key={n} value={n}>{n === 0 ? "None · reuse / typography" : `${n} illustration${n === 1 ? "" : "s"}`}</option>)}
                   </select>
+                  {roomNote && <p id={`${field}-image-room`} role={roomRefused ? "alert" : "status"} className={cn("text-xs leading-5", roomRefused ? "text-destructive" : "text-amber-700")}>{roomNote}</p>}
                 </div>
               </fieldset>
               {generationOptions.imageCount > 0 && (
@@ -131,6 +139,8 @@ export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioCon
               <p className="text-xs leading-5 text-muted-foreground">Protected and video slides stay in the deck. Apply a result when you are ready; approval is separate.</p>
               {!generationClean && <p className="text-sm text-muted-foreground">Save your edits before generating a complete carousel.</p>}
               {hasRunningJob && <p className="text-xs text-muted-foreground">A request is already running. Wait for it to finish or cancel it under Results.</p>}
+              {estimateRefusal}
+              {roomRefused && <p role="alert" className="text-sm text-destructive">The estimate was refused because of the number of illustrations. See the note under “Generated illustrations”.</p>}
               <Button disabled={defaultsLoading || !generationClean || !!busy || !!pending || hasRunningJob || !!s.stylesError || !styleList.length} onClick={() => void s.getEstimate("carousel")}>
                 {busy === "estimate" ? "Estimating…" : "Estimate full carousel"}
               </Button>
@@ -200,6 +210,8 @@ export function GeneratePanel({ s, styleList, onCloseAutoFocus }: { s: StudioCon
                 </div>
               ) : (
                 <div className="space-y-2">
+                  {estimateRefusal}
+                  {roomRefused && roomNote && <p role="alert" className="text-sm text-destructive">{roomNote} Change the number under “What to make”.</p>}
                   <p role="status" className="text-sm">You changed what the generator will work from. Update the estimate to see the new brief and cost before generating.</p>
                   <Button variant="outline" disabled={defaultsLoading || !generationClean || !!busy || hasRunningJob} onClick={() => void s.getEstimate("carousel")}>{busy === "estimate" ? "Estimating…" : "Update estimate"}</Button>
                 </div>
