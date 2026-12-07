@@ -17,10 +17,13 @@ export type ReturnChange={slide:number;slideId:string;field:ReturnField;from:str
 export type CanvaReturn={slides:Slide[];changes:ReturnChange[];notes:string[]};
 const WIDTH=1080,HEIGHT=1350,MARGIN=24;
 const refuse=(message:string)=>AppError.conflict(message+' Nothing was changed.');
-// Comparison ignores what a design tool changes on its own: invisible characters, non-breaking spaces and where lines wrap.
-const tidy=(value:string)=>value.normalize('NFC').replace(/\p{Cf}/gu,'').replace(/[^\S\n]+/gu,' ');
-const key=(value:string)=>tidy(value).replace(/\s+/g,'');
-const words=(value:string)=>tidy(value).split(/\s+/).filter(Boolean);
+// Comparison ignores what a design tool changes on its own: invisible characters, composed or decomposed accents, non-breaking
+// spaces and where lines wrap. The text that is saved is not normalised that way: apart from runs of spaces becoming one space,
+// it keeps every character Canva returned, because a joiner that is invisible in one script is part of the spelling in another.
+const spaces=(value:string)=>value.replace(/[^\S\n]+/gu,' ');
+const plain=(value:string)=>value.normalize('NFC').replace(/\p{Cf}/gu,'');
+const key=(value:string)=>plain(value).replace(/\s+/g,'');
+const words=(value:string)=>plain(value).split(/\s+/).filter(Boolean);
 const excerpt=(value:string)=>{const flat=words(value).join(' ');return flat.length>48?flat.slice(0,45)+'…':flat;};
 const fieldName=(unit:Pick<DeckText,'role'>)=>({heading:'heading',body:'body text',spec:'spec line',button:'button label',footer:'footer',chrome:'brand row'})[unit.role];
 
@@ -39,10 +42,10 @@ function align(a:string[],b:string[]){
  for(let i=0,j=0;i<a.length&&j<b.length;){if(a[i]===b[j]){pairs.push([i,j]);i++;j++;}else if(table[(i+1)*cols+j]!>=table[i*cols+j+1]!)i++;else j++;}
  return pairs;
 }
-/** How much of a box's text is text of the unit, in order: 1 when every word of the box is there. */
-function carried(box:Box,unit:Unit){
+/** How much of a box's text is text of the unit, in order: 1 when every word of the box is there. One word alone identifies nothing unless `single` allows it. */
+function carried(box:Box,unit:Unit,single=false){
  const mine=words(box.lines.join(' ')),theirs=words(unit.lines.join(' '));
- if(mine.length<2||mine.length>theirs.length*4+40)return 0;
+ if(mine.length<(single?1:2)||mine.length>theirs.length*4+40)return 0;
  return align(mine,theirs).length/mine.length;
 }
 
@@ -61,14 +64,15 @@ function readingLines(boxes:Box[]){
  * typed between untouched words, or inside the words they rewrote, is kept.
  */
 function rebuilt(unit:Unit,original:string,lines:string[]){
- const split=(value:string)=>{const out:string[]=[],gaps:number[]=[];for(const part of tidy(value).split(/(\s+)/)){if(!part)continue;if(/^\s+$/.test(part)){if(out.length)gaps[out.length-1]=Math.min(2,part.split('\n').length-1);}else{out.push(part);gaps.push(0);}}return {words:out,gaps};};
+ // Words exactly as written, and the same words as they are compared. A token of invisible characters only is not a word.
+ const split=(value:string)=>{const out:string[]=[],gaps:number[]=[];for(const part of spaces(value).split(/(\s+)/)){if(!part)continue;if(/^\s+$/.test(part)){if(out.length)gaps[out.length-1]=Math.min(2,part.split('\n').length-1);}else if(plain(part)){out.push(part);gaps.push(0);}}return {words:out,gaps,compared:out.map(plain)};};
  const sent=split(unit.source),typed=split(original),back=split(lines.join('\n'));
  // Where Maple's own drawing wrapped the text: a break there, when it comes back, is a wrap and not a paragraph.
  const wraps=new Set<number>();let drawn=0;
  for(const line of unit.lines){drawn+=words(line).length;wraps.add(drawn-1);}
  if(drawn!==sent.words.length)wraps.clear();
  const match=new Array<number>(back.words.length).fill(-1);
- for(const [i,j] of align(back.words,sent.words))match[i]=j;
+ for(const [i,j] of align(back.compared,sent.compared))match[i]=j;
  const adjacent=(i:number)=>match[i]!>=0&&match[i+1]===match[i]!+1;
  const flattened=!back.gaps.some(gap=>gap>0);
  // If every place Maple wrapped the text came back as a break, the design tool kept Maple's lines as fixed lines; a break is then no evidence of a new paragraph.
@@ -87,12 +91,14 @@ function rebuilt(unit:Unit,original:string,lines:string[]){
 }
 
 function mapSlide(n:number,slide:Slide,texts:DeckText[],raw:PptxBox[]){
- const boxes:Box[]=raw.map(box=>{const placed=box.x!==undefined&&box.y!==undefined&&box.width!==undefined&&box.height!==undefined;return {lines:box.lines.map(tidy),key:key(box.lines.join('')),placed,x:(box.x??0)*WIDTH,y:(box.y??0)*HEIGHT,width:(box.width??0)*WIDTH,height:(box.height??0)*HEIGHT};}).filter(box=>box.key);
+ const boxes:Box[]=raw.map(box=>{const placed=box.x!==undefined&&box.y!==undefined&&box.width!==undefined&&box.height!==undefined;return {lines:box.lines.map(spaces),key:key(box.lines.join('')),placed,x:(box.x??0)*WIDTH,y:(box.y??0)*HEIGHT,width:(box.width??0)*WIDTH,height:(box.height??0)*HEIGHT};}).filter(box=>box.key);
  const units:Unit[]=texts.map(text=>({...text,key:key(text.lines.join('')),exact:false,boxes:[]})).filter(unit=>unit.key);
  const left=new Set(boxes);
  // 1. A box that still says exactly what one field said is that field, wherever it was moved to.
  for(const box of boxes){
   const same=units.filter(unit=>!unit.exact&&unit.key===box.key);if(!same.length)continue;
+  // The same words in two places, fewer boxes still saying them, and no places to go by: which one was edited cannot be known.
+  if(!box.placed&&units.filter(unit=>unit.key===box.key).length>boxes.filter(other=>other.key===box.key).length)throw refuse(`Slide ${n}: “${excerpt(box.lines.join(' '))}” stands in more than one place on this slide and the file does not say where its text boxes are, so Maple cannot tell which one was edited. Edit this slide's text in Maple instead.`);
   const [bx,by]=centre(box),near=box.placed?same.reduce((best,unit)=>{const [ux,uy]=centre(unit),[cx,cy]=centre(best);return Math.hypot(ux-bx,uy-by)<Math.hypot(cx-bx,cy-by)?unit:best;}):same[0]!;
   near.exact=true;left.delete(box);
  }
@@ -117,6 +123,9 @@ function mapSlide(n:number,slide:Slide,texts:DeckText[],raw:PptxBox[]){
   if(!unit)throw refuse(`Slide ${n}: the text box “${excerpt(box.lines.join(' '))}” in Canva is not where any of this slide's text was sent and does not match any of it. New text boxes, and boxes that were both moved and rewritten, cannot be brought back.`);
   unit.boxes.push(box);
  }
+ // A field may be several boxes only where Canva split it: then every piece still carries the field's own words.
+ // A box at a field's place that carries none of them, beside another box that does, is a new text box.
+ for(const unit of units)if(unit.boxes.length>1)for(const box of unit.boxes)if(carried(box,unit,true)<0.6)throw refuse(`Slide ${n}: the text box “${excerpt(box.lines.join(' '))}” in Canva was added beside this slide's ${fieldName(unit)} and does not match any of this slide's text. New text boxes, and boxes that were both moved and rewritten, cannot be brought back.`);
  // 4. What each field now says.
  const edits:{unit:Unit;lines:string[]}[]=[];let chrome=false;
  for(const unit of units){
@@ -191,10 +200,10 @@ export function mapCanvaReturn(slides:Slide[],texts:DeckText[][],deck:PptxDeck):
   const gone=Array.from({length:sent},(_,i)=>i).find(i=>i>=got||(score(i,i)<0.5&&i+1<sent&&score(i,i+1)>=0.8));
   throw refuse(`The Canva design has ${got} ${got===1?'page':'pages'} but the deck that was sent has ${sent} slides${gone===undefined?'':`: slide ${gone+1} looks removed`}. Pages removed in Canva cannot be brought back; remove the slide in Maple and send the deck again.`);
  }
+ // A page that carries another slide's text better than its own slide's, and at least half of it, was moved there.
  for(let page=0;page<got;page++){
-  if(score(page,page)>=0.5)continue;
-  const from=slides.findIndex((_,i)=>i!==page&&score(page,i)>=0.8);
-  if(from>=0)throw refuse(`The slide order changed in Canva: page ${page+1} carries the text of slide ${from+1}. Reordered slides cannot be brought back; reorder them in Maple and send the deck again.`);
+  const own=score(page,page),from=slides.map((_,i)=>i).filter(i=>i!==page).sort((a,b)=>score(page,b)-score(page,a))[0];
+  if(from!==undefined&&score(page,from)>own&&score(page,from)>=0.5)throw refuse(`The slide order changed in Canva: page ${page+1} carries the text of slide ${from+1}. Reordered slides cannot be brought back; reorder them in Maple and send the deck again.`);
  }
  const changes:ReturnChange[]=[],notes:string[]=[];
  const result=slides.map((slide,i)=>{
@@ -214,4 +223,14 @@ export function mapCanvaReturn(slides:Slide[],texts:DeckText[][],deck:PptxDeck):
   return checked.data;
  });
  return {slides:result,changes,notes};
+}
+
+/**
+ * Text as the deck holds it now, at the places the deck file that Canva imported drew it. After text has been brought
+ * back once, the deck's own layout may have moved (a longer heading pushes the body down), but the boxes in Canva are
+ * still where the first file put them. A piece that the sent file did not draw keeps its present place.
+ */
+export function placedAsSent(now:DeckText[][],sent:DeckText[][]|null):DeckText[][]{
+ if(!sent)return now;
+ return now.map((page,i)=>page.map(text=>{const was=sent[i]?.find(other=>other.role===text.role&&other.part===text.part);return was?{...text,x:was.x,y:was.y,width:was.width,height:was.height}:text;}));
 }

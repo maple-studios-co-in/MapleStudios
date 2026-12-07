@@ -8,7 +8,8 @@ import {AppError} from '../../lib/AppError.js';
  * package's own relationships are opened, and a relationship may not point outside the archive.
  * A PPTX is a zip of XML, so this uses Node's zlib and a small parser of its own; no dependency.
  */
-export const PPTX_LIMITS={bytes:50*1024*1024,entries:4000,name:512,partBytes:4*1024*1024,totalBytes:24*1024*1024,slides:40,nodes:200_000,depth:64,attributes:64,value:8192,slideChars:20_000,boxes:400,groups:16};
+// `bytes`: the deck file Maple sends is at most 15 MB; the fonts Canva embeds add under 1 MB. 24 MB leaves room without letting one request hold much memory.
+export const PPTX_LIMITS={bytes:24*1024*1024,entries:4000,name:512,partBytes:4*1024*1024,totalBytes:24*1024*1024,slides:40,nodes:200_000,depth:64,attributes:64,value:8192,slideChars:20_000,paragraphs:2000,boxes:400,groups:16};
 /** A text box: its lines in order (a paragraph or a line break starts a new line) and, when the file gives one, its place as fractions of the slide. */
 export type PptxBox={lines:string[];x?:number;y?:number;width?:number;height?:number};
 export type PptxDeck={slides:{boxes:PptxBox[]}[]};
@@ -18,7 +19,7 @@ const refuse=(why:string)=>AppError.conflict(`The PowerPoint file from Canva cou
 type Entry={method:number;flags:number;crc:number;compressed:number;size:number;offset:number};
 const unsafeName=(name:string)=>!name||name.includes('\0')||name.includes('\\')||name.startsWith('/')||/^[A-Za-z]:/.test(name)||name.split('/').includes('..');
 function directory(file:Buffer){
- if(file.length>PPTX_LIMITS.bytes)throw refuse('it is larger than 50 MB');
+ if(file.length>PPTX_LIMITS.bytes)throw refuse('it is larger than Maple reads');
  if(file.length<22||file.readUInt32LE(0)!==0x04034b50)throw refuse('it is not a PowerPoint file');
  let end=-1;
  for(let at=file.length-22,floor=Math.max(0,file.length-22-65535);at>=floor;at--)if(file.readUInt32LE(at)===0x06054b50){end=at;break;}
@@ -69,7 +70,7 @@ function decode(value:string){
  if(!value.includes('&'))return value;
  return value.replace(/&([^;&<]{0,12});?/g,(whole,body:string)=>{
   if(!whole.endsWith(';'))throw refuse('its markup is not valid');
-  if(body in entities)return entities[body]!;
+  if(Object.hasOwn(entities,body))return entities[body]!;
   const match=/^#(?:x([0-9a-fA-F]{1,6})|([0-9]{1,7}))$/.exec(body);
   // Only the five built-in entities and character numbers exist: definitions are refused with the DOCTYPE.
   if(!match)throw refuse('it uses an entity Maple does not accept');
@@ -157,10 +158,13 @@ function paragraphLines(paragraph:XmlNode){
  lines.push(line);return lines;
 }
 function textLines(body:XmlNode|undefined){
- const lines=all(body,'p').flatMap(paragraphLines).map(line=>line.replace(/\p{Cc}/gu,char=>char==='\t'?' ':''));
- while(lines.length&&!lines[0]!.trim())lines.shift();
- while(lines.length&&!lines.at(-1)!.trim())lines.pop();
- return lines;
+ const paragraphs=all(body,'p');
+ if(paragraphs.length>PPTX_LIMITS.paragraphs)throw refuse('a slide holds more text than Maple reads');
+ const lines=paragraphs.flatMap(paragraphLines).map(line=>line.replace(/\p{Cc}/gu,char=>char==='\t'?' ':''));
+ let from=0,to=lines.length;
+ while(from<to&&!lines[from]!.trim())from++;
+ while(to>from&&!lines[to-1]!.trim())to--;
+ return lines.slice(from,to);
 }
 function slideBoxes(root:XmlNode,width:number,height:number){
  const boxes:PptxBox[]=[];let chars=0;
@@ -175,7 +179,7 @@ function slideBoxes(root:XmlNode,width:number,height:number){
    if(node.name==='sp')push(textLines(child(node,'txBody')),extent(child(child(node,'spPr'),'xfrm'),frame));
    else if(node.name==='graphicFrame'){
     // A table: every cell's text, as one box at the table's place.
-    const cells:string[]=[],collect=(at:XmlNode,level:number)=>{if(level>24)return;for(const inner of at.children){if(inner.name==='txBody')cells.push(...textLines(inner));else collect(inner,level+1);}};
+    const cells:string[]=[],collect=(at:XmlNode,level:number)=>{if(level>24)return;for(const inner of at.children){if(inner.name==='txBody'){for(const line of textLines(inner))cells.push(line);if(cells.length>PPTX_LIMITS.paragraphs)throw refuse('a slide holds more text than Maple reads');}else collect(inner,level+1);}};
     collect(node,0);push(cells,extent(child(node,'xfrm'),frame));
    }else if(node.name==='grpSp'){
     if(depth>=PPTX_LIMITS.groups)throw refuse('its shapes are nested too deeply');
@@ -193,6 +197,10 @@ function slideBoxes(root:XmlNode,width:number,height:number){
 }
 
 export function readPptx(file:Buffer):PptxDeck{
+ // Anything this reader did not foresee is still a refusal of the file, never an error of the server.
+ try{return read(file);}catch(error){if(error instanceof AppError)throw error;throw refuse('it is damaged');}
+}
+function read(file:Buffer):PptxDeck{
  const open=opener(file);
  const main=[...relationships(open,'').values()].find(rel=>rel.type.endsWith('/officeDocument'));
  if(!main)throw refuse('it is not a presentation');

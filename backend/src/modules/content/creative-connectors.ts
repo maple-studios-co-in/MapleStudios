@@ -15,7 +15,7 @@ import {id,revision,type Asset} from './workflow.js';
 import {imageBytes,upload} from './assets.js';
 import {carouselDeckPdf,DECK_IMAGE_BUDGET_BYTES} from './carousel-deck-pdf.js';
 import {readPptx,PPTX_LIMITS} from './pptx-read.js';
-import {mapCanvaReturn} from './canva-return.js';
+import {mapCanvaReturn,placedAsSent} from './canva-return.js';
 
 // All durable records use the existing encrypted-backup inventory collection.
 type Config={_id:string;revision:number;canvaClientId:string;canvaSecretEnc?:string;adobeClientId:string;adobeAppName:string;adobeEnabled:boolean;updatedBy?:string};
@@ -320,7 +320,18 @@ const returns=()=>db().collection<Return>('content_studio_settings');
 const assertReturnEnabled=()=>{if(!canvaReturnEnabled())throw AppError.notFound();};
 // What a slide sends to Canva that decides which text is where: a change to any of it after the deck was sent means the design no longer matches the deck.
 const travels=(slides:Slide[])=>JSON.stringify(slides.map(s=>[s.id,s.layout??'',s.heading,s.body,s.footer??null,s.spec??null,s.button??null,s.headingCase??'',!!s.assetId]));
-/** The saved slides, once it is certain that the text Canva was given is the text they hold now. */
+/** The slides as they stood at an item revision, or null when the ten saved versions no longer reach back that far. */
+function deckAt(item:StudioItem,at:number):Slide[]|null{
+ const versions=item.studio?.versions??[],later=versions.filter(version=>version.revision>=at).sort((a,b)=>a.revision-b.revision);
+ if(!later.length)return item.studio?.slides??[];
+ // If no kept version is older than the one asked for, the one that held those slides may already have been dropped.
+ if(versions.length>=10&&!versions.some(version=>version.revision<at))return null;
+ return later[0]!.slides;
+}
+/**
+ * The saved slides, once it is certain that the text Canva holds is the text they hold now, and the slides as they
+ * were when the deck file was sent (null when that version is gone), which say where Canva's boxes are.
+ */
 async function returnableDeck(item:StudioItem,link:Handoff){
  // Only a design Canva built from Maple's own deck file has its text where Maple drew it.
  if(!await imports().findOne({projectId:link.projectId,itemId:link.itemId,state:'linked',linkVersion:link.version-1,_id:{$regex:'^canva-import:'}}))throw AppError.conflict('This Canva design was not made by sending the saved deck, so its text cannot be matched to the slides. Use “Send saved deck to Canva”, then edit the design it creates.');
@@ -328,15 +339,15 @@ async function returnableDeck(item:StudioItem,link:Handoff){
  if(slides.length<2)throw AppError.conflict('This draft has no saved carousel slides to bring text back to.');
  // The deck and the design last agreed when the deck was sent, or when text was last brought back from this design.
  const agreed=item.studio?.canva&&item.studio.canva.designId===link.designId&&item.studio.canva.revision>link.sourceRevision?item.studio.canva.revision:link.sourceRevision;
- const versions=item.studio?.versions??[],later=versions.filter(version=>version.revision>=agreed).sort((a,b)=>a.revision-b.revision);
- // Ten versions are kept. If none is older than the agreed one, the one that held the sent text may already be gone.
- if(later.length&&versions.length>=10&&!versions.some(version=>version.revision<agreed))throw AppError.conflict('The deck has been saved too many times since it was sent to Canva for Maple to compare the two. Send the saved deck to Canva again and edit the new design.');
- const then=later.length?later[0]!.slides:slides;
+ const then=deckAt(item,agreed);
+ if(!then)throw AppError.conflict('The deck has been saved too many times since it was sent to Canva for Maple to compare the two. Send the saved deck to Canva again and edit the new design.');
  if(travels(then)!==travels(slides)){
   const at=then.length===slides.length&&then.every((slide,i)=>slide.id===slides[i]!.id)?slides.findIndex((slide,i)=>travels([slide])!==travels([then[i]!])):-1;
   throw AppError.conflict(`The deck was edited in Maple after it was sent to Canva${at>=0?` (slide ${at+1})`:' (slides were added, removed or reordered)'}. Bringing text back now would overwrite those edits. Send the saved deck to Canva again and edit the new design.`);
  }
- return slides;
+ // Between the send and now only returns from this design changed the text, so the sent slides are the same slides in the same order.
+ const sent=agreed===link.sourceRevision?then:deckAt(item,link.sourceRevision);
+ return {slides,sent:sent&&sent.length===slides.length&&sent.every((slide,i)=>slide.id===slides[i]!.id&&slide.layout===slides[i]!.layout)?sent:null};
 }
 export async function startCanvaReturn(req:Request,projectId:string,itemId:string,value:unknown){
  assertReturnEnabled();const input=z.object({revision,linkVersion:revision}).strict().parse(value);
@@ -354,15 +365,27 @@ export async function startCanvaReturn(req:Request,projectId:string,itemId:strin
   return {jobId:result.job.id};
  });
 }
-/** Downloads one export file into memory, refusing anything larger than `limit` before or while it arrives. */
+/**
+ * Downloads one export file into memory, refusing anything larger than `limit` before or while it arrives.
+ * When Canva states the length the file is written into one buffer of that size, so it is held once, not twice.
+ */
 async function canvaFile(url:string,limit:number){
- const tooLarge=()=>AppError.conflict('The PowerPoint file Canva produced is larger than Maple reads (50 MB). Remove large images or video from the design in Canva, or edit the text in Maple. Nothing was changed.');
+ const tooLarge=()=>AppError.conflict(`The PowerPoint file Canva produced is larger than Maple reads (${Math.round(limit/(1024*1024))} MB). Remove large images or video from the design in Canva, or edit the text in Maple. Nothing was changed.`);
  const response=await canvaDownload(url,'Canva no longer serves this file. Read the text from Canva again.');
- if(Number(response.headers.get('content-length')??0)>limit){await response.body?.cancel();throw tooLarge();}
- const reader=response.body!.getReader(),chunks:Uint8Array[]=[];let size=0;
- try{for(;;){const chunk=await reader.read();if(chunk.done)break;size+=chunk.value.length;if(size>limit){await reader.cancel();throw tooLarge();}chunks.push(chunk.value);}}finally{reader.releaseLock();}
- return Buffer.concat(chunks);
+ const stated=response.headers.get('content-encoding')?NaN:Number(response.headers.get('content-length')??NaN);
+ if(stated>limit){await response.body?.cancel();throw tooLarge();}
+ const reader=response.body!.getReader(),whole=Number.isInteger(stated)&&stated>0?Buffer.allocUnsafe(stated):null,chunks:Uint8Array[]=[];let size=0;
+ try{for(;;){
+  const chunk=await reader.read();if(chunk.done)break;
+  if(size+chunk.value.length>limit){await reader.cancel();throw tooLarge();}
+  // More than the stated length: stop trusting it and keep the pieces instead.
+  if(whole&&size+chunk.value.length<=whole.length)whole.set(chunk.value,size);else chunks.push(chunk.value);
+  size+=chunk.value.length;
+ }}finally{reader.releaseLock();}
+ return whole&&!chunks.length?whole.subarray(0,size):Buffer.concat([...(whole?[whole.subarray(0,size-chunks.reduce((sum,chunk)=>sum+chunk.length,0))]:[]),...chunks]);
 }
+// One file at a time for each person in this process: repeated or parallel checks by one editor do not each hold a file.
+const readingReturn=new Set<string>();
 /** What bringing the text back would change. Reads Canva's file again on every call and saves nothing. */
 async function canvaReturnPlan(req:Request,projectId:string,itemId:string,jobId:string,expected?:number){
  assertReturnEnabled();remoteId.parse(jobId);await personalAccess(req);await readStudio(req,projectId,itemId,'update');
@@ -381,12 +404,18 @@ async function canvaReturnPlan(req:Request,projectId:string,itemId:string,jobId:
  if(urls.length!==1)throw AppError.conflict(`Canva returned ${urls.length?'more than one file':'no file'} for this design, so its text cannot be read. Nothing was changed.`);
  // Checked again on each side of the download: a link or draft that changed meanwhile is not read against.
  await current();
- const file=await canvaFile(urls[0]!,PPTX_LIMITS.bytes);
- const {item,link}=await current(),slides=await returnableDeck(item,link);
- // Where the deck file drew each piece of text. Images are not needed for that.
- const {texts}=await carouselDeckPdf({title:item.title,slides,images:new Map()});
- const mapped=mapCanvaReturn(slides,texts,readPptx(file));
- return {status:'ready' as const,row,item,...mapped,digest:createHash('sha256').update(JSON.stringify(mapped.changes)).digest('hex')};
+ const actor=req.admin!.id;
+ if(readingReturn.has(actor))throw AppError.conflict('Maple is already reading this design’s text for you. Wait for that to finish, then check again.');
+ readingReturn.add(actor);
+ try{
+  const deck=readPptx(await canvaFile(urls[0]!,PPTX_LIMITS.bytes));
+  const {item,link}=await current(),{slides,sent}=await returnableDeck(item,link);
+  // What each piece of text says now, and where the deck file that Canva imported drew it. Images are not needed for either.
+  const drawn=async(deckSlides:Slide[])=>(await carouselDeckPdf({title:item.title,slides:deckSlides,images:new Map()})).texts;
+  const texts=placedAsSent(await drawn(slides),sent&&sent!==slides?await drawn(sent).catch(()=>null):null);
+  const mapped=mapCanvaReturn(slides,texts,deck);
+  return {status:'ready' as const,row,item,...mapped,digest:createHash('sha256').update(JSON.stringify(mapped.changes)).digest('hex')};
+ }finally{readingReturn.delete(actor);}
 }
 export async function canvaReturnStatus(req:Request,projectId:string,itemId:string,jobId:string){return withWrite(async()=>{
  const plan=await canvaReturnPlan(req,projectId,itemId,jobId);

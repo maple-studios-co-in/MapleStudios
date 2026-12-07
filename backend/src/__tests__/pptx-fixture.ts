@@ -4,7 +4,7 @@ import type {DeckText} from '../modules/content/carousel-deck-pdf.js';
 // Builds PowerPoint files for tests, by hand: a zip of the few XML parts a presentation needs.
 // Nothing here comes from a real design; the text is whatever the test passes in.
 export type FixtureBox={lines:string[];x?:number;y?:number;width?:number;height?:number;breaks?:'paragraphs'|'br'};
-type Header={crc:number;size:number;compressed:number;flags:number;method:number;name:string};
+type Header={crc:number;size:number;compressed:number;flags:number;method:number;name:string;/** Keep the entry uncompressed. */stored?:boolean;/** Write sizes and checksum after the data instead of in the entry's own header, as streaming writers do. */descriptor?:boolean};
 const EMU=9525,WIDTH=1080,HEIGHT=1350;
 const xml=(value:string)=>value.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -16,10 +16,14 @@ export function zip(files:Record<string,string|Buffer>,tweak?:(header:Header)=>v
  for(const [name,content] of Object.entries(files)){
   const data=Buffer.from(content),packed=deflateRawSync(data),header:Header={crc:crc32(data),size:data.length,compressed:packed.length,flags:0,method:8,name};
   tweak?.(header);
+  const body=header.stored?data:packed,trailer=Buffer.alloc(header.descriptor?16:0);
+  if(header.stored){header.method=0;header.compressed=data.length;}
+  if(header.descriptor){header.flags|=8;trailer.writeUInt32LE(0x08074b50,0);trailer.writeUInt32LE(header.crc,4);trailer.writeUInt32LE(header.compressed,8);trailer.writeUInt32LE(header.size,12);}
   const label=Buffer.from(header.name),local=Buffer.alloc(30),entry=Buffer.alloc(46);
-  local.writeUInt32LE(0x04034b50,0);local.writeUInt16LE(20,4);local.writeUInt16LE(header.flags,6);local.writeUInt16LE(header.method,8);local.writeUInt32LE(header.crc,14);local.writeUInt32LE(header.compressed,18);local.writeUInt32LE(header.size,22);local.writeUInt16LE(label.length,26);
+  local.writeUInt32LE(0x04034b50,0);local.writeUInt16LE(20,4);local.writeUInt16LE(header.flags,6);local.writeUInt16LE(header.method,8);local.writeUInt16LE(label.length,26);
+  if(!header.descriptor){local.writeUInt32LE(header.crc,14);local.writeUInt32LE(header.compressed,18);local.writeUInt32LE(header.size,22);}
   entry.writeUInt32LE(0x02014b50,0);entry.writeUInt16LE(20,4);entry.writeUInt16LE(20,6);entry.writeUInt16LE(header.flags,8);entry.writeUInt16LE(header.method,10);entry.writeUInt32LE(header.crc,16);entry.writeUInt32LE(header.compressed,20);entry.writeUInt32LE(header.size,24);entry.writeUInt16LE(label.length,28);entry.writeUInt32LE(offset,42);
-  locals.push(local,label,packed);central.push(entry,label);offset+=30+label.length+packed.length;
+  locals.push(local,label,body,trailer);central.push(entry,label);offset+=30+label.length+body.length+trailer.length;
  }
  const directory=Buffer.concat(central),count=total??Object.keys(files).length,end=Buffer.alloc(22);
  end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(count,8);end.writeUInt16LE(count,10);end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);

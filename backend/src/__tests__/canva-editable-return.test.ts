@@ -213,6 +213,73 @@ describe('with CANVA_EDITABLE_RETURN_ENABLED=true',()=>{
   ready(await design());await expect(applyCanvaReturn(req,project,itemId,'RET1',{revision:0,digest:same.digest})).rejects.toThrow(/nothing to bring back/);
   const after=await stored();expect(after).toMatchObject({revision:0,studio:{slides:slides()}});expect(after.history.some(entry=>entry.action==='studio_canva_import')).toBe(false);expect(after.studio.canva).toBeUndefined();
  });
+ it('brings text back a second time from a design whose first return changed how the deck lays out',async()=>{
+  const deck=():Slide[]=>[
+   {...base,id:'q1',layout:'testimonial',heading:'We got our Fridays back.',body:'Operations lead, 12-person studio'},
+   {...base,id:'q2',layout:'cta',heading:'Start with one hand-off',body:'Write its steps down today.',button:'Send this to your team'},
+  ];
+  const longer=['We got our Fridays back, then our Thursday afternoons, and nobody on the team misses the weekly chase for updates.','Start with one hand-off, the one that slips most often in your own team'];
+  await sentDeck(deck());await start();
+  // The design's boxes stay where the first deck file put them, so every later file is built from the deck as it was sent.
+  const first=await design(pages=>{box(pages[0]!,'We got our').lines=[longer[0]!];box(pages[1]!,'Start with one').lines=[longer[1]!];},deck());
+  ready(first);const preview=await canvaReturnStatus(req,project,itemId,'RET1');if(preview.status!=='ready')throw new Error('not ready');
+  ready(first);await applyCanvaReturn(req,project,itemId,'RET1',{revision:0,digest:preview.digest});
+  await start(1,1,'RET2');
+  const second=await design(pages=>{box(pages[0]!,'We got our').lines=[longer[0]!];box(pages[1]!,'Start with one').lines=[longer[1]!];box(pages[0]!,'Operations lead').lines=['Head of operations, 12-person studio'];box(pages[1]!,'Write its steps').lines=['Write its steps down this week.'];},deck());
+  ready(second,'RET2');
+  expect(await canvaReturnStatus(req,project,itemId,'RET2')).toMatchObject({status:'ready',changes:[{slide:1,field:'body',to:'Head of operations, 12-person studio'},{slide:2,field:'body',to:'Write its steps down this week.'}]});
+ });
+ it('lets a request lapse after a day, and refuses when the saved versions no longer reach back to the sent deck',async()=>{
+  await sentDeck();await start();
+  const calls=fetchMock.mock.calls.length;
+  await db().collection('content_studio_settings').updateOne({_id:`canva-return:${owner}:RET1` as never},{$set:{createdAt:new Date(Date.now()-24*60*60*1000-1000).toISOString()}});
+  await expect(canvaReturnStatus(req,project,itemId,'RET1')).rejects.toThrow(/expired\. Read the text from Canva again/);
+  await expect(applyCanvaReturn(req,project,itemId,'RET1',{revision:0,digest:'0'.repeat(64)})).rejects.toThrow(/expired/);
+  // Ten saves later, with no kept version from before the send, the sent text can no longer be told from later edits.
+  const version=(revision:number)=>({revision,slides:slides(),updatedAt:new Date().toISOString(),updatedBy:owner});
+  await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{revision:12,'studio.versions':Array.from({length:10},(_,i)=>version(i+2))}} as never);
+  await expect(startCanvaReturn(req,project,itemId,{revision:12,linkVersion:1})).rejects.toThrow(/saved too many times since it was sent to Canva/);
+  // With a version from before the send still kept, the comparison is possible again.
+  await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{'studio.versions':Array.from({length:9},(_,i)=>version(i+3))}} as never);
+  expect(fetchMock).toHaveBeenCalledTimes(calls);
+  expect(await start(12,1,'RET2')).toEqual({jobId:'RET2'});
+ });
+ it('follows at most two redirects on the download, reads one file at a time for each person, and applies a request once',async()=>{
+  await sentDeck();await start();
+  const hop=()=>new Response(null,{status:302,headers:{location:'https://export-download.canva.com/files/next.pptx'}});
+  fetchMock.mockResolvedValueOnce(Response.json({job:{id:'RET1',status:'success',urls:['https://export-download.canva.com/files/deck.pptx']}}));fetchMock.mockResolvedValueOnce(hop());fetchMock.mockResolvedValueOnce(hop());fetchMock.mockResolvedValueOnce(hop());
+  const before=fetchMock.mock.calls.length;
+  await expect(canvaReturnStatus(req,project,itemId,'RET1')).rejects.toThrow(/redirected this download too many times/);
+  // The status call and three download attempts; a fourth address is never fetched.
+  expect(fetchMock).toHaveBeenCalledTimes(before+4);
+  // From here Canva answers by address, so calls may overlap.
+  const edited=await design(pages=>{box(pages[2]!,'Try step 1').lines=['Try step 2 this week'];});
+  let release=()=>{};const held=new Promise<void>(resolve=>{release=resolve;});let downloads=0;
+  fetchMock.mockImplementation(async(url:string)=>{
+   if(url.endsWith('/exports/RET1'))return Response.json({job:{id:'RET1',status:'success',urls:['https://export-download.canva.com/files/deck.pptx']}});
+   if(url==='https://export-download.canva.com/files/deck.pptx'){downloads++;await held;return file(edited);}
+   throw new Error('unexpected request '+url);
+  });
+  const slow=canvaReturnStatus(req,project,itemId,'RET1');
+  while(!downloads)await new Promise(resolve=>setTimeout(resolve,5));
+  // A second check while the first is still downloading is refused rather than holding a second file.
+  await expect(canvaReturnStatus(req,project,itemId,'RET1')).rejects.toThrow(/already reading this design/);
+  expect(downloads).toBe(1);release();
+  const preview=await slow;if(preview.status!=='ready')throw new Error('not ready');
+  // Two applies at once: one saves, the other is refused, and the deck changes once.
+  const outcomes=await Promise.allSettled([applyCanvaReturn(req,project,itemId,'RET1',{revision:0,digest:preview.digest}),applyCanvaReturn(req,project,itemId,'RET1',{revision:0,digest:preview.digest})]);
+  expect(outcomes.map(outcome=>outcome.status).sort()).toEqual(['fulfilled','rejected']);
+  const saved=await stored();expect(saved.revision).toBe(1);expect(saved.history.filter(entry=>entry.action==='studio_canva_import')).toHaveLength(1);expect(saved.studio.slides[2]!.heading).toBe('Try step 2 this week');
+ });
+ it('reads the whole file whether Canva states its length correctly, too short, too long or not at all',async()=>{
+  await sentDeck();await start();
+  const edited=await design(pages=>{box(pages[2]!,'Try step 1').lines=['Try step 2 this week'];});
+  const pieces=(bytes:Buffer,headers:Record<string,string>)=>new Response(new ReadableStream({start(controller){for(let at=0;at<bytes.length;at+=700)controller.enqueue(new Uint8Array(bytes.subarray(at,at+700)));controller.close();}}),{headers});
+  for(const headers of [{'content-length':String(edited.length)},{'content-length':String(edited.length-1500)},{'content-length':String(edited.length+900)},{'content-length':'0'},{'content-length':String(edited.length),'content-encoding':'gzip'},{}] as Record<string,string>[]){
+   fetchMock.mockResolvedValueOnce(Response.json({job:{id:'RET1',status:'success',urls:['https://export-download.canva.com/files/deck.pptx']}}));fetchMock.mockResolvedValueOnce(pieces(edited,headers));
+   expect(await canvaReturnStatus(req,project,itemId,'RET1'),JSON.stringify(headers)).toMatchObject({status:'ready',changes:[{slide:3,field:'heading',to:'Try step 2 this week'}]});
+  }
+ });
  it('serves the three steps over HTTP to a signed-in person with the right to edit the item',async()=>{
   await sentDeck();
   const app=createApp(),token=signAccessToken({sub:owner,email:'owner@test.com',role:'owner',ver:0}),path=`/api/v1/content/projects/${project}/items/${itemId}/canva/returns`;
