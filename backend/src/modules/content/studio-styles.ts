@@ -18,7 +18,7 @@ import {
 import { ownerSettings } from "./studio-settings.js";
 import { db, withWrite } from "./storage.js";
 import { layoutSchema, slideStyleFields } from "./studio.js";
-import { assetReferencesSchema, assertStoredReferences } from "./studio-references.js";
+import { assetReferencesSchema, assertStoredReferences, referenceCandidates } from "./studio-references.js";
 import { builtinStyles } from "./studio-style-library.js";
 export { mapleEditorial, referenceStyles } from "./studio-style-library.js";
 
@@ -203,6 +203,11 @@ function signature(req: PolicyRequest, value: unknown, expires: string) {
   return createHmac("sha256", previewKey)
     .update(JSON.stringify({ actor: req.admin!.id, value, expires }))
     .digest("hex");
+}
+/** The stored images an owner can pick a style's reference images from. Owners only, like every other change to a style. */
+export async function listStyleReferenceImages(req: PolicyRequest, cursor?: string) {
+  await owner(req);
+  return referenceCandidates(req, cursor);
 }
 export async function previewStudioStyle(req: PolicyRequest, value: unknown) {
   await owner(req);

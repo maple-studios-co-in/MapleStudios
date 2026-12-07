@@ -18,7 +18,7 @@ import {imageReservationMicros,imageHoldMicros,imageHoldTable,referenceImageHold
 import {generateImage,imageDimensions,referenceProblem,type ReferenceImage} from '../modules/content/studio-provider.js';
 import {inspectReference,assertReferences,assertStoredReferences,readableReferences,loadReferenceImages,generateReferencedImage,referencedImageHoldMicros} from '../modules/content/studio-references.js';
 import {carouselSlots,carouselStructure,carouselImagePrompt,carouselDraft,carouselCheck,carouselFinish,portableStyle,largestVisualPrompt,visualPromptLimit,type CarouselOptions} from '../modules/content/studio-carousel.js';
-import {styleInput,stylePackSchema,previewStudioStyle,saveStudioStyle,listStudioStyles,resolveStudioStyle,mapleEditorial} from '../modules/content/studio-styles.js';
+import {styleInput,stylePackSchema,previewStudioStyle,saveStudioStyle,listStudioStyles,listStyleReferenceImages,resolveStudioStyle,mapleEditorial} from '../modules/content/studio-styles.js';
 import {builtinStyles} from '../modules/content/studio-style-library.js';
 import {checkCarouselFit,extrasFit,contrastRatio,isBleedLayout,layoutIds} from '../../../shared/carousel-layout.mjs';
 import type {PolicyRequest} from '../modules/access/policy.js';
@@ -369,6 +369,31 @@ describe('a style\'s approved reference images travel with its image requests',(
   await AdminUser.updateOne({_id:outsider},{$set:{accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
   const listed=(await listStudioStyles(other)).find(s=>s.id==='house-pack') as unknown as {pack:{references:number;summary:string;layouts:string[]}};
   expect(listed.pack).toEqual({summary:'House pack',layouts:['panel-left','editorial'],references:1});expect(JSON.stringify(await listStudioStyles(other))).not.toContain(ref.assetId);
+ });
+});
+
+describe('choosing a style\'s reference images from what is stored',()=>{
+ it('lists, for owners only, the stored images of the generation project that could be approved, newest first and a page at a time',async()=>{
+  const first=await reference(),second=await reference(),client=await reference(otherProject);
+  // Not offered: another project's image, a file that is not an image, a creative that was deleted, and an image stored under something that is not a creative.
+  const pdf=await upload(stream(Buffer.from('%PDF-1.4\n%%EOF\n'),'application/pdf'),marketingProject,first.item,async()=>{}).catch(()=>null);
+  const gone=await reference();await items().updateOne({_id:new mongoose.mongo.ObjectId(gone.item)},{$set:{deleted:true}} as never);
+  await assets().insertOne({_id:new mongoose.mongo.ObjectId(),projectId:marketingProject,itemId:'c'.repeat(24),mime:'image/png',size:png.length} as never);
+  const page=await listStyleReferenceImages(req);
+  expect(page.projectId).toBe(marketingProject);
+  expect(page.images.map(image=>image.assetId)).toEqual([second.ref.assetId,first.ref.assetId]);expect(page.nextCursor).toBeNull();
+  expect(page.images[0]).toEqual({assetId:second.ref.assetId,itemId:second.item,title:'Approved references',mime:'image/png',size:png.length});
+  for(const hidden of [client.ref.assetId,gone.ref.assetId,pdf?.id])expect(page.images.some(image=>image.assetId===hidden)).toBe(false);
+  // Everything listed passes the check a saved reference gets, so a picked image can always be saved.
+  await expect(assertStoredReferences(req,page.images.map(image=>({projectId:page.projectId,assetId:image.assetId})))).resolves.toBeDefined();
+  // Pages: twelve at a time, each image once, in order.
+  const more:string[]=[];for(let n=0;n<13;n++)more.push((await upload(stream(png,'image/png'),marketingProject,first.item,async()=>{})).id);
+  const one=await listStyleReferenceImages(req),two=await listStyleReferenceImages(req,one.nextCursor!);
+  expect(one.images).toHaveLength(12);expect(one.nextCursor).toBe(one.images.at(-1)!.assetId);expect(two.nextCursor).toBeNull();
+  expect([...one.images,...two.images].map(image=>image.assetId)).toEqual([...more.reverse(),second.ref.assetId,first.ref.assetId]);
+  await expect(listStyleReferenceImages(req,'not-an-id')).rejects.toThrow();
+  // Someone who is not an owner gets nothing, whatever they can open.
+  await expect(listStyleReferenceImages(other)).rejects.toMatchObject({statusCode:403});
  });
 });
 
