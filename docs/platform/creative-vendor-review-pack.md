@@ -331,3 +331,24 @@ Everything left on both listings is the owner's to enter or attest: the reviewer
 ## Figma frame attachment approved (6 December 2026)
 
 The owner approved turning on frame attachment and the wording for it on 6 December 2026: privacy notice, Terms version 1.2, the listing description above and a `file_content:read` scope explanation. Still to redo before the Figma listing is submitted: the six reviewer testing steps and the walkthrough video, which show a consent screen with the metadata permission only. See `figma-frame-render-decision.md` for the rollout record.
+
+## Listing submissions: what is left (7 December 2026)
+
+The owner asked on 7 December for the parked listing work to be completed. Nothing was submitted and both apps are still Draft. What can be prepared without the owner is below; the rest is the owner's to enter or attest.
+
+**Why this matters now.** Figma's documentation says a Draft OAuth app can be authorized only by its creator and the plan's admins, not by other people, including people in the same team. So a designer cannot connect their own Figma account to Maple until the app is published: as private (the company's Figma organization only, no review) or as public (anyone, after Figma's review). Canva's documentation does not say who may authorize a public integration before review; it has not been tried with an account outside the company's Canva team. The Maple Content plugin for Figma and the Canva deck file do not use these connections and work with any account today.
+
+**Canva: five required actions, all the owner's.** Reviewer login details (the reviewer account's password, entered by the owner in Canva's protected field); the Security requirements confirmations; developer details; and the two attestation checkboxes (authority to sign, compliance with applicable laws). Then Submit.
+
+**Figma: revised reviewer steps (draft, not yet saved on the listing or run as the reviewer).** These replace the six steps above, which describe a metadata-only connection.
+
+1. Maple is invitation-only. Sign in at `https://maplestudios.ai/admin/connections` with the temporary restricted login supplied in the protected field; there is no signup.
+2. Choose **Connect Figma** and authorize with your own Figma test account. The consent screen lists two permissions: read file metadata, and read file contents. Confirm **Connected** on return.
+3. Open `https://maplestudios.ai/admin/content?project=6b1184766a3e7a56fe8ace1c&item=6b1184766a3e7a56fe8ace71`. In **Design**, open **Export**, choose **Figma**, paste the URL of a Figma Design file you own and choose **Save link**.
+4. Choose **Check with my Figma account**. Expect the file's name and update time. Rename the file in Figma and check again to see a fresh read. Maple does not change the file.
+5. To see the second permission in use: download `https://maplestudios.ai/downloads/maple-content-figma.zip`, import its `manifest.json` in the Figma desktop app (Plugins → Development → Import plugin from manifest), download the deck file from Maple's Export dialog, run the plugin in your file and import the deck, then use the plugin's return action and upload the returned file in Maple.
+6. Choose **Attach Figma frames**. Expect one image for each slide frame attached to the draft. Maple requests images of those frames only, and only when this button is pressed.
+7. To test isolation, save the link of a file your Figma account cannot read and check it. Expect an access error and no file details.
+8. Choose **Disconnect** in My connections, then confirm that checking asks for a connection. Revoke the grant in your Figma account settings if you wish.
+
+Before these are saved on the listing: run them once as the reviewer account (the owner signs in as that account in the browser pane; connecting the company Figma identity there invalidates the owner's own Figma connection, which the owner then reconnects), and re-record the walkthrough video, whose consent screen still shows one permission. The video is optional on Figma's form; the alternative is to remove its link. Then the owner enters the testing credentials, confirms the audience (it cannot be changed after publishing) and submits.
