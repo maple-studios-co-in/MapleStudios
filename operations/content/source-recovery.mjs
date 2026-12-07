@@ -18,6 +18,53 @@ export async function verifyStudioStyles(db){
  }
  // Unreferenced immutable candidates are legitimate: append precedes activation.
 }
+/** Characters, their immutable revisions and their reference sheets (candidate images generated for a character). */
+export const studioCharacterCollections=['content_studio_characters','content_studio_character_versions','content_studio_character_sheets'];
+const imageMimes=['image/jpeg','image/png','image/webp'];
+const candidateStates=['pending','sent','stored','unsent','failed','uncertain'];
+/**
+ * A character's images are stored as assets whose itemId is the character's id, not a creative's. Every character must
+ * match its immutable revision and sit in an existing project; every approved reference and every stored candidate must
+ * be an image asset filed under that character in the same project, and a reference must be a recorded stored candidate.
+ */
+export async function verifyStudioCharacters(db){
+ const profiles=db.collection('content_studio_characters'),versions=db.collection('content_studio_character_versions'),sheets=db.collection('content_studio_character_sheets'),assets=db.collection('content_assets');
+ for await(const version of versions.find()){
+  if(typeof version._id!=='string'||!version._id||!validId(version.characterId)||!validId(version.projectId)||!Number.isSafeInteger(version.revision)||version.revision<1||version.profile?.id!==version.characterId||version.profile?.projectId!==version.projectId||version.profile?.revision!==version.revision)throw Error('Invalid studio character revision identity');
+ }
+ const filed=async(projectId,characterId,assetId)=>validId(assetId)&&!!await assets.findOne({_id:new ObjectId(assetId),projectId,itemId:characterId,mime:{$in:imageMimes}},{projection:{_id:1}});
+ for await(const stored of profiles.find()){
+  const {_id,versionId,...profile}=stored;
+  if(!validId(_id)||profile.id!==_id||!validId(profile.projectId)||typeof versionId!=='string'||!versionId||!['draft','approved','retired'].includes(profile.status)||!Array.isArray(profile.references)||profile.references.length>3)throw Error('Invalid studio character identity');
+  if(!await db.collection('businessprojects').findOne({_id:new ObjectId(profile.projectId)},{projection:{_id:1}}))throw Error('Missing parent project for studio character');
+  const immutable=await versions.findOne({_id:versionId,characterId:_id,projectId:profile.projectId,revision:profile.revision});
+  if(!immutable||!isDeepStrictEqual(profile,immutable.profile))throw Error('Missing or inconsistent immutable studio character revision');
+  for(const reference of profile.references){
+   if(!await filed(profile.projectId,_id,reference?.assetId)||!await sheets.findOne({projectId:profile.projectId,characterId:_id,candidates:{$elemMatch:{assetId:reference.assetId,state:'stored'}}},{projection:{_id:1}}))throw Error('Invalid studio character reference image');
+  }
+ }
+ for await(const sheet of sheets.find()){
+  if(typeof sheet._id!=='string'||!validId(sheet.characterId)||!validId(sheet.projectId)||!['queued','running','generated','failed','uncertain'].includes(sheet.state)||!Array.isArray(sheet.candidates)||sheet.candidates.length<1||sheet.candidates.length>4)throw Error('Invalid studio character sheet identity');
+  if(!await profiles.findOne({_id:sheet.characterId,projectId:sheet.projectId},{projection:{_id:1}}))throw Error('Missing parent character for reference sheet');
+  for(const candidate of sheet.candidates){
+   if(!candidateStates.includes(candidate?.state)||(candidate.state==='stored')!==(candidate.assetId!==undefined))throw Error('Invalid studio character candidate');
+   if(candidate.assetId!==undefined&&!await filed(sheet.projectId,sheet.characterId,candidate.assetId))throw Error('Invalid studio character candidate image');
+  }
+ }
+ // Unreferenced immutable candidates are legitimate: append precedes activation.
+}
+/** The character an asset is filed under, in the same project, or null. Such an asset has no creative as its parent. */
+export async function characterAssetParent(db,asset){
+ if(!validId(asset.itemId))return null;
+ return db.collection('content_studio_characters').findOne({_id:asset.itemId,projectId:asset.projectId},{projection:{_id:1}});
+}
+/** Whether a character still uses an asset: as an approved reference or as a candidate of one of its sheets. Paid images are never reclaimed as orphans. */
+export async function characterAssetReferenced(db,asset){
+ if(!validId(asset.itemId))return false;
+ const assetId=String(asset._id);
+ if(await db.collection('content_studio_characters').findOne({_id:asset.itemId,projectId:asset.projectId,'references.assetId':assetId},{projection:{_id:1}}))return true;
+ return !!await db.collection('content_studio_character_sheets').findOne({projectId:asset.projectId,characterId:asset.itemId,'candidates.assetId':assetId},{projection:{_id:1}});
+}
 export async function validateSource(db,source){
  if(!validId(source._id)||!validId(source.projectId)||!validId(source.actorId)||source.referenceOnly!==true||!['document','url','visual'].includes(source.kind))throw Error('Invalid source import identity');
  if(!await db.collection('businessprojects').findOne({_id:new ObjectId(source.projectId)},{projection:{_id:1}}))throw Error('Missing parent project for source import');

@@ -116,6 +116,8 @@ function OwnerCharacters({ projectId }: { projectId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [unavailable, setUnavailable] = useState(0);
+  const [charged, setCharged] = useState("");
   const current = characters.find((c) => c.id === draft.id);
   const saved: Draft = current ? { id: current.id, revision: current.revision, name: current.name, description: current.description } : blank;
   const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
@@ -123,8 +125,9 @@ function OwnerCharacters({ projectId }: { projectId: string }) {
   const eventId = useRef("");
 
   const load = useCallback(async () => {
-    const result = await contentApi<{ characters: Character[] }>(base);
+    const result = await contentApi<{ characters: Character[]; unavailable?: number }>(base);
     setCharacters(result.characters);
+    setUnavailable(result.unavailable ?? 0);
     return result.characters;
   }, [base]);
   const loadSheets = useCallback(
@@ -146,6 +149,11 @@ function OwnerCharacters({ projectId }: { projectId: string }) {
     return () => window.clearInterval(timer);
   }, [current, active, loadSheets]);
 
+  /** An estimate is for the saved description, so editing the form discards it: candidates are never generated from text the screen no longer shows. */
+  function edit(next: Draft) {
+    setDraft(next);
+    setEstimate(null);
+  }
   function open(character?: Character) {
     setError("");
     setNotice("");
@@ -212,7 +220,7 @@ function OwnerCharacters({ projectId }: { projectId: string }) {
     }
   }
   async function generate() {
-    if (!current || !estimate) return;
+    if (!current || !estimate || dirty) return;
     setBusy(true);
     setError("");
     try {
@@ -227,6 +235,28 @@ function OwnerCharacters({ projectId }: { projectId: string }) {
       });
       setEstimate(null);
       setNotice("Generating reference images. This can take a few minutes; the candidates appear below.");
+      await loadSheets(current.id);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  /** Records what the provider's own usage page shows for a request whose outcome Maple does not know. Sends nothing. */
+  async function reconcile(sheetId: string, candidate: number, outcome: "not_charged" | "charged") {
+    if (!current) return;
+    const amount = Number(charged);
+    if (outcome === "charged" && (!charged.trim() || !Number.isFinite(amount) || amount < 0)) {
+      setError("Enter the amount the provider charged, in dollars.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await contentApi(`${base}/${current.id}/sheets/reconcile`, "POST", { sheetId, candidate, outcome, ...(outcome === "charged" ? { costMicros: Math.round(amount * 1_000_000) } : {}) });
+      setCharged("");
+      setNotice(outcome === "charged" ? "Recorded as charged. The rest of its hold was released." : "Recorded as not charged. Its hold was released.");
       await loadSheets(current.id);
     } catch (e) {
       setError(message(e));
@@ -270,6 +300,11 @@ function OwnerCharacters({ projectId }: { projectId: string }) {
           {notice}
         </p>
       )}
+      {unavailable > 0 && (
+        <p role="status" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+          {unavailable === 1 ? "One character is" : `${unavailable} characters are`} not shown because the saved record does not match its revision history. It cannot be used until that is restored from a backup.
+        </p>
+      )}
 
       <div className="space-y-4 rounded-xl border bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -279,13 +314,14 @@ function OwnerCharacters({ projectId }: { projectId: string }) {
         <fieldset disabled={busy || current?.status === "retired"} className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-2 sm:col-span-2">
             <Label htmlFor={`${field}-name`}>Name</Label>
-            <Input id={`${field}-name`} value={draft.name} maxLength={24} placeholder="Mira" onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-            <p className="text-xs text-muted-foreground">One invented word. Full names are refused because they can identify a real person.</p>
+            <Input id={`${field}-name`} value={draft.name} maxLength={24} placeholder="Mira" onChange={(e) => edit({ ...draft, name: e.target.value })} />
+            <p className="text-xs text-muted-foreground">One invented word of letters only, with no space, hyphen or apostrophe. Full names are refused because they can identify a real person.</p>
+            <p className="text-xs text-muted-foreground">Describe the figure directly. Comparisons such as &ldquo;looks like&hellip;&rdquo; are refused; art movements and styles (&ldquo;inspired by Bauhaus posters&rdquo;) belong in the drawing style.</p>
           </div>
           {characterFields.map(([key, label, placeholder, max]) => (
             <div key={key} className="grid gap-2">
               <Label htmlFor={`${field}-${key}`}>{label}</Label>
-              <Input id={`${field}-${key}`} value={draft.description[key]} maxLength={max} placeholder={placeholder} onChange={(e) => setDraft({ ...draft, description: { ...draft.description, [key]: e.target.value } })} />
+              <Input id={`${field}-${key}`} value={draft.description[key]} maxLength={max} placeholder={placeholder} onChange={(e) => edit({ ...draft, description: { ...draft.description, [key]: e.target.value } })} />
             </div>
           ))}
           <label className="flex items-start gap-3 rounded-lg border bg-muted/30 p-4 sm:col-span-2">
@@ -369,7 +405,7 @@ function OwnerCharacters({ projectId }: { projectId: string }) {
               </Button>
             </div>
           </fieldset>
-          {dirty && <p className="text-xs text-muted-foreground">Save your changes before generating reference images.</p>}
+          {dirty && <p className="text-xs text-muted-foreground">Save your changes before generating reference images. An estimate made before your edits no longer applies.</p>}
           {active && <p role="status" className="text-sm">Reference images are being generated. This list updates by itself.</p>}
           {estimate && (
             <div className="space-y-3 rounded-lg border bg-muted/30 p-4 text-sm">
@@ -384,10 +420,31 @@ function OwnerCharacters({ projectId }: { projectId: string }) {
                   This holds up to <strong>{dollars(estimate.reservationMicros)}</strong> of the budget ({dollars(estimate.image.holdMicros)} for each image). A hold is a ceiling, not the price: what the provider reports is what is recorded, and the rest is released. Nothing is retried.
                 </p>
               )}
-              <Button type="button" disabled={busy} onClick={() => void generate()}>
+              <Button type="button" disabled={busy || dirty} onClick={() => void generate()}>
                 Generate {estimate.count} {estimate.count === 1 ? "candidate" : "candidates"}
                 {estimate.reservationMicros !== undefined ? ` (holds ${dollars(estimate.reservationMicros)})` : ""}
               </Button>
+            </div>
+          )}
+          {current.references.length > 0 && (
+            <div className="space-y-2 border-t pt-4">
+              <p className="text-sm font-medium">Current reference images</p>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {current.references.map((reference, index) => {
+                  const kept = chosen.some((c) => c.assetId === reference.assetId);
+                  return (
+                    <div key={reference.assetId} className="space-y-2">
+                      <CharacterImage projectId={projectId} characterId={current.id} assetId={reference.assetId} alt={`Reference image ${index + 1} for ${current.name}`} />
+                      {reference.sheetId && (
+                        <label className="flex items-center gap-2 text-sm">
+                          <Checkbox checked={kept} disabled={busy || (!kept && chosen.length >= 3)} onCheckedChange={() => toggle(reference.sheetId!, reference.assetId)} />
+                          Keep as a reference
+                        </label>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
           {sheets.map((sheet) => (
@@ -407,6 +464,21 @@ function OwnerCharacters({ projectId }: { projectId: string }) {
                         <CharacterImage projectId={projectId} characterId={current.id} assetId={assetId} alt={`Candidate ${index + 1} for ${current.name}`} />
                       ) : (
                         <div className="flex aspect-square items-center justify-center rounded-md border bg-muted p-2 text-center text-xs text-muted-foreground">{candidateLabel[candidate.state]}</div>
+                      )}
+                      {candidate.error && <p className="text-xs text-muted-foreground">{candidate.error}</p>}
+                      {candidate.state === "uncertain" && (
+                        <div className="space-y-2 rounded-md border p-2">
+                          <p className="text-xs text-muted-foreground">Check this request on the provider&apos;s usage page, then record what it shows. Its hold stays in place until you do.</p>
+                          <Button type="button" size="sm" variant="outline" className="w-full" disabled={busy} onClick={() => void reconcile(sheet.id, index, "not_charged")}>
+                            It was not charged
+                          </Button>
+                          <div className="flex gap-2">
+                            <Input aria-label={`Amount charged for candidate ${index + 1}, in dollars`} inputMode="decimal" placeholder="0.04" value={charged} onChange={(e) => setCharged(e.target.value)} />
+                            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void reconcile(sheet.id, index, "charged")}>
+                              Charged
+                            </Button>
+                          </div>
+                        </div>
                       )}
                       {assetId && (
                         <label className="flex items-center gap-2 text-sm">

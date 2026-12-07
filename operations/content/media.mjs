@@ -1,6 +1,6 @@
 import { verifyClientHandoffs } from './client-handoff-recovery.mjs';
 import { verifyProposalParents } from './proposal-recovery.mjs';
-import {studioCollections,studioStyleCollections,verifyStudioStyles,sourceExtractionBytes,sourceAssetParent,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
+import {studioCollections,studioStyleCollections,studioCharacterCollections,verifyStudioStyles,verifyStudioCharacters,sourceExtractionBytes,sourceAssetParent,characterAssetParent,characterAssetReferenced,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
 // Run with the repository's installed backend dependencies.
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -36,6 +36,7 @@ const refs = (item) => [
 ];
 async function verifyReferences(db) {
   await verifyStudioStyles(db);
+  await verifyStudioCharacters(db);
   await verifyStudioReferences(db);
   for await (const item of db.collection("content_items").find()) {
     if (
@@ -161,7 +162,7 @@ export async function inspect(db, options = {}) {
           .findOne(
             { _id: new ObjectId(asset.itemId), projectId: asset.projectId },
             { projection: { _id: 1 } },
-          )) && !(await sourceAssetParent(db,asset))
+          )) && !(await sourceAssetParent(db,asset)) && !(await characterAssetParent(db,asset))
       )
         throw Error(
           "Missing parent item or conflicting project for asset " + asset._id,
@@ -303,6 +304,7 @@ async function inventory(
   styleEvidence = true,
   proposalEvidence = true,
   handoffEvidence = true,
+  characterEvidence = true,
 ) {
   const evidence = {};
   for (const name of [
@@ -313,6 +315,7 @@ async function inventory(
     "content_media.files",
     ...(studioEvidence ? studioCollections : []),
     ...(styleEvidence ? studioStyleCollections : []),
+    ...(characterEvidence ? studioCharacterCollections : []),
     ...(publishingEvidence ? ["content_publishing_jobs", "content_publish_destinations"] : []),
     ...(uploadEvidence
       ? ["content_upload_sessions", "content_upload_chunks"]
@@ -357,7 +360,7 @@ export async function verify(
 ) {
   if (
     !manifest ||
-    ![1, 2, 3, 4, 5, 6, 7, 8].includes(manifest.schema) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(manifest.schema) ||
     !manifest.backupId ||
     !expectedSource ||
     manifest.sourceDatabase !== expectedSource
@@ -389,6 +392,7 @@ export async function verify(
   if (manifest.schema >= 7) await verifyProposalParents(db);
   if (manifest.schema < 8 && await db.collection("client_sales_handoffs").countDocuments()) throw Error("Legacy backup does not authenticate client handoff records");
   if (manifest.schema >= 8) await verifyClientHandoffs(db);
+  if(manifest.schema < 9)for(const name of studioCharacterCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate studio character records");
   const result = await inspect(db, {
     ...options,
     remoteVerification: "metadata",
@@ -405,6 +409,7 @@ export async function verify(
         manifest.schema >= 6,
         manifest.schema >= 7,
         manifest.schema >= 8,
+        manifest.schema >= 9,
       ),
       manifest.evidence,
     )
@@ -500,7 +505,7 @@ export async function backup(
       archive = join(temp, "backup.gz");
     await writeFile(config, JSON.stringify({ uri }), { mode: 0o600 });
     const manifest = {
-      schema: 8,
+      schema: 9,
       backupId: token,
       sourceDatabase: db.databaseName,
       createdAt: new Date().toISOString(),
@@ -559,7 +564,8 @@ export async function backup(
 export async function reconcileOffline(db, limit = 100, options = {}) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw Error("Choose an offline reconciliation limit between1 and100");
-  const hasStudioRecovery=!!(await db.collection("content_studio_jobs").findOne({state:{$in:["queued","running","generated"]}}))||!!(await db.collection("content_studio_admission").findOne({}));
+  // A reference sheet that was queued or running at the snapshot would otherwise be picked up again after a restore and spend with fresh holds.
+  const hasStudioRecovery=!!(await db.collection("content_studio_jobs").findOne({state:{$in:["queued","running","generated"]}}))||!!(await db.collection("content_studio_admission").findOne({}))||!!(await db.collection("content_studio_character_sheets").findOne({state:{$in:["queued","running"]}}));
   if(hasStudioRecovery&&!options.offlineConfirmed)throw Error("Explicit offline confirmation is required before reconciling studio jobs. Stop every writer first.");
   if(hasStudioRecovery)await db.collection("content_control").updateOne({_id:"gate"},{$set:{pauseUntil:new Date('9999-12-31T00:00:00Z'),lastBackup:"in_progress"},$setOnInsert:{active:[]}},{upsert:true});
   await verifyReferences(db);
@@ -577,7 +583,7 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
     const item = await db
       .collection("content_items")
       .findOne({ _id: ObjectId.isValid(a.itemId)?new ObjectId(a.itemId):null });
-    if ((item && refs(item).some((r) => r.id === String(a._id))) || await sourceAssetParent(db,a) || await studioAssetReferenced(db,a,item)) continue;
+    if ((item && refs(item).some((r) => r.id === String(a._id))) || await sourceAssetParent(db,a) || await studioAssetReferenced(db,a,item) || await characterAssetReferenced(db,a)) continue;
     await assets.deleteOne({ _id: a._id });
     removed++;
   }
@@ -655,6 +661,10 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
   if(hasStudioRecovery){
     await db.collection("content_studio_jobs").updateMany({state:{$in:["queued","running","generated"]}},{$set:{state:"uncertain",finishedAt:new Date().toISOString(),error:"Restored or interrupted generation. Reconcile provider usage before creating a new request."}});
     await db.collection("content_studio_admission").deleteMany({});
+    // Nothing more is sent for a restored or interrupted sheet. A candidate that had been sent has no known outcome; its stored candidates stay usable.
+    const finishedAt=new Date().toISOString(),note="Restored or interrupted reference-image generation. Reconcile provider usage before generating again.";
+    for await(const sheet of db.collection("content_studio_character_sheets").find({state:{$in:["queued","running"]}}))
+      await db.collection("content_studio_character_sheets").updateOne({_id:sheet._id},{$set:{state:"uncertain",finishedAt,error:note,candidates:(sheet.candidates??[]).map(c=>c.state==="sent"?{...c,state:"uncertain",error:note}:c)}});
   }
   await db.collection("content_upload_chunks").deleteMany({});
   const total = await assets

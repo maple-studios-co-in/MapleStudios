@@ -5,7 +5,8 @@ import {ProviderResultError} from './automation-provider.js';
 import {imageConfig,imageKey,imagePromptLimit,imageSizes,imageRates,imageOptionsSchema,imageComplexity,imageTimeoutMs,referenceImageLimit,referenceImageBounds,type ImageOptions} from './studio-settings.js';
 import {validSignature} from './assets.js';
 /** A reference image already read from Maple's own storage. The provider call never fetches one from a URL. */
-export type ReferenceImage={mime:'image/png'|'image/jpeg'|'image/webp';bytes:Buffer};
+/** `generated` marks an image Maple generated for a character, which may be larger than an uploaded reference. */
+export type ReferenceImage={mime:'image/png'|'image/jpeg'|'image/webp';bytes:Buffer;generated?:true};
 export const referenceImageBytes=referenceImageBounds.bytes;
 /** Pixel size read from the file's own header. Null when the header cannot be read. */
 export function imageDimensions(mime:string,b:Buffer):{width:number;height:number}|null{
@@ -34,7 +35,7 @@ export function imageDimensions(mime:string,b:Buffer):{width:number;height:numbe
 }
 /** Why a reference image cannot be sent, or null when it can: type, byte size, file signature and pixel size are all checked. */
 export function referenceProblem(reference:ReferenceImage):string|null{
- if(!Object.hasOwn(extension,reference.mime)||!reference.bytes.length||reference.bytes.length>referenceImageBounds.bytes||!validSignature(reference.mime,reference.bytes))return 'A reference image is not a PNG, JPEG or WebP of at most 4 MiB.';
+ if(!Object.hasOwn(extension,reference.mime)||!reference.bytes.length||reference.bytes.length>(reference.generated?referenceImageBounds.generatedBytes:referenceImageBounds.bytes)||!validSignature(reference.mime,reference.bytes))return reference.generated?'A character\'s reference image is not a PNG, JPEG or WebP of at most 8 MiB.':'A reference image is not a PNG, JPEG or WebP of at most 4 MiB.';
  const size=imageDimensions(reference.mime,reference.bytes),{minSide,maxSide,maxRatio}=referenceImageBounds;
  if(!size||Math.min(size.width,size.height)<minSide||Math.max(size.width,size.height)>maxSide||Math.max(size.width,size.height)>maxRatio*Math.min(size.width,size.height))return 'Reference images must be 64 to 4,096 pixels on each side and no more than three times as long as they are wide.';
  return null;

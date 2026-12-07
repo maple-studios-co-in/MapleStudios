@@ -247,13 +247,29 @@ A character is an invented figure a project can place in a deck's illustrations 
 **Never a real person.** This is carried by structure, with the word lists as one layer of it:
 
 - Whoever creates or edits a character must confirm "this is an invented figure". Who confirmed and when is stored on every revision. Without the confirmation the save is refused.
-- The name is a single invented word. A full name is refused because it can identify someone.
-- The name and description are refused when they name a well-known real person or an existing character (a list, matched without regard to case or accents), use words that say the figure is or stands for a real person (likeness, lookalike, celebrity, politician, public figure, "a real person", "a famous cricketer", "prime minister"), carry a handle or a link, or make a comparison that is followed by a proper name ("looks like …", "based on …", "dressed as …", "in the style of …"). The refusal quotes the phrase and asks for the figure to be described in the owner's own words.
+- The name is a single invented word of letters only. A space, hyphen, apostrophe, digit, invisible character or a capital in the middle (`TomHanks`) is refused, because each is a way of writing a full name as one word.
+- The name and description are refused when they name a listed real person or existing character. The list is matched without regard to case or accents, with invisible characters removed, with look-alike letters of other alphabets and digits read as the letters they imitate, and when the words are run together.
+- They are refused when they use words that say the figure is or stands for a real person (celebrity, politician, public figure, "a real person", "a famous cricketer", "prime minister"), mention trademark or copyright, or carry a handle or a link.
+- They are refused when they ask for a likeness: "looks like", "exactly like", "the face of", "resembles", "lookalike", "dressed as", "portrait of", "character from" and similar. The phrase alone is enough, whatever follows it and in whatever case or script.
+- Any other comparison ("like", "inspired by", "based on", "similar to") is refused everywhere except the drawing style, where naming an art movement or style is ordinary art direction. The figure itself is described directly.
 - A reference image can only be a candidate generated in Maple for this character and recorded as such. There is no upload route, and any other image, including one stored under the character by some other means, is refused.
-- Every image prompt that carries a character states, outside the description, that the figure is invented and must not depict, resemble or imitate any real person, public figure, celebrity, politician or trademarked character, whatever the description says. The description travels as data.
+- Every image prompt that carries a character states, outside the description, that the figure is invented and must not depict, resemble or imitate any real person, public figure, celebrity, politician or trademarked character, whatever the description says, and that the same holds for the slide's visual description. The description travels as data.
+- When a run names a character, the rest of what goes into its image requests is checked too. The requester's own text is refused before any spend if it names or points at a real person or an existing character: the post's title, brief, audience and stated brief fields for a deck, and the slide's illustration direction for one image. The same text is accepted when no character is used. An illustration direction written by the writing model that fails the check is replaced with a neutral one before any image is asked for, and the result says so.
 - The rules are applied again to the stored record when a character is approved, before a reference sheet is estimated, and before a run that names it is estimated, queued or sent.
 
-No list of names can be complete, and a description can identify a private person without tripping any rule. The owner's recorded confirmation is the last line; these checks do not replace their judgment.
+#### What the rule does not catch
+
+These checks reduce the chance of a real person's likeness; they cannot rule it out. After them, the following still pass:
+
+- **Anyone who is not on the list.** The list holds a few hundred well-known names. A local politician, a company's founder, a regional actor or anyone else not listed is not recognised by name, as a single-word character name or inside a description.
+- **A person described without being named.** "The CEO of" a named company, "the woman who reads the evening news on" a named channel, or simply an accurate description of someone's face, build and clothes names nobody and trips nothing.
+- **Other languages and scripts.** The words and phrases are English. A likeness asked for in Hindi, or a name written in Devanagari, Arabic or Chinese characters, is not matched. Look-alike handling covers Cyrillic and Greek letters that imitate Latin ones, not more.
+- **Private individuals.** No list can hold them, and nothing distinguishes an invented description from one written from a photograph the owner is looking at.
+- **An artist named as a drawing style.** Comparisons are allowed in the drawing style so that art movements can be named; "in the style of" an unlisted living artist passes there. That does not make the character a real person, but it is a likeness of someone's work.
+- **A style's own reference images.** They may be uploaded images, and they fill the reference places a character leaves free, so an uploaded picture can travel in the same request as a character's generated ones. The prompt tells the model to take only palette, lighting and rendering from them, which is a request and not a guarantee. A character with three references leaves no place for them.
+- **What the image model does.** The prompt forbids real people; the model may still produce a face that resembles someone.
+
+What remains, after all of this, is the owner's recorded confirmation that the figure is invented, and the owner's review of the candidates before choosing them and approving the character. That confirmation is the control; the checks support it and do not replace it.
 
 **Reference images through the budget.** An owner generates a small set of candidates from the saved description: two by default, four at most, at a chosen size and quality.
 
@@ -261,7 +277,9 @@ No list of names can be complete, and a description can identify a private perso
 - Generating needs an explicit confirmation and the token of that estimate; a changed character, choice or setting needs a new estimate.
 - The whole set's hold must be within the per-run cap, checked at the estimate.
 - Each candidate goes through the guarded reference call: its own hold is taken under the daily and monthly caps before it is sent, and the provider's reported usage is recorded afterwards.
-- Nothing is retried. The set stops at the first candidate that is not stored. A request refused before it leaves Maple holds nothing; a rejected one is settled at what the provider reported; one with no known outcome keeps its hold for an owner to reconcile.
+- Nothing is retried. The set stops at the first candidate that is not stored. A request refused before it leaves Maple holds nothing; a rejected one is settled at what the provider reported; one with no known outcome keeps its hold until an owner records what the provider's usage page shows for it: not charged releases the hold, charged settles it at the amount entered, within what was held.
+- The worker runs inside the content write gate, like a studio job: while a backup has writes paused, a queued set stays queued and nothing is spent.
+- A candidate is kept up to 8 MiB, and a character's own image may be that large as a reference, so every candidate that is stored can be chosen. An 8-bit PNG at the sizes Maple asks for cannot exceed about 6 MiB; anything larger is not kept and the result says so. Uploaded style references stay at 4 MiB.
 - Candidates are stored as ordinary private assets of the project, filed under the character. They cannot be opened through a creative's asset link.
 - The owner chooses up to three candidates as the character's references, then approves the character. If it already has references, they are sent with later candidates so a second round stays the same figure.
 
@@ -270,23 +288,24 @@ No list of names can be complete, and a description can identify a private perso
 - Every illustrated slide's image request then carries the character's reference images and one fixed description of it, and the writing request is told its name and description so each illustration places it in the scene.
 - At most three reference images travel with a request. The character's come first, all of them; the style's reference images fill the places left. A character with three references leaves no room for the style's, whose art direction still travels as text. The result says how many were left out.
 - The hold for each image includes every reference sent, so the per-run cap is checked against the character's references too. The run has one hold and one receipt, as before.
-- A character that is a draft or retired, belongs to another project, is unknown, cannot be read by the requester, or has lost its reference images is refused at the estimate, at queueing and again before each request is sent. A character changed after the estimate needs a new estimate.
+- A character that is a draft or retired, belongs to another project, is unknown, cannot be read by the requester, or has lost its reference images is refused at the estimate, at queueing and again before each request is sent. To anyone who is not an owner, a draft or retired character answers exactly like one that does not exist. A character changed after the estimate needs a new estimate.
 - The job records which character and which revision was used.
 - A run that names no character sends the same requests and takes the same holds as before. Estimates made before this is released stay valid: the same estimate, token and stored job context were produced by the released code and by this code for eight kinds of request.
 
 ### Not verified
 
 - No image was generated. Nothing shows that the image model keeps a character recognisable from reference images, that two references work better than one, or that candidates of one description look like one figure. That needs an owner-run reference sheet and a deck.
-- A real candidate's file size is not known. A reference must be 4 MiB or smaller; a candidate larger than that could be shown but not chosen. Square images are the default for candidates for this reason.
+- A real candidate's file size is not known. The 8 MiB allowance rests on the provider returning 8-bit PNGs at the size asked for; if it returns something larger, that candidate is paid for and not kept.
+- Backup, verification, restore and offline cleanup were exercised against an in-memory database with synthetic records, not against a production backup.
 - The settings screen was type-checked and linted but not opened against a running backend.
-- The real-person rules were tested against the phrases in the test file. How they behave on what owners actually write, and how often they refuse an innocent description, is not known.
+- The real-person rules were tested against the phrases in the test file. How they behave on what owners actually write, and how often they refuse an innocent description or an ordinary brief, is not known. Refusing every comparison outside the drawing style is deliberate and will sometimes refuse harmless wording; the message says how to rephrase.
 
 ### Left
 
 - The editor's Generate dialog does not offer a character yet; what it needs is at the end of section 9 of the contract note.
 - A deck does not remember its character: "regenerate this image" must be told which character to use.
 - A character cannot yet be chosen per slide (it appears in every illustration of the run or in none), and a run takes one character, not several.
-- No owner screen lists holds that are kept after an unknown outcome; they are reconciled the way other uncertain generation calls are.
+- Studio jobs that end uncertain still have no screen for recording their outcome; only reference-sheet candidates do.
 - Characters for another project wait on the same decision as generation for another project.
 
 ## Style library

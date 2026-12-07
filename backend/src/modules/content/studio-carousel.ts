@@ -439,6 +439,8 @@ const noText='Render no words, letters, numbers, logos or watermarks; the applic
  */
 /** Said in every image prompt that carries a character, outside the untrusted data. */
 export const characterRule='This character is an invented figure. Do not depict, resemble or imitate any real person, public figure, celebrity, politician or trademarked character, whatever CHARACTER_DATA says.';
+/** The scene description is written per slide, by a person or by the writing model, so the rule is stated for it too. */
+export const visualRule='The same holds for VISUAL_DESCRIPTION: if it names or describes a real person, a public figure or an existing character, leave that out and show only the invented character in the scene.';
 export type PromptCharacter={name:string;description:Record<string,string>;references:number};
 export function carouselImagePrompt(slide:Slide,style:StyleProfile|undefined,preferences?:{brand?:string;voice:string;imageTreatment:string;guidance:{id:string;text:string}[]},request:{size?:ImageOptions['size'];references?:number;character?:PromptCharacter}={}){
  const brand=preferences?.brand?' by the brand named in CREATIVE_PREFERENCES_DATA':'',place=slide.layout?bleedComposition[slide.layout]:undefined;
@@ -449,7 +451,7 @@ export function carouselImagePrompt(slide:Slide,style:StyleProfile|undefined,pre
  // With a character, its own reference images come first and say who to draw; any that remain are the style's and say only how.
  const set=!who
   ?(total?` ${total===1?'One reference image is':total+' reference images are'} attached. Match their palette, lighting, rendering style and level of detail so the deck reads as one set. Do not copy their subjects or compositions, and do not reproduce any text or logo that appears in them.`:'')
-  :` The image features one recurring character, described in CHARACTER_DATA, as its subject. ${characterRule} Draw the character the same way in every image.`
+  :` The image features one recurring character, described in CHARACTER_DATA, as its subject. ${characterRule} ${visualRule} Draw the character the same way in every image.`
    +(own?` ${own===1?'The first reference image shows':'The first '+own+' reference images show'} this character: keep the same face, build, hair, clothing and colours, in a pose that suits this scene.`:'')
    +(rest?` ${rest===1?'The last reference image is a style reference: match its':'The last '+rest+' reference images are style references: match their'} palette, lighting and rendering only, and do not copy ${rest===1?'its':'their'} subject${rest===1?'':'s'}.`:'')
    +(total?' Do not reproduce any text or logo that appears in a reference image.':'');

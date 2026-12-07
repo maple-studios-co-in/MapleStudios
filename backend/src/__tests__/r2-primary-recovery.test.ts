@@ -236,7 +236,7 @@ it("requires explicit replacement for corrupt originals and never writes unauthe
   ).rejects.toThrow();
   expect(store.put).not.toHaveBeenCalled();
 });
-it("writes a schema8 metadata-only snapshot without reading R2 and rejects metadata tampering before remote verification", async () => {
+it("writes a schema9 metadata-only snapshot without reading R2 and rejects metadata tampering before remote verification", async () => {
   const path = join(directory, "database.gz");
   await backup(db(), "mongodb://127.0.0.1:27017", path, {
     pauseMs: 5000,
@@ -248,7 +248,7 @@ it("writes a schema8 metadata-only snapshot without reading R2 and rejects metad
     },
   });
   const manifest = JSON.parse(await readFile(path + ".manifest.json", "utf8"));
-  expect(manifest.schema).toBe(8);
+  expect(manifest.schema).toBe(9);
   expect(manifest.evidence.r2_media_references.count).toBe(1);
   expect(store.get).not.toHaveBeenCalled();
   await db()
@@ -310,6 +310,7 @@ it("retains schema1 and2 verification for databases without R2-primary media", a
   delete manifest.evidence.content_studio_styles;
   delete manifest.evidence.content_studio_style_versions;
   delete manifest.evidence.sales_proposals;delete manifest.evidence.client_sales_handoffs;
+  for(const name of ['content_studio_characters','content_studio_character_versions','content_studio_character_sheets'])delete manifest.evidence[name];
   manifest.schema = 2;
   expect(await verify(db(), manifest, db().databaseName)).toEqual({
     count: 0,

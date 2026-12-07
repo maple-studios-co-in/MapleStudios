@@ -68,7 +68,8 @@ const imageOutputHoldMicros:Record<ImageSize,Record<ImageQuality,number>>={squar
 export const referenceImageHoldMicros=80000;
 export const referenceImageLimit=3;
 /** What Maple accepts as a reference image: PNG, JPEG or WebP, at most 4 MiB, 64 to 4,096 pixels on each side, no more than three times as long as it is wide. */
-export const referenceImageBounds={bytes:4*1024*1024,minSide:64,maxSide:4096,maxRatio:3} as const;
+/** A character's reference image is one Maple generated itself, at 1024×1024 or 1024×1536. As an 8-bit PNG that cannot exceed about 6 MiB, so 8 MiB admits every candidate a sheet can store. */
+export const referenceImageBounds={bytes:4*1024*1024,generatedBytes:8*1024*1024,minSide:64,maxSide:4096,maxRatio:3} as const;
 export function imageHoldMicros(options:ImageOptions=defaultImageOptions,references=0){
  if(!Number.isInteger(references)||references<0||references>referenceImageLimit)throw AppError.badRequest(`Use at most ${referenceImageLimit} reference images.`);
  return imagePromptHoldMicros+imageOutputHoldMicros[options.size][options.quality]+references*referenceImageHoldMicros;

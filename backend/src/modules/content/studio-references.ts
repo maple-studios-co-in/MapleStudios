@@ -11,7 +11,7 @@ import {ProviderResultError} from './automation-provider.js';
 import {assertScope,settings} from './automation.js';
 import {normalizeGeneration} from './generation-settings.js';
 import {prepareStudioCall,releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
-import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imagePromptLimit,referenceImageLimit,type ImageOptions} from './studio-settings.js';
+import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imagePromptLimit,referenceImageLimit,referenceImageBounds,type ImageOptions} from './studio-settings.js';
 /**
  * Reference images for image generation: a style's approved references today, a character's later.
  * A reference is always an image already stored in Maple (a content asset), named by project and asset ID.
@@ -52,7 +52,7 @@ export async function inspectReference(req:PolicyRequest,reference:AnyReference,
   if(!await db().collection('content_studio_character_sheets').findOne({projectId:own.projectId,characterId:own.characterId,candidates:{$elemMatch:{assetId:own.assetId,state:'stored'}}},{projection:{_id:1}}))return {ok:false,reason:'unavailable'};
   if(!await can(req,'generation','read',{projectId})&&!await can(req,'generation','run',{projectId}))return {ok:false,reason:'unavailable'};
   if(!mimes.includes(stored.mime))return {ok:false,reason:'type'};
-  if(!Number.isSafeInteger(stored.size)||stored.size<=0||stored.size>referenceImageBytes)return {ok:false,reason:'size'};
+  if(!Number.isSafeInteger(stored.size)||stored.size<=0||stored.size>referenceImageBounds.generatedBytes)return {ok:false,reason:'size'};
   return {ok:true,itemId:own.characterId,mime:stored.mime as ReferenceImage['mime'],size:stored.size};
  }
  const parsed=assetReferenceSchema.parse(reference);
@@ -77,9 +77,9 @@ export async function readableReferences(req:PolicyRequest,references:AssetRefer
 }
 /** Reads one reference's bytes from Maple's own storage and checks what the file really is, including its pixel size. */
 async function readReference(reference:AnyReference,found:Extract<Inspection,{ok:true}>):Promise<ReferenceImage>{
- const image=await imageBytes(reference.projectId,found.itemId,reference.assetId,referenceImageBytes);
+ const generated='characterId'in reference,image=await imageBytes(reference.projectId,found.itemId,reference.assetId,generated?referenceImageBounds.generatedBytes:referenceImageBytes);
  if(!image||image.mime!==found.mime)throw refuse('unavailable');
- const loaded:ReferenceImage={mime:found.mime,bytes:image.bytes},problem=referenceProblem(loaded);
+ const loaded:ReferenceImage={mime:found.mime,bytes:image.bytes,...(generated?{generated:true as const}:{})},problem=referenceProblem(loaded);
  if(problem)throw AppError.badRequest(problem);
  return loaded;
 }

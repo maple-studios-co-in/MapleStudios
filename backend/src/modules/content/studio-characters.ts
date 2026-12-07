@@ -10,13 +10,15 @@ import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
 import {assertScope,settings} from './automation.js';
 import {ProviderResultError} from './automation-provider.js';
 import {normalizeGeneration} from './generation-settings.js';
+import {calls} from './generation-budget.js';
+import {releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
 import {db,withWrite,assets} from './storage.js';
 import {upload,uploadsEnabled,download} from './assets.js';
 import {id,revision} from './workflow.js';
 import {generateImage} from './studio-provider.js';
 import {characterRule} from './studio-carousel.js';
 import {generateReferencedImage,assertReferences,inspectReference,type CharacterReference} from './studio-references.js';
-import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imageSizes,ownerSettings,referenceImageLimit} from './studio-settings.js';
+import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imageSizes,ownerSettings,referenceImageLimit,referenceImageBounds} from './studio-settings.js';
 /**
  * Reusable characters. A character is an invented figure a project can place in its slides so that it stays recognisable
  * across a deck: a name, a written description, and up to three approved reference images.
@@ -39,7 +41,7 @@ export type CharacterStatus=typeof characterStatuses[number];
 type Approved={assetId:string;sheetId:string};
 export type CharacterProfile={id:string;projectId:string;name:string;description:CharacterDescription;status:CharacterStatus;revision:number;references:Approved[];invented:{confirmedBy:string;confirmedAt:string};createdAt:string;updatedAt:string;updatedBy:string};
 type Stored=CharacterProfile&{_id:string;versionId:string};
-type Version={_id:string;characterId:string;projectId:string;revision:number;profile:CharacterProfile;createdAt:string;createdBy:string};
+type Version={_id:string;characterId:string;projectId:string;revision:number;profile:CharacterProfile;createdAt:string;createdBy:string;activated?:true};
 const profiles=()=>db().collection<Stored>('content_studio_characters');
 const versions=()=>db().collection<Version>('content_studio_character_versions');
 const owner=(req:PolicyRequest)=>ownerSettings(req as Request);
@@ -48,32 +50,49 @@ const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest(
 const restoreBlocked=async()=>(await db().collection<{_id:string;lastBackup?:string}>('content_control').findOne({_id:'gate'}))?.lastBackup==='in_progress';
 
 // ---- Never a real person.
-const fold=(value:string)=>' '+value.normalize('NFKD').replace(/\p{M}+/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
-// Well-known real people and existing characters. The lists cannot be complete; the structural rules above carry the rule.
-const realPeople=['narendra modi','modi','rahul gandhi','gandhi','kejriwal','mamata banerjee','amit shah','yogi adityanath','donald trump','trump','joe biden','biden','barack obama','obama','vladimir putin','putin','xi jinping','kim jong un','elon musk','musk','jeff bezos','bezos','mark zuckerberg','zuckerberg','bill gates','steve jobs','sam altman','sundar pichai','satya nadella','mukesh ambani','ambani','gautam adani','adani','ratan tata','taylor swift','beyonce','rihanna','madonna','adele','shakira','lady gaga','kanye west','kim kardashian','kardashian','justin bieber','ariana grande','billie eilish','ed sheeran','michael jackson','elvis presley','marilyn monroe','shah rukh khan','shahrukh khan','shahrukh','salman khan','aamir khan','amitabh bachchan','bachchan','deepika padukone','priyanka chopra','alia bhatt','ranveer singh','ranbir kapoor','rajinikanth','virat kohli','kohli','ms dhoni','dhoni','sachin tendulkar','tendulkar','rohit sharma','lionel messi','messi','cristiano ronaldo','ronaldo','neymar','lebron james','serena williams','roger federer','usain bolt','oprah winfrey','oprah','albert einstein','einstein','nelson mandela','mandela','tom cruise','brad pitt','leonardo dicaprio','scarlett johansson','emma watson','keanu reeves','dwayne johnson','jackie chan','bruce lee','zendaya','mrbeast','pewdiepie','queen elizabeth','king charles','pope francis','dalai lama','greta thunberg','malala'];
+// Characters that take no space on screen, and letters of other scripts that look like Latin ones, are the cheap ways past a name list.
+// Format characters (zero-width joiners, direction marks, soft hyphens) and the blank Hangul fillers, which are letters that show nothing.
+const invisible=/[\p{Cf}\u115F\u1160\u3164\uFFA0]/gu;
+const lookalikes:Record<string,string>={'\u0430':'a','\u0432':'b','\u0441':'c','\u0435':'e','\u0451':'e','\u043D':'h','\u0456':'i','\u0458':'j','\u043A':'k','\u043C':'m','\u043E':'o','\u0440':'p','\u0455':'s','\u0442':'t','\u0443':'y','\u0445':'x','\u03B1':'a','\u03B2':'b','\u03B5':'e','\u03B7':'n','\u03B9':'i','\u03BA':'k','\u03BC':'m','\u03BD':'v','\u03BF':'o','\u03C1':'p','\u03C4':'t','\u03C5':'u','\u03C7':'x','0':'o','1':'l','3':'e','4':'a','5':'s','7':'t','$':'s','!':'i'};
+/** For matching only: lower case, without accents, invisible characters or look-alike letters; joined capitals and every separator become one space. */
+function fold(value:string){
+ const split=value.replace(invisible,'').replace(/(\p{Ll})(\p{Lu})/gu,'$1 $2');
+ const plain=Array.from(split.normalize('NFKD').replace(/\p{M}+/gu,'').toLowerCase(),ch=>lookalikes[ch]??ch).join('');
+ return ' '+plain.replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
+}
+// Well-known real people and existing characters. The lists cannot be complete; the structural rules carry the rule.
+const realPeople=['narendra modi','modi','rahul gandhi','gandhi','kejriwal','mamata banerjee','amit shah','yogi adityanath','donald trump','trump','joe biden','biden','kamala harris','barack obama','obama','vladimir putin','putin','zelensky','zelenskyy','xi jinping','kim jong un','rishi sunak','sunak','keir starmer','boris johnson','emmanuel macron','justin trudeau','angela merkel','elon musk','musk','jeff bezos','bezos','mark zuckerberg','zuckerberg','bill gates','steve jobs','sam altman','sundar pichai','satya nadella','mukesh ambani','ambani','gautam adani','adani','ratan tata','taylor swift','beyonce','rihanna','madonna','adele','shakira','lady gaga','kanye west','kim kardashian','kardashian','justin bieber','ariana grande','billie eilish','ed sheeran','michael jackson','elvis presley','marilyn monroe','shah rukh khan','shahrukh khan','shahrukh','salman khan','aamir khan','amitabh bachchan','bachchan','deepika padukone','priyanka chopra','alia bhatt','ranveer singh','ranbir kapoor','rajinikanth','virat kohli','kohli','ms dhoni','dhoni','sachin tendulkar','tendulkar','rohit sharma','lionel messi','messi','cristiano ronaldo','ronaldo','neymar','lebron james','michael jordan','shaquille o\'neal','serena williams','roger federer','usain bolt','oprah winfrey','oprah','albert einstein','einstein','nelson mandela','mandela','tom hanks','tom cruise','brad pitt','leonardo dicaprio','scarlett johansson','emma watson','keanu reeves','dwayne johnson','jackie chan','bruce lee','zendaya','mrbeast','pewdiepie','queen elizabeth','king charles','pope francis','dalai lama','greta thunberg','malala'];
 const existingCharacters=['mickey mouse','minnie mouse','donald duck','goofy','winnie the pooh','super mario','mario','luigi','pikachu','pokemon','sonic the hedgehog','spider man','spiderman','batman','superman','wonder woman','iron man','captain america','hulk','darth vader','yoda','grogu','harry potter','hermione','elsa','shrek','spongebob','homer simpson','bart simpson','simpsons','peppa pig','hello kitty','doraemon','shinchan','shin chan','chhota bheem','motu patlu','naruto','goku','luffy','totoro','barbie','minions','minion','buzz lightyear','bugs bunny','tom and jerry','scooby doo','garfield','snoopy','charlie brown','kermit','miss piggy','elmo','big bird','bluey','paw patrol','optimus prime','james bond','lara croft','zelda','pac man','ronald mcdonald','colonel sanders','michelin man','tony the tiger','amul girl','duolingo owl','clippy','studio ghibli','ghibli','disney','pixar','marvel','dc comics','nintendo','lego'];
-const named=[...realPeople,...existingCharacters].map(term=>({term,key:' '+term+' '}));
-// Words that say the figure is, or stands for, a real person.
-const realWords=/\b(?:likeness|look[- ]?alikes?|impersonat\w*|celebrit(?:y|ies)|politicians?|public figures?|real[- ](?:life )?(?:person|people|man|woman|human|individual)|actual (?:person|man|woman)|prime minister|head of state|member of parliament|chief minister|famous (?:person|actor|actress|singer|player|cricketer|footballer|star|athlete|model|youtuber|influencer|politician)|(?:bollywood|hollywood|film|movie|pop|rock|tv|cricket|football|youtube|instagram|tiktok) star|royal family|trademark(?:ed)?|copyright(?:ed)?)\b/i;
-// A comparison that is followed by a proper name: "looks like Asha Rao", "in the style of a young Tom Hale".
-const comparison=/\b(?:looks? like|looking like|resembl\w+|modell?ed (?:on|after)|based on|inspired by|in the style of|styled (?:after|like)|version of|dressed as|cosplay\w* (?:as|of)|reminiscent of|similar to|just like|such as|same as|imitat\w+|parody of|caricature of|portrait of|depiction of|drawing of|photo(?:graph)? of|picture of)\b/gi;
-const properAfter=/^(?:\s+[a-z][\p{L}'’-]*){0,3}\s+(\p{Lu}[\p{L}'’.-]+(?:\s+\p{Lu}[\p{L}'’.-]+)*)/u;
+// A listed name is found as its own words, and also written as one word ("tomhanks"), which is how a full name passes for a single one.
+const named=[...realPeople,...existingCharacters].map(term=>{const key=fold(term),joined=key.trim().split(' ').length>1?' '+key.replace(/ /g,'')+' ':null;return {term,key,joined};});
+const nameHit=(text:string)=>{const folded=fold(text);return named.find(n=>folded.includes(n.key)||(n.joined&&folded.includes(n.joined)))?.term??null;};
+// Words that say a figure is, or stands for, a real person.
+const personWords=/\b(?:celebrit(?:y|ies)|politicians?|public figures?|real[- ](?:life )?(?:person|people|man|woman|human|individual)|actual (?:person|man|woman)|prime minister|head of state|member of parliament|chief minister|famous (?:person|actor|actress|singer|player|cricketer|footballer|star|athlete|model|youtuber|influencer|politician)|(?:bollywood|hollywood|film|movie|pop|rock|tv|cricket|football|youtube|instagram|tiktok) star|royal family)\b/i;
+const ownershipWords=/\b(?:trademark(?:ed)?|copyright(?:ed)?)\b/i;
+// Phrases that ask for someone's or something's likeness. They are refused whatever follows them, in any case and any script.
+const likenessPhrases=/\b(?:look(?:s|ed|ing)?(?: (?:just|exactly|a lot|a bit|rather|quite|very much|much|somewhat))? like|(?:exactly|just|much|a lot) like|resembl\w*|the (?:face|body|voice|look|features|smile) of|likeness|look[- ]?alikes?|spitting image|dead ringer|(?:body |stunt )?double of|twin of|clone of|modell?ed (?:on|after)|dressed (?:up )?as|cosplay\w*|imitat\w*|impersonat\w*|parody of|caricature of|portrait of|depiction of|drawing of|photo(?:graph)?s? of|picture of|version of|played by|as seen (?:in|on)|character from|from the (?:film|movie|show|series|game|cartoon|comic|anime|book)s?)\b/i;
+// Any other comparison. In the drawing style these are ordinary art direction ("inspired by Bauhaus posters"); elsewhere the figure is described directly.
+const comparisons=/(?<![-\p{L}])(?:like|inspired by|in the style of|styled? (?:after|like)|based on|similar to|reminiscent of|influenced by|such as|same as|akin to)(?![-\p{L}])/iu;
+const handles=/@[\w.]{2,}/;
+/**
+ * The part of a text that names or points at a real person or an existing character, or null. Used for a character's own
+ * fields and for whatever else is written into an image request that carries a character.
+ */
+export function realPersonPhrase(text:string):string|null{
+ return nameHit(text)??personWords.exec(text)?.[0]??likenessPhrases.exec(text)?.[0]??handles.exec(text)?.[0]??null;
+}
 const refusal=(phrase:string)=>`A character must be an invented figure. Remove the reference to a real person, public figure or existing character (“${phrase.trim().slice(0,60)}”) and describe the figure in your own words.`;
 export const characterNameRule='Give the character a single invented name, such as "Mira" or "Pip". Full names are refused because they can identify a real person.';
 /** Why a name and description cannot be a character, in plain words, or null when they can. */
 export function inventedProblem(name:string,description:Record<string,string>):string|null{
- if(!/^\p{L}[\p{L}'’-]{1,23}$/u.test(name.trim()))return characterNameRule;
- const fields=[name,...Object.values(description)];
- for(const field of fields){
-  const folded=fold(field),hit=named.find(n=>folded.includes(n.key));
-  if(hit)return refusal(hit.term);
-  const word=realWords.exec(field);if(word)return refusal(word[0]);
-  const handle=/@[\w.]{2,}|https?:\/\/\S+|\bwww\.\S+/i.exec(field);if(handle)return refusal(handle[0]);
-  comparison.lastIndex=0;
-  for(let match=comparison.exec(field);match;match=comparison.exec(field)){
-   const proper=properAfter.exec(field.slice(match.index+match[0].length));
-   if(proper)return refusal(match[0]+' '+proper[1]);
-  }
+ // One word of letters only: no hyphen, apostrophe, space, digit or invisible character, and no capital inside it ("TomHanks").
+ const given=name.trim();
+ if(!/^\p{L}{2,24}$/u.test(given)||/\p{Ll}\p{Lu}/u.test(given)||given.replace(invisible,'')!==given)return characterNameRule;
+ for(const [field,value] of [['name',name],...Object.entries(description)] as [string,string][]){
+  const hit=realPersonPhrase(value)??ownershipWords.exec(value)?.[0]??/https?:\/\/\S+|\bwww\.\S+/i.exec(value)?.[0];
+  if(hit)return refusal(hit);
+  const compared=field==='drawingStyle'?null:comparisons.exec(value);
+  if(compared)return `Describe the figure directly rather than by comparison (“${compared[0]}”). A character must be an invented figure, not a likeness of anyone or anything that exists. Comparisons to art movements and styles belong in the drawing style.`;
  }
  return null;
 }
@@ -110,6 +129,8 @@ async function commit(req:PolicyRequest,old:CharacterProfile|null,next:Character
   if(!old)await profiles().insertOne(stored);
   else if(!(await profiles().replaceOne({_id:profile.id,projectId:profile.projectId,revision:old.revision},stored)).modifiedCount)throw changed();
  }catch(error){if(error instanceof Error&&'code'in error&&error.code===11000)throw changed();throw error;}
+ // Marked once it has become the current record. A save that lost a race leaves its revision unmarked, and history leaves it out.
+ await versions().updateOne({_id:versionId},{$set:{activated:true}});
  return profile;
 }
 /** Who may read characters: owners see everything; people with generation read or run see approved characters. */
@@ -120,16 +141,23 @@ async function reader(req:PolicyRequest,projectId:string){
  return full;
 }
 const wire=(profile:CharacterProfile,full:boolean)=>full?profile:{id:profile.id,projectId:profile.projectId,name:profile.name,description:profile.description,status:profile.status,revision:profile.revision,references:profile.references.map(({assetId})=>({assetId}))};
+/** The project's characters, newest first, at most 200. One whose record does not match its revision is left out and counted, so it cannot take the list down with it. */
 export async function listCharacters(req:PolicyRequest,projectId:string){
- const full=await reader(req,projectId),rows=await profiles().find({projectId,...(full?{}:{status:'approved'})},{projection:{_id:1}}).sort({_id:1}).limit(200).toArray(),out:ReturnType<typeof wire>[]=[];
- for(const row of rows){const profile=await current(projectId,row._id);if(profile&&(full||profile.status==='approved'))out.push(wire(profile,full));}
- return out;
+ const full=await reader(req,projectId),rows=await profiles().find({projectId,...(full?{}:{status:'approved'})},{projection:{_id:1}}).sort({_id:-1}).limit(200).toArray(),characters:ReturnType<typeof wire>[]=[];
+ let unavailable=0;
+ for(const row of rows){
+  let profile:CharacterProfile|null;
+  try{profile=await current(projectId,row._id);}catch{unavailable++;continue;}
+  if(profile&&(full||profile.status==='approved'))characters.push(wire(profile,full));
+ }
+ return {characters,...(unavailable&&full?{unavailable}:{})};
 }
 export async function readCharacter(req:PolicyRequest,projectId:string,characterId:string){
  const full=await reader(req,projectId),profile=await required(projectId,characterId);
  // A draft or retired character answers like a missing one to people who are not owners.
  if(!full&&profile.status!=='approved')throw AppError.notFound('This character does not exist in this project.');
- const history=full?(await versions().find({characterId:profile.id,projectId},{projection:{revision:1,'profile.status':1,'profile.name':1,createdAt:1,createdBy:1}}).sort({revision:-1}).limit(50).toArray()).map(v=>({revision:v.revision,status:v.profile.status,name:v.profile.name,createdAt:v.createdAt,createdBy:v.createdBy})):undefined;
+ const stored=full?await profiles().findOne({_id:profile.id,projectId},{projection:{versionId:1}}):null;
+ const history=full?(await versions().find({characterId:profile.id,projectId,$or:[{activated:true},{_id:stored?.versionId??''}]},{projection:{revision:1,'profile.status':1,'profile.name':1,createdAt:1,createdBy:1}}).sort({revision:-1}).limit(50).toArray()).map(v=>({revision:v.revision,status:v.profile.status,name:v.profile.name,createdAt:v.createdAt,createdBy:v.createdBy})):undefined;
  return {character:wire(profile,full),...(history?{history}:{})};
 }
 function checkedWrite(value:unknown){
@@ -243,6 +271,10 @@ async function actorRequest(sheet:Sheet):Promise<PolicyRequest>{const a=await Ad
  * stops at the first candidate that is not stored.
  */
 export async function processCharacterSheet(key:string,deps={generateImage}){
+ // Inside the content write gate, like a studio job: a paused or full gate leaves the sheet queued, and a backup waits for it.
+ return withWrite(()=>runCharacterSheet(key,deps));
+}
+async function runCharacterSheet(key:string,deps:{generateImage:typeof generateImage}){
  if(await restoreBlocked())return;
  const now=()=>new Date().toISOString();
  const sheet=await sheets().findOneAndUpdate({_id:key,state:'queued'},{$set:{state:'running',startedAt:now(),heartbeatAt:now()}},{returnDocument:'after'});if(!sheet)return;
@@ -258,20 +290,23 @@ export async function processCharacterSheet(key:string,deps={generateImage}){
    return c;
   };
   for(const [index,candidate] of sheet.candidates.entries()){
-   let sent=false,paid:Awaited<ReturnType<typeof generateReferencedImage>>|undefined;
+   let sent=false,tooLarge=false,paid:Awaited<ReturnType<typeof generateReferencedImage>>|undefined;
    try{
     const c=await check();
     // Recorded before anything can leave Maple, so an interrupted worker never looks like one that sent nothing.
     await mark(index,{state:'sent'});
     paid=await generateReferencedImage(req,{projectId:sheet.projectId,requestId:candidate.requestId,prompt:c.prompts[index]!,references:c.references,size:sheet.imageSize,quality:sheet.imageQuality},{generateImage:(...args)=>{sent=true;return deps.generateImage(...args);},beforeSend:async()=>{await check();}});
     await mark(index,{costMicros:paid.costMicros});
-    const bytes=paid.bytes,stream=Readable.from([bytes]) as unknown as Request;stream.get=((name:string)=>name==='content-type'?'image/png':name==='content-length'?String(bytes.length):undefined) as Request['get'];
+    const bytes=paid.bytes;
+    // Any image Maple asks for fits under this (an 8-bit 1024×1536 PNG cannot be larger). One that does not could never be a reference, so it is not kept.
+    if(bytes.length>referenceImageBounds.generatedBytes){tooLarge=true;throw AppError.unavailable('Too large to keep.');}
+    const stream=Readable.from([bytes]) as unknown as Request;stream.get=((name:string)=>name==='content-type'?'image/png':name==='content-length'?String(bytes.length):undefined) as Request['get'];
     // Stored as an ordinary private asset of the project, under the character it was generated for.
     const asset=await upload(stream,sheet.projectId,sheet.characterId,async()=>{await check();});
     await mark(index,{state:'stored',assetId:asset.id});
    }catch(error){
     const unsent=!sent||(error instanceof ProviderResultError&&!!error.usage&&typeof error.usage==='object'&&'notSent'in error.usage);
-    if(paid)await mark(index,{state:'failed',error:'The image was generated and charged, but it could not be stored.'});
+    if(paid)await mark(index,{state:'failed',error:tooLarge?'The image was generated and charged, but it is larger than a reference image may be (8 MiB), so it was not kept.':'The image was generated and charged, but it could not be stored.'});
     else if(unsent)await mark(index,{state:'unsent',error:message(error)});
     else if(error instanceof ProviderResultError)await mark(index,{state:'failed',error:message(error),costMicros:error.costMicros});
     // Anything else has no known outcome: the guarded call keeps that candidate's hold for reconciliation.
@@ -291,15 +326,50 @@ async function finishSheet(key:string,note?:string){
 }
 /** A sheet whose worker stopped is closed without sending anything more. A candidate that had been sent stays uncertain. */
 export async function recoverCharacterSheets(now=new Date()){
- if(await restoreBlocked())return;
- const stale=await sheets().find({state:'running',heartbeatAt:{$lt:new Date(now.getTime()-10*60000).toISOString()}}).limit(20).toArray();
- for(const sheet of stale)await finishSheet(sheet._id,'The worker stopped before this sheet finished. Nothing more was sent.');
+ return withWrite(async()=>{
+  if(await restoreBlocked())return;
+  const stale=await sheets().find({state:'running',heartbeatAt:{$lt:new Date(now.getTime()-10*60000).toISOString()}}).limit(20).toArray();
+  for(const sheet of stale)await finishSheet(sheet._id,'The worker stopped before this sheet finished. Nothing more was sent.');
+ });
 }
 export async function listCharacterSheets(req:PolicyRequest,projectId:string,characterId:string){
  assertScope(id.parse(projectId));await owner(req);
  const profile=await required(projectId,characterId),costs=await can(req,'generation','costs',{projectId});
- const rows=await sheets().find({projectId,characterId:profile.id}).sort({createdAt:-1}).limit(10).toArray();
+ // The newest ten, and whichever older sheets hold a current reference image, so a reference can always be seen and changed.
+ const recent=await sheets().find({projectId,characterId:profile.id}).sort({createdAt:-1}).limit(10).toArray(),held=profile.references.map(r=>r.sheetId).filter(sheetId=>!recent.some(row=>row._id===sheetId));
+ const rows=[...recent,...(held.length?await sheets().find({_id:{$in:held},projectId,characterId:profile.id}).sort({createdAt:-1}).toArray():[])];
  return rows.map(row=>({id:row._id,characterId:row.characterId,revision:row.revision,state:row.state,imageSize:row.imageSize,imageQuality:row.imageQuality,candidates:row.candidates.map(c=>({state:c.state,...(c.assetId?{assetId:c.assetId}:{}),...(c.error?{error:c.error}:{}),...(costs&&c.costMicros!==undefined?{costMicros:c.costMicros}:{})})),...(costs?{reservationMicros:row.reservationMicros,...(row.costMicros!==undefined?{costMicros:row.costMicros}:{})}:{}),...(row.error?{error:row.error}:{}),createdAt:row.createdAt,...(row.finishedAt?{finishedAt:row.finishedAt}:{})}));
+}
+const reconcileInput=z.object({sheetId:z.string().min(1).max(200),candidate:z.number().int().min(0).max(characterSheetLimit-1),outcome:z.enum(['not_charged','charged']),costMicros:z.number().int().min(0).optional()}).strict();
+/**
+ * An owner records what became of a candidate whose outcome is not known, after checking the provider's own usage record:
+ * not charged releases its hold; charged settles it at the amount they enter, which may not exceed what was held.
+ * Nothing is sent, and the candidate is closed either way: it has no image.
+ */
+export async function reconcileCharacterCandidate(req:PolicyRequest,projectId:string,characterId:string,value:unknown){
+ assertScope(id.parse(projectId));await owner(req);
+ const input=reconcileInput.parse(value);
+ return withWrite(async()=>{
+  const profile=await required(projectId,characterId),sheet=await sheets().findOne({_id:input.sheetId,projectId,characterId:profile.id}),candidate=sheet?.candidates[input.candidate];
+  if(!sheet||!candidate||sheet.state!=='uncertain'||candidate.state!=='uncertain')throw AppError.conflict('Only a candidate whose outcome is not known can be reconciled.');
+  const jobId='studio:'+sheet.actor+':reference:'+candidate.requestId,receipt=await calls().findOne({_id:jobId+':0:generation'});
+  let cost=0;
+  if(input.outcome==='charged'){
+   if(input.costMicros===undefined||input.costMicros>sheet.holdMicros)throw AppError.badRequest('Enter what the provider charged for this request, up to the amount that was held.');
+   cost=input.costMicros;
+   if(receipt?.state==='reserved')await settleStudioCall(receipt,cost,{reconciledBy:req.admin!.id,manual:true});
+   else if(receipt?.state==='settled')cost=receipt.costMicros??0;
+   else if(receipt)throw AppError.conflict('This request is being settled. Try again shortly.');
+  }else if(receipt?.state==='reserved')await releaseUnsentStudioCall(jobId);
+  else if(receipt?.state==='settled'&&receipt.costMicros)throw AppError.conflict('This request was already recorded as charged.');
+  else if(receipt&&receipt.state!=='settled')throw AppError.conflict('This request is being settled. Try again shortly.');
+  await owner(req);
+  const at=new Date().toISOString(),candidates=sheet.candidates.map((c,i)=>i===input.candidate?{requestId:c.requestId,state:'failed' as const,costMicros:cost,error:`An owner recorded this request as ${input.outcome==='charged'?'charged':'not charged'} on ${at.slice(0,10)}.`}:c);
+  const open=candidates.some(c=>c.state==='uncertain'),state=open?'uncertain' as const:candidates.some(c=>c.state==='stored')?'generated' as const:'failed' as const;
+  const saved=await sheets().updateOne({_id:sheet._id,state:'uncertain',[`candidates.${input.candidate}.state`]:'uncertain'},{$set:{candidates,state,costMicros:candidates.reduce((sum,c)=>sum+(c.costMicros??0),0),...(open?{}:{error:'A request whose outcome was not known has been reconciled by an owner.'})},$push:{reconciled:{candidate:input.candidate,outcome:input.outcome,costMicros:cost,by:req.admin!.id,at}}} as never);
+  if(!saved.modifiedCount)throw AppError.conflict('Only a candidate whose outcome is not known can be reconciled.');
+  return (await listCharacterSheets(req,projectId,characterId)).find(row=>row.id===sheet._id)!;
+ });
 }
 /** Whether an asset is a stored candidate of one of this character's sheets: the only kind of image a character may use. */
 async function candidateOf(profile:CharacterProfile,sheetId:string|undefined,assetId:string){
@@ -344,7 +414,8 @@ export async function resolveRunCharacter(req:PolicyRequest,projectId:string,cha
  if(!await can(req,'generation','read',{projectId})&&!await can(req,'generation','run',{projectId}))throw missing();
  const key=id.safeParse(characterId);if(!key.success)throw missing();
  const profile=await current(projectId,key.data);if(!profile)throw missing();
- if(profile.status!=='approved')throw AppError.conflict('The selected character is not approved. Choose an approved character.');
+ // A draft or retired character is the owners' business: to anyone else it answers like one that does not exist.
+ if(profile.status!=='approved')throw await isOwner(req)?AppError.conflict('The selected character is not approved. Choose an approved character.'):missing();
  const problem=inventedProblem(profile.name,profile.description);if(problem)throw AppError.badRequest(problem);
  const references=profile.references.map(r=>reference(profile,r.assetId)),unavailable=()=>AppError.conflict('The selected character\'s reference images are not available. Approve its references again.');
  if(!references.length)throw unavailable();

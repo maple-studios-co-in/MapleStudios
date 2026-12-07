@@ -2,7 +2,7 @@ import {creativeGenerationContext} from './creative-settings.js';
 import {studioEditorialRules} from './learning.js';
 import {carouselOptionsSchema,carouselSlots,carouselDraft,carouselCheck,carouselFinish,carouselRepairPrompt,applyCarouselRepair,carouselStructure,carouselImagePrompt,portableStyle,carouselSystemInstructions,resolveCarouselBrief,briefWire,repairPromptLimit,promptCheckLayouts,largestVisualPrompt,type CarouselOptions,type CarouselNotes,type ResolvedCarouselBrief} from './studio-carousel.js';
 import {readableReferences,loadReferenceImages,type AnyReference} from './studio-references.js';
-import {resolveRunCharacter} from './studio-characters.js';
+import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
 import {layoutIds,isBleedLayout} from '../../../../shared/carousel-layout.mjs';
 import {approvedSkillContext} from './copywriting.js';
 import {resolveStudioStyle} from './studio-styles.js';
@@ -70,6 +70,12 @@ async function context(req:PolicyRequest,projectId:string,itemId:string,kind:'st
  // A style's approved reference images travel with every image request, but only those that belong to this project and that this person may open.
  const wantsImages=kind==='image'||(kind==='carousel'&&selectedOptions!.imageCount>0);
  const styleReferences=wantsImages&&style?.pack?.references.length?await readableReferences(req,style.pack.references,projectId):{usable:[],skipped:0};
+ // With a character's reference images attached, nothing else the requester wrote for this run may name or describe a real person:
+ // the slide's own illustration direction for one image, the post's title, brief and stated brief fields for a deck. Refused here, before any spend.
+ if(character){
+  const written:[string,string|undefined][]=kind==='image'?[['illustration direction of this slide',slides.find(s=>s.id===slideId)?.visualPrompt]]:kind==='carousel'?[['title',item.title],['brief',item.brief],['audience',item.audience],...Object.entries(selectedOptions?.brief??{}).map(([field,value])=>['brief field "'+field+'"',value] as [string,string|undefined])]:[];
+  for(const [where,text] of written){const hit=text?realPersonPhrase(text):null;if(hit)throw AppError.badRequest(`A run that uses a character may not name or describe a real person or an existing character. Remove “${hit.slice(0,60)}” from the ${where}, or generate without a character.`);}
+ }
  // At most three reference images travel with a request. A character's come first, all of them, because they say who to draw;
  // the style's fill whatever places are left. Without a character the list is the style's, exactly as before.
  const characterReferences=wantsImages&&character?character.references:[],styleRoom=Math.max(0,referenceImageLimit-characterReferences.length);
@@ -235,6 +241,13 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
   if(portableStyle(c.style!).truncated)composed.quality.warnings.push('Style guidance was limited to the first 6,000 bytes; keep your key aesthetic rules near the top.');
   // Validate every complete image prompt before starting the image stage.
   if(c.referencesSkipped)composed.quality.warnings.push(`${c.referencesSkipped} of this style's reference images ${c.referencesSkipped===1?'was':'were'} left out because ${c.referencesSkipped===1?'it is':'they are'} not available to you in this project.`);
+  // The writing model's illustration directions are checked the same way before any image is asked for. One that fails is replaced, not sent.
+  if(c.character)for(const index of composed.imageIndices){
+   const slide=composed.slides[index]!;
+   if(!realPersonPhrase(slide.visualPrompt))continue;
+   composed.slides[index]={...slide,visualPrompt:`${c.character.name} in a plain, uncluttered setting that suits this slide.`};
+   composed.quality.warnings.push(`Slide ${index+1}'s illustration direction referred to a real person or an existing character, so it was replaced with a neutral one.`);
+  }
   if(c.referencesDisplaced)composed.quality.warnings.push(`${c.referencesDisplaced} of this style's reference images ${c.referencesDisplaced===1?'was':'were'} left out to make room for the character's.`);
   const prompts=composed.imageIndices.map(i=>carouselImagePrompt(composed.slides[i]!,c.style!,c.imagePreferences,c.imageRequest));
   await recheck();

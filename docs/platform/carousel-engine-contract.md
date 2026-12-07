@@ -347,14 +347,15 @@ type Character = {
 
 | Method and path | Who | Body or query | Answer |
 | --- | --- | --- | --- |
-| `GET /projects/:projectId/studio/characters` | read | | `{ characters: Character[] }`; approved only unless owner |
-| `GET /projects/:projectId/studio/characters/:characterId` | read | | `{ character, history? }`; `history` (owners) is `{ revision, status, name, createdAt, createdBy }[]` |
+| `GET /projects/:projectId/studio/characters` | read | | `{ characters: Character[], unavailable? }`, newest first, at most 200; approved only unless owner. `unavailable` (owners, only when above zero) counts characters left out because the saved record does not match its revision history; they cannot be used. |
+| `GET /projects/:projectId/studio/characters/:characterId` | read | | `{ character, history? }`; `history` (owners) is `{ revision, status, name, createdAt, createdBy }[]`, one row for each revision that became current |
 | `POST /projects/:projectId/studio/characters` | owner | `{ name, description, inventedFigure: true }` | 201 `{ character }`, status `draft`, revision 1 |
 | `PUT /projects/:projectId/studio/characters/:characterId` | owner | `{ revision, name, description, inventedFigure: true }` | `{ character }`; returns to `draft`, references kept |
 | `POST …/characters/:characterId/status` | owner | `{ revision, status }` | `{ character }` |
 | `GET …/characters/:characterId/sheets/estimate` | owner | query `count` (1 to 4, default 2), `imageSize`, `imageQuality` | see "Reference sheet" |
 | `POST …/characters/:characterId/sheets` | owner | `{ revision, eventId, count, imageSize, imageQuality, contextToken, confirmed: true }` | 202 `{ sheet: { id, state } }` |
-| `GET …/characters/:characterId/sheets` | owner | | `{ sheets: Sheet[] }`, newest first, at most 10 |
+| `GET …/characters/:characterId/sheets` | owner | | `{ sheets: Sheet[] }`: the newest ten, then any older sheet that holds a current reference image |
+| `POST …/characters/:characterId/sheets/reconcile` | owner | `{ sheetId, candidate, outcome: "not_charged" \| "charged", costMicros? }` | `{ sheet }`; see "Reference sheet" |
 | `POST …/characters/:characterId/references` | owner | `{ revision, references: { sheetId, assetId }[] }` (0 to 3) | `{ character }` |
 | `GET …/characters/:characterId/images/:assetId` | read | | the PNG, `Cache-Control: private, no-store`. People who are not owners can load approved references of approved characters only. |
 
@@ -366,13 +367,18 @@ Status changes allowed: `draft` → `approved` (needs at least one reference ima
 
 ### Never a real person
 
-Applied on create, on every edit, and again to the stored record before any image request is sent:
+Applied on create, on every edit, and again to the stored record when a character is approved and before any image request is estimated, queued or sent:
 
 - The body must carry `inventedFigure: true`. Without it: 400 `Confirm that this is an invented figure. A character may never be a real person.` Who confirmed and when is stored on every revision.
-- The name is one invented word. A full name is refused because it can identify a real person: 400 `Give the character a single invented name, such as "Mira" or "Pip". Full names are refused because they can identify a real person.`
-- The name and description are refused when they name or point at a real person, a public figure, a celebrity, a politician or a trademarked character, or ask for anyone's likeness ("looks like …", "in the likeness of …", "based on …", "in the style of …" followed by a name, handles, links): 400 `A character must be an invented figure. Remove the reference to a real person, public figure or existing character (“…”) and describe the figure in your own words.` The quoted part is the phrase that was refused.
+- The name is one invented word of 2 to 24 letters and nothing else: no space, hyphen, apostrophe, digit or invisible character, and no capital inside it (`TomHanks`). 400 `Give the character a single invented name, such as "Mira" or "Pip". Full names are refused because they can identify a real person.`
+- The name and every description field are refused when they name a listed real person or existing character, use words that say the figure is or stands for a real person (celebrity, politician, public figure, "a real person", "a famous cricketer", "prime minister"), ask for a likeness ("looks like", "exactly like", "the face of", "resembles", "likeness", "lookalike", "dressed as", "portrait of", "character from", and similar), mention trademark or copyright, or carry a handle or a link. 400 `A character must be an invented figure. Remove the reference to a real person, public figure or existing character (“…”) and describe the figure in your own words.` The quoted part is what was refused.
+  - Listed names are matched without regard to case or accents, with invisible characters removed, with look-alike Cyrillic and Greek letters and digits read as the Latin letters they imitate, and when the words are joined (`tomhanks`, `ElonMusk`).
+  - A likeness phrase is refused whatever follows it, in any case and any script.
+- Any other comparison ("like", "inspired by", "in the style of", "based on", "similar to", "reminiscent of", "such as") is refused in every field except `drawingStyle`: 400 `Describe the figure directly rather than by comparison (“…”). A character must be an invented figure, not a likeness of anyone or anything that exists. Comparisons to art movements and styles belong in the drawing style.` In `drawingStyle` those comparisons are ordinary art direction ("inspired by Bauhaus posters", "in the style of Art Deco") and are accepted; listed names and likeness phrases are still refused there.
 - Reference images can only be candidates generated in Maple for this character. There is no upload, and any other asset id is refused: 400 `Reference images must be ones generated in Maple for this character. Uploaded images are refused, because a character may never be a real person.`
-- Every image prompt that carries a character says, outside the untrusted data, that the figure is invented and must not depict or resemble any real person, public figure, celebrity, politician or trademarked character, whatever the description says.
+- Every image prompt that carries a character says, outside the untrusted data, that the figure is invented and must not depict, resemble or imitate any real person, public figure, celebrity, politician or trademarked character, whatever the description says, and that the same holds for the visual description of the slide.
+
+**What this does not catch** is listed in `complete-carousel-generation.md` under "What the rule does not catch". In short: people who are not on the list, a person described by role or appearance without a name, text in other languages and scripts, private individuals, an artist named as a drawing style, and a style's own reference images, which may be uploads and travel beside a character's.
 
 The word and name lists cannot be complete. The structural rules (one-word name, no likeness phrasing, generated references only, the recorded confirmation) are what carry the rule; an owner remains responsible for what they confirm.
 
@@ -406,6 +412,12 @@ The sheet stops at the first candidate that is not stored, and nothing is retrie
 | `uncertain` | no known outcome (a timeout, a dropped connection, a stopped worker) | kept until an owner reconciles it |
 
 The sheet is `generated` when at least one candidate was stored and none is uncertain, `uncertain` when one is, otherwise `failed`. Stored candidates of a sheet that stopped can still be chosen.
+
+**Recording an unknown outcome.** `POST …/sheets/reconcile` lets an owner close a candidate that is `uncertain`, after checking the provider's own usage record. `candidate` is its index in the sheet. `not_charged` releases its hold. `charged` needs `costMicros`, at most the hold of one candidate, and settles the hold at that amount. Nothing is sent. The candidate becomes `failed` with a note of what was recorded and when, the sheet's state is worked out again, and who recorded it is kept on the sheet. 409 `Only a candidate whose outcome is not known can be reconciled.` for anything else; 400 `Enter what the provider charged for this request, up to the amount that was held.`
+
+**Size.** A candidate is stored whatever it weighs up to 8 MiB, and a character's own image may be up to 8 MiB as a reference (an uploaded style reference stays at 4 MiB). An 8-bit PNG at the sizes Maple asks for cannot be larger than about 6 MiB, so every candidate that is stored can be chosen. A larger one is not kept: the candidate is `failed` with `The image was generated and charged, but it is larger than a reference image may be (8 MiB), so it was not kept.`
+
+**The write gate.** The sheet worker runs inside the content write gate, like a studio job. While writes are paused (a backup) or the gate is full, a queued sheet stays queued.
 
 ```ts
 type Sheet = {
@@ -453,12 +465,15 @@ Refused before any spend, at the estimate, at queueing and again before each req
 
 | Case | Status | Message |
 | --- | --- | --- |
-| Unknown id, a character of another project, or one the requester may not read | 404 | `The selected character is missing or is not one you can use in this project.` |
-| Draft or retired | 409 | `The selected character is not approved. Choose an approved character.` |
+| Unknown id, a character of another project, one the requester may not read, or, for anyone who is not an owner, a draft or retired one | 404 | `The selected character is missing or is not one you can use in this project.` |
+| Draft or retired, when an owner asks | 409 | `The selected character is not approved. Choose an approved character.` |
+| The title, brief, audience or a stated brief field of the post (a deck), or the slide's own illustration direction (one image), names or points at a real person or an existing character | 400 | `A run that uses a character may not name or describe a real person or an existing character. Remove “…” from the title, or generate without a character.` (the place named is the one that was refused) |
 | Its reference images cannot be read | 409 | `The selected character's reference images are not available. Approve its references again.` |
 | Its description no longer passes the invented-figure rules | 400 | the refusal above |
 
 A character that is edited, retired or given new references between the estimate and the run stops the run with the existing 409 (`The carousel estimate changed. …` at queueing, `The deck, style, sources or permissions changed. …` in the run), before the next request is sent.
+
+The run text check applies only when a character is named; the same text without a character is accepted as it always was. The writing model's illustration directions are checked the same way before any image is asked for: one that names or points at a real person or an existing character is replaced with `<Name> in a plain, uncluttered setting that suits this slide.`, the stored slide carries the replacement, and `quality.warnings` gains `Slide N's illustration direction referred to a real person or an existing character, so it was replaced with a neutral one.` Every image prompt that carries a character also states, outside the data, that the rule holds for the visual description.
 
 A run without `characterId` is unchanged: same request, same prompt, same hold, same `contextToken`.
 
