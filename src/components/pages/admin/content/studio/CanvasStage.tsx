@@ -5,9 +5,11 @@ import { CircleAlert, CircleCheck, Info, Maximize, Minus, Plus, TriangleAlert } 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Asset } from "../api";
-import { composition, fitText } from "../carousel-renderer";
+import * as layoutModule from "../../../../../../shared/carousel-layout.mjs";
+import { composition, fitText, wrapText } from "../carousel-renderer";
 import { SlideCanvas } from "./SlideCanvas";
 import { editRegions, fitZoom, hasFixedText, regionStyle, slideWidth, stepZoom, zoomLabel, type EditField, type EditRegion } from "./canvas-geometry";
+import { composedRegions } from "./composed-regions";
 import { footerTextBox } from "./layout-module";
 import { fieldLimit, type FitNote, type FitReport } from "./fit-feedback";
 import { layoutLabel } from "./picker-data";
@@ -15,24 +17,56 @@ import { renderPriority } from "./render-queue";
 import type { MediaLoader, Slide } from "./types";
 
 export type CanvasStageHandle = { zoomIn: () => void; zoomOut: () => void; zoomFit: () => void };
-const fieldName: Record<EditField, string> = { heading: "heading", body: "body", footer: "footer" };
-const limits: Record<EditField, number> = { heading: fieldLimit.heading, body: fieldLimit.body, footer: 60 };
-const weights: Record<EditField, number> = { heading: 700, body: 400, footer: 400 };
-const minimums: Record<EditField, number> = { heading: 36, body: 24, footer: 16 };
+const fieldName: Record<EditField, string> = { heading: "heading", body: "body", footer: "footer", spec: "spec line", button: "button label" };
+const limits: Record<EditField, number> = { heading: fieldLimit.heading, body: fieldLimit.body, footer: 60, spec: 80, button: 32 };
+const weights: Record<EditField, number> = { heading: 700, body: 400, footer: 400, spec: 400, button: 700 };
+const minimums: Record<EditField, number> = { heading: 36, body: 24, footer: 16, spec: 16, button: 16 };
+const singleLine: EditField[] = ["footer", "spec", "button"];
 const noteIcon = { error: CircleAlert, warning: TriangleAlert, info: Info } as const;
 const noteTone = { error: "text-destructive", warning: "text-amber-700", info: "text-muted-foreground" } as const;
 
-let measure: CanvasRenderingContext2D | null | undefined;
+let context: CanvasRenderingContext2D | null | undefined;
+const measuring = () => {
+  if (context === undefined) context = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+  return context;
+};
 /** The type size the renderer will settle on, so text edited in place is the size it will be drawn. */
 function fittedSize(value: string, region: EditRegion, family: string) {
-  if (measure === undefined) measure = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
-  if (!measure) return region.size;
+  const ctx = measuring();
+  if (!ctx) return region.size;
   const bounds = region.field === "footer" ? { x: region.x, y: region.y + 8, width: region.width, height: 60, size: region.size } : region;
   try {
-    return fitText(measure, value || " ", bounds, minimums[region.field], weights[region.field], family).size;
+    return fitText(ctx, value || " ", bounds, minimums[region.field], weights[region.field], family).size;
   } catch {
     return minimums[region.field];
   }
+}
+
+// The faces the renderer sets the newer layouts in. It does not export them, so they are repeated
+// here; see docs/platform/carousel-editor-notes.md. They have to match for typed text to sit where it is drawn.
+const STUDIO_SANS = '"Geist Sans", "Helvetica Neue", Arial, sans-serif';
+const studioFamily = (kind: string, serif: boolean) => (kind === "ui" ? "Arial, sans-serif" : serif ? "Georgia, serif" : STUDIO_SANS);
+const studioWeight = (weight: number, kind: string, serif: boolean) => (kind !== "ui" && serif ? Math.min(weight, 700) : weight);
+type Composer = (slide: object, index: number, total: number, hasMedia: boolean, measure: object) => { ops: { op: string }[] } | null;
+
+/** The areas of a composed layout, read from the draw list the shared module builds for this exact slide. */
+function drawnRegions(slide: Slide, layout: string | undefined, index: number, total: number, hasMedia: boolean, plan: Record<string, { width?: number } | undefined>): EditRegion[] {
+  const compose = (layoutModule as unknown as { composeSlide?: Composer }).composeSlide;
+  const ctx = measuring();
+  if (typeof compose !== "function" || !ctx) return [];
+  const serif = slide.font === "serif";
+  const font = (weight: number, size: number, kind: string) => `${studioWeight(weight, kind, serif)} ${size}px ${studioFamily(kind, serif)}`;
+  const measure = {
+    wrap(text: string, width: number, size: number, weight: number, kind: string) { ctx.font = font(weight, size, kind); return wrapText(ctx, text, width); },
+    width(text: string, size: number, weight: number, kind: string) { ctx.font = font(weight, size, kind); return ctx.measureText(text).width; },
+  };
+  let composed: ReturnType<Composer> = null;
+  try { composed = compose({ ...slide, layout }, index, total, hasMedia, measure); } catch { return []; }
+  const extra = slide as Slide & { spec?: string; button?: string };
+  return composedRegions(composed?.ops as never, { heading: slide.heading, body: slide.body, spec: extra.spec, button: extra.button, footer: slide.footer ?? "Maple Studios" },
+    { heading: plan.heading?.width, body: plan.body?.width, spec: plan.spec?.width }, (op) => measure.width(op.text, op.size, op.weight, op.family))
+    .map((region) => ({ field: region.field, x: region.x, y: region.y, width: region.width, height: region.height, size: region.size,
+      drawn: { weight: studioWeight(region.weight, region.family, serif), family: studioFamily(region.family, serif), align: region.align, lineHeight: region.lineHeight, color: region.color } }));
 }
 
 /**
@@ -79,28 +113,61 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
   const styled = !!slide.layout;
   const hasMedia = !!slide.assetId && previewAllowed;
   const drawnLayout = styled ? report.drawnLayout ?? slide.layout : undefined;
+  // The newer layouts are measured in a web font; areas are worked out again once it has loaded.
+  const [fontsReady, setFontsReady] = useState(0);
+  useEffect(() => {
+    const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
+    if (!fonts) return;
+    const bump = () => setFontsReady((value) => value + 1);
+    void fonts.ready.then(bump);
+    fonts.addEventListener?.("loadingdone", bump);
+    return () => fonts.removeEventListener?.("loadingdone", bump);
+  }, []);
+  const slideKey = JSON.stringify(slide);
   const { regions, inPlace } = useMemo(() => {
     try {
       const plan = composition(drawnLayout as Slide["layout"], hasMedia);
-      // The footer's place, or its absence, comes from the shared module once it says.
-      return { regions: editRegions(plan, styled, footerTextBox(drawnLayout, hasMedia)), inPlace: hasFixedText(plan) };
+      // Fixed boxes for the original layouts; for the newer ones, wherever the copy was actually drawn.
+      if (hasFixedText(plan)) return { regions: editRegions(plan, styled, footerTextBox(drawnLayout, hasMedia)), inPlace: true };
+      const found = drawnRegions(JSON.parse(slideKey) as Slide, drawnLayout, index, total, hasMedia, plan as never);
+      return { regions: found, inPlace: found.some((region) => region.field === "heading" || region.field === "body") };
     } catch {
-      return { regions: [], inPlace: false };
+      return { regions: [] as EditRegion[], inPlace: false };
     }
-  }, [drawnLayout, hasMedia, styled]);
-  const active = editable && editing ? regions.find((region) => region.field === editing) : undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fontsReady only forces a re-measure
+  }, [drawnLayout, hasMedia, styled, slideKey, index, total, fontsReady]);
+  // While a field is being typed in, its area can vanish for a moment (the field is empty, or the copy
+  // no longer fits and nothing is drawn). The editor then stays where it last was.
+  const last = useRef<{ slideId: string; region: EditRegion } | null>(null);
+  const found = editable && editing ? regions.find((region) => region.field === editing) : undefined;
+  if (found) last.current = { slideId: slide.id, region: found };
+  if (!editing) last.current = null;
+  const active = found ?? (editable && editing && last.current?.slideId === slide.id && last.current.region.field === editing ? last.current.region : undefined);
   // An undo can land on a slide whose layout has no such area; the editor then closes instead of lingering unseen.
   useEffect(() => { if (editing && !active) onEditing(null); }, [editing, active, onEditing]);
-  // While a field is edited in place the canvas is drawn without it, in the layout the full slide uses.
-  const drawKey = JSON.stringify(active ? { ...slide, [active.field]: "", layout: drawnLayout } : slide);
+  // On the original layouts the canvas is drawn without the field being edited, in the layout the full
+  // slide uses. On the newer ones the slide is drawn whole and the editor sits over the drawn text,
+  // because removing a field would move everything else.
+  const blank = active && !active.drawn;
+  const drawKey = blank ? JSON.stringify({ ...slide, [active.field]: "", layout: drawnLayout }) : slideKey;
   const drawing = useMemo(() => JSON.parse(drawKey) as Slide, [drawKey]);
-  const family = active?.field !== "footer" && slide.font === "serif" ? "Georgia, serif" : "Arial, sans-serif";
-  const value = active ? (active.field === "footer" ? slide.footer ?? "Maple Studios" : slide[active.field]) : "";
-  const size = active ? fittedSize(value, active, family) : 0;
-  const editorStyle = active ? {
+  const family = active?.drawn?.family ?? (active?.field !== "footer" && slide.font === "serif" ? "Georgia, serif" : "Arial, sans-serif");
+  const extra = slide as Slide & { spec?: string; button?: string };
+  const value = !active ? "" : active.field === "footer" ? slide.footer ?? "Maple Studios" : active.field === "spec" ? extra.spec ?? "" : active.field === "button" ? extra.button ?? "" : slide[active.field];
+  const size = !active ? 0 : active.drawn ? active.size : fittedSize(value, active, family);
+  const pad = active?.drawn ? 6 : 0;
+  const editorStyle = !active ? undefined : active.drawn ? {
+    ...regionStyle({ x: active.x - pad, y: active.y - pad, width: active.width + pad * 2, height: Math.max(active.height, active.drawn.lineHeight) + pad * 2 }),
+    padding: pad * zoom, fontSize: size * zoom, lineHeight: `${active.drawn.lineHeight * zoom}px`, fontFamily: family, fontWeight: active.drawn.weight, textAlign: active.drawn.align,
+    color: slide.textColor, caretColor: slide.textColor, background: slide.background,
+    // A style may draw headings in capitals; the stored text keeps its case.
+    ...(active.field === "heading" && slide.headingCase === "upper" ? { textTransform: "uppercase" as const } : {}),
+  } : {
     ...regionStyle(active), fontSize: size * zoom, lineHeight: 1.25, fontFamily: family, fontWeight: weights[active.field],
     color: slide.textColor, caretColor: slide.textColor,
-  } : undefined;
+  };
+  const oneLine = !!active && singleLine.includes(active.field);
+  const type = (text: string) => { if (active) onChange({ [active.field]: oneLine ? text.replace(/[\r\n\t]/g, " ") || (active.field === "footer" ? "" : undefined) : text } as Partial<Slide>, active.field); };
   const focusEnd = (node: HTMLTextAreaElement | HTMLInputElement | null) => {
     if (!node || document.activeElement === node) return;
     node.focus({ preventScroll: true });
@@ -122,6 +189,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
             <button
               key={region.field}
               type="button"
+              data-region={region.field}
               aria-label={`Edit the ${fieldName[region.field]} on the canvas`}
               title={`Click to edit the ${fieldName[region.field]}`}
               style={regionStyle(region)}
@@ -132,7 +200,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
               )}
             />
           ))}
-          {active && active.field !== "footer" && (
+          {active && !oneLine && (
             <textarea
               ref={focusEnd}
               aria-label={`Slide ${fieldName[active.field]}`}
@@ -141,23 +209,23 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
               maxLength={limits[active.field]}
               spellCheck
               style={editorStyle}
-              onChange={(event) => onChange({ [active.field]: event.target.value }, active.field)}
+              onChange={(event) => type(event.target.value)}
               onBlur={() => onEditing(null)}
-              className="absolute -translate-y-[0.125em] resize-none overflow-hidden border-0 bg-transparent p-0 outline-2 outline-offset-4 outline-primary"
+              className={cn("absolute resize-none overflow-hidden border-0 outline-2 outline-primary", active.drawn ? "rounded-sm outline-offset-0" : "-translate-y-[0.125em] bg-transparent p-0 outline-offset-4")}
             />
           )}
-          {active && active.field === "footer" && (
+          {active && oneLine && (
             <input
               ref={focusEnd}
               type="text"
-              aria-label="Slide footer"
+              aria-label={`Slide ${fieldName[active.field]}`}
               value={value}
               readOnly={!canType}
-              maxLength={limits.footer}
+              maxLength={limits[active.field]}
               style={editorStyle}
-              onChange={(event) => onChange({ footer: event.target.value }, "footer")}
+              onChange={(event) => type(event.target.value)}
               onBlur={() => onEditing(null)}
-              className="absolute border-0 bg-transparent p-0 outline-2 outline-offset-2 outline-primary"
+              className={cn("absolute border-0 outline-2 outline-primary", active.drawn ? "rounded-sm outline-offset-0" : "bg-transparent p-0 outline-offset-2")}
             />
           )}
         </div>
@@ -189,7 +257,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
           })}
         </ul>
       )}
-      {editable && !editing && <p className="hidden text-[11px] text-muted-foreground lg:block">{inPlace ? "Click the heading, body or footer on the slide to edit it in place." : "This layout places its copy to suit its length, so edit the heading and body in the inspector."}</p>}
+      {editable && !editing && <p className="hidden text-[11px] text-muted-foreground lg:block">{inPlace ? "Click any text on the slide to edit it in place." : "Edit this slide's copy in the inspector; nothing on it can be edited in place right now."}</p>}
     </section>
   );
 });

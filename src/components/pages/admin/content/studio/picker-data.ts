@@ -11,6 +11,8 @@ export type LayoutOption = {
   slots?: string[];
   /** How the layout reads the body, for example "lines" or "two-blocks". */
   body?: string;
+  /** What an image does on this layout, for example "fills" (the whole slide) or "boxed". */
+  placement?: string;
 };
 /** Style choices a style may set beyond colors, type and footer. They are slide fields of the same name. */
 export const optionalStyleTokens = ["panelShape", "accentStyle", "headingCase"] as const;
@@ -46,11 +48,11 @@ function toOption(id: unknown, details?: unknown): LayoutOption | null {
   const info = isRecord(details) ? details : {};
   if (info.hidden === true) return null;
   const media = info.media === "none" || info.media === "optional" || info.media === "required" ? info.media : undefined;
-  const description = text(info.description), kind = text(info.kind), body = text(info.body);
+  const description = text(info.description), kind = text(info.kind), body = text(info.body), placement = text(info.placement);
   const slots = Array.isArray(info.slots) ? info.slots.filter((slot): slot is string => typeof slot === "string") : undefined;
   return {
     id, name: text(info.name) ?? text(info.label) ?? layoutLabel(id), ...(description ? { description } : {}), ...(media ? { media } : {}),
-    ...(kind ? { kind } : {}), ...(slots?.length ? { slots } : {}), ...(body ? { body } : {}),
+    ...(kind ? { kind } : {}), ...(slots?.length ? { slots } : {}), ...(body ? { body } : {}), ...(placement ? { placement } : {}),
   };
 }
 
@@ -83,6 +85,19 @@ export function layoutOptions(module: Record<string, unknown>, seen: (string | u
     if (option && !options.has(option.id)) options.set(option.id, option);
   }
   return [...options.values()];
+}
+
+export type ImageGuidance = { kind: "needs-image" | "cropped" | "unused"; message: string };
+/**
+ * What to tell someone about the image on the chosen layout, from what the shared module says the
+ * layout does with one. Null when there is nothing to say.
+ */
+export function imageGuidance(layout: LayoutOption | undefined, hasImage: boolean): ImageGuidance | null {
+  if (!layout) return null;
+  if (layout.media === "required" && !hasImage) return { kind: "needs-image", message: `${layout.name} is built around an image that fills the slide. Until this slide has one, the picture area is a flat field of the accent colour.` };
+  if (layout.placement === "fills" && hasImage) return { kind: "cropped", message: "The image fills the slide and may be cropped at the edges to fit it." };
+  if (layout.media === "none" && hasImage) return { kind: "unused", message: `${layout.name} has no place for an image, so this slide is drawn with the standard heading, image and body arrangement instead. Remove the image or choose another layout.` };
+  return null;
 }
 
 /** The slide as it would look in another layout, for a picker thumbnail. Nothing else changes. */
