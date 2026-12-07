@@ -624,6 +624,86 @@ No provider was called and nothing was generated; the stub run finishes by itsel
   and 960 pixels), as it did before between 1360 and 960.
 - No screen reader, Safari or Firefox.
 
+## Phase 3, third round: the collage cover, the closing keyword and soft panels in the editor (8 December 2026)
+
+The engine's phase 3 work (`dev/carousel-engine-bca5d3` at `f0d296f`) was merged into this branch inside
+the worktree, and the editor now does what section 10 of `carousel-engine-contract.md` asks of it. Apart
+from the merge, only files under `src/components/pages/admin/content/` and this document changed.
+
+### What the editor does now
+
+1. **The deck goes to the renderer** wherever a deck's slide is drawn: the canvas, the slide rail, the
+   layout picker's tiles, results and saved versions, the result line above the slides, the board
+   thumbnail, and the two export loops (download and attach). `SlideCanvas` takes the deck as an
+   optional prop. Someone who may not download media is given every slide without its picture, so a
+   collage cover falls back to plain type instead of failing to load one.
+2. **The same slides go to `composeSlide`** for the click-to-edit areas, so they sit where the copy is
+   drawn whether the cover is a collage or has fallen back to a headline.
+3. **A collage cover is redrawn when its pictures change**: its canvas depends on
+   `collageSources(slides, index)`, and no other slide is redrawn for it.
+4. **The image tab says what the cover is doing**, in the shared module's own sentence
+   (`collageState(...).note`). While the cover is a collage, "Illustration for slide 1: check the cost"
+   is disabled and says why.
+5. **`surface` is copied with a style**: applying a style sets it or clears it, like the other three
+   optional choices.
+6. **Generate dialog**: when the cost check says the run opens on a collage cover, the cost block says
+   the cover is made from the other slides' pictures and takes no illustration of its own. The new
+   refusal is shown as the server words it, under "Generated illustrations".
+
+### How it meets this branch's own phase 3 work
+
+- **Picker sections.** One "Original layouts" section, last, whether the module marks those layouts by
+  `kind: "original"`, by `chrome: "full"`, or both. Sections are now decided per layout by what it does
+  with an image: "Text on the image" (`placement: "fills"`, which includes the closing keyword),
+  "Cover from the deck's pictures" (`placement: "collage"`, with a line saying it is made from the
+  other slides' pictures and is for the first slide), "Text only" (`media: "none"`), and any other kind
+  under its own name. A slide with an image is still shown "Text on the image" first.
+- **"Put the text on the image" never picks the closing keyword**, and a collage cover with an image of
+  its own is not treated as a boxed picture. The same goes for a style's layouts: the cover is only
+  offered to the first slide and the keyword only to the last.
+- **Where a layout belongs in the deck** is not a field in the shared module's list. The editor keeps
+  the two cases the contract names (`collage` first, `keyword` last) in one small table in
+  `picker-data.ts`, and reads `position` from an entry that carries it. A `position` field on
+  `carouselLayouts` would let the table go.
+- **Thumbnails** on the board and in the result line draw the collage. On the board the collage's
+  pictures are loaded under the same rule as a cover's own image (download access, an image, at most
+  6 MB each); if one of them is not allowed, the thumbnail is the plain cover.
+
+### The one box
+
+The box no longer invites a link. It asks for a topic or a few lines of brief and says that a link is
+kept as text and the page behind it is not read. Routing a link through the item's source reference was
+looked at and left: the only link field on an item is a channel's published-source reference, and the
+topic library's link import has a required confirmation step of its own, which this box should not skip.
+
+### Tests
+
+186 pass on the merged branch (175 before the merge; the engine's tests are among the new ones). New
+here: sections with a collage cover, a keyword and layouts marked original by kind; the cover and the
+keyword keeping their place and never being picked for a boxed picture; the shared module as it
+stands; `surface` set and cleared with a style; the collage refusal recognised by its own words.
+
+### Seen in a local browser, with fixture pictures
+
+A six-slide fixture deck that opens on a collage cover, with numbered pictures so the tiles can be told
+apart. No provider was called.
+- At 1440×900, looked at: four, three and two pictures; the cover's own image as one tile when only one
+  other slide has a picture; the plain headline when none has; moving a slide (the cover's first tile
+  changed with it) and removing one (four tiles became three), then undo; the note in the image tab in
+  each case; the picker's sections with the collage tile showing this deck's pictures; the board
+  thumbnail; a read-only account (plain cover, no error).
+- At 375×812, looked at: four, three and two pictures, both fallbacks, and the cover after a move and a
+  removal. The cost line for a style that opens on a collage cover was read from the page there.
+
+### Not seen
+
+- The new 409 refusal in the dialog: its wording is covered by a test, the screen was not exercised.
+- The closing keyword and a soft surface on a slide: both draw through the shared renderer; neither
+  had a fixture slide.
+- Export and attach of a deck with a collage cover: they pass the deck the same way, and were not run.
+- A collage with a video among the other slides, or more than four pictures.
+- Anything against the real API.
+
 ## Not verified in a browser
 
 Production could not be signed in to. What was seen was a local dev build of this branch with a
@@ -694,6 +774,11 @@ Automated checks on this branch after phase 2 and its review fixes: `node --test
     item's steps. Say if the drawer should keep a margin on very wide screens.
 18. **"Open review →" is no longer in the designer's header row**; Review is in the step tracker and,
     for a saved deck, in the next-step line.
+19. **The collage cover has a section of its own in the layout picker**, between "Text only" and the
+    original layouts (or after "Text on the image" for a slide that has an image). Say if it should sit
+    with the text layouts instead.
+20. **A collage cover on the board needs every one of its pictures to be within the thumbnail limit**
+    (6 MB each); otherwise the card shows the plain cover.
 7. `complete-carousel-generation.md` still describes the Create, Edit slides, Results and Export tabs.
    Its wording needs updating when this is merged; it was left alone because it is not this stream's
    file.
