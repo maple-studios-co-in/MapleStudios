@@ -8,12 +8,14 @@ import {encrypt,decrypt} from '../../lib/crypto.js';
 import {assertPermission,can} from '../access/policy.js';
 import {ownerSettings} from './studio-settings.js';
 import {db,withWrite} from './storage.js';
-import {readStudio} from './studio.js';
+import {readStudio,saveDeck,type Slide,type StudioItem} from './studio.js';
 import {Project} from '../business/business.model.js';
 import {AdminUser} from '../auth/admin.model.js';
 import {id,revision,type Asset} from './workflow.js';
 import {imageBytes,upload} from './assets.js';
 import {carouselDeckPdf,DECK_IMAGE_BUDGET_BYTES} from './carousel-deck-pdf.js';
+import {readPptx,PPTX_LIMITS} from './pptx-read.js';
+import {mapCanvaReturn,placedAsSent} from './canva-return.js';
 
 // All durable records use the existing encrypted-backup inventory collection.
 type Config={_id:string;revision:number;canvaClientId:string;canvaSecretEnc?:string;adobeClientId:string;adobeAppName:string;adobeEnabled:boolean;updatedBy?:string};
@@ -44,7 +46,7 @@ async function personalAccess(req:Request){
 export async function connectorStatus(req:Request,projectId?:string){
  await personalAccess(req);if(projectId)await projectAccess(req,projectId);const c=await config();const connection=await connections().findOne({_id:'canva-user:'+req.admin!.id,configRevision:c.revision});
  let manage=false;try{await ownerSettings(req);manage=true;}catch{/* Credentials are owner-only. */}
- return {revision:c.revision,manage,canva:{configured:!!(c.canvaClientId&&c.canvaSecretEnc),connected:!!(connection?.accessEnc&&connection?.refreshEnc),redirectUri:canvaRedirectUri,...(manage?{clientId:c.canvaClientId}:{})},adobe:{clientId:c.adobeClientId,appName:c.adobeAppName,enabled:c.adobeEnabled},figma:{mode:'plugin-handoff',download:'/downloads/maple-content-figma.zip'}};
+ return {revision:c.revision,manage,canva:{configured:!!(c.canvaClientId&&c.canvaSecretEnc),connected:!!(connection?.accessEnc&&connection?.refreshEnc),redirectUri:canvaRedirectUri,...(canvaReturnEnabled()?{editableReturn:true}:{}),...(manage?{clientId:c.canvaClientId}:{})},adobe:{clientId:c.adobeClientId,appName:c.adobeAppName,enabled:c.adobeEnabled},figma:{mode:'plugin-handoff',download:'/downloads/maple-content-figma.zip'}};
 }
 export async function saveConnectorConfig(req:Request,value:unknown){
  await ownerSettings(req);const input=z.object({revision,canvaClientId:z.string().trim().max(160),canvaClientSecret:z.string().trim().min(8).max(512).optional(),clearCanvaSecret:z.boolean().optional(),adobeClientId:z.string().trim().max(160),adobeAppName:z.string().trim().min(1).max(100),adobeEnabled:z.boolean()}).strict().parse(value);
@@ -149,13 +151,23 @@ export async function inspectCanvaDesign(req:Request,projectId:string,itemId:str
  // Only the caller sees this response; no titles, thumbnails, owners or provider URLs are persisted.
  return {designId:design.id,...(design.title?{title:design.title}:{}),...(design.updated_at!==undefined?{updatedAt:design.updated_at}:{}),...(design.page_count!==undefined?{pageCount:design.page_count}:{})};
 }
+const exportFormats=z.object({formats:z.record(z.object({page_numbers:z.array(z.number().int().positive()).max(10000).optional()}))});
+/** Which export formats Canva offers for the linked design, and whether each covers every page. Read with the caller's own connection; nothing is saved. */
+export async function canvaExportFormats(req:Request,projectId:string,itemId:string){
+ const {item,link}=await linkedCanva(req,projectId,itemId);
+ const guard=()=>assertLinkedCanva(req,projectId,itemId,link,item.revision);
+ const raw=exportFormats.parse(await canva(req,'/designs/'+encodeURIComponent(link.designId!)+'/export-formats',undefined,guard)).formats;
+ await guard();
+ const formats=Object.entries(raw).filter(([type])=>/^[a-z0-9_]{1,32}$/.test(type)).slice(0,32).map(([type,value])=>({type,allPages:!value.page_numbers,...(value.page_numbers?{pages:value.page_numbers.length}:{})}));
+ return {designId:link.designId!,formats,pptx:!raw.pptx?'not_offered' as const:raw.pptx.page_numbers?'some_pages' as const:'all_pages' as const};
+}
 export async function startCanvaExport(req:Request,projectId:string,itemId:string,value:unknown){
  const input=z.object({format:z.enum(['png','jpg','mp4','pdf']),revision,linkVersion:revision}).strict().parse(value);
  return withWrite(async()=>{
   const {item,link}=await linkedCanva(req,projectId,itemId,'download');
   if(item.revision!==input.revision||link.version!==input.linkVersion)throw AppError.conflict('The creative or linked design changed. Reload before exporting.');
   const guard=()=>assertLinkedCanva(req,projectId,itemId,link,item.revision,'download');
-  const options=z.object({formats:z.record(z.object({page_numbers:z.array(z.number().int().positive()).max(10000).optional()}))}).parse(await canva(req,'/designs/'+encodeURIComponent(link.designId!)+'/export-formats',undefined,guard));
+  const options=exportFormats.parse(await canva(req,'/designs/'+encodeURIComponent(link.designId!)+'/export-formats',undefined,guard));
   const selected=options.formats[input.format];
   if(!selected||selected.page_numbers)throw AppError.conflict('This format is not available for all pages. Choose another format or export selected pages in Canva.');
   const result=z.object({job:z.object({id:remoteId})}).parse(await canva(req,'/exports',{design_id:link.designId,format:{type:input.format,export_quality:'regular',...(input.format==='mp4'?{quality:'vertical_1080p'}:input.format==='jpg'?{quality:90}:{})}},guard));
@@ -170,6 +182,7 @@ export async function recentCanvaExport(req:Request,projectId:string,itemId:stri
  return {job:row?{jobId:row.jobId,format:row.format,createdAt:row.createdAt}:null};
 }
 function canvaDownloadUrl(value:string){const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||!(u.hostname.endsWith('.canva.com')||u.hostname.endsWith('.canvausercontent.com')))throw AppError.unavailable('Canva returned an unexpected download host.');return u.href;}
+const exportFailures:Record<string,string>={license_required:'Canva requires a license for an element. Replace premium elements in Canva and try again.',approval_required:'This design needs approval in Canva before it can be exported.',internal_failure:'Canva could not finish the export. Try a new export shortly.'};
 const exportJob=z.object({job:z.object({id:remoteId,status:z.enum(['in_progress','success','failed']),urls:z.array(z.string().url().max(16000)).max(100).optional(),error:z.object({code:z.string().max(100)}).optional()})});
 export async function canvaExportStatus(req:Request,projectId:string,itemId:string,jobId:string){
  return withWrite(async()=>{
@@ -183,8 +196,7 @@ export async function canvaExportStatus(req:Request,projectId:string,itemId:stri
   if(result.job.id!==jobId)throw AppError.unavailable('Canva returned a different export. Retry.');
   const urls=(result.job.status==='success'?result.job.urls??[]:[]).map(canvaDownloadUrl);
   await guard();
-  const failures:Record<string,string>={license_required:'Canva requires a license for an element. Replace premium elements in Canva and try again.',approval_required:'This design needs approval in Canva before it can be exported.',internal_failure:'Canva could not finish the export. Try a new export shortly.'};
-  return {status:result.job.status,urls,...(result.job.status==='failed'?{message:failures[result.job.error?.code??'']??'Canva could not export this design. Open it in Canva to check its content, then retry.'}:{})};
+  return {status:result.job.status,urls,...(result.job.status==='failed'?{message:exportFailures[result.job.error?.code??'']??'Canva could not export this design. Open it in Canva to check its content, then retry.'}:{})};
  });
 }
 
@@ -256,12 +268,12 @@ export async function canvaImportStatus(req:Request,projectId:string,itemId:stri
 // Runs only on an explicit request by the person who requested the export. The files pass
 // through the same private upload path, limits and signature checks as a manual upload.
 const attachable:Record<string,string>={png:'image/png',jpg:'image/jpeg',pdf:'application/pdf'};
-async function canvaDownload(url:string){
+async function canvaDownload(url:string,gone='Canva no longer serves this export. Request a new export, then attach it.'){
  let current=canvaDownloadUrl(url);
  for(let hop=0;hop<3;hop++){
   const response=await fetch(current,{redirect:'manual',signal:AbortSignal.timeout(60000)});
   if(response.status>=300&&response.status<400){const next=response.headers.get('location');await response.body?.cancel();if(!next)break;current=canvaDownloadUrl(new URL(next,current).href);continue;}
-  if(!response.ok||!response.body){await response.body?.cancel();throw AppError.unavailable('Canva no longer serves this export. Request a new export, then attach it.');}
+  if(!response.ok||!response.body){await response.body?.cancel();throw AppError.unavailable(gone);}
   return response;
  }
  throw AppError.unavailable('Canva redirected this download too many times. Request a new export.');
@@ -296,3 +308,131 @@ export async function uploadCanvaExport(req:Request,projectId:string,itemId:stri
  }catch(e){await exports().updateOne({_id:key},{$unset:{attachedAt:''}});throw e;}
 }
 export async function releaseCanvaExport(req:Request,jobId:string){await exports().updateOne({_id:`canva-export:${req.admin!.id}:${remoteId.parse(jobId)}`},{$unset:{attachedAt:''}});}
+
+// --- Bring text edited in Canva back into the saved deck -------------------------------------
+// Off unless the deployment sets CANVA_EDITABLE_RETURN_ENABLED=true: none of this has been run
+// against real Canva. On an explicit request Maple asks Canva for a PowerPoint export of the
+// linked design, reads its text boxes and, after the person has seen the changes, applies the
+// edited text to the saved deck through the same save the Figma return uses. Only text comes back.
+export const canvaReturnEnabled=()=>process.env.CANVA_EDITABLE_RETURN_ENABLED==='true';
+type Return={_id:string;actor:string;projectId:string;itemId:string;designId:string;jobId:string;sourceRevision:number;linkVersion:number;createdAt:string;appliedAt?:string};
+const returns=()=>db().collection<Return>('content_studio_settings');
+const assertReturnEnabled=()=>{if(!canvaReturnEnabled())throw AppError.notFound();};
+// What a slide sends to Canva that decides which text is where: a change to any of it after the deck was sent means the design no longer matches the deck.
+const travels=(slides:Slide[])=>JSON.stringify(slides.map(s=>[s.id,s.layout??'',s.heading,s.body,s.footer??null,s.spec??null,s.button??null,s.headingCase??'',!!s.assetId]));
+/** The slides as they stood at an item revision, or null when the ten saved versions no longer reach back that far. */
+function deckAt(item:StudioItem,at:number):Slide[]|null{
+ const versions=item.studio?.versions??[],later=versions.filter(version=>version.revision>=at).sort((a,b)=>a.revision-b.revision);
+ if(!later.length)return item.studio?.slides??[];
+ // If no kept version is older than the one asked for, the one that held those slides may already have been dropped.
+ if(versions.length>=10&&!versions.some(version=>version.revision<at))return null;
+ return later[0]!.slides;
+}
+/**
+ * The saved slides, once it is certain that the text Canva holds is the text they hold now, and the slides as they
+ * were when the deck file was sent (null when that version is gone), which say where Canva's boxes are.
+ */
+async function returnableDeck(item:StudioItem,link:Handoff){
+ // Only a design Canva built from Maple's own deck file has its text where Maple drew it.
+ if(!await imports().findOne({projectId:link.projectId,itemId:link.itemId,state:'linked',linkVersion:link.version-1,_id:{$regex:'^canva-import:'}}))throw AppError.conflict('This Canva design was not made by sending the saved deck, so its text cannot be matched to the slides. Use “Send saved deck to Canva”, then edit the design it creates.');
+ const slides=item.studio?.slides??[];
+ if(slides.length<2)throw AppError.conflict('This draft has no saved carousel slides to bring text back to.');
+ // The deck and the design last agreed when the deck was sent, or when text was last brought back from this design.
+ const agreed=item.studio?.canva&&item.studio.canva.designId===link.designId&&item.studio.canva.revision>link.sourceRevision?item.studio.canva.revision:link.sourceRevision;
+ const then=deckAt(item,agreed);
+ if(!then)throw AppError.conflict('The deck has been saved too many times since it was sent to Canva for Maple to compare the two. Send the saved deck to Canva again and edit the new design.');
+ if(travels(then)!==travels(slides)){
+  const at=then.length===slides.length&&then.every((slide,i)=>slide.id===slides[i]!.id)?slides.findIndex((slide,i)=>travels([slide])!==travels([then[i]!])):-1;
+  throw AppError.conflict(`The deck was edited in Maple after it was sent to Canva${at>=0?` (slide ${at+1})`:' (slides were added, removed or reordered)'}. Bringing text back now would overwrite those edits. Send the saved deck to Canva again and edit the new design.`);
+ }
+ // Between the send and now only returns from this design changed the text, so the sent slides are the same slides in the same order.
+ const sent=agreed===link.sourceRevision?then:deckAt(item,link.sourceRevision);
+ return {slides,sent:sent&&sent.length===slides.length&&sent.every((slide,i)=>slide.id===slides[i]!.id&&slide.layout===slides[i]!.layout)?sent:null};
+}
+export async function startCanvaReturn(req:Request,projectId:string,itemId:string,value:unknown){
+ assertReturnEnabled();const input=z.object({revision,linkVersion:revision}).strict().parse(value);
+ return withWrite(async()=>{
+  const {item,link}=await linkedCanva(req,projectId,itemId,'update');
+  if(item.revision!==input.revision||link.version!==input.linkVersion)throw AppError.conflict('The creative or linked design changed. Reload first.');
+  // Refused before Canva is asked for anything.
+  await returnableDeck(item,link);
+  const guard=()=>assertLinkedCanva(req,projectId,itemId,link,item.revision,'update');
+  const pptx=exportFormats.parse(await canva(req,'/designs/'+encodeURIComponent(link.designId!)+'/export-formats',undefined,guard)).formats.pptx;
+  if(!pptx||pptx.page_numbers)throw AppError.conflict('Canva does not offer a PowerPoint export for every page of this design, so its text cannot be read back. Edit the text in Maple instead.');
+  const result=z.object({job:z.object({id:remoteId})}).parse(await canva(req,'/exports',{design_id:link.designId,format:{type:'pptx'}},guard));
+  await guard();
+  await returns().insertOne({_id:`canva-return:${req.admin!.id}:${result.job.id}`,actor:req.admin!.id,projectId,itemId,designId:link.designId!,jobId:result.job.id,sourceRevision:item.revision,linkVersion:link.version,createdAt:new Date().toISOString()});
+  return {jobId:result.job.id};
+ });
+}
+/**
+ * Downloads one export file into memory, refusing anything larger than `limit` before or while it arrives.
+ * When Canva states the length the file is written into one buffer of that size, so it is held once, not twice.
+ */
+async function canvaFile(url:string,limit:number){
+ const tooLarge=()=>AppError.conflict(`The PowerPoint file Canva produced is larger than Maple reads (${Math.round(limit/(1024*1024))} MB). Remove large images or video from the design in Canva, or edit the text in Maple. Nothing was changed.`);
+ const response=await canvaDownload(url,'Canva no longer serves this file. Read the text from Canva again.');
+ const stated=response.headers.get('content-encoding')?NaN:Number(response.headers.get('content-length')??NaN);
+ if(stated>limit){await response.body?.cancel();throw tooLarge();}
+ const reader=response.body!.getReader(),whole=Number.isInteger(stated)&&stated>0?Buffer.allocUnsafe(stated):null,chunks:Uint8Array[]=[];let size=0;
+ try{for(;;){
+  const chunk=await reader.read();if(chunk.done)break;
+  if(size+chunk.value.length>limit){await reader.cancel();throw tooLarge();}
+  // More than the stated length: stop trusting it and keep the pieces instead.
+  if(whole&&size+chunk.value.length<=whole.length)whole.set(chunk.value,size);else chunks.push(chunk.value);
+  size+=chunk.value.length;
+ }}finally{reader.releaseLock();}
+ return whole&&!chunks.length?whole.subarray(0,size):Buffer.concat([...(whole?[whole.subarray(0,size-chunks.reduce((sum,chunk)=>sum+chunk.length,0))]:[]),...chunks]);
+}
+// One file at a time for each person in this process: repeated or parallel checks by one editor do not each hold a file.
+const readingReturn=new Set<string>();
+/** What bringing the text back would change. Reads Canva's file again on every call and saves nothing. */
+async function canvaReturnPlan(req:Request,projectId:string,itemId:string,jobId:string,expected?:number){
+ assertReturnEnabled();remoteId.parse(jobId);await personalAccess(req);await readStudio(req,projectId,itemId,'update');
+ const key=`canva-return:${req.admin!.id}:${jobId}`,row=await returns().findOne({_id:key,actor:req.admin!.id,projectId,itemId});
+ if(!row)throw AppError.notFound();
+ if(!Number.isFinite(Date.parse(row.createdAt))||Date.parse(row.createdAt)<=Date.now()-exportLifetimeMs)throw AppError.conflict('This request has expired. Read the text from Canva again.');
+ if(row.appliedAt)throw AppError.conflict('These edits were already brought back. Read the text from Canva again to bring back newer ones.');
+ const current=async()=>{const {item,link}=await linkedCanva(req,projectId,itemId,'update');if(link.designId!==row.designId||link.version!==row.linkVersion||item.revision!==row.sourceRevision)throw AppError.conflict('The creative or linked design changed. Read the text from Canva again.');return {item,link};};
+ // The revision the person is looking at is checked before Canva is asked for anything.
+ if((await current()).item.revision!==(expected??row.sourceRevision))throw AppError.conflict('This creative changed. Reload first.');
+ const job=exportJob.parse(await canva(req,'/exports/'+encodeURIComponent(jobId),undefined,async()=>{await current();})).job;
+ if(job.id!==jobId)throw AppError.unavailable('Canva returned a different export. Retry.');
+ if(job.status==='in_progress')return {status:'in_progress' as const};
+ if(job.status==='failed')return {status:'failed' as const,message:exportFailures[job.error?.code??'']??'Canva could not export this design. Open it in Canva to check its content, then read the text again.'};
+ const urls=(job.urls??[]).map(canvaDownloadUrl);
+ if(urls.length!==1)throw AppError.conflict(`Canva returned ${urls.length?'more than one file':'no file'} for this design, so its text cannot be read. Nothing was changed.`);
+ // Checked again on each side of the download: a link or draft that changed meanwhile is not read against.
+ await current();
+ const actor=req.admin!.id;
+ if(readingReturn.has(actor))throw AppError.conflict('Maple is already reading this design’s text for you. Wait for that to finish, then check again.');
+ readingReturn.add(actor);
+ try{
+  const deck=readPptx(await canvaFile(urls[0]!,PPTX_LIMITS.bytes));
+  const {item,link}=await current(),{slides,sent}=await returnableDeck(item,link);
+  // What each piece of text says now, and where the deck file that Canva imported drew it. Images are not needed for either.
+  const drawn=async(deckSlides:Slide[])=>(await carouselDeckPdf({title:item.title,slides:deckSlides,images:new Map()})).texts;
+  const texts=placedAsSent(await drawn(slides),sent&&sent!==slides?await drawn(sent).catch(()=>null):null);
+  const mapped=mapCanvaReturn(slides,texts,deck);
+  return {status:'ready' as const,row,item,...mapped,digest:createHash('sha256').update(JSON.stringify(mapped.changes)).digest('hex')};
+ }finally{readingReturn.delete(actor);}
+}
+export async function canvaReturnStatus(req:Request,projectId:string,itemId:string,jobId:string){return withWrite(async()=>{
+ const plan=await canvaReturnPlan(req,projectId,itemId,jobId);
+ return plan.status==='ready'?{status:plan.status,changes:plan.changes,notes:plan.notes,digest:plan.digest}:plan;
+});}
+export async function applyCanvaReturn(req:Request,projectId:string,itemId:string,jobId:string,value:unknown){
+ assertReturnEnabled();const input=z.object({revision,digest:z.string().regex(/^[a-f0-9]{64}$/)}).strict().parse(value);
+ return withWrite(async()=>{
+  const plan=await canvaReturnPlan(req,projectId,itemId,jobId,input.revision);
+  if(plan.status!=='ready')throw AppError.conflict(plan.status==='failed'?plan.message:'Canva is still preparing the file. Check again shortly.');
+  // What is saved is exactly what the person was shown.
+  if(plan.digest!==input.digest)throw AppError.conflict('The text Canva returned is not what was shown. Read the text from Canva again before applying it.');
+  if(!plan.changes.length)throw AppError.conflict('The text in Canva matches the saved deck. There is nothing to bring back.');
+  if(!(await returns().updateOne({_id:plan.row._id,appliedAt:{$exists:false}},{$set:{appliedAt:new Date().toISOString()}})).modifiedCount)throw AppError.conflict('These edits are already being brought back.');
+  try{
+   const saved=await saveDeck(req,projectId,itemId,plan.row.sourceRevision,plan.slides,'studio_canva_import',{canva:{designId:plan.row.designId,revision:plan.row.sourceRevision+1,importedAt:new Date().toISOString()}});
+   return {...saved,applied:plan.changes.length,notes:plan.notes};
+  }catch(e){await returns().updateOne({_id:plan.row._id},{$unset:{appliedAt:''}});throw e;}
+ });
+}

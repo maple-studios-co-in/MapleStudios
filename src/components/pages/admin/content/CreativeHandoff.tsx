@@ -20,6 +20,37 @@ type PrivateDesign={name?:string;title?:string;lastModified?:string;updatedAt?:n
 type ExportJob={jobId:string;format?:string;createdAt?:string};
 type ImportStatus={status:'in_progress'}|{status:'failed';message:string}|({status:'success';notes:string[];designs?:number}&Links);
 const attachableFormats=['png','jpg','pdf'];
+// Text edited in Canva, read back for the saved slides. `changes` is present once Canva's file has been read.
+type ReturnChange={slide:number;slideId:string;field:'heading'|'body'|'footer'|'spec'|'button';from:string;to:string};
+type ReturnStatus={status:'in_progress'}|{status:'failed';message:string}|{status:'ready';changes:ReturnChange[];notes:string[];digest:string};
+type TextReturn={jobId:string;changes?:ReturnChange[];notes?:string[];digest?:string};
+const returnFields={heading:'Heading',body:'Body',footer:'Footer',spec:'Spec line',button:'Button'};
+/**
+ * The action exists only where the deployment has switched it on, for a person who may edit the draft,
+ * has their own Canva connection and is looking at a draft with a linked Canva design.
+ */
+export function offersCanvaTextReturn(config:ConnectorStatus|undefined,canvaLink:Link|undefined,data:Links|undefined){return !!(config?.canva.editableReturn&&config.canva.connected&&canvaLink&&data?.canEdit);}
+export function CanvaTextReturn({textReturn,disabled,onRead,onCheck,onApply}:{textReturn?:TextReturn;disabled:boolean;onRead:()=>void;onCheck:()=>void;onApply:()=>void}){
+ return <div className="space-y-2 border-t pt-3">
+    <p className="text-sm font-medium">Bring text edits back from Canva</p>
+    <p className="text-xs text-muted-foreground">For a design made with “Send saved deck to Canva”. Maple asks Canva for a PowerPoint copy of the linked design, using your own Canva connection, reads the text out of it and shows you what would change in the saved slides. Nothing is saved until you apply it.</p>
+    <p className="text-xs text-muted-foreground">Only text comes back: headings, body text, list items, comparison columns, footers, spec lines and button labels. Images, colours, fonts, moved or resized boxes, new text boxes and anything else made in Canva stay in Canva. Pages added, removed or reordered in Canva, text deleted in Canva, and a deck edited here since it was sent are refused, and nothing changes.</p>
+    <div className="flex flex-wrap gap-2">
+     <Button type="button" size="sm" disabled={disabled} onClick={onRead}>Read text from Canva</Button>
+     {textReturn&&!textReturn.changes&&<Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onCheck}>Check Canva text</Button>}
+    </div>
+    {textReturn?.changes&&textReturn.changes.length>0&&<div className="space-y-3 rounded-lg bg-muted/40 p-3 text-sm">
+     <p className="font-medium">{textReturn.changes.length} text {textReturn.changes.length===1?'change':'changes'} from Canva</p>
+     <ul className="space-y-2">{textReturn.changes.map(change=><li key={`${change.slideId}:${change.field}`}>
+      <span className="text-xs font-medium">Slide {change.slide} · {returnFields[change.field]}</span>
+      <span className="block whitespace-pre-wrap text-xs text-muted-foreground line-through">{change.from}</span>
+      <span className="block whitespace-pre-wrap text-xs">{change.to}</span>
+     </li>)}</ul>
+     {textReturn.notes?.map(note=><p key={note} className="text-xs text-muted-foreground">{note}</p>)}
+     <div><Button type="button" size="sm" disabled={disabled} onClick={onApply}>Apply {textReturn.changes.length===1?'this change':`these ${textReturn.changes.length} changes`} to the saved slides</Button></div>
+    </div>}
+ </div>;
+}
 // Typed links survive unrelated saves. Private provider results still reset on every revision.
 export default function CreativeHandoff(props:Props){return <HandoffDraft key={`${props.projectId}:${props.itemId}:${props.channel}:${props.resetKey??0}`} {...props}/>;}
 function HandoffDraft(props:Props){
@@ -37,6 +68,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
  const [privateDesign,setPrivateDesign]=useState<{provider:'canva'|'figma';value:PrivateDesign}>();
  const [job,setJob]=useState<ExportJob>(),[jobStatus,setJobStatus]=useState(''),[downloads,setDownloads]=useState<string[]>([]),[format,setFormat]=useState(channel==='instagram'?'jpg':'png');
  const [importJob,setImportJob]=useState<string>();
+ const [textReturn,setTextReturn]=useState<TextReturn>();
  const canvaLink=data?.links.find(link=>link.provider==='canva'),figmaLink=data?.links.find(link=>link.provider==='figma');
  useEffect(()=>{const active={active:true};epoch.current=active;
   void contentApi<Links>(base+'/handoffs').then(links=>{if(active.active)setData(links);}).catch(e=>{if(active.active)setError(e.message);});
@@ -72,6 +104,19 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
   await action(async current=>{const started=await contentApi<{jobId:string}>(base+'/canva/imports','POST',{revision,requestId:crypto.randomUUID()});if(!current())return;setImportJob(started.jobId);setNotice('Deck sent. Canva is building the editable design.');await followImport(started.jobId,current);});
  }
  async function attachExport(){if(!job)return;await action(async current=>{const result=await contentApi<{attached:number}>(base+'/canva-export-attachments','POST',{revision,channel,jobId:job.jobId});if(!current())return;const message=`${result.attached} ${result.attached===1?'file':'files'} from Canva attached to the ${channel} draft. Review them under Review assets.`;setNotice(message);await onSaved?.(message);});}
+ async function followReturn(jobId:string,current:()=>boolean){
+  try{
+   for(let attempt=0;attempt<8;attempt++){
+    await new Promise(resolve=>setTimeout(resolve,3000));if(!current())return;
+    const result=await contentApi<ReturnStatus>(base+'/canva/returns/'+encodeURIComponent(jobId));if(!current())return;
+    if(result.status==='failed')throw Error(result.message);
+    if(result.status==='ready'){setTextReturn({jobId,changes:result.changes,notes:result.notes,digest:result.digest});setNotice(result.changes.length?'Canva’s text was read. Check the changes below; nothing is saved until you apply them.':'The text in Canva matches the saved slides. There is nothing to bring back.');return;}
+   }
+   setNotice('Canva is still preparing the file. Check again in a moment.');
+  }catch(e){if(current())setTextReturn(undefined);throw e;}
+ }
+ async function readCanvaText(){if(!canvaLink)return;await action(async current=>{setTextReturn(undefined);const started=await contentApi<{jobId:string}>(base+'/canva/returns','POST',{revision,linkVersion:canvaLink.version});if(!current())return;setTextReturn({jobId:started.jobId});setNotice('Asked Canva for the design’s text.');await followReturn(started.jobId,current);});}
+ async function applyCanvaText(){if(!textReturn?.digest)return;await action(async current=>{const result=await contentApi<{applied:number;notes:string[]}>(base+'/canva/returns/'+encodeURIComponent(textReturn.jobId),'POST',{revision,digest:textReturn.digest});if(!current())return;const message=[`${result.applied} text ${result.applied===1?'change':'changes'} from Canva applied to the saved slides. The edited slides are protected from AI edits. Images, colours and layout were not changed.`,...result.notes].join(' ');setTextReturn(undefined);setNotice(message);await onSaved?.(message);});}
  async function downloadFigma(){await action(async current=>{const value=await contentApi<{revision:number;slides:unknown[]}>(base+'/studio/export');if(!current())return;if(value.revision!==revision)throw Error('This creative changed. Reload before exporting.');if(value.slides.length<2)throw Error('Create and save at least two carousel slides before exporting an editable Figma deck.');const objectUrl=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));const anchor=document.createElement('a');anchor.href=objectUrl;anchor.download=`maple-${itemId}-figma.json`;anchor.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);setNotice('Editable deck downloaded. Import it with the Maple Content plugin in Figma.');});}
  async function attachFigmaFrames(){await action(async current=>{const result=await contentApi<{attached:number;skippedVideo:number}>(base+'/figma-frame-attachments','POST',{revision,channel,format:channel==='instagram'?'jpg':'png'});if(!current())return;const message=`${result.attached} ${result.attached===1?'frame':'frames'} from Figma attached to the ${channel} draft. Review them under Review assets.${result.skippedVideo?` ${result.skippedVideo} video ${result.skippedVideo===1?'slide was':'slides were'} left out; attach the original video from Carousel Studio.`:''}`;setNotice(message);await onSaved?.(message);});}
  return <details className="rounded-xl border bg-card p-4">
@@ -119,6 +164,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
     <p className="text-xs text-muted-foreground">Maple asks Figma to render the slide frames you returned with the Maple Content plugin, using your own Figma connection, and adds them to this draft’s review assets. Frames are requested only when you choose this. Video slides are left out.</p>
     {figma.frameRender.granted?<div><Button type="button" size="sm" disabled={disabled||busy} onClick={()=>void attachFigmaFrames()}>Attach Figma frames to the {channel} draft</Button></div>:<p className="text-xs text-muted-foreground">Reconnect Figma in My connections to allow this. Your existing connection only reads file names and update times.</p>}
    </div>}
+   {offersCanvaTextReturn(config,canvaLink,data)&&<CanvaTextReturn textReturn={textReturn} disabled={disabled||busy} onRead={()=>void readCanvaText()} onCheck={()=>{if(textReturn)void action(current=>followReturn(textReturn.jobId,current));}} onApply={()=>void applyCanvaText()}/>}
    {config?.canva.connected&&canvaLink&&data?.canDownload&&<div className="space-y-2 border-t pt-3">
     <p className="text-sm font-medium">Export from Canva</p>
     <p className="text-xs text-muted-foreground">Regular quality, all pages. Canva plan limits and element licenses still apply. Download links expire within 24 hours. Attach a finished PNG, JPG or PDF export to this draft here, or download it and upload it yourself.{channel==='instagram'?' Instagram carousels need JPG.':''}</p>

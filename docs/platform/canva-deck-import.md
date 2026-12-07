@@ -2,6 +2,8 @@
 
 Status on 4 December 2026: built and tested on `feature/content-creative-agents`. The owner approved the wording in the last section and the release on 4 December. Released to production the same day as `eb6beda`; see `releases/2026-12-04-canva-deck-import.md`.
 
+Text edited in the Canva design can be brought back into the saved slides by a later, separate action that is built and switched off; see `canva-editable-return.md`. The deck file itself is unchanged by it.
+
 ## What it adds
 
 Two explicit actions in the item editor's **Edit with Canva, Figma or Adobe** panel.

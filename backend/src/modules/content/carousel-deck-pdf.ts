@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
 import { create, type Font } from "fontkit";
 import { AppError } from "../../lib/AppError.js";
-import { checkCarouselFit, layoutGeometry, composeSlide, headingText, type DrawOp, type SlideMeasure } from "../../../../shared/carousel-layout.mjs";
+import { checkCarouselFit, layoutGeometry, composeSlide, headingText, listItems, compareColumns, type DrawOp, type SlideMeasure, type TextRole } from "../../../../shared/carousel-layout.mjs";
 import type { Slide } from "./studio.js";
 
 /**
@@ -16,7 +16,17 @@ import type { Slide } from "./studio.js";
 export const DECK_PDF_MAX_BYTES = 15 * 1024 * 1024;
 export const DECK_IMAGE_BUDGET_BYTES = 12 * 1024 * 1024;
 export type DeckImage = { mime: string; bytes: Buffer };
-export type DeckPdf = { bytes: Buffer; pages: number; notes: string[] };
+/**
+ * One piece of text as the deck file carries it: the slide field it came from (`part` is the list item, or the
+ * comparison label or text), the field's text before wrapping, the lines as drawn, and the box they occupy in slide pixels.
+ * It is what lets text edited in a design tool be matched back to its field without relying on layer names.
+ */
+export type DeckText = { role: TextRole; part: number; source: string; lines: string[]; x: number; y: number; width: number; height: number };
+export type DeckPdf = { bytes: Buffer; pages: number; notes: string[]; texts: DeckText[][] };
+type Tag = { role: TextRole; part: number; source: string };
+/** The text of a slide field, or of one part of its body, before it is wrapped. */
+const sourceOf = (slide: Slide, role: TextRole, part: number) => role === "heading" ? headingText(slide) : role === "spec" ? slide.spec ?? "" : role === "button" ? slide.button ?? "" : role === "footer" ? slide.footer ?? "Maple Studios"
+  : slide.layout === "list" ? listItems(slide.body)[part] ?? "" : slide.layout === "compare" ? (part % 2 ? compareColumns(slide.body)[part >> 1]?.text : compareColumns(slide.body)[part >> 1]?.label) ?? "" : slide.body;
 
 const WIDTH = 1080, HEIGHT = 1350, UNIT = 1000;
 const pt = (pixels: number) => pixels * 0.75;
@@ -61,7 +71,8 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
   if (slides.length < 2 || slides.length > 10) throw AppError.conflict("Create and save two to ten carousel slides before sending the deck to Canva.");
   const missing = unsupportedDeckCharacters(slides);
   if (missing.length) throw AppError.conflict(`The editable deck cannot carry these characters yet: ${missing.slice(0, 8).join(" ")}. Replace them in the carousel designer, or create a blank Canva design instead.`);
-  const all = faces(), notes: string[] = [];
+  const all = faces(), notes: string[] = [], texts: DeckText[][] = [];
+  let page: DeckText[] = [];
   const doc = new PDFDocument({ size: [pt(WIDTH), pt(HEIGHT)], margin: 0, autoFirstPage: false, info: { Title: input.title, Creator: "Maple Studios" } });
   const chunks: Buffer[] = []; let size = 0;
   doc.on("data", (chunk: Buffer) => { chunks.push(chunk); size += chunk.length; });
@@ -119,9 +130,19 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
     }
     throw new Error(`This slide has more text than fits readably. Shorten the ${minimum === 36 ? "heading" : "body"} or choose an editorial layout.`);
   };
-  const draw = (text: string, x: number, y: number, fontSize: number, bold: Weight, color: string, baseline: "top" | "middle" | "alphabetic", align: "left" | "right" | "center" = "left") => {
-    const width = align === "left" ? 0 : unitWidth(text, bold) * fontSize / UNIT;
+  const draw = (text: string, x: number, y: number, fontSize: number, bold: Weight, color: string, baseline: "top" | "middle" | "alphabetic", align: "left" | "right" | "center" = "left", tag?: Tag) => {
+    const width = align === "left" && !tag ? 0 : unitWidth(text, bold) * fontSize / UNIT;
     let cursor = align === "right" ? x - width : align === "center" ? x - width / 2 : x;
+    if (tag) {
+      // The line's box: 1.25 em tall, placed from the baseline the text was drawn on.
+      const top = baseline === "top" ? y : baseline === "middle" ? y - fontSize * 0.625 : y - fontSize, height = fontSize * 1.25;
+      const unit = tag.role === "chrome" ? undefined : page.find((entry) => entry.role === tag.role && entry.part === tag.part);
+      if (!unit) page.push({ role: tag.role, part: tag.part, source: tag.role === "chrome" ? text : tag.source, lines: [text], x: cursor, y: top, width, height });
+      else {
+        const right = Math.max(unit.x + unit.width, cursor + width), bottom = Math.max(unit.y + unit.height, top + height);
+        unit.lines.push(text); unit.x = Math.min(unit.x, cursor); unit.y = Math.min(unit.y, top); unit.width = right - unit.x; unit.height = bottom - unit.y;
+      }
+    }
     for (const run of runs(text, bold)) {
       doc.font(run.face.name).fontSize(pt(fontSize)).fillColor(color).text(run.text, pt(cursor), pt(y), { lineBreak: false, baseline });
       cursor += unitWidth(run.text, bold) * fontSize / UNIT;
@@ -165,12 +186,13 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
       } else if (op.op === "logo") {
         fill("#FFFFFF", op.x, op.y, op.size, op.size);
         doc.image(logo(), pt(op.x + 8), pt(op.y + 8), { fit: [pt(48), pt(48)], align: "center", valign: "center" });
-      } else draw(op.text, op.x, op.y, op.size, op.weight, op.color, op.baseline, op.align);
+      } else draw(op.text, op.x, op.y, op.size, op.weight, op.color, op.baseline, op.align, { role: op.role, part: op.part, source: sourceOf(slide, op.role, op.part) });
     }
   };
 
   slides.forEach((raw, index) => {
     const slide = { ...raw, heading: clean(raw.heading), body: clean(raw.body), footer: raw.footer === undefined ? undefined : clean(raw.footer), ...(raw.spec === undefined ? {} : { spec: clean(raw.spec) }), ...(raw.button === undefined ? {} : { button: clean(raw.button) }) };
+    page = []; texts.push(page);
     try {
       const hasMedia = !!slide.assetId;
       const readable = slide.layout ? checkCarouselFit(slide) : null;
@@ -205,8 +227,8 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         // A white plaque keeps the brand mark legible on custom style colours.
         fill("#FFFFFF", 72, 56, 64, 64);
         doc.image(logo(), pt(80), pt(64), { fit: [pt(48), pt(48)], align: "center", valign: "center" });
-        draw("MAPLE STUDIOS", 154, 88, 24, true, slide.textColor, "middle");
-        draw(String(index + 1).padStart(2, "0"), 1008, 88, 22, false, slide.textColor, "middle", "right");
+        draw("MAPLE STUDIOS", 154, 88, 24, true, slide.textColor, "middle", "left", { role: "chrome", part: 0, source: "" });
+        draw(String(index + 1).padStart(2, "0"), 1008, 88, 22, false, slide.textColor, "middle", "right", { role: "chrome", part: 1, source: "" });
       }
       if (hasMedia && plan.media) {
         const image = input.images.get(slide.assetId!), region = plan.media;
@@ -216,13 +238,13 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         } else notes.push(`Slide ${index + 1}: its ${slide.type === "video" ? "video" : "image"} was not carried over. Place it in Canva.`);
       }
       for (const role of ["heading", "body"] as const)
-        text[role].lines.forEach((line, n) => { if (line) draw(line, plan[role].x, plan[role].y + n * text[role].size * 1.25, text[role].size, role === "heading", slide.textColor, "top"); });
+        text[role].lines.forEach((line, n) => { if (line) draw(line, plan[role].x, plan[role].y + n * text[role].size * 1.25, text[role].size, role === "heading", slide.textColor, "top", "left", { role, part: 0, source: role === "heading" ? headingText(slide) : slide.body }); });
       if (slide.layout) {
         fill(accent, 72, 1248, 936, 2);
         const foot = fit(slide.footer ?? "Maple Studios", { x: 72, y: 1270, width: 790, height: 60, size: 24 }, 16, false);
-        foot.lines.forEach((line, n) => { if (line) draw(line, 72, 1295 + n * foot.size * 1.25, foot.size, false, slide.textColor, "alphabetic"); });
-        draw(`${index + 1} / ${slides.length}`, 1008, 1310, foot.size, false, slide.textColor, "alphabetic", "right");
-      } else draw(`${index + 1} / ${slides.length}`, 72, 1310, 22, false, slide.textColor, "alphabetic");
+        foot.lines.forEach((line, n) => { if (line) draw(line, 72, 1295 + n * foot.size * 1.25, foot.size, false, slide.textColor, "alphabetic", "left", { role: "footer", part: 0, source: slide.footer ?? "Maple Studios" }); });
+        draw(`${index + 1} / ${slides.length}`, 1008, 1310, foot.size, false, slide.textColor, "alphabetic", "right", { role: "chrome", part: 2, source: "" });
+      } else draw(`${index + 1} / ${slides.length}`, 72, 1310, 22, false, slide.textColor, "alphabetic", "left", { role: "chrome", part: 2, source: "" });
     } catch (error) {
       doc.end();
       throw AppError.conflict(`Slide ${index + 1}: ${error instanceof Error ? error.message : "could not be laid out."}`);
@@ -232,5 +254,5 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
   doc.end();
   await finished;
   if (size > DECK_PDF_MAX_BYTES) throw AppError.conflict("This deck is too large to send as one file. Remove or replace large slide images, then try again.");
-  return { bytes: Buffer.concat(chunks), pages: slides.length, notes };
+  return { bytes: Buffer.concat(chunks), pages: slides.length, notes, texts };
 }

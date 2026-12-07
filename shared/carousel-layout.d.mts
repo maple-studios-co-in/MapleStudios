@@ -42,6 +42,8 @@ export function slideColors(slide: ColorSlide): { accent: string; benefit: strin
 export type TextFamily = "slide" | "display" | "ui";
 export type TextWeight = 400 | 700 | 800;
 export type SlideMeasure = { wrap(text: string, width: number, size: number, weight: TextWeight, family: TextFamily): string[]; width(text: string, size: number, weight: TextWeight, family: TextFamily): number };
+/** The slide field a row of drawn text belongs to. "chrome" is text Maple adds itself (list numerals, the quotation mark). */
+export type TextRole = "heading" | "body" | "spec" | "button" | "footer" | "chrome";
 export type DrawOp =
   | { op: "fill"; color: string }
   | { op: "rect"; color: string; x: number; y: number; width: number; height: number }
@@ -53,5 +55,5 @@ export type DrawOp =
   | { op: "arrow"; color: string; x: number; y: number; width: number; weight: number }
   | { op: "image"; mode: "cover"; x: number; y: number; width: number; height: number }
   | { op: "logo"; x: number; y: number; size: number }
-  | { op: "text"; text: string; x: number; y: number; size: number; weight: TextWeight; color: string; baseline: "top" | "middle" | "alphabetic"; align: "left" | "right" | "center"; family: TextFamily };
+  | { op: "text"; text: string; x: number; y: number; size: number; weight: TextWeight; color: string; baseline: "top" | "middle" | "alphabetic"; align: "left" | "right" | "center"; family: TextFamily; role: TextRole; part: number };
 export function composeSlide(slide: FitSlide & ColorSlide & { panelShape?: PanelShape }, index: number, total: number, hasMedia: boolean, measure: SlideMeasure): { layout: Layout; ops: DrawOp[] } | null;
