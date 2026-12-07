@@ -315,6 +315,40 @@ the item view, the Generate and Export dialogs (handoff panel open) and the Cont
   for the others are covered by the test against the shared draw list.
 - Upload from the image guidance, real touch input, Safari and Firefox.
 
+### Review fixes (7 December)
+
+The parent session merged `2ba4a36` with the engine's characters and had it reviewed. No blocker was
+found; these were fixed:
+
+1. **Comparison and list bodies are not offered on the canvas.** They are drawn in pieces (two
+   columns with labels, or numbered items), so one editing area over them was misplaced and clipped.
+   A run of drawn lines now has to be set the same way in one column, and a layout whose body is
+   not plain is skipped. The canvas says the body is edited in the inspector.
+2. **Line height comes from the type**, not from the gap to the next drawn row, so two paragraphs
+   separated by a blank line are no longer given a doubled line height.
+3. **The inspector's Image section scrolls as a whole.** Assisted creation used to sit below the
+   scrolling fields at a fixed size and could squeeze them to nothing on a laptop-height screen.
+4. **A stale in-place editor closes** when an undo or a layout pick leaves its field with no area.
+5. **The single image's size, quality and character are disabled while defaults load**, so changing
+   one early can no longer stop the project's defaults reaching the Generate dialog.
+6. **Character pictures** are loaded once per character revision for the session, two at a time,
+   and kept as small pictures; the picker inside the dialog's collapsed section is mounted only when
+   that section is open.
+7. **The canvas text editor is exempt from the 40px rule** at phone width, so it sits on the text.
+8. **Upload an image** in the image guidance now looks disabled when it is.
+9. **Displaced references.** When the estimate reports `image.referencesDisplaced`, it says how many
+   of the style's reference images were left out to make room for the character's.
+
+Tests added: three in `composed-regions.test.mjs` (the comparison from the review, a one-item list,
+blank-line paragraphs, each against the shared module's draw list), `keyed-cache.test.mjs`, and one
+in `image-options.test.mjs`. 159 tests in all.
+
+Seen in a local browser with fixture data: a comparison slide offering only its heading on the
+canvas; the Image section at 1280×720 with its fields visible and assisted creation inside the
+scrolling area; at 388px the canvas footer editor at the height of the text (17.9px) while other
+inputs are 40px. Not seen: the stale-editor case and the loading-defaults case by hand, and the
+displaced-references line against a real estimate.
+
 ### Needed from the engine
 
 1. **Export the canvas measure and font stack.** In-place editing on the newer layouts has to measure
@@ -360,8 +394,8 @@ Not seen, and so unproven:
 - Decks with video slides, and thumbnails for decks whose first slide has a large image (over 6 MB is
   drawn without its image).
 
-Automated checks on this branch after phase 2: `node --test` (152 tests), `tsc --noEmit`, `eslint` on
-the changed files and `npm run build` all pass on the final code.
+Automated checks on this branch after phase 2 and its review fixes: `node --test` (159 tests),
+`tsc --noEmit`, `eslint` on the changed files and `npm run build` all pass on the final code.
 
 ## Decisions for the owner
 
