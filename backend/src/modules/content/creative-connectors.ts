@@ -149,13 +149,23 @@ export async function inspectCanvaDesign(req:Request,projectId:string,itemId:str
  // Only the caller sees this response; no titles, thumbnails, owners or provider URLs are persisted.
  return {designId:design.id,...(design.title?{title:design.title}:{}),...(design.updated_at!==undefined?{updatedAt:design.updated_at}:{}),...(design.page_count!==undefined?{pageCount:design.page_count}:{})};
 }
+const exportFormats=z.object({formats:z.record(z.object({page_numbers:z.array(z.number().int().positive()).max(10000).optional()}))});
+/** Which export formats Canva offers for the linked design, and whether each covers every page. Read with the caller's own connection; nothing is saved. */
+export async function canvaExportFormats(req:Request,projectId:string,itemId:string){
+ const {item,link}=await linkedCanva(req,projectId,itemId);
+ const guard=()=>assertLinkedCanva(req,projectId,itemId,link,item.revision);
+ const raw=exportFormats.parse(await canva(req,'/designs/'+encodeURIComponent(link.designId!)+'/export-formats',undefined,guard)).formats;
+ await guard();
+ const formats=Object.entries(raw).filter(([type])=>/^[a-z0-9_]{1,32}$/.test(type)).slice(0,32).map(([type,value])=>({type,allPages:!value.page_numbers,...(value.page_numbers?{pages:value.page_numbers.length}:{})}));
+ return {designId:link.designId!,formats,pptx:!raw.pptx?'not_offered' as const:raw.pptx.page_numbers?'some_pages' as const:'all_pages' as const};
+}
 export async function startCanvaExport(req:Request,projectId:string,itemId:string,value:unknown){
  const input=z.object({format:z.enum(['png','jpg','mp4','pdf']),revision,linkVersion:revision}).strict().parse(value);
  return withWrite(async()=>{
   const {item,link}=await linkedCanva(req,projectId,itemId,'download');
   if(item.revision!==input.revision||link.version!==input.linkVersion)throw AppError.conflict('The creative or linked design changed. Reload before exporting.');
   const guard=()=>assertLinkedCanva(req,projectId,itemId,link,item.revision,'download');
-  const options=z.object({formats:z.record(z.object({page_numbers:z.array(z.number().int().positive()).max(10000).optional()}))}).parse(await canva(req,'/designs/'+encodeURIComponent(link.designId!)+'/export-formats',undefined,guard));
+  const options=exportFormats.parse(await canva(req,'/designs/'+encodeURIComponent(link.designId!)+'/export-formats',undefined,guard));
   const selected=options.formats[input.format];
   if(!selected||selected.page_numbers)throw AppError.conflict('This format is not available for all pages. Choose another format or export selected pages in Canva.');
   const result=z.object({job:z.object({id:remoteId})}).parse(await canva(req,'/exports',{design_id:link.designId,format:{type:input.format,export_quality:'regular',...(input.format==='mp4'?{quality:'vertical_1080p'}:input.format==='jpg'?{quality:90}:{})}},guard));
