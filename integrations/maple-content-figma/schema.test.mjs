@@ -64,6 +64,10 @@ test("plugin layout boxes match the production renderer geometry", async () => {
   // The helpers the new layouts depend on are copies too: panel outlines, list items, comparison columns and accent rules.
   for (const side of ["left", "right"]) for (const shape of [...shared.panelShapes, undefined]) assert.deepEqual(plain(api.sidePanelPath(side, shape)), shared.sidePanelPath(side, shape));
   assert.deepEqual(plain(api.cornerPanelPath()), shared.cornerPanelPath()); assert.deepEqual(plain(api.BUTTON), shared.BUTTON);
+  assert.deepEqual(plain(api.COLLAGE), shared.COLLAGE); assert.deepEqual(plain(api.PILL), shared.PILL); assert.deepEqual(plain(api.SHADE), shared.SHADE);
+  // The soft panel's tone is the same rule: a little of the accent, or away from the text colour, or none.
+  for (const [background, textColor, accent, accentStyle] of [["#F5E8EC", "#321F2B", "#8D425F", "both"], ["#F7F4EF", "#1B1B1F", "#C2410C", "both"], ["#0D0B1E", "#F2F0FF", "#3DF2C4", "both"], ["#FFFFFF", "#14213D", "#1F5FBF", "button"], ["#14110F", "#F3EDE2", "#C9A45C", "benefit"], ["#FFFFFF", "#767676", "#767676", "both"], ["#1B2CC1", "#FFFFFF", undefined, undefined]])
+    for (const surface of ["soft", undefined]) { const slide = { background, textColor, accent, accentStyle, surface }; assert.equal(api.panelShade(slide), shared.panelShade(slide), `${background} ${surface}`); }
   for (const body of ["1. One\n2) Two\n- Three\n\n• Four", "", "Plain line"]) assert.deepEqual(plain(api.listItems(body)), shared.listItems(body));
   for (const body of ["Before\nA\nB\n\nAfter\nC", "A\nB\nC", "Only", "", "A\n\nB\n\nC"]) assert.deepEqual(plain(api.compareColumns(body)), shared.compareColumns(body));
   for (const slide of [{ background: "#FFFFFF", textColor: "#111111", accent: "#B75B77" }, { background: "#111111", textColor: "#FFFFFF", accent: "#FFE08A", accentStyle: "benefit" }, { background: "#FAF8F5", textColor: "#231F20", accent: "#D9D0C5", accentStyle: "button" }, { background: "#FFFFFF", textColor: "#111111" }])
@@ -135,7 +139,7 @@ test("every blueprint keeps worst-case copy inside the safe margins and follows 
 
 test("the new layouts keep worst-case copy inside the slide and follow Maple's copy boxes", () => {
   const slide = { background: "#FBF0F3", textColor: "#48232E", accent: "#8D425F", spec: "Spec", button: "Button" };
-  for (const layout of api.LAYOUTS.slice(6)) {
+  for (const layout of api.LAYOUTS.slice(6, 19)) {
     const bleed = api.BLEED.includes(layout), spec = api.blueprint(layout, bleed, slide, 0), plan = api.layoutGeometry(layout, bleed);
     assert.equal(spec.width, 1080); assert.equal(spec.height, 1350);
     // arrange() fails if any stack overflows with every text layer at its tallest.
@@ -179,6 +183,65 @@ test("the new layouts keep worst-case copy inside the slide and follow Maple's c
   }
 });
 
+test("the collage cover is the shared arrangement as auto-layout columns, from the same pictures", async () => {
+  const shared = await import("../../shared/carousel-layout.mjs"), plain = value => JSON.parse(JSON.stringify(value));
+  const picture = (id, extra) => Object.assign({ id, type: "image", assetId: "asset-" + id }, extra), text = { id: "t", type: "image" };
+  // The same pictures, in the same order, as Maple's renderer: other slides' still images, each once, four at most.
+  for (const slides of [[text, picture("a"), picture("b"), text, picture("c"), picture("d"), picture("e")], [text, picture("a"), picture("b", { assetId: "asset-a" }), picture("v", { type: "video" }), picture("c")], [text, text], [picture("own"), picture("a")]])
+    assert.deepEqual(plain(api.collageSources(slides, 0)), shared.collageSources(slides, 0).map(source => source.slide));
+  // A deck exported with embedded images and no asset IDs still has its pictures.
+  assert.deepEqual(plain(api.collageSources([text, { type: "image", embeddedImage: "x" }, { type: "image", embeddedImage: "x" }], 0)), [1, 2]);
+  const slide = { background: "#FBF0F3", textColor: "#48232E", accent: "#8D425F" }, deck = count => [slide, ...Array.from({ length: count }, (_, n) => picture("p" + n))];
+  for (const count of [2, 3, 4]) for (const shape of [undefined, "curve", "straight", "slant", "arch"]) {
+    const label = `${count} pictures, ${shape}`, spec = api.blueprint("collage", false, Object.assign({ panelShape: shape }, slide), 0, deck(count)), plan = api.layoutGeometry("collage", false);
+    const leaves = arrange(spec, 0, 0, 1080, 1350, [], label), tiles = leaves.filter(leaf => leaf.spec.kind === "tile");
+    assert.equal(tiles.length, count, label);
+    // Laid out by auto layout, the tiles land exactly where the shared file puts them for a picture area of the same height.
+    const top = Math.min(...tiles.map(tile => tile.y)), height = Math.max(...tiles.map(tile => tile.y + tile.height)) - top, expected = shared.collageTiles(count, height, shape);
+    assert.equal(top, shared.COLLAGE.top, label);
+    const byPicture = [...tiles].sort((a, b) => a.spec.source - b.spec.source);
+    assert.deepEqual(byPicture.map(tile => [tile.x, tile.y, tile.width, Math.round(tile.height), plain(tile.spec.radii)]), expected.map(tile => [tile.x, tile.y, tile.width, Math.round(tile.height), tile.radii]), label);
+    assert.deepEqual(byPicture.map(tile => tile.spec.source), [1, 2, 3, 4].slice(0, count), label);
+    // Even with the copy at its tallest the pictures keep at least 570px, and the copy sits 48px below them.
+    const heading = leaves.find(leaf => leaf.spec.role === "heading"), body = leaves.find(leaf => leaf.spec.role === "body");
+    assert.ok(height >= 570, `${label}: ${height}`); assert.equal(heading.y, top + height + shared.COLLAGE.after, label);
+    assert.deepEqual([heading.x, heading.width, heading.spec.maxHeight, heading.spec.size, heading.spec.minimum, heading.spec.type], [64, plan.heading.width, plan.heading.height, plan.heading.size, plan.heading.min, "Display"], label);
+    assert.deepEqual([body.x, body.spec.width, body.spec.maxHeight, body.spec.size, body.spec.minimum], [64, plan.body.width, plan.body.height, plan.body.size, plan.body.min], label);
+    // One brand line when it opens the deck, inside the slide; none when it sits inside a deck.
+    const brand = leaves.filter(leaf => leaf.spec.role === "footer");
+    assert.equal(brand.length, 1, label); assert.deepEqual([brand[0].x, brand[0].width], [64, 952], label); assert.ok(brand[0].y + brand[0].height <= 1350 - 64 && brand[0].y >= body.y + body.height, label);
+    assert.equal(arrange(api.blueprint("collage", false, slide, 2, [picture("a"), picture("b"), slide]), 0, 0, 1080, 1350, [], label).filter(leaf => leaf.spec.role === "footer").length, 0);
+  }
+  // Fewer than two other pictures: the slide's own image as one tile, or exactly the opening headline.
+  const own = arrange(api.blueprint("collage", true, slide, 0, [Object.assign({ assetId: "own", type: "image" }, slide), picture("a")]), 0, 0, 1080, 1350, [], "own").filter(leaf => leaf.spec.kind === "tile");
+  assert.deepEqual(own.map(tile => [tile.spec.source, tile.x, tile.width]), [[0, 48, 984]]);
+  for (const slides of [[slide, picture("a")], [slide], undefined]) assert.deepEqual(plain(api.blueprint("collage", false, slide, 0, slides)), plain(api.blueprint("headline", false, slide, 0)));
+});
+
+test("the closing keyword is a pill over a pinned image and a wash, with one line and the brand line on a solid panel", () => {
+  const slide = { background: "#FBF0F3", textColor: "#48232E", accent: "#8D425F" }, plan = api.layoutGeometry("keyword", true), spec = api.blueprint("keyword", true, slide, 5);
+  assert.deepEqual(JSON.parse(JSON.stringify(spec.backdrop)), { panel: "none" }); assert.equal(spec.justify, "MAX");
+  const leaves = arrange(spec, 0, 0, 1080, 1350, [], "keyword"), one = role => { const found = leaves.filter(leaf => leaf.spec.role === role); assert.equal(found.length, 1, role); return found[0]; };
+  // The keyword hugs its one line, steps down from the display size, and may be at most as wide as Maple's renderer allows.
+  const keyword = one("heading");
+  assert.deepEqual([keyword.spec.width, keyword.spec.maxWidth, keyword.spec.size, keyword.spec.minimum, keyword.spec.type, keyword.spec.weight, keyword.spec.tone], ["hug", plan.heading.width, api.PILL.size, api.PILL.min, "Display", "Extra Bold", "buttonText"]);
+  const find = (node, name) => node.name === name ? node : (node.children || []).map(child => find(child, name)).find(Boolean);
+  const pill = find(spec, "Keyword"), zone = find(spec, "Keyword zone"), panel = find(spec, "Panel");
+  assert.deepEqual([pill.height, pill.radius, pill.paint, pill.padding[1], pill.width], [240, 120, "accent", 84, "hug"]);
+  // The wash is as tall as the fade Maple draws, and the panel under it starts 36px above the line, as on the canvas.
+  assert.equal(zone.paint, "wash"); assert.equal(zone.padding[0] + pill.height + zone.padding[2], api.PILL.wash); assert.equal(panel.paint, "background"); assert.equal(panel.padding[0], api.PILL.lift);
+  assert.equal(zone.padding[2] + panel.padding[0], api.PILL.gap, "48px between the pill and the line");
+  const body = one("body"), brand = one("footer");
+  assert.deepEqual([body.spec.width, body.spec.maxHeight, body.spec.size, body.spec.minimum, body.spec.weight, body.spec.align], [plan.body.width, plan.body.height, plan.body.size, plan.body.min, "Bold", "CENTER"]);
+  assert.ok(keyword.y + keyword.height <= body.y && body.y + body.height <= brand.y && brand.y + brand.height <= 1350 - 64);
+  for (const leaf of [keyword, body, brand]) assert.ok(leaf.x >= 64 && leaf.x + leaf.width <= 1016, leaf.spec.name);
+  // Without a picture, or where the accent is kept for text, the pill is the background colour in an accent ring and the word is the text colour.
+  for (const quiet of [api.blueprint("keyword", false, slide, 5), api.blueprint("keyword", true, Object.assign({ accentStyle: "benefit" }, slide), 5)]) {
+    assert.equal(find(quiet, "Keyword").paint, "ring"); assert.equal(find(quiet, "Keyword").children[0].tone, undefined);
+  }
+  assert.equal(leaves.filter(leaf => ["brand", "index", "label", "spec", "button"].includes(leaf.spec.role)).length, 0);
+});
+
 test("a style's capital headings are set on the original layouts too", () => {
   const headings = spec => spec.role === "heading" ? [spec] : (spec.children || []).flatMap(headings);
   for (const layout of [undefined, "cover", "split", "editorial", "quote", "steps", "closing"]) for (const media of [false, true]) {
@@ -186,4 +249,23 @@ test("a style's capital headings are set on the original layouts too", () => {
     assert.equal(upper.length, 1, `${layout} ${media}`); assert.equal(upper[0].upper, true, `${layout} ${media}`);
     assert.equal(plain.length, 1); assert.equal(plain[0].upper, undefined, `${layout} ${media}`);
   }
+});
+
+test("a soft panel adds its tone to whatever holds the panel, and a flat slide's blueprint is unchanged", () => {
+  const slide = { background: "#F5E8EC", textColor: "#321F2B", accent: "#8D425F", spec: "Spec", button: "Button" }, soft = Object.assign({ surface: "soft" }, slide), tone = api.panelShade(soft);
+  const find = (node, name) => node.name === name ? node : (node.children || []).map(child => find(child, name)).find(Boolean), plain = value => JSON.parse(JSON.stringify(value));
+  const strip = node => { const { shade, ...rest } = node; void shade; if (rest.backdrop) { const { shade: inner, ...backdrop } = rest.backdrop; void inner; rest.backdrop = backdrop; } if (rest.children) rest.children = rest.children.map(strip); return rest; };
+  assert.equal(tone, "#E6D1D8");
+  for (const layout of api.LAYOUTS.slice(6)) {
+    const media = api.BLEED.includes(layout) || layout === "keyword", deck = [soft, { type: "image", assetId: "a" }, { type: "image", assetId: "b" }];
+    const flat = api.blueprint(layout, media, slide, 0, deck), shaded = api.blueprint(layout, media, soft, 0, deck);
+    // Nothing but the tone is added.
+    assert.deepEqual(plain(strip(plain(shaded))), plain(flat), layout);
+    const where = layout.startsWith("overlay") ? null : layout === "panel-bottom" || layout === "keyword" ? find(shaded, "Panel") : layout === "band-top" ? find(shaded, "Band") : api.BLEED.includes(layout) ? shaded.backdrop : shaded;
+    const count = JSON.stringify(shaded).split('"shade":"' + tone + '"').length - 1;
+    assert.equal(count, where ? 1 : 0, `${layout}: one tone`); if (where) assert.equal(where.shade, tone, layout);
+  }
+  // The original six have no panel to soften.
+  for (const layout of api.LAYOUTS.slice(0, 6)) assert.ok(!JSON.stringify(api.blueprint(layout, false, soft, 0)).includes('"shade"'), layout);
+  assert.throws(() => api.validateDeck({ schemaVersion: 1, deckId: "d", revision: 0, title: "T", width: 1080, height: 1350, slides: [Object.assign({ id: "a", type: "image", heading: "", body: "", visualPrompt: "", locked: false, surface: "grain" }, slide), Object.assign({ id: "b", type: "image", heading: "", body: "", visualPrompt: "", locked: false }, slide)] }), /Unsupported panel finish\. Update the Maple Content plugin/);
 });

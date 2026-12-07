@@ -36,6 +36,9 @@ export function runtime(options = {}) {
     const bound = () => textStyleId ? styles.get(textStyleId) : null;
     Object.defineProperty(value, "textStyleId", { enumerable: true, get() { return textStyleId; } });
     Object.defineProperty(value, "fontSize", { enumerable: true, get() { return bound() ? bound().fontSize : fontSize; }, set(next) { fontSize = next; textStyleId = ""; } });
+    // A layer that hugs its text is as wide as its one line: the same 0.55em per character.
+    let fixedWidth = value.width;
+    Object.defineProperty(value, "width", { enumerable: true, get() { return value.textAutoResize === "WIDTH_AND_HEIGHT" ? Array.from(value.characters).length * value.fontSize * 0.55 : fixedWidth; }, set(next) { fixedWidth = next; } });
     // Deterministic text metrics: 0.55em per character, wrapped to the layer width.
     Object.defineProperty(value, "height", { enumerable: true, get() {
       const size = value.fontSize, style = bound(), leading = (style ? style.lineHeight : value.lineHeight) || {};

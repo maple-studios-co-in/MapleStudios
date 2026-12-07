@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
 import { create, type Font } from "fontkit";
 import { AppError } from "../../lib/AppError.js";
-import { checkCarouselFit, layoutGeometry, composeSlide, headingText, listItems, compareColumns, type DrawOp, type SlideMeasure, type TextRole } from "../../../../shared/carousel-layout.mjs";
+import { checkCarouselFit, layoutGeometry, composeSlide, headingText, listItems, compareColumns, type DrawOp, type PathCommand, type SlideMeasure, type TextRole } from "../../../../shared/carousel-layout.mjs";
 import type { Slide } from "./studio.js";
 
 /**
@@ -150,6 +150,31 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
   };
   const fill = (color: string, x: number, y: number, width: number, height: number) => { doc.rect(pt(x), pt(y), pt(width), pt(height)).fill(color); };
   const measure: SlideMeasure = { wrap: (text, width, fontSize, weight) => wrap(text, width, fontSize, weight), width: (text, fontSize, weight) => unitWidth(text, weight) * fontSize / UNIT };
+  const trace = (commands: PathCommand[]) => {
+    for (const command of commands) {
+      if (command[0] === "M") doc.moveTo(pt(command[1]), pt(command[2]));
+      else if (command[0] === "L") doc.lineTo(pt(command[1]), pt(command[2]));
+      else if (command[0] === "Q") doc.quadraticCurveTo(pt(command[1]), pt(command[2]), pt(command[3]), pt(command[4]));
+      else if (command[0] === "C") doc.bezierCurveTo(pt(command[1]), pt(command[2]), pt(command[3]), pt(command[4]), pt(command[5]), pt(command[6]));
+      else doc.closePath();
+    }
+  };
+  // One note per slide whose picture the file cannot carry, however many places it would have been drawn in.
+  const left = new Set<string>();
+  const leftOut = (index: number, note: string) => { if (!left.has(index + note)) { left.add(index + note); notes.push(`Slide ${index + 1}: ${note}`); } };
+  // A picture is opened once and its data embedded once, however many pages draw it (its own slide and a collage cover).
+  // pdfkit's `openImage` is not in its type declarations; `image` accepts what it returns.
+  type Opened = Parameters<typeof doc.image>[0];
+  const open = (bytes: Buffer) => (doc as unknown as { openImage(source: Buffer): Opened }).openImage(bytes), opened = new Map<string, Opened | null>();
+  /** Places the picture of the slide at `from`, or notes why it was left out. `place` receives the opened image. */
+  const picture = (from: number, place: (image: Opened) => void) => {
+    const source = slides[from], image = source?.assetId ? input.images.get(source.assetId) : undefined;
+    if (!image || (image.mime !== "image/png" && image.mime !== "image/jpeg")) return leftOut(from, `its ${source?.type === "video" ? "video" : "image"} was not carried over. Place it in Canva.`);
+    let ready = opened.get(source!.assetId!);
+    if (ready === undefined) { try { ready = open(image.bytes); } catch { ready = null; } opened.set(source!.assetId!, ready); }
+    if (!ready) return leftOut(from, "the image could not be embedded. Place it in Canva.");
+    try { place(ready); } catch { leftOut(from, "the image could not be embedded. Place it in Canva."); }
+  };
   /** Executes the shared draw list of the full-bleed and newer typographic layouts, as the browser canvas does. */
   const paint = (ops: DrawOp[], slide: Slide, index: number) => {
     for (const op of ops) {
@@ -161,14 +186,17 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         for (const [at, opacity] of op.stops) gradient.stop(at, op.color, opacity);
         doc.rect(pt(op.x), pt(op.y), pt(op.width), pt(op.height)).fill(gradient);
       } else if (op.op === "path") {
-        for (const command of op.commands) {
-          if (command[0] === "M") doc.moveTo(pt(command[1]), pt(command[2]));
-          else if (command[0] === "L") doc.lineTo(pt(command[1]), pt(command[2]));
-          else if (command[0] === "Q") doc.quadraticCurveTo(pt(command[1]), pt(command[2]), pt(command[3]), pt(command[4]));
-          else if (command[0] === "C") doc.bezierCurveTo(pt(command[1]), pt(command[2]), pt(command[3]), pt(command[4]), pt(command[5]), pt(command[6]));
-          else doc.closePath();
-        }
-        doc.fill(op.color);
+        trace(op.commands);
+        if (op.fade) {
+          const gradient = doc.linearGradient(0, pt(op.fade.y + op.fade.height), 0, pt(op.fade.y));
+          for (const [at, opacity] of op.fade.stops) gradient.stop(at, op.color, opacity);
+          doc.fill(gradient);
+        } else doc.fill(op.color);
+      } else if (op.op === "tile") {
+        // One picture of a collage cover: the image of another slide (or of this one), clipped to the tile. A picture the file
+        // cannot carry leaves the tile in the accent colour, with the same note its own slide gets.
+        trace(op.commands); doc.fill(op.color);
+        picture(op.slide, (image) => { doc.save(); trace(op.commands); doc.clip(); try { doc.image(image, pt(op.x), pt(op.y), { cover: [pt(op.width), pt(op.height)], align: "center", valign: "center" }); } finally { doc.restore(); } });
       } else if (op.op === "pill") {
         const inset = op.filled ? 0 : 1.5, shape = doc.roundedRect(pt(op.x + inset), pt(op.y + inset), pt(op.width - inset * 2), pt(op.height - inset * 2), pt(Math.min(op.radius, op.height / 2)));
         if (op.filled) shape.fill(op.color); else shape.lineWidth(pt(3)).stroke(op.color);
@@ -177,12 +205,8 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         doc.moveTo(pt(op.x), pt(op.y)).lineTo(pt(op.x + op.width), pt(op.y)).moveTo(pt(op.x + op.width - head), pt(op.y - head)).lineTo(pt(op.x + op.width), pt(op.y)).lineTo(pt(op.x + op.width - head), pt(op.y + head))
           .lineWidth(pt(op.weight)).lineCap("round").lineJoin("round").stroke(op.color);
       } else if (op.op === "image") {
-        const image = input.images.get(slide.assetId!);
-        if (image && (image.mime === "image/png" || image.mime === "image/jpeg")) {
-          // The image fills the page and is cropped by it, as the canvas crops to the slide.
-          try { doc.image(image.bytes, pt(op.x), pt(op.y), { cover: [pt(op.width), pt(op.height)], align: "center", valign: "center" }); }
-          catch { notes.push(`Slide ${index + 1}: the image could not be embedded. Place it in Canva.`); }
-        } else notes.push(`Slide ${index + 1}: its ${slide.type === "video" ? "video" : "image"} was not carried over. Place it in Canva.`);
+        // The image fills the page and is cropped by it, as the canvas crops to the slide.
+        picture(index, (image) => doc.image(image, pt(op.x), pt(op.y), { cover: [pt(op.width), pt(op.height)], align: "center", valign: "center" }));
       } else if (op.op === "logo") {
         fill("#FFFFFF", op.x, op.y, op.size, op.size);
         doc.image(logo(), pt(op.x + 8), pt(op.y + 8), { fit: [pt(48), pt(48)], align: "center", valign: "center" });
@@ -199,7 +223,7 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
       if (readable && !readable.valid) throw new Error(`${readable.issues.join(" ")} Shorten the copy before exporting.`);
       let layout = readable?.layout ?? slide.layout;
       let composed: ReturnType<typeof composeSlide> = null;
-      try { composed = composeSlide({ ...slide, layout }, index, slides.length, hasMedia, measure); }
+      try { composed = composeSlide({ ...slide, layout }, index, slides.length, hasMedia, measure, slides); }
       catch (error) {
         // Real metrics can be tighter than the conservative check. The editorial layout is the free fallback, unless it would drop a spec line or button.
         if (slide.spec || slide.button) throw error;
@@ -231,11 +255,8 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         draw(String(index + 1).padStart(2, "0"), 1008, 88, 22, false, slide.textColor, "middle", "right", { role: "chrome", part: 1, source: "" });
       }
       if (hasMedia && plan.media) {
-        const image = input.images.get(slide.assetId!), region = plan.media;
-        if (image && (image.mime === "image/png" || image.mime === "image/jpeg")) {
-          try { doc.image(image.bytes, pt(region.x), pt(region.y), { fit: [pt(region.width), pt(region.height)], align: "center", valign: "center" }); }
-          catch { notes.push(`Slide ${index + 1}: the image could not be embedded. Place it in Canva.`); }
-        } else notes.push(`Slide ${index + 1}: its ${slide.type === "video" ? "video" : "image"} was not carried over. Place it in Canva.`);
+        const region = plan.media;
+        picture(index, (image) => doc.image(image, pt(region.x), pt(region.y), { fit: [pt(region.width), pt(region.height)], align: "center", valign: "center" }));
       }
       for (const role of ["heading", "body"] as const)
         text[role].lines.forEach((line, n) => { if (line) draw(line, plan[role].x, plan[role].y + n * text[role].size * 1.25, text[role].size, role === "heading", slide.textColor, "top", "left", { role, part: 0, source: role === "heading" ? headingText(slide) : slide.body }); });

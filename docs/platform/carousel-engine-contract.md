@@ -4,11 +4,13 @@ Written on 6 December 2026 by the engine and styles stream for the session rebui
 
 Nothing under `src/components/pages/admin/content/` was edited except `carousel-renderer.ts` and its test. What the editor has to change to use this work is under "What the editor needs to do".
 
+**Phase 3 (8 December 2026)** added two layouts (`collage`, `keyword`), one slide field (`surface`), a picker order for layouts and one owner route. They are described in section 10, which also lists what the editor has to change. Where sections 1 to 8 say "nineteen layouts" or "thirteen newer layouts", read twenty-one and fifteen.
+
 ## 1. Layouts
 
 ### Where the list lives
 
-`shared/carousel-layout.mjs` exports `carouselLayouts` (the name the editor's picker looks for first) and the same array as `layoutCatalog`; `carousel-renderer.ts` re-exports both. Read layouts from it; do not keep a list in the editor.
+`shared/carousel-layout.mjs` exports `carouselLayouts` (the name the editor's picker looks for first) and `layoutCatalog`; `carousel-renderer.ts` re-exports both. Read layouts from it; do not keep a list in the editor. Since phase 3 the two differ in order and in one field: `carouselLayouts` is the list for pickers (section 10), `layoutCatalog` the list in the order the layouts were added.
 
 ```ts
 import { carouselLayouts, layoutIds, isBleedLayout, slideColors, listItems, compareColumns, footerGeometry,
@@ -483,3 +485,99 @@ A run without `characterId` is unchanged: same request, same prompt, same hold, 
 2. Pass `characterId` in the estimate query and in the job's `options`. Show `estimate.character` and that `estimate.image.references` now includes the character's.
 3. For "regenerate this image", pass the same `characterId` in `options` if the user wants the character in the new image; it is not remembered on the deck.
 4. Show `job.character` on a finished run.
+
+## 10. Phase 3: collage cover, closing keyword, soft panels, picker order, reference picker
+
+Built on 8 December 2026 on `dev/carousel-engine-bca5d3`. Not released. Nothing under `src/components/pages/admin/content/` was edited except `carousel-renderer.ts` and its test.
+
+### Two layouts
+
+| `id` | `name` | `kind` | `media` | `placement` | `slots` | `body` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `collage` | Collage cover | typographic | optional | collage | heading, body | plain |
+| `keyword` | Closing keyword | full-bleed | required | fills | heading, body | plain |
+
+Both have `chrome: "none"`. They are the last two entries of `layoutCatalog` and `layoutIds`, so every layout that existed keeps its position there.
+
+**`collage`** opens a deck with a collage of the deck itself above a large headline.
+
+- The pictures are the still images on the deck's **other** slides: in deck order, each image once (two slides that share an asset count once), four at most. Videos are left out. Nothing is stored on the cover and no image is generated for it; it is worked out every time the cover is drawn, so it follows the deck when slides are reordered, removed or given a new image.
+- Arrangement, in a picture area 984px wide that starts 48px from the top and sides and ends 48px above the copy, with 16px between tiles: two pictures stand side by side, the first wider (572 and 396); three put the first at full height beside two stacked; four are two equal columns, staggered (a tall tile over a 250px one on the left, the reverse on the right). The first picture in deck order is always the largest. More than four pictures are not shown: beyond that the tiles get small enough to read as a contact sheet.
+- Corners follow the style's panel shape, so the cover belongs to its deck: 12px (the button's corner) for `straight` and `slant`, 36px for `curve` and the default, and for `arch` 36px with one 152px corner on the first picture, the radius of the arch window.
+- Copy: the heading in display weight from 92px (never below 48px), the body in regular weight from 44px (never below 28px), stacked up from y = 1180. The picture area takes what is left, at least 586px. When the cover is the first slide, the footer text is drawn as the one brand line at the bottom, as on `headline`.
+- **With fewer than two other pictures** the cover does not draw a collage. If the slide has an image of its own, that image fills the picture area as one tile. If it has none, the slide is drawn exactly as a `headline`. With two or more other pictures the slide's own image is not shown.
+- `layoutGeometry("collage", …)` is the same whether or not the slide has an image, and `footerGeometry("collage", …)` is always `null`.
+
+**`keyword`** closes a deck over its image: the heading on one line in a pill 240px tall with fully rounded ends, the body as one bold line beneath it, and the brand line.
+
+- The heading is the keyword. It is set in display weight from 164px and steps down to 72px until it fits one line; it is never broken. A keyword too long for that is refused with `The keyword is too long for its pill. Shorten the heading to a word or two.` (about 6 characters at full size, about 18 at the smallest).
+- The image fills the slide (the accent colour when there is none yet). It fades into the background colour behind the pill and is solid from 36px above the body, so the body and brand line are always on the background colour.
+- On a picture the pill is the accent colour and the word takes the button's label colour. Where the style keeps the accent for text (`accentStyle: "benefit"`), or the slide has no image, the pill is the background colour inside a 3px accent ring and the word is the text colour.
+- `isBleedLayout("keyword")` is `false`, because it has no spec line or button. `fillsSlide(layout)` (new, exported from the shared module and from `carousel-renderer.ts`) is `true` for the seven panel layouts and for `keyword`.
+
+### New exports
+
+```ts
+import { renderSlide, collageSources, collageState, fillsSlide, panelShade, type RenderDeck } from "./carousel-renderer";
+
+type RenderDeck<A> = { slides: readonly CarouselSlide[]; asset: (slide: CarouselSlide) => A | undefined };
+renderSlide(slide, index, total, asset, loadMedia, deck?: RenderDeck<A>)   // sixth argument is new and optional
+
+collageSources(slides, index)   // -> { slide: number; assetId: string }[]   the pictures a collage cover at `index` draws
+collageState(slides, index)     // -> { mode: "collage" | "single" | "plain"; sources; note: string }
+composeSlide(slide, index, total, hasMedia, measure, deck?)   // sixth argument: the deck's slides, in order
+panelShade(slide)               // -> the deeper tone of a soft panel as "#RRGGBB", or null
+```
+
+`collageState(...).note` is plain language for the person editing, for example:
+
+- `This cover is made from the pictures on slides 2, 4 and 5. It follows the deck: reorder, replace or remove those pictures and the cover changes with them.` (plus ` Only the first 4 pictures are used.`, ` Videos are left out.` and ` This slide's own image is not shown while the deck has two or more other pictures.` where they apply)
+- `A collage cover is made from the pictures on the deck's other slides and needs at least two. Until then it shows this slide's own image.`
+- `… Until then it is drawn as a plain opening headline.`
+
+### One slide field: `surface`
+
+`surface?: "soft"` on `slideSchema`, `CarouselSlide` and a style's `tokens`. It is a style choice like `panelShape`: generation copies it from the style onto each slide. Absent means flat, which is what every existing slide is.
+
+With `surface: "soft"` each solid panel of the fifteen newer layouts runs from its `background` colour at the top to a deeper tone at its lower edge. `panelShade(slide)` gives that tone: the background with 14% of the accent in it; or, where that would take accent-coloured text below its contrast threshold, the background moved 45% toward white or black, away from the text colour; or `null` (flat) when neither keeps text at 4.5:1 and display type at 3:1. All thirteen built-in palettes get a tone. The washes of the overlay layouts and the six original layouts are not affected. No built-in style sets it.
+
+Grain was not built. It needs a bitmap texture, which the deck file would carry as an extra image layer over every panel and the plugin as an image fill, and it could not be shown to come out the same in the three places.
+
+### Picker order (the six original layouts)
+
+`carouselLayouts` is now a list made for pickers. It holds the same entries as `layoutCatalog`, in this order: `headline`, `collage`, `list`, `stat`, `compare`, `testimonial`, `cta`, the seven panel and overlay layouts, `keyword`, then the six original layouts. In it, and only in it, the six original layouts have `kind: "original"`. The editor's layout picker groups by `kind` in order of first appearance, so with no change it now shows three groups: "Typographic", "Full bleed" and, last, "Original". The original layouts draw exactly as before.
+
+No new field was needed. `chrome: "full"` still identifies them too.
+
+### Generation
+
+- A run **opens on a collage cover** when all of these hold: the style's `pack.layouts` includes `collage`; the first slot is not protected and keeps no image of its own; and the other slides will hold at least two pictures (the still images they keep, each image once, plus as many new illustrations as fit on their free slides). It is decided before anything is written or reserved.
+- The cover is then **not an empty slide**. No illustration is assigned to it; the illustrations asked for go to the other slides. Before this, the first illustration always went to the cover.
+- If the other slides cannot take the number asked for, the estimate and the queue refuse with 409 `This style opens on a collage cover, which is made from the other slides' pictures and takes no illustration of its own, so this deck has room for N new illustration(s). Reduce the image count or remove an existing image.` The old message is unchanged for every other case.
+- The estimate gains `collageCover: true` when the run will open on one. `imageCount`, `image.count` and the holds are what was asked for: every one of those illustrations is generated, on the other slides.
+- The cover comes back with `layout: "collage"` whatever layout the writing model returns for it, and with no `assetId`.
+- An illustrated last slot may come back as `keyword`. `collage` or `keyword` asked for anywhere else is replaced, with a note in `quality.warnings`: `Slide N asked for the collage cover, which opens a deck, so it uses the … layout.` / `Slide N asked for the closing keyword, which belongs to the last slide, so it uses the … layout.`
+- **No built-in style favours `collage` or `keyword`**, so runs with built-in styles are unchanged apart from the two layouts being named in the writing request. An owner's style can favour them in the style screen.
+- The writing request now names twenty-one layouts, so the context an estimate is checked against changes once more: see "What changes when the engine work is released" in `complete-carousel-generation.md`.
+
+### Canva, Figma and the text return
+
+- **Canva deck file**: both layouts are drawn from the shared list. Each picture is embedded once however many pages draw it. A collage picture the file cannot carry (a WebP) leaves its tile in the accent colour and gets the same one note its own slide gets.
+- **Figma plugin**: both layouts build as auto layout; the plugin download was rebuilt. A collage picture is a rectangle with the image as its fill when the deck carries that slide's `embeddedImage`, and a grey placeholder otherwise. A plugin downloaded before 8 December 2026 refuses decks that use `collage`, `keyword` or `surface` (`Unsupported slide layout. Update the Maple Content plugin from Maple, then download the deck again.` or `Slide contains unsupported fields.`).
+- **Text brought back from Canva**: both layouts keep `role` and `part` on every text row, so heading, body and brand line map back. A deck whose collage cover gained or lost its pictures after it was sent is refused like any other edit made in Maple after the send.
+
+### Owner route: stored images for a style's references
+
+`GET /api/v1/content/studio/styles/reference-images?cursor=` (owners only, like every change to a style) answers `{ projectId, images: [{ assetId, itemId, title, mime, size }], nextCursor }`: the still images on creatives in the project generation is allowed for, that the owner may open, of a type and size a reference may be, newest first, twelve to a page. Each is checked with the rule a saved reference gets. Images of other projects, of deleted creatives and of characters are never listed. The style settings screen uses it to choose reference images by thumbnail; the project ID and asset ID fields are gone. It is in the route manifest.
+
+### What the editor needs to do for phase 3
+
+None of this is done. Until it is, a `collage` slide in the editor is drawn as if the deck had no other pictures (its own image, or a plain headline), which is safe but not the collage.
+
+1. **Pass the deck to the renderer.** Give `renderSlide` its sixth argument wherever it is called for a slide of a deck: `SlideCanvas.tsx` (it will need the deck's slides and assets as props, from `CanvasStage`, `SlideRail`, `LayoutPicker`, `ResultsPanel` and `DeckThumbnail`) and the two export loops in `useCarouselStudio.ts`: `{ slides, asset: (slide) => allAssets.find((a) => a.id === slide.assetId) }`. Where `previewAllowed` is false the editor already draws a slide without its `assetId`; pass the deck's slides the same way, so the cover falls back to a headline instead of failing to load a picture.
+2. **Pass the same slides to `composeSlide`** in `CanvasStage.tsx` (`drawnRegions`), as its sixth argument. The copy of a collage cover sits in a different place when it is drawn as a headline, so click-to-edit regions are only right when both calls see the same deck.
+3. **Redraw the cover when the deck's pictures change.** Whatever decides that a slide's canvas is stale must, for a `collage` slide, also depend on `collageSources(slides, index)` (the asset IDs and their order).
+4. **Say what the cover is doing.** In the image tab of a slide whose layout has `placement: "collage"`, show `collageState(slides, index).note`. While `mode` is `"collage"` the slide's own image is not drawn, so hide or disable "generate an image for this slide" there.
+5. **Copy `surface` with a style.** Add `"surface"` to `optionalStyleTokens` in `picker-data.ts`, so applying a style sets or clears it with the other three.
+6. **Generate dialog.** When the estimate has `collageCover: true`, say that the cover is made from the other slides' pictures and takes no illustration of its own. Show the new 409 message as it is.
+7. Nothing is needed for the picker order, the `keyword` layout's inputs (its `slots` are heading and body), its "made for an image" hint (`media: "required"`) or the brand line on either layout (`footerUse` already reads it from the geometry).

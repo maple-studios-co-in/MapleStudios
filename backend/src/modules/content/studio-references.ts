@@ -8,7 +8,7 @@ import {id} from './workflow.js';
 import {studioItems,accessContext} from './studio.js';
 import {generateImage,referenceImageBytes,referenceProblem,type ReferenceImage} from './studio-provider.js';
 import {ProviderResultError} from './automation-provider.js';
-import {assertScope,settings} from './automation.js';
+import {assertScope,settings,marketingProject} from './automation.js';
 import {normalizeGeneration} from './generation-settings.js';
 import {prepareStudioCall,releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
 import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imagePromptLimit,referenceImageLimit,referenceImageBounds,type ImageOptions} from './studio-settings.js';
@@ -69,6 +69,28 @@ export async function inspectReference(req:PolicyRequest,reference:AnyReference,
 }
 const refusal={project:'A reference image must belong to the project the image is generated for.',unavailable:'A reference image is missing or is not one you can open.',type:'Reference images must be PNG, JPEG or WebP images.',size:'Reference images must be 4 MiB or smaller.'} as const;
 const refuse=(reason:keyof typeof refusal)=>reason==='project'||reason==='unavailable'?AppError.forbidden(refusal[reason]):AppError.badRequest(refusal[reason]);
+/**
+ * Stored images this person could approve as a style's reference images, newest first, a page at a time: still images of
+ * creatives in the one project generation is allowed for, that the person may open, of a type and size a reference may be.
+ * Each is checked with the same rule as a saved reference, so nothing is listed that could not be chosen and nothing that
+ * the person could not already open. Metadata only: the pixel size is read when the style is previewed or saved.
+ */
+export async function referenceCandidates(req:PolicyRequest,cursor?:string,limit=12){
+ const projectId=marketingProject,scan=120,after=cursor===undefined?undefined:new mongoose.mongo.ObjectId(id.parse(cursor));
+ const rows=await assets().find({projectId,mime:{$in:mimes},size:{$gt:0,$lte:referenceImageBytes},...(after?{_id:{$lt:after}}:{})},{projection:{_id:1,itemId:1,mime:1,size:1}}).sort({_id:-1}).limit(scan+1).toArray();
+ const images:{assetId:string;itemId:string;title:string;mime:string;size:number}[]=[],titles=new Map<string,string>();
+ let last:string|undefined,more=rows.length>scan;
+ for(const row of rows.slice(0,scan)){
+  // A full page stops here; the cursor is the last image looked at, so the next page starts with the one after it.
+  if(images.length===limit){more=true;break;}
+  last=row._id.toHexString();
+  const checked=await inspectReference(req,{projectId,assetId:last},projectId);
+  if(!checked.ok)continue;
+  if(!titles.has(checked.itemId))titles.set(checked.itemId,(await studioItems().findOne({_id:new mongoose.mongo.ObjectId(checked.itemId),projectId},{projection:{title:1}}))?.title??'');
+  images.push({assetId:last,itemId:checked.itemId,title:titles.get(checked.itemId)!,mime:checked.mime,size:checked.size});
+ }
+ return {projectId,images,nextCursor:more&&last?last:null};
+}
 /** The references this person could send for a run in `projectId`, in order, and how many were left out. Used where the list was chosen by someone else (a style's references). */
 export async function readableReferences(req:PolicyRequest,references:AssetReference[],projectId:string){
  const usable:AssetReference[]=[];

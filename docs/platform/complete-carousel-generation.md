@@ -15,6 +15,13 @@ Read this before deploying it.
 - **People who can generate see more of each style.** They used to see a style's name, revision and whether it is active. They now also see its colours and type settings, footer text, one-line summary, favoured layouts, the copy of its example slides and how many reference images it has, so that a picker can draw a real sample. Guidance, image prompts and reference image IDs remain owner-only. An owner who has written anything into a style's summary or examples that not everyone who generates should read should edit it before the release.
 - **A style's reference images must sit in the project that generates with it.** A style saved with a reference in another project cannot be saved again until that reference is removed, and such a reference is never sent.
 
+**Phase 3 work of 8 December 2026 (collage cover, closing keyword, soft panels), not released.** Read this before deploying it.
+
+- **Estimates and unapplied results stop working once more.** The writing request now names twenty-one layouts and says what the two new ones are for, so the context a run is checked against changes again, exactly as described in the second point above: estimates made before the release are refused when queued, generated results that were not applied can no longer be applied, and a run in progress across the release is stopped. Apply what is worth keeping first, and release when no run is in progress.
+- **Nothing a built-in style generates changes otherwise.** No built-in style favours the collage cover or the closing keyword, and none sets soft panels. Saved decks, the six original layouts and the thirteen layouts added before draw exactly as they did.
+- **The Figma plugin download changes.** A plugin downloaded before the release refuses decks that use the two new layouts or soft panels, with a message that says to download it again.
+- **One new owner-only route** lists stored images for choosing a style's reference images: `GET /api/v1/content/studio/styles/reference-images`. It shows an owner nothing they could not already open.
+
 Locked and video slides retain their positions and content. To replace protected slides, explicitly unlock them; videos remain protected. Existing manual edits must be saved before generating. A result based on older sources, settings, style or deck edits cannot be applied. A failed or interrupted provider request is never automatically retried. Known completed usage is recorded; ambiguous calls retain their reservation pending reconciliation.
 
 ## Brand voice, gap filling and review notes
@@ -133,13 +140,14 @@ The wording quality of real output. Every test uses a stand-in provider, so noth
 
 ## Layouts
 
-Maple draws nineteen layouts. Text is always real text set by Maple; the image model is never asked for words.
+Maple draws twenty-one layouts. Text is always real text set by Maple; the image model is never asked for words.
 
 | Kind | Layouts |
 |---|---|
 | Original, unchanged | cover, split, editorial, quote, steps, closing, and the layout-less "classic" slide |
 | Full-bleed image | panel-left and panel-right (a shaped side panel: curve, straight edge, slant or an arched window), panel-corner (a panel that sweeps away from the top left), panel-bottom (the image fades into a solid panel), band-top (a band of copy above the image), overlay-left and overlay-right (no panel: copy on the picture over a soft wash of the background colour) |
 | Typographic, to the same standard | headline (one very large headline; opens a deck or carries a statement), list (numbered items), stat (one figure set very large), compare (two columns), testimonial (a quotation and its speaker), cta (a centred closing slide with one button) |
+| Added 8 December 2026 | collage (a cover made from the pictures on the deck's other slides, above a large headline), keyword (a closing slide: one keyword in a very large pill over the image) |
 
 ### Held to the owner's reference deck
 
@@ -158,12 +166,45 @@ After the owner approved the reworked full-bleed look, the typographic layouts w
 
 The standard is taken from the reference deck; its palette, wording and artwork are not, as the goal document requires. What is still different:
 
-- Some reference names are set in a heavy condensed face. Maple has one heavy sans (Geist in the browser, Noto Sans in the deck file, Inter in Figma), which is not condensed, so long names take more lines or a smaller size.
+- Some reference names are set in a heavy condensed face. Maple has one heavy sans (Geist in the browser, Noto Sans in the deck file, Inter in Figma), which is not condensed, so long names take more lines or a smaller size. See "A condensed display typeface" below for why this is still so.
 - In the references the subject often overlaps the panel, which gives depth. A panel Maple draws over an image cannot do that; the overlay layouts are the closest.
-- The references have paper grain and soft gradients on their flat areas. Maple's panels are flat colour.
-- The reference cover (a collage of the deck) is not built. The reference's closing slide sets one keyword in a very large pill over a photograph; Maple's closing call is centred text with a button on a plain background.
-- The six original layouts (cover, split, editorial, quote, steps, closing) still carry the brand row and footer and smaller type. They are kept so existing decks do not change, and no built-in style favours them any more.
-- All of this was judged with the reference photographs as stand-in pictures on a local page. No image was generated.
+- The references have paper grain and soft gradients on their flat areas. Since 8 December a style can ask for a soft gradient on its panels (see "Soft panels" below). Grain is not built.
+- The six original layouts (cover, split, editorial, quote, steps, closing) still carry the brand row and footer and smaller type. They are kept so existing decks do not change, no built-in style favours them, and pickers now list them last under their own heading.
+- The first twenty layouts were judged with the reference photographs as stand-in pictures on a local page; the collage cover, the closing keyword and soft panels with drawn stand-in pictures. No image was generated.
+
+### The collage cover and the closing keyword
+
+Built 8 December 2026. The reference deck opens on a collage of itself and closes on one keyword in a very large pill over a photograph. Maple now has both, to the standard of the other newer layouts, without the reference's artwork, palette or wording.
+
+**Collage cover.** The picture area is made from the still images already on the deck's other slides, in deck order, each image once. Nothing is stored on the cover and no image is generated for it, so it costs nothing and follows the deck when slides are reordered, removed or given a new picture.
+
+- **How many tiles, and why.** Four at most. Two pictures stand side by side, the first wider. Three put the first at full height beside two stacked. Four are two columns staggered against each other: a tall tile over a short one on the left, the reverse on the right. In every case the first picture in deck order is the largest, no two neighbours in a row share a height, and the gaps are equal, which is what separates a collage from a contact sheet, where every cell is the same size. A fifth picture is not shown: at five and more the tiles become small enough that the cover stops reading as a cover.
+- **The style carries through.** Tiles sit 16px apart inside the same 48px margin, and their corners follow the style's panel shape: the button's 12px for straight and slanted panels, 36px for curved ones, and for the arch one large corner on the first tile, the same radius as the arch window. The headline, supporting line and brand line are set as on the opening headline, one size smaller.
+- **Few pictures.** With fewer than two usable pictures on the other slides the cover shows its own image in the picture area if it has one, and is otherwise drawn exactly as the opening headline. A plain-language note says which and why, for the editor to show. Videos never count.
+- **The same in three places.** The browser renderer and the Canva deck file draw it from the shared list. The Figma plugin builds the same arrangement as auto-layout columns; a test lays those columns out and checks each tile lands where the shared geometry puts it. A picture a renderer cannot carry (a WebP in the deck file, a picture the Figma deck does not embed) leaves its tile as a placeholder, with the same note that slide's own picture gets, so the arrangement is the same everywhere and the picture can be dropped in. A plugin downloaded before this work refuses decks that use the layout.
+
+**Closing keyword.** The heading is one keyword, set on one line in a pill 240px tall with fully rounded ends, over the slide's image; the body is one bold line beneath it, and the brand line closes the slide. The picture fades into the background colour behind the pill and is solid under the text. The keyword steps down in size to stay on one line and is refused rather than broken. It is an addition: `cta` and `closing` are unchanged, and existing decks do not change.
+
+**Generation.** A run opens on a collage cover only when the chosen style favours the layout and the other slides will hold at least two pictures. That is decided before anything is written or reserved. The cover is then not counted as an empty slide: no illustration is assigned to it (before, the first illustration always went to the cover), the illustrations asked for go to the other slides, and the estimate says the cover is a collage. If the other slides cannot hold the number asked for, the estimate refuses and says how many fit. The "not enough empty, unprotected slides" rule is otherwise unchanged and keeps its wording. An illustrated last slide may close on the keyword. No built-in style favours either layout yet, so nothing changes for runs with built-in styles.
+
+**Recommendation on built-in styles.** Favour the collage cover as the opening layout of the built-in styles, but only after the owner has looked at one real generated deck that opens on it: it is the first slide people see, and it has been judged with drawn stand-in pictures only. It is safe to turn on for all thirteen, because a deck with fewer than two pictures keeps today's opening headline. Doing it means putting `collage` first in each pack's layouts (Studio Product already lists the most a pack may, eight, so it would give up one or the limit would become nine), and it invalidates pending estimates once more. Existing decks are not switched: a deck's layouts change only when someone picks the layout or generates again. The closing keyword suits the styles that already favour pictures behind copy (Cinematic Big Caption, Night Neon, Atelier Serif, Studio Product); it changes what the closing slide says (one word, not a sentence), so it is better chosen per style than turned on everywhere.
+
+### Soft panels
+
+Built 8 December 2026. A style may set its panels to a soft gradient (`surface: "soft"`; "Panels: Soft gradient" in the style screen). Each solid panel of the newer layouts then runs from its background colour at the top to a deeper tone at its lower edge. The tone is the background with a little of the accent in it; where that would cost accent-coloured text its contrast, it is the background moved a little away from the text colour instead; and where neither keeps the text as readable as the existing rules require, the panel stays flat. One shared rule decides, so the three places agree: the browser and the deck file draw it from the shared list, and the Figma plugin adds one layer per panel.
+
+It is a choice, not a change: slides saved before it, the six original layouts and every built-in style are flat, as before. Suggested first uses, once seen on a real deck: Maple Editorial, Soft Pastel, Field Organic, Paper Craft, Night Neon and Cinematic Big Caption, where the tint is visible; Bold Signal, Blueprint, Clean Corporate and Minimal Explainer read better flat.
+
+Grain was left out. It needs a bitmap texture. The deck file would have to carry it as an extra image layer over every panel, which gets in the way of selecting text in Canva, and the plugin as an image fill; neither can be shown from here to come out the same as the browser.
+
+### A condensed display typeface
+
+Not added. The condition was one openly licensed face usable in all three places with the file kept in the repo, no network fetch at build time and no change to the package files. It cannot be met as stated, for two reasons.
+
+- **The Figma plugin cannot use a file from the repo.** A plugin can only set text in fonts Figma already offers. The browser and the deck file can load a file Maple keeps; Figma would have to use its own copy of the same family, and whether the two agree can only be seen in Figma.
+- **There is no such file here.** The repo holds Geist and Catilde, the site's display face; the backend's packages hold Noto Sans. Catilde has a condensed cut, but it is licensed for the website. That cannot be assumed to cover embedding it in a deck file or setting text in it in a Figma file that leaves Maple, or designers having it, so it is not used in the carousel engine, the deck file or the plugin, and must not be. Adding a condensed face means downloading a font file from outside, which was not done without the owner's explicit yes, and it cannot arrive as a package because the package files may not change.
+
+If the owner wants it, the face has to be openly licensed, with its file and its licence text kept in the repo. The suggestion is Barlow Condensed ExtraBold: it is under the SIL Open Font License, and it is in the catalogue Figma and Canva both offer, so all three could set the same family. It needs one file for the browser (`public/fonts/`), one for the deck file (`backend/assets/carousel/`), a style choice for display type, Noto Sans as the fallback for scripts the face does not cover, and then one Canva import and one run inside Figma to confirm both keep the face. Until those two checks are done it would be unverified in two of the three places.
 
 A full-bleed slide carries the same text grammar as the reference deck: a name or short claim, one line of benefit in the accent colour, an optional spec line and an optional button. The accent colour carries text only where it is readable on the panel (4.5:1 for the benefit line and labels, 3:1 for numerals, the big number and the quotation mark); otherwise the text colour is used. Heading against background must reach 4.5:1 as before.
 
@@ -330,6 +371,8 @@ There are thirteen built-in styles. Each is a complete pack: palette and type (b
 
 The first four existed before and keep their IDs, revision and colours, so saved decks and project defaults that name them are unaffected; they gained art direction, favoured layouts and examples. The names, palettes and wording are Maple's own. Example copy is synthetic and states no facts.
 
+A style's reference images are chosen in the style screen by looking at them: it lists the stored images of Maple Studios Marketing that an owner may open, as thumbnails, and a click chooses or removes one (three at most). This replaced typing a project ID and an asset ID on 8 December 2026. The rules for what a reference may be are unchanged, and the list only offers images that pass them.
+
 A project still picks its default in Creative settings, now from a grid of every active style drawn in its own colours, and an owner can still save new styles. Revision, permission and import rules are unchanged: every save is an immutable revision, only owners edit, and people who generate see each style's colours, summary, favoured layouts and example copy (so a picker can draw a real sample) but not its guidance, image prompts or reference image IDs. The style screen shows the style's example slides drawn by the real renderer.
 
 Type is still two families, a sans and a serif. The newer layouts set the sans in Geist (browser), Noto Sans (deck file) and Inter (Figma), with a heavy display cut for names and figures; a style cannot yet choose a specific typeface.
@@ -381,9 +424,43 @@ Provider calls are mocked in automated tests; local checks do not spend API cred
 
 **Left:**
 
-- The editor does not yet offer the new layouts, the spec line and button, or the size and quality choice. What it needs is in `carousel-engine-contract.md`.
-- A condensed display face and more typefaces generally; grain or gradient on panels; a subject that overlaps the panel; the collage cover of the reference deck; a decision on whether the six original layouts should be retired from the pickers.
-- A picker for a style's reference images; today an owner enters the project and asset IDs.
+- The editor does not yet offer the new layouts, the spec line and button, or the size and quality choice. What it needs is in `carousel-engine-contract.md`. (Done in phases 1 and 2 of the editor work.)
+- A condensed display face and more typefaces generally; grain on panels; a subject that overlaps the panel. The collage cover, a soft gradient on panels and the picker order for the six original layouts were built on 8 December 2026; see below.
+- A picker for a style's reference images: built on 8 December 2026.
 - Exact 4:5 image sizes. The models accept custom sizes, which would avoid the crop, but no price is published for them.
 - Revisiting the holds after the first real runs.
 - Characters: built on 7 December 2026, see "Characters" above.
+
+### Phase 3 work of 8 December 2026: verified, not verified, left
+
+On branch `dev/carousel-engine-bca5d3`, on top of `b008a55`. Every provider call in the tests is a stand-in; nothing was generated and nothing was sent to Canva or Figma.
+
+**Verified:**
+
+- The collage cover in the browser renderer (tests on the real renderer with a recording canvas): which pictures are used and in what order, the arrangement for two, three and four, corners by panel shape, each picture clipped to its tile and cropped from its centre, the copy beneath, the brand line on a first slide only, the two fallbacks, the note for each state, and a refusal that names the slide when a picture cannot be loaded.
+- That it follows the deck: reordering, replacing or removing a picture changes what is drawn; an image used twice counts once; a video is never a tile; nothing is stored on the cover.
+- The closing keyword: the pill's size, rounding and centring, the keyword stepping down to stay on one line and being refused when it cannot, the fade and the solid panel under the text, the ring variant without a picture or where the accent is kept for text, and label contrast.
+- The same two layouts in the Canva deck file: real text with the field each piece came from, each picture embedded once however many pages draw it, one note for a picture the file cannot carry, and a file that still builds with no pictures at all.
+- The same two layouts in the Figma plugin against the Plugin API stand-in: the tiles laid out by auto layout land exactly where the shared geometry puts them; image fill or placeholder per tile; the pill, its wash and its panel; an untouched deck returns exactly what was sent; edits to the keyword and the cover headline come back; a keyword too long is refused with nothing left behind.
+- Generation, with stand-in providers: when a run opens on a collage cover; that the cover gets no illustration and the other slides get exactly the number asked for; the refusal, with the number that fit, before anything is reserved; what the writing request is told; that the cover is a collage whatever the model returns; the keyword only on an illustrated last slide; a run from estimate to finished deck.
+- Text brought back from a design tool on a collage cover and a closing keyword maps to heading, body and brand line, and an untouched deck changes nothing.
+- Soft panels: one gradient per panel and nothing else changed, in the browser, the deck file (text in the same place, pages without a panel identical) and the plugin (one layer per panel, following a side panel's outline); the tone rule for all thirteen built-in palettes and for palettes that leave no room; that flat slides and the six original layouts draw what they drew.
+- The picker order: current layouts first, the six original layouts last with a kind of their own, and `layoutCatalog` unchanged for everything else.
+- The stored-image list for style references: owners only; only images of the generation project that pass the rule a saved reference gets; other projects, deleted creatives, non-images and character images never listed; pages in order without repeats.
+- Looked at, drawn by the real browser renderer on a local page at 1080×1350 with drawn stand-in pictures: the collage cover with two, three, four and five pictures and in seven of the built-in palettes; its two fallbacks; short and long copy; the closing keyword in the same seven palettes, with a long keyword, without a body, without an image and with the accent kept for text; soft against flat panels for a light and a dark style.
+
+**Not verified:**
+
+- No image was generated, so a collage has not been seen with real illustrations, which are what decide whether the crops look good. A tile crops each picture from its centre; a subject placed for a side panel (off to one side) may be cut.
+- The Canva deck file was not imported into Canva. How Canva treats a picture clipped to a rounded tile, and a gradient drawn inside a curved panel, is not known. If it drops the clip, the tiles arrive with square corners or as full uncropped pictures.
+- The plugin was not run inside Figma. Per-corner radii on an image-filled rectangle, a fixed-height pill inside auto layout, and a pinned shade layer inside an auto-layout panel were exercised only against the stand-in.
+- The style screen's picker and the "Panels" choice were type-checked, linted and tested as logic, but not opened against a running backend.
+- The editor does not pass the deck to the renderer yet, so in the editor a collage cover is drawn as its fallback until the changes in section 10 of the contract note are made.
+- The check that refuses a text return after a collage cover's pictures changed is exercised only through the existing return tests, not by a test of its own.
+
+**Left:**
+
+- The editor changes listed in section 10 of `carousel-engine-contract.md`.
+- Turning the collage cover, the closing keyword and soft panels on for built-in styles: an owner decision, recommended after one real deck.
+- A condensed display typeface: an owner decision, see above.
+- Grain; a subject that overlaps the panel; choosing which pictures a collage uses, or how they are cropped.

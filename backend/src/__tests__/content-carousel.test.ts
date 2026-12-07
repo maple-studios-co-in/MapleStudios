@@ -134,7 +134,7 @@ it('uses saved creative defaults, excludes proposals, and invalidates stale esti
  const e=await studioEstimate(req,marketingProject,itemId,'carousel');expect(e).toMatchObject({slideCount:5,imageCount:0});expect(e.reservationMicros!).toBeLessThan(2000000);
  c=await proposeCreativeGuidance(req,marketingProject,{revision:c.revision,text:'Avoid repeating the opening hook.',reason:'Owner review'});
  await expect(queueStudio(req,marketingProject,itemId,{revision:0,eventId:crypto.randomUUID(),kind:'carousel',contextToken:e.contextToken})).rejects.toThrow(/estimate changed/);
- c=await decideCreativeGuidance(req,marketingProject,c.guidance[0].id,{revision:c.revision,status:'active'});
+ await decideCreativeGuidance(req,marketingProject,c.guidance[0].id,{revision:c.revision,status:'active'});
  const current=await studioEstimate(req,marketingProject,itemId,'carousel');
  const j=await queueStudio(req,marketingProject,itemId,{revision:0,eventId:crypto.randomUUID(),kind:'carousel',contextToken:current.contextToken});
  let captured='';const img=vi.fn(image);
