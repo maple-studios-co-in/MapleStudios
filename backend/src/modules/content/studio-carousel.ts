@@ -464,7 +464,7 @@ const bleedComposition:Record<string,{panel:string;subject:string}>={
  keyword:{panel:'one very large keyword pill across the frame a little below its middle, and a solid text panel over the lower third, with the picture fading into that panel behind the pill',subject:'the upper half of the frame'},
 };
 const cropNote:Record<ImageOptions['size'],string>={square:'The picture is cropped from its centre to a 4:5 portrait, losing about a tenth of its width at the left and at the right, so measure the frame after that crop and keep the subject away from the left and right edges.',portrait:'The picture is cropped from its centre to a 4:5 portrait, losing about a twelfth of its height at the top and at the bottom, so measure the frame after that crop and keep the subject away from the top and bottom edges.'};
-const noText='Render no words, letters, numbers, logos or watermarks; the application adds its own editable typography and branding.';
+export const noText='Render no words, letters, numbers, logos or watermarks; the application adds its own editable typography and branding.';
 /**
  * The prompt for one slide's image. A boxed image keeps the original instruction. A full-bleed image is composed
  * for its panel: the subject goes where the panel is not, and the area under the panel stays quiet.

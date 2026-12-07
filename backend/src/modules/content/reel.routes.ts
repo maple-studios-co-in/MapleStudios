@@ -4,6 +4,7 @@ import {AppError} from '../../lib/AppError.js';
 import {params} from './studio.js';
 import {id,revision,channel} from './workflow.js';
 import {readReel,reelWire,saveReel,saveReelRecord,importReelCues,requestStills,decideStills,attachFinalMp4,stillsStatus} from './reel.js';
+import {reelStillsWire,reelStillsEstimate,queueReelStills,reconcileReelStill,composeReelStrip} from './reel-stills.js';
 import {draftReel,reelScenesSchema,reelBeatsSchema,reelAssetsSchema,reelCuesSchema,reelStyleNotesSchema,cueCsvSchema,reelProductionPackage} from './reel-schema.js';
 export const reelRoutes=Router();
 const path='/projects/:projectId/items/:itemId/reel/:channel';
@@ -19,3 +20,13 @@ reelRoutes.post(path+'/cues/import',async(req,res)=>{const p=params(req),c=chann
 reelRoutes.post(path+'/stills',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,assetId:id}).strict().parse(req.body);res.status(201).json(await requestStills(req,p.projectId,p.itemId,c,input.revision,input.assetId));});
 reelRoutes.post(path+'/stills/:decision',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),decision=z.enum(['approve','return']).parse(req.params.decision),input=z.object({revision,round:z.number().int().min(1).max(50),notes:z.string().trim().min(1).max(2000).optional()}).strict().parse(req.body);res.json(await decideStills(req,p.projectId,p.itemId,c,input.revision,{round:input.round,decision,notes:input.notes}));});
 reelRoutes.post(path+'/final',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,assetId:id,acknowledgeUnapprovedStills:z.boolean().optional()}).strict().parse(req.body);res.json(await attachFinalMp4(req,p.projectId,p.itemId,c,input.revision,input));});
+// Stills generated from the storyboard: one image per scene. Reading follows the reel; estimating, generating and reconciling are owner-only
+// and limited to the project generation is allowed for; composing the strip needs the right to change the item and add images to it.
+const generated=path+'/generated-stills';
+const listed=(value:unknown)=>typeof value==='string'&&value?value.split(','):Array.isArray(value)?value.map(String):undefined;
+reelRoutes.get(generated,async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.set('Cache-Control','private, no-store').json(await reelStillsWire(req,p.projectId,p.itemId,c));});
+reelRoutes.get(generated+'/estimate',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),q=z.object({sceneIds:z.unknown().optional(),imageQuality:z.string().optional(),characterId:z.string().optional(),anchor:z.enum(['true','false']).optional(),acknowledgeStrip:z.enum(['true','false']).optional()}).strict().parse(req.query),sceneIds=listed(q.sceneIds);
+ res.set('Cache-Control','private, no-store').json(await reelStillsEstimate(req,p.projectId,p.itemId,c,{...(sceneIds?{sceneIds}:{}),...(q.imageQuality?{imageQuality:q.imageQuality}:{}),...(q.characterId?{characterId:q.characterId}:{}),...(q.anchor?{anchor:q.anchor==='true'}:{}),...(q.acknowledgeStrip?{acknowledgeStrip:q.acknowledgeStrip==='true'}:{})}));});
+reelRoutes.post(generated+'/runs',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),run=await queueReelStills(req,p.projectId,p.itemId,c,req.body);res.status(202).json({run:{id:run._id,state:run.state}});});
+reelRoutes.post(generated+'/reconcile',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.json({run:await reconcileReelStill(req,p.projectId,p.itemId,c,req.body)});});
+reelRoutes.post(generated+'/strip',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);z.object({}).strict().parse(req.body??{});res.status(201).json(await composeReelStrip(req,p.projectId,p.itemId,c));});
