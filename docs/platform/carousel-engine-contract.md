@@ -545,7 +545,9 @@ Grain was not built. It needs a bitmap texture, which the deck file would carry 
 
 ### Picker order (the six original layouts)
 
-`carouselLayouts` is now a list made for pickers. It holds the same entries as `layoutCatalog`, in this order: `headline`, `collage`, `list`, `stat`, `compare`, `testimonial`, `cta`, the seven panel and overlay layouts, `keyword`, then the six original layouts. In it, and only in it, the six original layouts have `kind: "original"`. The editor's layout picker groups by `kind` in order of first appearance, so with no change it now shows three groups: "Typographic", "Full bleed" and, last, "Original". The original layouts draw exactly as before.
+`carouselLayouts` is now a list made for pickers. It holds the same entries as `layoutCatalog`, in this order: `headline`, `collage`, `list`, `stat`, `compare`, `testimonial`, `cta`, the seven panel and overlay layouts, `keyword`, then the six original layouts. In it, and only in it, the six original layouts have `kind: "original"`. The released editor's layout picker groups by `kind` in order of first appearance, so with no change it shows three groups: "Typographic", "Full bleed" and, last, "Original". The original layouts draw exactly as before.
+
+The editor branch of 8 December (`dev/carousel-editor-007fc9`) names its sections from the data instead: "Text on the image" where every layout of a kind has `placement: "fills"`, "Text only" where every one has `media: "none"`, and "Original layouts" for `chrome: "full"`. `keyword` fits the first. `collage` sits with the typographic layouts but has `media: "optional"`, so with it in the list that section's heading falls back to the kind's name ("Typographic") instead of "Text only". The data is right as it stands (the cover can show its own image); the heading rule needs to count `placement: "collage"` as a layout without a boxed image, or give the cover a heading of its own. It is step 8 below.
 
 No new field was needed. `chrome: "full"` still identifies them too.
 
@@ -581,3 +583,27 @@ None of this is done. Until it is, a `collage` slide in the editor is drawn as i
 5. **Copy `surface` with a style.** Add `"surface"` to `optionalStyleTokens` in `picker-data.ts`, so applying a style sets or clears it with the other three.
 6. **Generate dialog.** When the estimate has `collageCover: true`, say that the cover is made from the other slides' pictures and takes no illustration of its own. Show the new 409 message as it is.
 7. Nothing is needed for the picker order, the `keyword` layout's inputs (its `slots` are heading and body), its "made for an image" hint (`media: "required"`) or the brand line on either layout (`footerUse` already reads it from the geometry).
+8. On the editor branch of 8 December, let the section heading rule in `picker-data.ts` treat `placement: "collage"` as it treats `media: "none"`, so the section that holds the collage cover keeps the heading "Text only" (or give the cover its own heading).
+
+## 11. Keeping the stated brief when a result is used
+
+Built on 8 December 2026 on `dev/carousel-engine-bca5d3`. Not released. It answers item 1 of "What would need a backend change" in the editor notes: what is typed in the Generate dialog is no longer lost.
+
+`POST …/studio/jobs/:jobId/apply` is unchanged in what it takes and returns. When the job is a carousel run, applying now also keeps the audience and the takeaway **the requester typed for that run** (the fields of the job's recorded brief whose `source` is `"request"`):
+
+| Stated | Kept where | Rule |
+| --- | --- | --- |
+| audience | `item.audience`, the Brief step's own field | Only when that field is empty. Never replaces what a person wrote. Left out when longer than 240 characters, which is what the field holds. `item.briefRevision` goes up by one, as it does when the field is typed in the Brief step. |
+| takeaway | `item.studio.brief.takeaway`, with the deck (an item has no takeaway field) | Set, or replaced when the run that is used had a different typed one. It is the takeaway the deck in use was written toward. |
+
+- A value the run took from the item or the project settings, and a takeaway the generator derived (`notes.takeaway`), are never kept.
+- Same permission as applying (`content.update` on the item); nothing is kept unless the result is applied, and nothing is kept for storyboard or single-image jobs.
+- The item's history gains one more event after `studio_apply_carousel`: `studio_brief_saved`, with the same actor. It appears only when something was kept.
+- Nothing else changes. Applying already resets each variant's review state and raises the item's revision; this adds nothing to either. Protected slides, other items and other items' estimates are untouched. A result cannot be applied to an item with an approved or published snapshot, as before, so no approval is disturbed.
+- The estimate reads a kept takeaway as the item's: `brief.fields.takeaway` comes back as `{ value, source: "item" }`, the one-word-topic question is no longer asked, and a takeaway typed in the dialog still wins for that run. A kept audience is simply the item's audience.
+
+What the editor needs to do:
+
+1. Give the history event `studio_brief_saved` a label in `ItemEditor.tsx`, for example "Saved the audience and takeaway used to generate". (`studio_canva_import` from the Canva text return still needs one too.)
+2. After "Use this carousel", reload the item as well as the deck: its audience and `briefRevision` may have changed.
+3. Nothing else: the dialog already shows what the estimate resolves. There is no route yet to clear a kept takeaway; using a run with another one replaces it.

@@ -1,6 +1,10 @@
 # Complete carousel generation
 
-Open Content → Production → a carousel creative → Carousel studio. Choose the slide count, illustrations and style, then **Estimate full carousel**. Confirm the displayed reservation to generate the complete draft. Review the result gallery and **Apply** it; render/attach the final slides to the intended channel, then submit for normal review. Generation never approves or publishes a post.
+On the Content page choose **Make a carousel**, say what it is about in the one box, and pick a style. The studio opens full screen. **Generate with AI** opens a dialog on the cost: what will be made, what it costs, what the generator will work from, and one button, **Generate carousel · sets aside $X**. Slide count, illustrations, size, quality, character, style and writing skills are under **More options**; a question the generator must have answered is asked in the same dialog. The result is offered above the slides as thumbnails with **Use this carousel**; earlier results stay under Results. Then export or attach the slides to the intended channel and send the post for normal review. Generation never approves or publishes a post.
+
+A person who may not generate gets the same box without a style choice, starter slides to write on, and the reason AI is not offered. An existing carousel creative opens the same studio from Content → Production.
+
+The layout picker shows a slide with an image the layouts under **Text on the image** first, then **Text only**, then **Original layouts**; the headings and order come from the layout data described under "Layouts" below. This is the editor as rebuilt on 8 December 2026 on `refs/heads/dev/carousel-editor-007fc9`; the full account of the screens is in `carousel-editor-notes.md` there, sections "Phase 3" and "Phase 3, second round". The words used below (estimate, reservation, apply) are the backend's; on screen they are "Check the cost", "set aside" and "Use this carousel".
 
 The default is six slides and two generated illustrations. Typography-only decks are supported. The current saved per-run, daily and monthly limits remain in force. At the default size and quality each new illustration holds $0.30, so six illustrations hold $1.80 on top of the writing request; larger or higher-quality images hold more (see "Image size, quality and holds"). A request whose hold exceeds the per-run cap is rejected by the estimate before spending. A reservation is a conservative hold, not a quoted final charge.
 
@@ -47,7 +51,7 @@ One request, made of fixed instructions plus data. The data is, in order of auth
 | Topic and sources | The item's topic, its sources and imported documents | Only `factual_evidence` supports a fact |
 | The item | Title, brief, audience, and any protected slides | |
 
-Skill selection follows the Script assistant exactly. With automatic selection the most relevant active skills are chosen; the requester can instead tick specific skills, or none, under **Writing skills** in the Create tab (second pass). Skill text is sent to the model and never returned to the browser. The estimate names the skills used and says when one was shortened to fit the 24,000-byte bound. Proposed or disabled skills, and skills from another project, are refused. Someone without learning-read gets no skills, no skill names and no learned rules, and cannot name a skill to get around that.
+Skill selection follows the Script assistant exactly. With automatic selection the most relevant active skills are chosen; the requester can instead tick specific skills, or none, under **Writing skills**, in the Generate dialog's More options (second pass). Skill text is sent to the model and never returned to the browser. The estimate names the skills used and says when one was shortened to fit the 24,000-byte bound. Proposed or disabled skills, and skills from another project, are refused. Someone without learning-read gets no skills, no skill names and no learned rules, and cannot name a skill to get around that.
 
 The six skills in `copywriting-skills/` total about 28,400 bytes, so with all six active one of them is cut short on every request. The estimate shows which. `carousel-self-check.md` is the natural one to leave out for carousels, because the application now performs that check itself.
 
@@ -64,7 +68,16 @@ References, skills and learned rules are free text, so they are sent to the gene
 
 Anything still open is listed as a gap, with what the generator will do about it. A takeaway is normally left for the generator to derive and report. The one case where it asks instead: a one-word topic with no brief and no topic angle. That estimate is marked not ready, the question is shown, and generation is refused, with nothing reserved, until a takeaway or a fuller brief is supplied (second pass).
 
-The estimate shows the resolved brief next to the cost. Audience, takeaway, goal and call to action are editable there: change a line and choose **Update estimate**, or clear it to go back to the default (second pass). The confirmed brief is stored with the run. A value inherited from project settings is shown only to people who can read generation settings; everyone else sees that it is set, not what it says.
+The estimate shows the resolved brief next to the cost. Audience, takeaway, goal and call to action are editable there: change a line and choose **Check the cost again**, or clear it to go back to the default (second pass). The confirmed brief is stored with the run. A value inherited from project settings is shown only to people who can read generation settings; everyone else sees that it is set, not what it says.
+
+**Kept when the result is used** (built 8 December 2026, not released). An audience or a takeaway typed in the dialog goes with the run but cannot be written to the item first, because changing the item voids the cost check. It is kept at the moment the result is used, which changes the item anyway:
+
+- The **audience** is written into the item's own brief, and only when that field is empty. What a person wrote in the Brief step is never replaced. An audience longer than the field holds (240 characters) is left out, not cut.
+- The **takeaway** has no field on an item, so it is kept with the deck. It is the takeaway the deck in use was written toward: a later run used with a different typed takeaway replaces it. The next estimate reads it as the item's.
+- Only what the person typed for that run is kept. A value the run took from the item or the project, and a takeaway the generator chose for itself, are not.
+- It needs the same permission as using the result, and it gets its own line in the item's history. It changes nothing else: applying already reopens review and changes the item's revision; protected slides, other items and their estimates are untouched.
+
+So the next run on that item is not asked the same two things again. There is not yet a way to clear a kept takeaway except by using a run with another one.
 
 Facts are never assumed. Proof is either supplied sources or nothing. With no source attached, the generator is told to write without statistics, named results or quotations and to say what proof would help.
 
