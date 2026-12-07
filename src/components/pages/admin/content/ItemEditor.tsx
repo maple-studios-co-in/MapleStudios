@@ -58,7 +58,7 @@ const channelKeys = Object.keys(channels) as Channel[];
 const actionLabels = { submit: "Submit for review", approve: "Approve", changes: "Request changes", publish: "Record publication" };
 const historyLabels: Record<string, string> = {
   studio_edit: "Edited carousel", studio_figma_import: "Imported Figma edits", studio_storyboard_approved: "Approved slide copy", studio_apply_storyboard: "Applied generated copy", studio_apply_image: "Applied generated image", studio_apply_carousel: "Applied generated carousel",
-  studio_canva_import: "Brought text back from Canva", studio_restore: "Restored an earlier carousel version",
+  studio_canva_import: "Brought text back from Canva", studio_brief_saved: "Kept the audience and takeaway typed for the generated carousel", studio_restore: "Restored an earlier carousel version",
   reel_edit: "Edited reel storyboard", reel_record_edit: "Edited reel production record", reel_cues_import: "Imported reel sound cues", reel_stills_request: "Sent reel stills for review", reel_stills_approve: "Approved reel stills", reel_stills_return: "Returned reel stills", reel_final_attach: "Attached final reel MP4", reel_stills_override: "Attached final reel MP4 without approved stills",
   create: "Created item", edit: "Edited brief", edit_variant: "Edited channel", submit: "Submitted for review",
   approve: "Approved", changes: "Requested changes", publish: "Recorded publication", archive: "Archived item",

@@ -197,6 +197,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                   <div>
                     <p className="text-sm font-medium">What the generator will work from</p>
                     <p className="mt-1 text-xs leading-5 text-muted-foreground">Change a line and check the cost again, or clear it to go back to what is shown underneath. Facts are never assumed: without a source, the carousel is written without statistics or quotations.</p>
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">Who it is for and the takeaway you type here are kept when you use the result: the audience in the Brief if that is empty, the takeaway with the carousel.</p>
                   </div>
                   {s.requiredQuestion && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">One thing is needed before generating. {s.requiredQuestion.question} Answer it below, then check the cost again.</p>}
                   <fieldset disabled={!!busy || hasRunningJob} className="grid gap-3 sm:grid-cols-2">
@@ -237,7 +238,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
           <div className="space-y-2 border-t bg-card p-4 sm:px-5">
             {!generationClean && <p className="text-sm text-muted-foreground">Save your edits before generating a complete carousel.</p>}
             {hasRunningJob && <p className="text-sm text-muted-foreground">A request is already running. Wait for it to finish, or cancel it under Results.</p>}
-            {s.confirmRefusal && <p role="alert" className="text-sm text-destructive">Nothing was started or set aside. {s.confirmRefusal} {carousel ? "The cost has been checked again; read it before you confirm." : "The cost is being checked again."}</p>}
+            {s.confirmRefusal?.kind === "carousel" && <p role="alert" className="text-sm text-destructive">Nothing was started or set aside. {s.confirmRefusal.text} {carousel ? "The cost has been checked again; read it before you confirm." : "The cost is being checked again."}</p>}
             {refusal && !roomRefused && <p role="alert" className="text-sm text-destructive">The cost could not be checked. {refusal}</p>}
             {roomRefused && <p role="alert" className="text-sm text-destructive">The cost could not be checked because of the number of illustrations. See the note under “Generated illustrations”.</p>}
             <div className="flex flex-wrap items-center gap-2">

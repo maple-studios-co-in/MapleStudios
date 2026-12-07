@@ -50,6 +50,7 @@ export function AssistedCreation({ s, className }: { s: StudioController; classN
         )}
       </div>
       {imageBlocked && <p className="text-xs leading-5 text-muted-foreground">{imageBlocked}</p>}
+      {s.confirmRefusal && s.confirmRefusal.kind !== "carousel" && <p role="alert" className="text-xs leading-5 text-destructive">Nothing was started or set aside. {s.confirmRefusal.text}</p>}
       {s.estimateError && s.estimateError.kind !== "carousel" && <p role="alert" className="text-xs leading-5 text-destructive">The cost could not be checked. {s.estimateError.text}</p>}
       {s.hasRunningJob && <p className="text-xs text-muted-foreground">A request of this kind is already running. Wait for it to finish, or cancel it under Results.</p>}
       {!clean && <p className="text-xs text-muted-foreground">Save your edits before checking a cost.</p>}
