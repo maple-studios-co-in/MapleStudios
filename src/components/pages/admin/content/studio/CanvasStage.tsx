@@ -266,7 +266,9 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
           })}
         </ul>
       )}
-      {editable && !editing && <p className="hidden text-[11px] text-muted-foreground lg:block">{inPlace ? "Click any text on the slide to edit it in place." : "Edit this slide's copy in the inspector; nothing on it can be edited in place right now."}</p>}
+      {editable && !editing && <p className="hidden text-[11px] text-muted-foreground lg:block">{!inPlace ? "Edit this slide's copy in the inspector; nothing on it can be edited in place right now."
+        : slide.body && !regions.some((region) => region.field === "body") ? "Click the heading on the slide to edit it in place. This layout draws its body in pieces, so the body is edited in the inspector."
+        : "Click any text on the slide to edit it in place."}</p>}
     </section>
   );
 });
