@@ -401,8 +401,9 @@ describe('the style library',()=>{
    // No example states a figure, and no pack names another product.
    expect(style.examples.map(e=>e.heading+e.body+(e.spec??'')).join(' ')).not.toMatch(/\d+\s?%|\$\s?\d|\d+x\b/);
   }
-  // Between them the packs favour every layout newer than the original six.
-  expect([...new Set(builtinStyles.flatMap(s=>s.pack!.layouts))].sort()).toEqual(layoutIds.slice(6).sort());
+  // Between them the packs favour every layout newer than the original six, except the two added last: no built-in style
+  // opens on the collage cover or closes on the keyword until the owner has seen them on a real deck.
+  expect([...new Set(builtinStyles.flatMap(s=>s.pack!.layouts))].sort()).toEqual(layoutIds.slice(6,19).sort());expect(layoutIds.slice(19)).toEqual(['collage','keyword']);
   expect(builtinStyles.filter(s=>s.pack!.layouts.some(isBleedLayout)).length).toBeGreaterThanOrEqual(11);
  });
  it('keeps the four styles that already existed where saved decks and project defaults expect them',()=>{

@@ -16,6 +16,7 @@ import {imageBytes,upload} from './assets.js';
 import {carouselDeckPdf,DECK_IMAGE_BUDGET_BYTES} from './carousel-deck-pdf.js';
 import {readPptx,PPTX_LIMITS} from './pptx-read.js';
 import {mapCanvaReturn,placedAsSent} from './canva-return.js';
+import {collageSources} from '../../../../shared/carousel-layout.mjs';
 
 // All durable records use the existing encrypted-backup inventory collection.
 type Config={_id:string;revision:number;canvaClientId:string;canvaSecretEnc?:string;adobeClientId:string;adobeAppName:string;adobeEnabled:boolean;updatedBy?:string};
@@ -319,7 +320,9 @@ type Return={_id:string;actor:string;projectId:string;itemId:string;designId:str
 const returns=()=>db().collection<Return>('content_studio_settings');
 const assertReturnEnabled=()=>{if(!canvaReturnEnabled())throw AppError.notFound();};
 // What a slide sends to Canva that decides which text is where: a change to any of it after the deck was sent means the design no longer matches the deck.
-const travels=(slides:Slide[])=>JSON.stringify(slides.map(s=>[s.id,s.layout??'',s.heading,s.body,s.footer??null,s.spec??null,s.button??null,s.headingCase??'',!!s.assetId]));
+// A collage cover is drawn from the other slides' pictures, and as a plain headline when there are fewer than two, so where its text sits
+// depends on them: whether it had its pictures is part of what was sent.
+const travels=(slides:Slide[])=>JSON.stringify(slides.map((s,i)=>[s.id,s.layout??'',s.heading,s.body,s.footer??null,s.spec??null,s.button??null,s.headingCase??'',!!s.assetId,s.type,s.layout==='collage'&&collageSources(slides,i).length>=2]));
 /** The slides as they stood at an item revision, or null when the ten saved versions no longer reach back that far. */
 function deckAt(item:StudioItem,at:number):Slide[]|null{
  const versions=item.studio?.versions??[],later=versions.filter(version=>version.revision>=at).sort((a,b)=>a.revision-b.revision);
@@ -342,8 +345,8 @@ async function returnableDeck(item:StudioItem,link:Handoff){
  const then=deckAt(item,agreed);
  if(!then)throw AppError.conflict('The deck has been saved too many times since it was sent to Canva for Maple to compare the two. Send the saved deck to Canva again and edit the new design.');
  if(travels(then)!==travels(slides)){
-  const at=then.length===slides.length&&then.every((slide,i)=>slide.id===slides[i]!.id)?slides.findIndex((slide,i)=>travels([slide])!==travels([then[i]!])):-1;
-  throw AppError.conflict(`The deck was edited in Maple after it was sent to Canva${at>=0?` (slide ${at+1})`:' (slides were added, removed or reordered)'}. Bringing text back now would overwrite those edits. Send the saved deck to Canva again and edit the new design.`);
+  const sameSlides=then.length===slides.length&&then.every((slide,i)=>slide.id===slides[i]!.id),at=sameSlides?slides.findIndex((slide,i)=>travels([slide])!==travels([then[i]!])):-1;
+  throw AppError.conflict(`The deck was edited in Maple after it was sent to Canva${at>=0?` (slide ${at+1})`:sameSlides?' (the pictures its collage cover is made from changed)':' (slides were added, removed or reordered)'}. Bringing text back now would overwrite those edits. Send the saved deck to Canva again and edit the new design.`);
  }
  // Between the send and now only returns from this design changed the text, so the sent slides are the same slides in the same order.
  const sent=agreed===link.sourceRevision?then:deckAt(item,link.sourceRevision);

@@ -409,3 +409,54 @@ test("the studio-layouts fixture imports and returns unchanged, so it can be use
   assert.equal(exported.type, "manifest", exported.text); assert.deepEqual(exported.notes, []);
   exported.manifest.frames.forEach((frame, i) => { for (const key of ["heading", "body", "background", "textColor", "accent", "layout", "spec", "button", "panelShape", "accentStyle", "headingCase"]) assert.equal(frame[key], source.slides[i][key], `${source.slides[i].id}: ${key}`); });
 });
+
+test("a collage cover is built from the other slides' pictures and a closing keyword from its pill, and both return unchanged", async () => {
+  const value = { ...deck(), slides: [
+    { ...tokens, id: "cover", layout: "collage", heading: "Small rooms that feel bigger", body: "Five changes that cost less than a weekend.", footer: "maplestudios.ai", panelShape: "arch" },
+    { ...tokens, id: "one", layout: "panel-left", heading: "Start with light", body: "Open the window wall.", assetId: "asset-1", embeddedImage: pixel },
+    { ...tokens, id: "two", layout: "list", heading: "Three checks", body: "Measure\nClear\nChoose" },
+    { ...tokens, id: "three", layout: "panel-bottom", heading: "One large rug", body: "It joins the room.", assetId: "asset-2" },
+    { ...tokens, id: "clip", type: "video", layout: "editorial", heading: "A walk through", body: "The clip stays in Maple.", assetId: "asset-3" },
+    { ...tokens, id: "four", layout: "overlay-left", heading: "Mirrors", body: "Opposite the window.", assetId: "asset-4", embeddedImage: pixel },
+    { ...tokens, id: "close", layout: "keyword", heading: "SAVE", body: "Keep this for your next free weekend.", footer: "maplestudios.ai", assetId: "asset-2" },
+  ] };
+  const r = runtime(); assert.equal((await load(r, value)).type, "status");
+  const [cover, , , , , , close] = r.figma.currentPage.selection;
+  // Three pictures (the video is left out, and an image used twice counts once), in deck order, in auto-layout columns.
+  const tiles = r.role(cover, "tile");
+  assert.deepEqual(tiles.map(tile => tile.name), ["Collage · slide 2", "Collage · slide 4 · place its image here", "Collage · slide 6"]);
+  assert.deepEqual(tiles.map(tile => tile.parent.name), ["Column 1", "Column 2", "Column 2"]); assert.equal(tiles[0].parent.parent.name, "Collage");
+  for (const layer of cover.findAll(layer => layer.type === "FRAME")) assert.ok(["VERTICAL", "HORIZONTAL"].includes(layer.layoutMode), layer.name);
+  assert.equal(cover.findAll(layer => layer.layoutPositioning === "ABSOLUTE").length, 0, "nothing on the cover is placed by hand");
+  // A picture the deck carries is the tile's fill, cropped to it; one it does not carry is a placeholder to drop the image on.
+  assert.equal(tiles[0].fills.length, 1); assert.equal(tiles[0].fills[0].type, "IMAGE"); assert.equal(tiles[0].fills[0].scaleMode, "FILL"); assert.equal(styleName(r, tiles[1]), "Maple/Media placeholder");
+  assert.ok(tiles.every(tile => tile.layoutSizingHorizontal === "FILL" && tile.layoutSizingVertical === "FILL"));
+  // The style's arch gives the first picture one large corner; the rest take the curved panels' 36px.
+  assert.deepEqual([tiles[0].topLeftRadius, tiles[0].topRightRadius, tiles[0].bottomRightRadius, tiles[0].bottomLeftRadius], [152, 36, 36, 36]); assert.equal(tiles[1].topLeftRadius, 36);
+  assert.equal(r.role(cover, "heading").length, 1); assert.equal(r.role(cover, "body").length, 1); assert.deepEqual(r.role(cover, "footer").map(layer => layer.characters), ["maplestudios.ai"]);
+  assert.deepEqual({ ...r.role(cover, "heading")[0].fontName }, { family: "Inter", style: "Extra Bold" });
+  // The closing keyword: its image pinned behind, the word in a fully rounded accent pill, one bold line and the brand line.
+  const word = r.role(close, "heading")[0], pill = word.parent;
+  assert.equal(word.characters, "SAVE"); assert.equal(pill.name, "Keyword"); assert.equal(pill.cornerRadius, 120); assert.equal(pill.height, 240); assert.equal(styleName(r, pill), "Maple/Accent");
+  assert.equal(word.fontSize, 164); assert.equal(styleName(r, word), "Maple/Button text");
+  assert.equal(pill.parent.name, "Keyword zone"); assert.equal(pill.parent.fills[0].type, "GRADIENT_LINEAR");
+  assert.equal(r.role(close, "media").length, 1); assert.equal(r.role(close, "media")[0].layoutPositioning, "ABSOLUTE");
+  assert.deepEqual(r.role(close, "footer").map(layer => layer.characters), ["maplestudios.ai"]); assert.deepEqual({ ...r.role(close, "body")[0].fontName }, { family: "Inter", style: "Bold" });
+  // A longer keyword steps down until it fits its pill on one line; one that cannot is refused before anything is left behind.
+  const long = runtime(), wide = JSON.parse(JSON.stringify(value)); wide.slides[6].heading = "SEND ME THE LIST";
+  assert.equal((await load(long, wide)).type, "status"); const stepped = long.role(long.figma.currentPage.selection[6], "heading")[0];
+  assert.ok(stepped.fontSize < 164 && stepped.fontSize >= 72 && stepped.width <= 784, `${stepped.fontSize}px, ${stepped.width}px wide`);
+  const refused = runtime(); wide.slides[6].heading = "A keyword that is far too long for one line";
+  assert.match((await load(refused, wide)).text, /Slide 7 heading is too long/); assert.equal(refused.pages.length, 0); assert.equal(refused.styles.size, 0);
+  // Untouched, the deck returns exactly what Maple sent; an edited keyword and cover headline come back as text.
+  const untouched = await exportIt(r);
+  assert.equal(untouched.type, "manifest", untouched.text); assert.deepEqual(untouched.notes, []);
+  value.slides.forEach((slide, i) => { for (const key of ["heading", "body", "background", "textColor", "layout", "accent", "font", "footer", "panelShape"]) assert.equal(untouched.manifest.frames[i][key], slide[key], `${slide.id}: ${key}`); });
+  word.characters = "KEEP"; r.role(cover, "heading")[0].characters = "Small rooms, bigger";
+  const edited = (await exportIt(r)).manifest.frames;
+  assert.equal(edited[6].heading, "KEEP"); assert.equal(edited[6].textColor, tokens.textColor); assert.equal(edited[0].heading, "Small rooms, bigger");
+  // With no pictures on the other slides the cover is the opening headline, layer for layer.
+  const bare = runtime(), plain = JSON.parse(JSON.stringify(value)); for (const slide of plain.slides) { delete slide.assetId; delete slide.embeddedImage; }
+  await load(bare, plain); const headline = runtime(); plain.slides[0].layout = "headline"; await load(headline, plain);
+  assert.deepEqual(names(bare.figma.currentPage.selection[0]), names(headline.figma.currentPage.selection[0])); assert.equal(bare.role(bare.figma.currentPage.selection[0], "tile").length, 0);
+});

@@ -1,4 +1,4 @@
-export type Layout = "cover" | "split" | "editorial" | "quote" | "steps" | "closing" | "panel-left" | "panel-right" | "panel-corner" | "panel-bottom" | "band-top" | "overlay-left" | "overlay-right" | "headline" | "list" | "stat" | "compare" | "testimonial" | "cta";
+export type Layout = "cover" | "split" | "editorial" | "quote" | "steps" | "closing" | "panel-left" | "panel-right" | "panel-corner" | "panel-bottom" | "band-top" | "overlay-left" | "overlay-right" | "headline" | "list" | "stat" | "compare" | "testimonial" | "cta" | "collage" | "keyword";
 export type PanelShape = "curve" | "straight" | "slant" | "arch";
 export type AccentStyle = "benefit" | "button" | "both";
 /** `leading` (line spacing) and `min` (smallest type size) are set on the copy boxes of full-bleed layouts; elsewhere they are 1.25 and 36 (heading) or 24 (body). */
@@ -12,14 +12,32 @@ export type LayoutGeometry = {
   poster?: { top: number; bottom: number; brand?: "first" | "always" }; lead?: { rule: LayoutBox; gap: number }; centre?: true; bodyGap?: number; buttonGap?: number;
   list?: { numberX: number; gap: number; after: number }; columns?: [LayoutBox, LayoutBox]; divider?: LayoutBox; columnGap?: number; columnsAfter?: number;
   follow?: { ruleGap: number; rule: LayoutBox }; mark?: LayoutBox;
+  /** The collage cover: its copy is stacked up from `flow.bottom`, and the pictures take the area above it. */
+  collage?: true;
+  /** The closing keyword: the heading is one line inside a very large pill (see PILL), over the slide's image. */
+  pill?: true;
 };
-export type LayoutEntry = { id: Layout; name: string; kind: "typographic" | "full-bleed"; media: "none" | "optional" | "required"; placement: "boxed" | "side" | "fills" | "none"; chrome: "full" | "none"; slots: ("heading" | "body" | "spec" | "button")[]; body: "plain" | "lines" | "two-blocks"; description: string };
+/** `kind` is "original" only in `carouselLayouts`, the list pickers show; `layoutCatalog` gives the six original layouts as "typographic". */
+export type LayoutEntry = { id: Layout; name: string; kind: "typographic" | "full-bleed" | "original"; media: "none" | "optional" | "required"; placement: "boxed" | "side" | "fills" | "collage" | "none"; chrome: "full" | "none"; slots: ("heading" | "body" | "spec" | "button")[]; body: "plain" | "lines" | "two-blocks"; description: string };
 export const layoutCatalog: LayoutEntry[];
 export const carouselLayouts: LayoutEntry[];
 export function footerGeometry(layout: Layout | undefined, hasMedia?: boolean): { rule: LayoutBox; text: LayoutBox; right: number; baseline: number; countBaseline: number } | null;
 export const layoutIds: Layout[];
 export const panelShapes: PanelShape[];
 export function isBleedLayout(layout: string | undefined): boolean;
+/** Layouts whose own image covers the whole slide: the full-bleed panels and the closing keyword. */
+export function fillsSlide(layout: string | undefined): boolean;
+export const COLLAGE: { x: number; top: number; width: number; gap: number; after: number; short: number; lead: number; max: number };
+export const PILL: { height: number; padX: number; size: number; min: number; gap: number; wash: number; lift: number };
+type DeckSlide = { type?: "image" | "video"; assetId?: string } | undefined;
+/** The pictures a collage cover is made of: `slide` is the position in the deck of the slide each comes from. */
+export type CollageSource = { slide: number; assetId: string };
+export function collageSources(slides: readonly DeckSlide[] | undefined, index: number): CollageSource[];
+/** How a collage cover is drawn for this deck, with a plain-language note an editor can show beside it. */
+export function collageState(slides: readonly DeckSlide[] | undefined, index: number): { mode: "collage" | "single" | "plain"; sources: CollageSource[]; note: string };
+export type Radii = [number, number, number, number];
+export function roundedRectPath(x: number, y: number, width: number, height: number, radii: Radii): PathCommand[];
+export function collageTiles(count: number, height: number, shape?: PanelShape): { x: number; y: number; width: number; height: number; radii: Radii }[];
 export type PathCommand = ["M" | "L", number, number] | ["Q", number, number, number, number] | ["C", number, number, number, number, number, number] | ["Z"];
 export function sidePanelPath(side: "left" | "right", shape?: PanelShape): PathCommand[];
 export function cornerPanelPath(): PathCommand[];
@@ -30,7 +48,7 @@ export function arrangeFlow(plan: LayoutGeometry, heights: { heading: number; bo
 export function layoutGeometry(layout: Layout | undefined, hasMedia: boolean): LayoutGeometry;
 export function listItems(body: string): string[];
 export function compareColumns(body: string): { label: string; text: string }[];
-type FitSlide = { heading: string; body: string; assetId?: string; layout?: Layout; spec?: string; button?: string; footer?: string; headingCase?: "upper" };
+type FitSlide = { heading: string; body: string; assetId?: string; type?: "image" | "video"; layout?: Layout; spec?: string; button?: string; footer?: string; headingCase?: "upper" };
 export function headingText(slide: { heading: string; headingCase?: "upper" }): string;
 export function checkCarouselFit(slide: FitSlide): { layout: Layout | undefined; valid: boolean; issues: string[] };
 /** Whether a slide's spec line and button label fit the space its own layout gives them. */
@@ -54,6 +72,9 @@ export type DrawOp =
   /** A right-pointing arrow: a line `width` long centred on `y`, with a chevron head. */
   | { op: "arrow"; color: string; x: number; y: number; width: number; weight: number }
   | { op: "image"; mode: "cover"; x: number; y: number; width: number; height: number }
+  /** One picture of a collage: the image of the deck's slide at position `slide`, scaled to cover the tile and clipped to `commands`. `color` shows until, or instead of, the picture. */
+  | { op: "tile"; slide: number; color: string; x: number; y: number; width: number; height: number; radii: Radii; commands: PathCommand[] }
   | { op: "logo"; x: number; y: number; size: number }
   | { op: "text"; text: string; x: number; y: number; size: number; weight: TextWeight; color: string; baseline: "top" | "middle" | "alphabetic"; align: "left" | "right" | "center"; family: TextFamily; role: TextRole; part: number };
-export function composeSlide(slide: FitSlide & ColorSlide & { panelShape?: PanelShape }, index: number, total: number, hasMedia: boolean, measure: SlideMeasure): { layout: Layout; ops: DrawOp[] } | null;
+/** `deck` is every slide of the deck, in order. Only the collage cover reads it; without it that cover is drawn as if the deck had no other pictures. */
+export function composeSlide(slide: FitSlide & ColorSlide & { panelShape?: PanelShape }, index: number, total: number, hasMedia: boolean, measure: SlideMeasure, deck?: readonly DeckSlide[]): { layout: Layout; ops: DrawOp[] } | null;

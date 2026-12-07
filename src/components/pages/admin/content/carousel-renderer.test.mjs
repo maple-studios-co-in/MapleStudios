@@ -102,6 +102,7 @@ function studio() {
     beginPath() { this.path = []; }, moveTo(...a) { this.path.push(["M", ...a]); }, lineTo(...a) { this.path.push(["L", ...a]); },
     quadraticCurveTo(...a) { this.path.push(["Q", ...a]); }, bezierCurveTo(...a) { this.path.push(["C", ...a]); }, arc(...a) { this.path.push(["A", ...a]); }, closePath() { this.path.push(["Z"]); },
     fill() { this.calls.push(["path", this.fillStyle, this.path]); }, stroke() { this.calls.push(["stroke", this.strokeStyle, this.lineWidth, this.path]); },
+    save() { this.calls.push(["save"]); }, restore() { this.calls.push(["restore"]); }, clip() { this.calls.push(["clip", this.path]); },
   };
 }
 function stage() {
@@ -144,23 +145,33 @@ const product = { heading: "Aurora desk lamp", body: "Warm light that follows yo
 const bleed = ["panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right"], typographic = ["headline", "list", "stat", "compare", "testimonial", "cta"];
 const sample = { headline: { heading: "Automation that keeps people in charge", body: "Five places a small team wins back its week." }, cta: { heading: "Start with one hand-off", body: "Write its steps down today.", button: "Send this to your team" }, list: { heading: "Four checks before you automate", body: "1. Write the steps down\n2) Remove what nobody needs\n- Give the process one owner\nMeasure it for two weeks" }, stat: { heading: "3 in 4", body: "small teams repeat the same hand-off every week." },
   compare: { heading: "Before and after one owner", body: "Before\nThree people chase the same update\n\nAfter\nOne person owns the hand-off" }, testimonial: { heading: "We stopped guessing who had the file.", body: "Operations lead, 12-person studio" } };
-test("the layout list is data: nineteen layouts, seven that fill the slide with an image", () => {
-  assert.equal(layoutCatalog.length, 19); assert.equal(new Set(layoutCatalog.map(entry => entry.id)).size, 19);
+test("the layout list is data: twenty-one layouts, eight that fill the slide with an image, and the original six last in pickers", () => {
+  assert.equal(layoutCatalog.length, 21); assert.equal(new Set(layoutCatalog.map(entry => entry.id)).size, 21);
   assert.deepEqual(layoutCatalog.slice(0, 6).map(entry => entry.id), ["cover", "split", "editorial", "quote", "steps", "closing"]);
-  assert.deepEqual(layoutCatalog.filter(entry => entry.kind === "full-bleed").map(entry => entry.id), bleed);
+  // The two newest come last, so the layouts that existed before keep their places in every list built from this one.
+  assert.deepEqual(layoutCatalog.slice(19).map(entry => entry.id), ["collage", "keyword"]);
+  assert.deepEqual(layoutCatalog.filter(entry => entry.kind === "full-bleed").map(entry => entry.id), [...bleed, "keyword"]);
   for (const entry of layoutCatalog) {
     assert.ok(entry.name && entry.description, entry.id);
-    assert.deepEqual(entry.slots, entry.kind === "full-bleed" ? ["heading", "body", "spec", "button"] : entry.id === "cta" ? ["heading", "body", "button"] : ["heading", "body"], entry.id);
+    assert.deepEqual(entry.slots, bleed.includes(entry.id) ? ["heading", "body", "spec", "button"] : entry.id === "cta" ? ["heading", "body", "button"] : ["heading", "body"], entry.id);
     // Only the six original layouts draw the brand row, rule and footer.
     assert.equal(entry.chrome, layoutCatalog.indexOf(entry) < 6 ? "full" : "none", entry.id);
-    assert.equal(geometry.isBleedLayout(entry.id), entry.media === "required", entry.id); assert.equal(entry.media === "required", entry.placement === "fills", entry.id);
+    // An image fills the slide on the seven panel layouts and on the closing keyword; the keyword has no spec line or button, so it is not one of the panel layouts.
+    assert.equal(geometry.fillsSlide(entry.id), entry.media === "required", entry.id); assert.equal(entry.media === "required", entry.placement === "fills", entry.id);
+    assert.equal(geometry.isBleedLayout(entry.id), bleed.includes(entry.id), entry.id);
   }
-  // The editor's pickers read `carouselLayouts` and mark layouts whose media is "required" as needing an image.
-  assert.equal(geometry.carouselLayouts, layoutCatalog);
+  // The collage cover takes its pictures from the deck: its own image is optional and is not what fills it.
+  assert.deepEqual([layoutCatalog[19].media, layoutCatalog[19].placement, layoutCatalog[19].kind], ["optional", "collage", "typographic"]);
+  // The editor's pickers read `carouselLayouts`, group by `kind` and mark layouts whose media is "required" as needing an image.
+  // It lists the current layouts first, in the order a deck uses them, and the original six last under a kind of their own.
+  assert.deepEqual(geometry.carouselLayouts.map(entry => entry.id), ["headline", "collage", "list", "stat", "compare", "testimonial", "cta", ...bleed, "keyword", "cover", "split", "editorial", "quote", "steps", "closing"]);
+  assert.deepEqual(geometry.carouselLayouts.map(entry => entry.kind), [...Array(7).fill("typographic"), ...Array(8).fill("full-bleed"), ...Array(6).fill("original")]);
+  for (const entry of geometry.carouselLayouts) { const { kind, ...rest } = entry, { kind: listed, ...same } = layoutCatalog.find(other => other.id === entry.id); assert.deepEqual(rest, same, entry.id); assert.equal(kind, layoutCatalog.indexOf(layoutCatalog.find(other => other.id === entry.id)) < 6 ? "original" : listed, entry.id); }
+  assert.ok(layoutCatalog.every(entry => entry.kind !== "original"), "the catalog itself keeps the original layouts' kind");
   assert.deepEqual(layoutCatalog.filter(entry => entry.media === "none").map(entry => entry.id), typographic);
   assert.deepEqual(geometry.footerGeometry("cover"), { rule: { x: 72, y: 1248, width: 936, height: 2, size: 0 }, text: { x: 72, y: 1270, width: 790, height: 60, size: 24 }, right: 1008, baseline: 1295, countBaseline: 1310 });
   // Nothing newer than the original six has a footer, unless it is a typographic slide carrying an image, which is drawn the standard way.
-  for (const layout of [...bleed, ...typographic]) assert.equal(geometry.footerGeometry(layout), null);
+  for (const layout of [...bleed, ...typographic, "collage", "keyword"]) { assert.equal(geometry.footerGeometry(layout), null); if (!typographic.includes(layout)) assert.equal(geometry.footerGeometry(layout, true), null, layout); }
   for (const layout of typographic) assert.deepEqual(geometry.footerGeometry(layout, true), geometry.footerGeometry("editorial"));
   for (const layout of bleed) assert.equal(geometry.footerGeometry(layout, true), null);
   // A typographic layout that carries an image draws as the standard boxed-image composition.
@@ -364,4 +375,143 @@ test("the headline names the brand only when it opens the deck, and the closing 
   assert.equal(geometry.checkCarouselFit({ ...cta, button: undefined, heading: "界".repeat(100) }).layout, "editorial");
   // A brand line too long for the slide sends the slide to the editorial layout, which has a footer that wraps.
   assert.equal(geometry.checkCarouselFit({ ...headline, footer: "界".repeat(60) }).layout, "editorial");
+});
+
+// ---- The collage cover and the closing keyword.
+const cover = { ...tokens, id: "cover", layout: "collage", heading: "Small rooms that feel bigger", body: "Five changes that cost less than a weekend.", footer: "maplestudios.ai" };
+const picture = (id, extra = {}) => ({ ...tokens, id, layout: "panel-left", heading: id, body: "", assetId: "asset-" + id, ...extra });
+// Each asset loads as a frame of its own size, so a drawing call says which picture it drew.
+const frames = { "asset-a": { naturalWidth: 1000, naturalHeight: 1000 }, "asset-b": { naturalWidth: 1200, naturalHeight: 800 }, "asset-c": { naturalWidth: 800, naturalHeight: 1200 }, "asset-d": { naturalWidth: 640, naturalHeight: 640 }, "asset-e": { naturalWidth: 900, naturalHeight: 900 }, "asset-own": { naturalWidth: 500, naturalHeight: 700 } };
+const drawDeck = async (slides, index = 0, missing = []) => (await renderSlide(slides[index], index, slides.length, slides[index].assetId ? { id: slides[index].assetId } : undefined, async asset => frames[asset.id],
+  { slides, asset: slide => slide.assetId && !missing.includes(slide.assetId) ? { id: slide.assetId } : undefined })).getContext().calls;
+// Which assets a render loaded, in order.
+const loadedFor = async (slides, index = 0) => { const loaded = []; await renderSlide(slides[index], index, slides.length, slides[index].assetId ? { id: slides[index].assetId } : undefined, async asset => { loaded.push(asset.id); return frames[asset.id]; }, { slides, asset: slide => slide.assetId ? { id: slide.assetId } : undefined }); return loaded; };
+const tilesOf = result => result.filter(call => call[0] === "clip").map(call => call[1]);
+
+test("a collage cover is made from the other slides' pictures, in deck order, and stores nothing", async () => {
+  stage();
+  const deck = [cover, picture("a"), picture("b"), { ...tokens, id: "text", layout: "list", heading: "No picture", body: "One\nTwo" }, picture("c"), picture("d"), picture("e")];
+  assert.deepEqual(geometry.collageSources(deck, 0), [{ slide: 1, assetId: "asset-a" }, { slide: 2, assetId: "asset-b" }, { slide: 4, assetId: "asset-c" }, { slide: 5, assetId: "asset-d" }]);
+  const result = await drawDeck(deck), images = result.filter(call => call[0] === "image");
+  // Four tiles, four pictures, each clipped to its tile and scaled to cover it.
+  assert.equal(images.length, 4); assert.equal(tilesOf(result).length, 4);
+  const expected = geometry.collageTiles(4, images[0][8] + images[2][8] + 16, undefined);
+  assert.deepEqual(images.map(call => call.slice(5)), expected.map(tile => [tile.x, tile.y, tile.width, tile.height]));
+  // Two staggered columns: no two tiles in a row share a height, and the gaps are the same everywhere.
+  assert.deepEqual(expected.map(tile => tile.width), [484, 484, 484, 484]); assert.notEqual(expected[0].height, expected[1].height); assert.equal(expected[1].height, 250); assert.equal(expected[2].height, 250);
+  assert.equal(expected[1].x - expected[0].x - expected[0].width, 16); assert.equal(expected[2].y - expected[0].y - expected[0].height, 16); assert.equal(expected[3].y - expected[1].y - expected[1].height, 16);
+  assert.ok(expected.every(tile => tile.x >= 48 && tile.x + tile.width <= 1032 && tile.y >= 48));
+  // Each picture is cropped from its centre to its tile's shape, never stretched.
+  for (const call of images) assert.ok(Math.abs(call[3] / call[4] - call[7] / call[8]) < 1e-9);
+  assert.deepEqual(images.map(call => Math.round(Math.max(call[3], call[4]))), [1000, 800, 800, 640].map((side, n) => Math.round(Math.max(expected[n].width, expected[n].height) / Math.max(expected[n].width / [1000, 1200, 800, 640][n], expected[n].height / [1000, 800, 1200, 640][n]))));
+  // Under every picture the tile is the accent colour, and the picture is drawn inside save / clip / restore.
+  const at = result.indexOf(images[0]);
+  assert.deepEqual([result[at - 3][0], result[at - 3][1], result[at - 2][0], result[at - 1][0], result[at + 1][0]], ["path", "#8D425F", "save", "clip", "restore"]);
+  // The copy sits under the pictures: headline in display weight, one line in regular, and the brand line because it opens the deck.
+  const words = result.filter(call => call[0] === "text"), name = words.filter(call => call[4].startsWith("800"));
+  assert.equal(name.map(call => call[1]).join(" "), cover.heading); assert.ok(name.every(call => call[2] === 64 && call[5] === "#321F2B" && size(call) <= 92 && size(call) >= 48));
+  assert.ok(name[0][3] >= expected[2].y + expected[2].height + 48, "copy starts 48px below the pictures");
+  assert.deepEqual(words.at(-1).slice(1, 4), ["maplestudios.ai", 64, 1270]);
+  assert.ok(words.filter(call => call[4].startsWith("400")).every(call => call[3] + size(call) * 1.25 <= 1181));
+  // Nothing about the collage is on the slide itself.
+  assert.deepEqual(Object.keys(cover).sort(), Object.keys({ ...tokens, layout: 1, heading: 1, body: 1 }).sort());
+});
+test("the collage follows the deck: reorder, replace or remove a picture and the cover changes with it", async () => {
+  stage();
+  const deck = [cover, picture("a"), picture("b"), picture("c")], sizes = async slides => (await drawDeck(slides)).filter(call => call[0] === "image").map(call => [call[3], call[4], call[7], call[8]].join());
+  const first = await sizes(deck);
+  assert.equal(first.length, 3);
+  assert.notDeepEqual(await sizes([cover, picture("c"), picture("b"), picture("a")]), first, "reordered");
+  assert.notDeepEqual(await sizes([cover, picture("a"), picture("b", { assetId: "asset-e" }), picture("c")]), first, "replaced");
+  assert.equal((await sizes([cover, picture("a"), picture("b")])).length, 2, "removed");
+  // An image used on two slides appears once, and a video is never a tile.
+  assert.equal((await sizes([cover, picture("a"), picture("b"), picture("x", { assetId: "asset-a" }), picture("v", { type: "video", assetId: "asset-c" })])).length, 2);
+  // The arrangement by count: one lead picture beside one, or beside two stacked.
+  const two = geometry.collageTiles(2, 700), three = geometry.collageTiles(3, 700);
+  assert.deepEqual(two.map(tile => [tile.x, tile.width, tile.height]), [[48, 572, 700], [636, 396, 700]]);
+  assert.deepEqual(three.map(tile => [tile.x, tile.y, tile.width, tile.height]), [[48, 48, 572, 700], [636, 48, 396, 342], [636, 406, 396, 342]]);
+  // The style's panel shape carries through: 12px corners for straight and slanted panels, 36px for curved ones, and one large corner for the arch.
+  assert.deepEqual(geometry.collageTiles(3, 700, "straight").map(tile => tile.radii), Array(3).fill([12, 12, 12, 12])); assert.deepEqual(geometry.collageTiles(2, 700, "slant")[0].radii, [12, 12, 12, 12]);
+  assert.deepEqual(geometry.collageTiles(2, 700, "curve")[1].radii, [36, 36, 36, 36]); assert.deepEqual(geometry.collageTiles(4, 700, "arch").map(tile => tile.radii[0]), [152, 36, 36, 36]);
+  const arch = tilesOf(await drawDeck([{ ...cover, panelShape: "arch" }, picture("a"), picture("b")]))[0];
+  assert.deepEqual(arch[0], ["M", 48 + 152, 48]); assert.deepEqual(arch.at(-2).slice(5), [200, 48]);
+});
+test("with fewer than two other pictures the cover shows its own image, or is a plain opening headline, and says so", async () => {
+  stage();
+  const text = { ...tokens, id: "t", layout: "list", heading: "Steps", body: "One\nTwo" };
+  // No pictures at all: exactly the headline layout.
+  const plain = await drawDeck([cover, text, text]), headline = await drawDeck([{ ...cover, layout: "headline" }, text, text]);
+  assert.deepEqual(plain, headline); assert.ok(!plain.some(call => call[0] === "image" || call[0] === "clip"));
+  // One other picture is not a collage either.
+  assert.deepEqual(await drawDeck([cover, picture("a"), text]), headline);
+  // Its own image fills the picture area as one tile; the copy stays where a collage would put it.
+  const own = await drawDeck([{ ...cover, assetId: "asset-own" }, picture("a"), text]), collage = await drawDeck([cover, picture("a"), picture("b")]);
+  assert.equal(own.filter(call => call[0] === "image").length, 1); assert.deepEqual(await loadedFor([{ ...cover, assetId: "asset-own" }, picture("a"), text]), ["asset-own"]);
+  assert.deepEqual(own.filter(call => call[0] === "text"), collage.filter(call => call[0] === "text"));
+  assert.equal(own.find(call => call[0] === "image")[7], 984);
+  // With two other pictures the cover's own image is not drawn.
+  assert.deepEqual(await loadedFor([{ ...cover, assetId: "asset-own" }, picture("a"), picture("b")]), ["asset-a", "asset-b"]);
+  // Without the deck a renderer has nothing to draw from, so the cover is the headline; the editor has to pass it.
+  assert.deepEqual((await renderSlide(cover, 0, 3, undefined, async () => frames["asset-a"])).getContext().calls, headline);
+  // The note an editor can show, in each state.
+  assert.match(geometry.collageState([cover, picture("a"), picture("b")], 0).note, /^This cover is made from the pictures on slides 2 and 3\. It follows the deck/);
+  assert.match(geometry.collageState([{ ...cover, assetId: "asset-own" }, picture("a"), picture("b"), picture("c"), picture("d"), picture("e"), picture("v", { type: "video" })], 0).note, /slides 2, 3, 4 and 5\..*Only the first 4 pictures are used\. Videos are left out\. This slide's own image is not shown/);
+  assert.deepEqual(geometry.collageState([cover, picture("a"), text], 0), { mode: "plain", sources: [{ slide: 1, assetId: "asset-a" }], note: "A collage cover is made from the pictures on the deck's other slides and needs at least two. Until then it is drawn as a plain opening headline." });
+  assert.deepEqual([geometry.collageState([{ ...cover, assetId: "asset-own" }, text], 0).mode, geometry.collageState([{ ...cover, assetId: "asset-own" }, text], 0).note.slice(-43)], ["single", "Until then it shows this slide's own image."]);
+  // A picture that cannot be loaded stops the export with the slide named, as a missing image of the slide's own does.
+  await assert.rejects(drawDeck([cover, picture("a"), picture("b")], 0, ["asset-b"]), /The picture on slide 3 is unavailable for the cover collage/);
+  await assert.rejects(renderSlide({ ...cover, assetId: "asset-own" }, 0, 2, undefined, async () => frames["asset-own"], { slides: [{ ...cover, assetId: "asset-own" }, text], asset: () => undefined }), /The slide's media is unavailable/);
+});
+test("the collage cover keeps its text as real text with the field each row came from, and fits like any other layout", () => {
+  const measure = { wrap: (value, width, fontSize) => { const room = Math.max(1, Math.floor(width / (fontSize * 0.56))), out = []; for (const paragraph of value.split("\n")) { let line = ""; for (const word of paragraph.split(/\s+/).filter(Boolean)) { if (line && (line + " " + word).length > room) { out.push(line); line = word; } else line = line ? line + " " + word : word; } out.push(line); } return out; }, width: (value, fontSize) => value.length * fontSize * 0.56 };
+  const deck = [cover, picture("a"), picture("b")], composed = geometry.composeSlide(cover, 0, 3, false, measure, deck);
+  assert.equal(composed.layout, "collage");
+  assert.deepEqual(composed.ops.filter(op => op.op === "text").map(op => [op.role, op.part]), [["heading", 0], ["heading", 0], ["body", 0], ["body", 0], ["footer", 0]]);
+  assert.deepEqual(composed.ops.filter(op => op.op === "tile").map(op => [op.slide, op.color, op.commands.length]), [[1, "#8D425F", 10], [2, "#8D425F", 10]]);
+  // Inside a deck (not first) it has no brand line; as a plain headline its rows still say which field they are.
+  assert.ok(!geometry.composeSlide(cover, 2, 3, false, measure, [picture("a"), picture("b"), cover]).ops.some(op => op.role === "footer"));
+  assert.deepEqual(geometry.composeSlide(cover, 0, 3, false, measure, [cover]).ops.filter(op => op.op === "text").map(op => op.role).filter((role, n, all) => all.indexOf(role) === n), ["heading", "body", "footer"]);
+  // Fit: the copy boxes are the same whatever the deck holds; overlong copy falls back to the editorial layout for free.
+  assert.deepEqual(geometry.layoutGeometry("collage", true), geometry.layoutGeometry("collage", false));
+  assert.deepEqual(geometry.checkCarouselFit(cover), { layout: "collage", valid: true, issues: [] });
+  assert.equal(geometry.checkCarouselFit({ ...cover, heading: "界".repeat(100), body: "界".repeat(280) }).layout, "editorial");
+  const plan = geometry.layoutGeometry("collage", false);
+  assert.deepEqual([plan.heading.x, plan.heading.width, plan.heading.size, plan.heading.min, plan.body.width, plan.body.size, plan.body.min, plan.flow.bottom, plan.poster.brand], [64, 952, 92, 48, 900, 44, 28, 1180, "first"]);
+  assert.equal(plan.body.y + plan.body.height, 1180); assert.equal(plan.heading.y + plan.heading.height + plan.flow.gaps.body, plan.body.y);
+  // Even with the tallest copy (three lines of headline and three of supporting text) the pictures keep more than 580px.
+  assert.ok(plan.flow.top - 48 - 48 >= 580);
+  // A supporting line of ordinary length stays on the cover instead of sending it to the editorial layout.
+  assert.equal(geometry.checkCarouselFit({ ...cover, heading: "Seven small changes that make a rented flat feel like yours", body: "None of them needs a drill, a landlord's permission or more than one free afternoon." }).layout, "collage");
+});
+test("the closing keyword sets one word in a very large pill over the image, with one line and the brand beneath", async () => {
+  stage();
+  const closing = { ...tokens, layout: "keyword", heading: "GUIDE", body: "Comment the word and we will send the checklist.", footer: "maplestudios.ai", assetId: "asset" };
+  const result = await calls(closing, undefined, 5, 6), words = result.filter(call => call[0] === "text");
+  // The image covers the slide; nothing but the pill, the line and the brand is drawn on it.
+  assert.deepEqual(result.find(call => call[0] === "image").slice(5), [0, 0, 1080, 1350]);
+  const pill = result.find(call => call[0] === "path" && call[2].some(step => step[0] === "A")), keyword = words.find(call => call[1] === "GUIDE");
+  assert.equal(pill[1], "#8D425F"); assert.ok(keyword[4].startsWith("800 164px")); assert.deepEqual([keyword[2], keyword[6], keyword[7]], [540, "center", "middle"]);
+  // The pill is 240px tall, fully rounded, centred, and 84px wider than the word on each side.
+  const xs = pill[2].filter(step => step[0] === "L").map(step => step[1]), ys = pill[2].filter(step => step[0] === "L").map(step => step[2]);
+  assert.equal(Math.max(...ys) - Math.min(...ys), 240); assert.equal(pill[2].find(step => step[0] === "A")[3], 120); assert.equal(keyword[3], Math.min(...ys) + 120);
+  const width = Math.ceil(5 * 164 * 0.62); assert.equal(Math.max(...xs) - Math.min(...xs), width + 168); assert.ok(Math.abs((Math.max(...xs) + Math.min(...xs)) / 2 - 540) <= 1);
+  // The label keeps 4.5:1 on the accent.
+  assert.ok(contrastRatio(keyword[5], "#8D425F") >= 4.5);
+  // Beneath it: one bold line, centred, on the background colour, which is solid from just above it and fades up behind the pill.
+  const line = words.filter(call => call[4].startsWith("700 48px")), solid = result.find(call => call[0] === "rect" && call[1] === "#F5E8EC" && call[5] > 100 && call[3] > 0);
+  assert.equal(line.map(call => call[1]).join(" "), closing.body); assert.ok(line.every(call => call[2] === 540 && call[6] === "center" && call[5] === "#321F2B"));
+  assert.equal(solid[3], line[0][3] - 36); assert.equal(solid[3] + solid[5], 1350); assert.ok(Math.min(...ys) < solid[3] && Math.min(...ys) > solid[3] - 300, "the pill sits in the fade");
+  assert.ok(line.at(-1)[3] + 48 * 1.12 <= 1181); assert.deepEqual(words.at(-1).slice(1, 4), ["maplestudios.ai", 540, 1270]);
+  // A longer keyword steps down to stay on one line; one that cannot fit is refused, never broken.
+  const long = (await calls({ ...closing, heading: "SEND ME THE LIST" }, undefined, 5, 6)).filter(call => call[0] === "text")[0];
+  assert.ok(size(long) < 164 && size(long) >= 72 && long[1] === "SEND ME THE LIST");
+  assert.deepEqual(geometry.checkCarouselFit({ ...closing, heading: "界".repeat(40) }).layout, "editorial");
+  // Without an image, or where the accent is kept for text, the pill is the background colour inside an accent ring.
+  for (const value of [{ ...closing, assetId: undefined }, { ...closing, accentStyle: "benefit" }]) {
+    const quiet = await calls(value, undefined, 5, 6), body = quiet.find(call => call[0] === "path" && call[2].some(step => step[0] === "A")), ring = quiet.find(call => call[0] === "stroke" && call[3].some(step => step[0] === "A"));
+    assert.equal(body[1], "#F5E8EC"); assert.equal(ring[1], "#8D425F"); assert.equal(quiet.find(call => call[1] === "GUIDE")[5], "#321F2B");
+  }
+  // Capacity and geometry for the generator: one line, about six characters at full size.
+  const plan = geometry.layoutGeometry("keyword", true);
+  assert.deepEqual([plan.heading.width, plan.heading.height, plan.heading.size, plan.heading.min, plan.poster.brand, plan.centre], [784, 164, 164, 72, "always", true]); assert.deepEqual(geometry.layoutGeometry("keyword", false), plan);
 });
