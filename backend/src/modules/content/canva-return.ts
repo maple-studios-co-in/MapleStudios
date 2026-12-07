@@ -18,9 +18,11 @@ export type CanvaReturn={slides:Slide[];changes:ReturnChange[];notes:string[]};
 const WIDTH=1080,HEIGHT=1350,MARGIN=24;
 const refuse=(message:string)=>AppError.conflict(message+' Nothing was changed.');
 // Comparison ignores what a design tool changes on its own: invisible characters, composed or decomposed accents, non-breaking
-// spaces and where lines wrap. The text that is saved is not normalised that way: apart from runs of spaces becoming one space,
-// it keeps every character Canva returned, because a joiner that is invisible in one script is part of the spelling in another.
-const spaces=(value:string)=>value.replace(/[^\S\n]+/gu,' ');
+// spaces and where lines wrap. The text that is saved is not normalised that way: apart from runs of spaces becoming one space
+// and the three characters named below, it keeps every character Canva returned, because a joiner that is invisible in one script is part of the spelling in another.
+// Three characters are never spelling and are what a design tool leaves behind: zero-width space, word joiner and byte-order mark. They are not saved.
+// Joiners and direction marks are kept.
+const spaces=(value:string)=>value.replace(/[\u200b\u2060\ufeff]/g,'').replace(/[^\S\n]+/gu,' ');
 const plain=(value:string)=>value.normalize('NFC').replace(/\p{Cf}/gu,'');
 const key=(value:string)=>plain(value).replace(/\s+/g,'');
 const words=(value:string)=>plain(value).split(/\s+/).filter(Boolean);
@@ -49,15 +51,17 @@ function carried(box:Box,unit:Unit,single=false){
  return align(mine,theirs).length/mine.length;
 }
 
-/** The boxes of one field in reading order, as lines: boxes side by side on one row are one line. */
-function readingLines(boxes:Box[]){
+/** The boxes of one field in reading order: rows from the top, and within a row from the left. */
+function readingRows(boxes:Box[]){
  const sorted=[...boxes].sort((a,b)=>Number(b.placed)-Number(a.placed)||centre(a)[1]-centre(b)[1]),rows:Box[][]=[];
  for(const box of sorted){
   const row=rows.at(-1),first=row?.[0];
   if(row&&first&&box.placed&&first.placed&&Math.abs(centre(box)[1]-centre(first)[1])<Math.min(box.height,first.height)/2)row.push(box);else rows.push([box]);
  }
- return rows.flatMap(row=>row.length===1?row[0]!.lines:[row.sort((a,b)=>a.x-b.x).map(box=>box.lines.join(' ')).join(' ')]);
+ return rows.map(row=>row.sort((a,b)=>a.x-b.x));
 }
+/** The same boxes as lines: boxes side by side on one row are one line. */
+const readingLines=(boxes:Box[])=>readingRows(boxes).flatMap(row=>row.length===1?row[0]!.lines:[row.map(box=>box.lines.join(' ')).join(' ')]);
 /**
  * The text of an edited field. Words that were not touched keep their original spelling, case and
  * line breaks; a design tool's own wrapping is never stored as a line break; a break the person
@@ -123,9 +127,17 @@ function mapSlide(n:number,slide:Slide,texts:DeckText[],raw:PptxBox[]){
   if(!unit)throw refuse(`Slide ${n}: the text box “${excerpt(box.lines.join(' '))}” in Canva is not where any of this slide's text was sent and does not match any of it. New text boxes, and boxes that were both moved and rewritten, cannot be brought back.`);
   unit.boxes.push(box);
  }
- // A field may be several boxes only where Canva split it: then every piece still carries the field's own words.
- // A box at a field's place that carries none of them, beside another box that does, is a new text box.
- for(const unit of units)if(unit.boxes.length>1)for(const box of unit.boxes)if(carried(box,unit,true)<0.6)throw refuse(`Slide ${n}: the text box “${excerpt(box.lines.join(' '))}” in Canva was added beside this slide's ${fieldName(unit)} and does not match any of this slide's text. New text boxes, and boxes that were both moved and rewritten, cannot be brought back.`);
+ // A field may be several boxes only where Canva split it. Read in order, the pieces then say the field's text once, so each
+ // word of the field can be claimed by one box only: every box must find 60 per cent of its own words that way. A box that
+ // carries none of the field's words, or only repeats words another box already holds, is a new text box.
+ for(const unit of units){
+  if(unit.boxes.length<2)continue;
+  const ordered=readingRows(unit.boxes).flat(),said:string[]=[],owner:number[]=[],held=ordered.map(()=>0);
+  ordered.forEach((box,i)=>{for(const word of words(box.lines.join(' '))){said.push(word);owner.push(i);}});
+  for(const [at] of align(said,words(unit.lines.join(' '))))held[owner[at]!]!++;
+  const stray=ordered.find((_,i)=>held[i]!<0.6*owner.filter(of=>of===i).length);
+  if(stray)throw refuse(`Slide ${n}: the text box “${excerpt(stray.lines.join(' '))}” in Canva was added beside this slide's ${fieldName(unit)} and does not match any of this slide's text. New text boxes, and boxes that were both moved and rewritten, cannot be brought back.`);
+ }
  // 4. What each field now says.
  const edits:{unit:Unit;lines:string[]}[]=[];let chrome=false;
  for(const unit of units){
@@ -178,12 +190,41 @@ function applyEdits(n:number,slide:Slide,edits:{unit:Unit;lines:string[]}[]){
 
 const limits:Record<ReturnField,number>={heading:160,body:800,footer:60,spec:80,button:32};
 const fields:ReturnField[]=['heading','body','footer','spec','button'];
-/** Whether a page of the design still carries a sent slide's own text: 1 when every word of it is on the page. */
+/** How much of a sent slide's own text a page of the design carries: 1 when every word of it is on the page, 0 for a slide that draws no text of its own. */
 function resemblance(page:PptxBox[],texts:DeckText[]){
  const have=new Map<string,number>();for(const word of page.flatMap(box=>words(box.lines.join(' '))))have.set(word,(have.get(word)??0)+1);
- const want=texts.filter(text=>text.role!=='chrome').flatMap(text=>words(text.lines.join(' ')));if(!want.length)return 1;
+ const want=texts.filter(text=>text.role!=='chrome').flatMap(text=>words(text.lines.join(' ')));if(!want.length)return 0;
  let found=0;for(const word of want){const count=have.get(word)??0;if(count){found++;have.set(word,count-1);}}
  return found/want.length;
+}
+
+/**
+ * Whether pages were moved, judged from the deck as a whole: each slide is given to one page, and the pages are in order
+ * unless giving them out differently accounts for more of the text. A page can only stand for another slide if it carries
+ * at least half of that slide's text, so a short slide whose few words also appear on an edited page, or a slide with no
+ * text, never makes an edit look like a move: its own page still accounts for it. Returns the first moved page and the
+ * slide it carries, or null. `scores[page][slide]` is how much of the slide's text the page carries.
+ */
+function movedPage(scores:number[][]):[page:number,slide:number]|null{
+ const n=scores.length;
+ if(n<2||n>16)return null;
+ const best=new Float64Array(1<<n).fill(-1),chosen=new Int8Array(1<<n);best[0]=0;
+ // Pages are placed in order, so the number of slides already given out says which page comes next.
+ for(let given=0;given<(1<<n)-1;given++){
+  if(best[given]!<0)continue;
+  let page=0;for(let bits=given;bits;bits&=bits-1)page++;
+  for(let slide=0;slide<n;slide++){
+   if(given&(1<<slide)||(slide!==page&&scores[page]![slide]!<0.5))continue;
+   const total=best[given]!+scores[page]![slide]!,next=given|(1<<slide);
+   if(total>best[next]!){best[next]=total;chosen[next]=slide;}
+  }
+ }
+ const inOrder=scores.reduce((sum,row,page)=>sum+row[page]!,0);
+ if(best[(1<<n)-1]!<=inOrder+1e-9)return null;
+ const slideOf=new Array<number>(n);
+ for(let page=n-1,given=(1<<n)-1;page>=0;page--){slideOf[page]=chosen[given]!;given^=1<<slideOf[page]!;}
+ const page=slideOf.findIndex((slide,at)=>slide!==at);
+ return page<0?null:[page,slideOf[page]!];
 }
 
 /**
@@ -200,11 +241,8 @@ export function mapCanvaReturn(slides:Slide[],texts:DeckText[][],deck:PptxDeck):
   const gone=Array.from({length:sent},(_,i)=>i).find(i=>i>=got||(score(i,i)<0.5&&i+1<sent&&score(i,i+1)>=0.8));
   throw refuse(`The Canva design has ${got} ${got===1?'page':'pages'} but the deck that was sent has ${sent} slides${gone===undefined?'':`: slide ${gone+1} looks removed`}. Pages removed in Canva cannot be brought back; remove the slide in Maple and send the deck again.`);
  }
- // A page that carries another slide's text better than its own slide's, and at least half of it, was moved there.
- for(let page=0;page<got;page++){
-  const own=score(page,page),from=slides.map((_,i)=>i).filter(i=>i!==page).sort((a,b)=>score(page,b)-score(page,a))[0];
-  if(from!==undefined&&score(page,from)>own&&score(page,from)>=0.5)throw refuse(`The slide order changed in Canva: page ${page+1} carries the text of slide ${from+1}. Reordered slides cannot be brought back; reorder them in Maple and send the deck again.`);
- }
+ const moved=movedPage(Array.from({length:got},(_,page)=>slides.map((_,slide)=>score(page,slide))));
+ if(moved)throw refuse(`The slide order changed in Canva: page ${moved[0]+1} carries the text of slide ${moved[1]+1}. Reordered slides cannot be brought back; reorder them in Maple and send the deck again.`);
  const changes:ReturnChange[]=[],notes:string[]=[];
  const result=slides.map((slide,i)=>{
   const n=i+1,{edits,chrome}=mapSlide(n,slide,texts[i]??[],deck.slides[i]!.boxes);

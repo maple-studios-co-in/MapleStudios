@@ -1,4 +1,5 @@
-import {describe,it,expect,afterEach} from 'vitest';
+import {describe,it,expect,afterEach,vi} from 'vitest';
+import {logger} from '../lib/logger.js';
 import {readPptx,PPTX_LIMITS} from '../modules/content/pptx-read.js';
 import {mapCanvaReturn,placedAsSent} from '../modules/content/canva-return.js';
 import {carouselDeckPdf,type DeckText} from '../modules/content/carousel-deck-pdf.js';
@@ -340,5 +341,71 @@ describe('later returns, fonts and the remaining reader limits',()=>{
   expect(read.slides.map(slide=>slide.boxes[0]!.lines[0])).toEqual(['Stored slide','Streamed slide']);
   // A stored entry whose stated sizes disagree is refused.
   expect(()=>readPptx(zip(parts,header=>{if(header.name==='ppt/slides/slide2.xml'){header.stored=true;header.size+=1;}}))).toThrow(/could not be read/);
+ });
+});
+
+describe('cases a second review found',()=>{
+ const cover=(id:string,heading:string,body:string):Slide=>({...base,id,layout:'editorial',heading,body});
+ it('does not take an ordinary edit for a reorder when another slide has no text of its own',async()=>{
+  // The middle slide draws nothing but the default footer, which every page carries.
+  const {slides,texts}=await sent([cover('e1','Write the steps down first','Start with the work you repeat every week.'),{...base,id:'e2',layout:'editorial',heading:'',body:''},cover('e3','Give every step one owner','Then check it on Friday.')]);
+  for(const [page,from,to] of [[0,'Write the steps','Write all the steps'],[2,'Give every step','Give each step']] as const){
+   const boxes=pages(texts),heading=find(boxes[page]!,from);heading.lines=heading.lines.map(line=>line.replace(from,to));
+   expect(returned(slides,texts,boxes).changes,String(page)).toEqual([expect.objectContaining({slide:page+1,field:'heading'})]);
+  }
+  // A slide with no drawn text at all (a headline with nothing in it) never wins either.
+  const bare=await sent([cover('b1','Write the steps down first','Start with the work you repeat every week.'),{...base,id:'b2',layout:'headline',heading:'',body:''},cover('b3','Give every step one owner','Then check it on Friday.')]);
+  expect(bare.texts[1]).toEqual([]);
+  const edited=pages(bare.texts);find(edited[0]!,'Write the steps').lines=['Write all the steps down first'];
+  expect(returned(bare.slides,bare.texts,edited).changes).toEqual([expect.objectContaining({slide:1,field:'heading',to:'Write all the steps down first'})]);
+ });
+ it('does not take an edit for a reorder when a short slide\'s words also stand on the edited page',async()=>{
+  const {slides,texts}=await sent([cover('w1','Start small this week','Write the steps down, then follow them for more than one week.'),cover('w2','Write the steps',''),{...base,id:'w3',layout:'closing',heading:'Follow for more',body:''}]);
+  const boxes=pages(texts);find(boxes[0]!,'Start small').lines=['Begin small this week'];
+  expect(returned(slides,texts,boxes).changes).toEqual([expect.objectContaining({slide:1,field:'heading',to:'Begin small this week'})]);
+  // The closing slide can be edited too, though its few words are all on page 1.
+  const closing=pages(texts);find(closing[2]!,'Follow for more').lines=['Follow us for more'];
+  expect(returned(slides,texts,closing).changes).toEqual([expect.objectContaining({slide:3,field:'heading',to:'Follow us for more'})]);
+ });
+ it('still refuses a real swap, of two short slides and of two slides with similar copy',async()=>{
+  const short=await sent([cover('s1','Start small this week','Write the steps down, then follow them for more than one week.'),{...base,id:'s2',layout:'closing',heading:'Thanks for reading',body:''},{...base,id:'s3',layout:'closing',heading:'Follow for more',body:''}]),boxes=pages(short.texts);
+  expect(returned(short.slides,short.texts,boxes).changes).toEqual([]);
+  expect(()=>returned(short.slides,short.texts,[boxes[0]!,boxes[2]!,boxes[1]!])).toThrow(/slide order changed in Canva: page 2 carries the text of slide 3\..*Nothing was changed\.$/);
+  // A rotation of all three is a reorder as well.
+  expect(()=>returned(short.slides,short.texts,[boxes[1]!,boxes[2]!,boxes[0]!])).toThrow(/slide order changed in Canva: page 1 carries the text of slide 2\./);
+  const alike=await sent([cover('t1','Tip one: write the steps down first','Start with the steps you repeat every week.'),cover('t2','Tip two: write the owner beside each step','Start with the steps you repeat every week.'),{...base,id:'t3',layout:'closing',heading:'Try both this week',body:'Then tell us how it went.'}]),tips=pages(alike.texts);
+  expect(()=>returned(alike.slides,alike.texts,[tips[1]!,tips[0]!,tips[2]!])).toThrow(/slide order changed in Canva: page 1 carries the text of slide 2\./);
+  // Two pages rewritten from start to finish are edits, not a swap, though each now shares a word or two with the other slide.
+  const rewritten=pages(short.texts);find(rewritten[1]!,'Thanks for reading').lines=['See you next week'];find(rewritten[2]!,'Follow for more').lines=['Reading list below'];
+  expect(returned(short.slides,short.texts,rewritten).changes.map(change=>change.to)).toEqual(['See you next week','Reading list below']);
+ });
+ it('refuses a stray box that only repeats words of the field it sits beside',async()=>{
+  const {slides,texts}=await sent(),stray=(dy:number,dx=0)=>{const boxes=pages(texts,'flow'),body=find(boxes[4]!,'first paragraph');body.lines=body.lines.map(line=>line.replace('careful look','close look'));boxes[4]!.push({lines:['worth a look this week'],x:body.x!+dx,y:body.y!+dy,width:380,height:48});return boxes;};
+  const below=stray(texts[4]!.find(text=>text.role==='body')!.height+4);
+  expect(()=>returned(slides,texts,below)).toThrow(/Slide 5: the text box “worth a look this week” in Canva was added beside this slide's body text/);
+  // Above the field, inside it, and on the same row.
+  for(const [dy,dx] of [[-40,0],[30,0],[0,500]] as const)expect(()=>returned(slides,texts,stray(dy,dx)),`${dy},${dx}`).toThrow(/Slide 5: the text box “worth a look this week”/);
+  // A field Canva holds as one box per line, with a word changed in one line, is still one field.
+  const split=pages(texts).map((page,i)=>page.flatMap((box,n)=>{const unit=texts[i]![n]!,height=unit.height/unit.lines.length;return box.lines.map((line,row)=>({lines:[line.replace('careful look','close look')],x:unit.x,y:unit.y+row*height,width:unit.width,height}));}));
+  expect(returned(slides,texts,split).changes).toEqual([expect.objectContaining({slide:5,field:'body',to:slides[4]!.body.replace('careful look','close look')})]);
+ });
+ it('does not save the invisible characters a design tool adds, and keeps the joiners that are spelling',async()=>{
+  const {slides,texts}=await sent(),boxes=pages(texts);
+  find(boxes[5]!,'Write its steps').lines=['Write its steps down\u200b this\u2060 week\ufeff, \u0915\u094d\u200d\u0937 and \u200call.'];
+  expect(returned(slides,texts,boxes).changes).toEqual([expect.objectContaining({slide:6,field:'body',to:'Write its steps down this week, \u0915\u094d\u200d\u0937 and \u200call.'})]);
+ });
+});
+
+describe('a fault in the reader itself',()=>{
+ afterEach(()=>vi.restoreAllMocks());
+ it('is a refusal of the file and is logged by kind and message only',()=>{
+  const warn=vi.spyOn(logger,'warn').mockImplementation(()=>{});
+  // Not a buffer at all: the reader's own code fails, which no check foresees.
+  expect(()=>readPptx({length:64} as unknown as Buffer)).toThrow(/could not be read \(it is damaged\)\. Nothing was changed\.$/);
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(warn.mock.calls[0]![0]).toMatchObject({reader:'pptx',error:{name:'TypeError'}});
+  // A refusal the reader makes on purpose is not a fault and is not logged.
+  expect(()=>readPptx(Buffer.from('this is not a zip file, only some text'))).toThrow(/not a PowerPoint file/);
+  expect(warn).toHaveBeenCalledTimes(1);
  });
 });

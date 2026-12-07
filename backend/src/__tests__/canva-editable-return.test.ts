@@ -263,7 +263,7 @@ describe('with CANVA_EDITABLE_RETURN_ENABLED=true',()=>{
   const slow=canvaReturnStatus(req,project,itemId,'RET1');
   while(!downloads)await new Promise(resolve=>setTimeout(resolve,5));
   // A second check while the first is still downloading is refused rather than holding a second file.
-  await expect(canvaReturnStatus(req,project,itemId,'RET1')).rejects.toThrow(/already reading this design/);
+  await expect(canvaReturnStatus(req,project,itemId,'RET1')).rejects.toThrow(/already reading text from a Canva design for you, here or in another tab\. It reads one at a time\. Wait a moment/);
   expect(downloads).toBe(1);release();
   const preview=await slow;if(preview.status!=='ready')throw new Error('not ready');
   // Two applies at once: one saves, the other is refused, and the deck changes once.

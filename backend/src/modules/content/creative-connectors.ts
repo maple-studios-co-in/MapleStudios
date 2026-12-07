@@ -405,7 +405,7 @@ async function canvaReturnPlan(req:Request,projectId:string,itemId:string,jobId:
  // Checked again on each side of the download: a link or draft that changed meanwhile is not read against.
  await current();
  const actor=req.admin!.id;
- if(readingReturn.has(actor))throw AppError.conflict('Maple is already reading this design’s text for you. Wait for that to finish, then check again.');
+ if(readingReturn.has(actor))throw AppError.conflict('Maple is already reading text from a Canva design for you, here or in another tab. It reads one at a time. Wait a moment, then check again.');
  readingReturn.add(actor);
  try{
   const deck=readPptx(await canvaFile(urls[0]!,PPTX_LIMITS.bytes));

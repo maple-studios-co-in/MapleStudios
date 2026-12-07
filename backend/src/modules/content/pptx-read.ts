@@ -1,5 +1,6 @@
 import {inflateRawSync,crc32} from 'node:zlib';
 import {AppError} from '../../lib/AppError.js';
+import {logger} from '../../lib/logger.js';
 
 /**
  * Reads the text boxes of a PowerPoint file: slide order, each box's text and where it sits.
@@ -198,7 +199,12 @@ function slideBoxes(root:XmlNode,width:number,height:number){
 
 export function readPptx(file:Buffer):PptxDeck{
  // Anything this reader did not foresee is still a refusal of the file, never an error of the server.
- try{return read(file);}catch(error){if(error instanceof AppError)throw error;throw refuse('it is damaged');}
+ // It is logged, by kind and message only (no file content, no address), so a fault in the reader itself is visible.
+ try{return read(file);}catch(error){
+  if(error instanceof AppError)throw error;
+  logger.warn({reader:'pptx',error:error instanceof Error?{name:error.name,message:error.message.slice(0,200)}:{name:typeof error}},'The PowerPoint reader failed in a way it did not foresee; the file was refused.');
+  throw refuse('it is damaged');
+ }
 }
 function read(file:Buffer):PptxDeck{
  const open=opener(file);
