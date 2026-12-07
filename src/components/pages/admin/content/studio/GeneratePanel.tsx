@@ -63,6 +63,8 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
     styleName ? `${styleName} style` : "",
   ].filter(Boolean).join(" · ");
   const checking = busy === "estimate";
+  // The slides have edits of the person's own that only need saving, and they may save them here.
+  const saveFirst = !generationClean && s.dirty && !s.otherDirty && !s.conflict && s.canSave;
   const cannotCheck = defaultsLoading || !generationClean || !!busy || !!pending || hasRunningJob || !!s.stylesError || !styleList.length;
   // The options open by themselves when one of them is what stands in the way.
   // When the check is refused before there is a cost to show, the brief lines it may be about are in there too.
@@ -236,21 +238,24 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
         {/* The confirmation is always in view, under whatever is being read above it. */}
         {screen === "generate" && !partsOpen && (
           <div className="space-y-2 border-t bg-card p-4 sm:px-5">
-            {!generationClean && <p className="text-sm text-muted-foreground">Save your edits before generating a complete carousel.</p>}
+            {/* Unsaved edits are not a dead end: the way on is to save, and the cost is then checked by itself. */}
+            {!generationClean && <p role="status" className="text-sm">{saveFirst ? "You have unsaved edits on your slides. Save them and the cost is checked straight away." : "This item has changes that are not saved yet (its brief or channel, or a newer version to reload). Close this, save or reload, then come back."}</p>}
             {hasRunningJob && <p className="text-sm text-muted-foreground">A request is already running. Wait for it to finish, or cancel it under Results.</p>}
             {s.confirmRefusal?.kind === "carousel" && <p role="alert" className="text-sm text-destructive">Nothing was started or set aside. {s.confirmRefusal.text} {carousel ? "The cost has been checked again; read it before you confirm." : "The cost is being checked again."}</p>}
             {refusal && !roomRefused && <p role="alert" className="text-sm text-destructive">The cost could not be checked. {refusal}</p>}
             {roomRefused && <p role="alert" className="text-sm text-destructive">The cost could not be checked because of the number of illustrations. See the note under “Generated illustrations”.</p>}
             <div className="flex flex-wrap items-center gap-2">
               {/* Re-check is pinned to the left at a fixed width and the confirmation to the right, whatever either says, so a second click meant for one can never land on the other. */}
-              <Button variant="outline" className="w-48 max-sm:w-full" disabled={cannotCheck} onClick={() => void s.getEstimate("carousel")}>{checking ? "Checking the cost…" : carousel ? "Check the cost again" : "Check the cost"}</Button>
+              {saveFirst
+                ? <Button className="w-48 max-sm:w-full" disabled={!!busy} onClick={s.save}>{busy === "save" ? "Saving…" : "Save and check the cost"}</Button>
+                : <Button variant="outline" className="w-48 max-sm:w-full" disabled={cannotCheck} onClick={() => void s.getEstimate("carousel")}>{checking ? "Checking the cost…" : carousel ? "Check the cost again" : "Check the cost"}</Button>}
               <Button variant="ghost" disabled={busy === "generation"} onClick={() => s.setDialog(null)}>Not now</Button>
               <Button className="ml-auto max-sm:w-full" disabled={!carousel || !s.estimateCurrent || !!busy || !generationClean || hasRunningJob || carousel.reservationMicros === undefined || !carousel.contextToken || carousel.ready === false} onClick={confirm}>
                 <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : `Generate carousel${carousel && s.estimateCurrent && carousel.reservationMicros !== undefined ? ` · sets aside ${usd(carousel.reservationMicros)}` : ""}`}
               </Button>
             </div>
             {carousel && !s.estimateCurrent && <p role="status" className="text-sm text-muted-foreground">You changed something, so the cost above is out of date. Check it again to generate.</p>}
-            {!carousel && !checking && !s.costCheckDue && !refusal && <p className="text-xs text-muted-foreground">Check the cost to see what will be made and what is set aside. Nothing is spent by checking.</p>}
+            {!carousel && !checking && !s.costCheckDue && !refusal && !saveFirst && <p className="text-xs text-muted-foreground">Check the cost to see what will be made and what is set aside. Nothing is spent by checking.</p>}
           </div>
         )}
       </DialogContent>
