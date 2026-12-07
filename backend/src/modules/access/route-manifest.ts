@@ -94,6 +94,7 @@ export const routeManifest:RoutePermission[] = [
 {method:"GET",path:"/api/v1/content/projects/:projectId/studio/characters/:characterId/sheets/estimate",public:false,authority:"owner",permissions:[]},
 {method:"GET",path:"/api/v1/content/projects/:projectId/studio/characters/:characterId/sheets",public:false,authority:"owner",permissions:[]},
 {method:"POST",path:"/api/v1/content/projects/:projectId/studio/characters/:characterId/sheets",public:false,authority:"owner",permissions:[],note:"Estimate, explicit confirmation and per-candidate budget holds; no retries."},
+{method:"POST",path:"/api/v1/content/projects/:projectId/studio/characters/:characterId/sheets/reconcile",public:false,authority:"owner",permissions:[],note:"Records the outcome of a candidate whose result is not known: releases its hold or settles it at an owner-entered amount within the hold. Sends nothing."},
 {method:"POST",path:"/api/v1/content/projects/:projectId/studio/characters/:characterId/references",public:false,authority:"owner",permissions:[],note:"Only candidates generated in Maple for this character; no upload."},
 {method:"GET",path:"/api/v1/content/studio/settings",public:false,authority:"owner",permissions:[]},
 {method:"PUT",path:"/api/v1/content/studio/settings",public:false,authority:"owner",permissions:[]},

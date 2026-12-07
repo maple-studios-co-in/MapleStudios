@@ -186,7 +186,7 @@ describe('the provider request',()=>{
   expect(imageDimensions('image/jpeg',jpegOf(768,512))).toEqual({width:768,height:512});expect(imageDimensions('image/webp',webpOf(1024,1536))).toEqual({width:1024,height:1536});
   expect(imageDimensions('image/png',Buffer.from('short'))).toBeNull();expect(imageDimensions('image/jpeg',Buffer.from([0xff,0xd8,0xff,0xe0,0,4,0,0]))).toBeNull();expect(imageDimensions('image/webp',Buffer.from('RIFF0000WEBPjunk00000000000000000000'))).toBeNull();
   // 64 to 4,096 pixels a side, no more than three times as long as wide: the shapes the reference hold was sized for.
-  expect(referenceImageBounds).toEqual({bytes:4*1024*1024,minSide:64,maxSide:4096,maxRatio:3});
+  expect(referenceImageBounds).toEqual({bytes:4*1024*1024,generatedBytes:8*1024*1024,minSide:64,maxSide:4096,maxRatio:3});
   expect(referenceProblem({mime:'image/png',bytes:png})).toBeNull();expect(referenceProblem({mime:'image/jpeg',bytes:jpegOf(4096,1366)})).toBeNull();expect(referenceProblem({mime:'image/webp',bytes:webpOf(64,64)})).toBeNull();
   for(const bad of [{mime:'image/png',bytes:tinyPng},{mime:'image/jpeg',bytes:jpegOf(63,200)},{mime:'image/jpeg',bytes:jpegOf(4097,2000)},{mime:'image/webp',bytes:webpOf(3001,1000)},{mime:'image/jpeg',bytes:jpegOf(200,601)}] as ReferenceImage[])expect(referenceProblem(bad)).toMatch(/64 to 4,096 pixels/);
   // A file whose header cannot be read is refused, not guessed at.

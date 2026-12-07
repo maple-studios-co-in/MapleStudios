@@ -14,10 +14,10 @@ import {settings,marketingProject} from '../modules/content/automation.js';
 import {ProviderResultError} from '../modules/content/automation-provider.js';
 import {studioEstimate,queueStudio,processStudioJob,studioJobs} from '../modules/content/studio-jobs.js';
 import {saveDeck,type Slide} from '../modules/content/studio.js';
-import {carouselImagePrompt,characterRule,type CarouselOptions} from '../modules/content/studio-carousel.js';
+import {carouselImagePrompt,characterRule,visualRule,type CarouselOptions} from '../modules/content/studio-carousel.js';
 import {styleInput,stylePackSchema,mapleEditorial} from '../modules/content/studio-styles.js';
 import type {ReferenceImage} from '../modules/content/studio-provider.js';
-import {listCharacters,readCharacter,createCharacter,updateCharacter,setCharacterStatus,characterSheetEstimate,queueCharacterSheet,processCharacterSheet,recoverCharacterSheets,listCharacterSheets,chooseCharacterReferences,sendCharacterImage,resolveRunCharacter,inventedProblem,characterSheetPrompt,characterNameRule,type CharacterProfile} from '../modules/content/studio-characters.js';
+import {reconcileCharacterCandidate,realPersonPhrase,listCharacters,readCharacter,createCharacter,updateCharacter,setCharacterStatus,characterSheetEstimate,queueCharacterSheet,processCharacterSheet,recoverCharacterSheets,listCharacterSheets,chooseCharacterReferences,sendCharacterImage,resolveRunCharacter,inventedProblem,characterSheetPrompt,characterNameRule,type CharacterProfile} from '../modules/content/studio-characters.js';
 import type {PolicyRequest} from '../modules/access/policy.js';
 import request from 'supertest';
 import {createApp} from '../app.js';
@@ -125,7 +125,7 @@ describe('character records belong to one project and only owners change them',(
   await expect(listCharacters(maker,marketingProject)).rejects.toMatchObject({statusCode:403});await expect(readCharacter(maker,marketingProject,character.id)).rejects.toMatchObject({statusCode:403});
   for(const grants of [['generation.run'],['generation.read'],['generation.run','generation.read','generation.update','generation.costs']]){
    await grant(grants);
-   const seen=await listCharacters(maker,marketingProject);
+   const seen=(await listCharacters(maker,marketingProject)).characters;
    expect(seen).toEqual([{id:character.id,projectId:marketingProject,name:'Mira',description,status:'approved',revision:character.revision,references:[{assetId:character.references[0]!.assetId}]}]);
    expect((await readCharacter(maker,marketingProject,character.id)).history).toBeUndefined();
    // A draft answers like a missing character.
@@ -139,7 +139,7 @@ describe('character records belong to one project and only owners change them',(
    await expect(listCharacterSheets(maker,marketingProject,character.id)).rejects.toMatchObject({statusCode:403});
    await expect(chooseCharacterReferences(maker,marketingProject,character.id,{revision:character.revision,references:[]})).rejects.toMatchObject({statusCode:403});
   }
-  expect((await listCharacters(req,marketingProject)).map(c=>[c.name,c.status]).sort()).toEqual([['Juno','draft'],['Mira','approved']]);
+  expect((await listCharacters(req,marketingProject)).characters.map(c=>[c.name,c.status]).sort()).toEqual([['Juno','draft'],['Mira','approved']]);
   expect(await calls()).toBe(2);
   // A former owner loses every write at once.
   await AdminUser.updateOne({_id:owner},{$set:{role:'member'}});
@@ -151,7 +151,7 @@ describe('character records belong to one project and only owners change them',(
   for(const call of [()=>listCharacters(req,otherProject),()=>readCharacter(req,otherProject,foreign.id),()=>createCharacter(req,otherProject,input()),()=>updateCharacter(req,otherProject,foreign.id,input({revision:1})),()=>setCharacterStatus(req,otherProject,foreign.id,{revision:1,status:'retired'}),()=>characterSheetEstimate(req,otherProject,foreign.id,{}),()=>listCharacterSheets(req,otherProject,foreign.id),()=>chooseCharacterReferences(req,otherProject,foreign.id,{revision:1,references:[]}),()=>sendCharacterImage(req,sink(),otherProject,foreign.id,'a'.repeat(24))])
    await expect(call()).rejects.toMatchObject({statusCode:403});
   // Another project's character does not exist under this project, for reading or for writing.
-  expect((await listCharacters(req,marketingProject)).map(c=>c.id)).toEqual([local.id]);
+  expect(await listCharacters(req,marketingProject)).toEqual({characters:[expect.objectContaining({id:local.id})]});
   for(const call of [()=>readCharacter(req,marketingProject,foreign.id),()=>updateCharacter(req,marketingProject,foreign.id,input({revision:1})),()=>setCharacterStatus(req,marketingProject,foreign.id,{revision:1,status:'retired'}),()=>characterSheetEstimate(req,marketingProject,foreign.id,{}),()=>listCharacterSheets(req,marketingProject,foreign.id),()=>chooseCharacterReferences(req,marketingProject,foreign.id,{revision:1,references:[]}),()=>sendCharacterImage(req,sink(),marketingProject,foreign.id,'a'.repeat(24))])
    await expect(call()).rejects.toMatchObject({statusCode:404});
   expect((await db().collection('content_studio_characters').findOne({_id:foreign.id as never}))).toMatchObject({projectId:otherProject,revision:1,status:'approved'});
@@ -195,23 +195,33 @@ describe('a character is never a real person',()=>{
   await expect(updateCharacter(req,marketingProject,created.id,{name:'Mira',description,revision:1})).rejects.toMatchObject({statusCode:400,message:/Confirm that this is an invented figure/});
   expect(await db().collection('content_studio_characters').countDocuments()).toBe(1);
  });
- it('takes a single invented name and refuses full names',()=>{
-  for(const name of ['Mira','Pip','Zofia','Émile','D\'Arcy','Anne-Lou'])expect(inventedProblem(name,description),name).toBeNull();
-  for(const name of ['Priya Sharma','John Smith','Dr Rao','Mira 2','M','A'.repeat(25),'Mira_K','mira@home'])expect(inventedProblem(name,description),name).toBe(characterNameRule);
+ it('takes a single invented name: one word of letters, with nothing joined, hyphenated or hidden inside it',()=>{
+  for(const name of ['Mira','Pip','Zofia','Émile','Muskan','Marion','Chelsea'])expect(inventedProblem(name,description),name).toBeNull();
+  // A full name is a full name however it is joined.
+  for(const name of ['Priya Sharma','John Smith','Dr Rao','Mira 2','M','A'.repeat(25),'Mira_K','mira@home','D\'Arcy','Anne-Lou','Rishi-Sunak','Tom-Hanks','Shaquille-O\'Neal','ElonMusk','TomHanks','Mi\u200Bra','Asha\u3164Rao','M0di'])expect(inventedProblem(name,description),name).toBe(characterNameRule);
+  // Written as one lower-case word, with look-alike letters, or simply on the list.
+  for(const name of ['Tomhanks','Elonmusk','Rishisunak','Shaquilleoneal','Modi','\u041C\u043Edi','Mario','Messi','Madonna','Pikachu'])expect(inventedProblem(name,description),name).toMatch(/^A character must be an invented figure\. Remove the reference to a real person/);
  });
- it('refuses a name or description that names or points at a real person, a public figure or an existing character',()=>{
-  const refused:[Record<string,string>,RegExp][]=[
-   [{personality:'calm, looks like Shah Rukh Khan'},/shah rukh khan/],[{hair:'the hair of taylor swift'},/taylor swift/],[{build:'built like Beyoncé on tour'},/beyonce/],
-   [{personality:'in the likeness of my neighbour'},/likeness/],[{personality:'a lookalike of our founder'},/lookalike/],[{personality:'a famous cricketer'},/famous cricketer/],
-   [{personality:'our prime minister on holiday'},/prime minister/],[{personality:'a well-known politician'},/politician/],[{personality:'a celebrity chef'},/celebrity/],[{personality:'a real person from our team'},/real person/],
-   [{personality:'based on Asha Rao from accounts'},/based on Asha Rao/],[{clothing:'dressed as a young Tom Hale'},/dressed as Tom Hale/],[{drawingStyle:'in the style of Hayao Miyazaki'},/in the style of Hayao Miyazaki/],
-   [{clothing:'dressed as Batman'},/batman/],[{drawingStyle:'like a Pixar film'},/pixar/],[{personality:'cheerful like Mickey Mouse'},/mickey mouse/],
-   [{personality:'the person at @asha.rao'},/@asha\.rao/],[{personality:'see https://example.com/photo.jpg'},/https:\/\/example\.com/]];
-  for(const [over,phrase] of refused){const problem=inventedProblem('Mira',{...description,...over});expect(problem,JSON.stringify(over)).toMatch(/^A character must be an invented figure\. Remove the reference to a real person, public figure or existing character/);expect(problem!.toLowerCase()).toMatch(phrase.source.toLowerCase().includes('\\')?phrase:new RegExp(phrase.source,'i'));}
-  for(const name of ['Modi','Mario','Messi','Madonna','Pikachu'])expect(inventedProblem(name,description),name).toMatch(/must be an invented figure/);
-  // Ordinary description is not caught by the comparison rule.
-  for(const over of [{hair:'hair that looks like a cloud'},{clothing:'a jacket based on workwear'},{palette:'inspired by autumn leaves'},{drawingStyle:'flat shapes, similar to paper cut-outs'},{personality:'such as a patient teacher would be'},{clothing:'Dressed for rain in a long coat'}])
+ it('refuses a name or description that names or points at a real person, a public figure or an existing character, in any case or script',()=>{
+  const refused:[Record<string,string>,string][]=[
+   [{personality:'calm, looks like Shah Rukh Khan'},'shah rukh khan'],[{hair:'the hair of taylor swift'},'taylor swift'],[{build:'built like Beyoncé on tour'},'beyonce'],
+   // The reviewer's cases: lower case, joined words, invisible characters, look-alike letters, digits for letters.
+   [{personality:'looks like tom hanks'},'tom hanks'],[{personality:'smiles like tomhanks'},'tom hanks'],[{personality:'ElonMusk in a suit'},'elon musk'],[{hair:'T\u200Baylor Swift\'s fringe'},'taylor swift'],[{hair:'T\u0430yl\u043Er Swift\'s fringe'},'taylor swift'],[{personality:'as stern as m0di'},'modi'],[{personality:'RISHI-SUNAK on a walk'},'rishi sunak'],
+   // Likeness phrasing is refused whatever follows it, capital or not, Latin or not.
+   [{personality:'looks like our neighbour'},'looks like'],[{personality:'looks exactly like राजेश'},'looks exactly like'],[{build:'exactly like her mother'},'exactly like'],[{hair:'the face of a well known anchor'},'the face of'],[{personality:'resembles someone from the office'},'resembles'],
+   [{personality:'in the likeness of my neighbour'},'likeness'],[{personality:'a lookalike of our founder'},'lookalike'],[{clothing:'dressed as a young tom hale'},'dressed as'],[{personality:'a character from the film we all know'},'character from'],[{personality:'a portrait of the manager'},'portrait of'],
+   [{personality:'a famous cricketer'},'famous cricketer'],[{personality:'our prime minister on holiday'},'prime minister'],[{personality:'a well-known politician'},'politician'],[{personality:'a celebrity chef'},'celebrity'],[{personality:'a real person from our team'},'real person'],
+   [{clothing:'dressed as Batman'},'batman'],[{drawingStyle:'like a Pixar film'},'pixar'],[{drawingStyle:'in the style of Studio Ghibli'},'studio ghibli'],[{personality:'cheerful like Mickey Mouse'},'mickey mouse'],[{clothing:'a trademarked mascot costume'},'trademarked'],
+   [{personality:'the person at @asha.rao'},'@asha.rao'],[{personality:'see https://example.com/photo.jpg'},'https://example.com/photo.jpg']];
+  for(const [over,phrase] of refused){const problem=inventedProblem('Mira',{...description,...over});expect(problem,JSON.stringify(over)).toBe(`A character must be an invented figure. Remove the reference to a real person, public figure or existing character (“${phrase}”) and describe the figure in your own words.`);}
+  // Any other comparison is refused outside the drawing style, with a message that does not accuse anyone of naming a person.
+  for(const [over,phrase] of [[{hair:'hair that is like a cloud'},'like'],[{clothing:'a jacket based on workwear'},'based on'],[{palette:'inspired by autumn leaves'},'inspired by'],[{personality:'such as a patient teacher would be'},'such as'],[{personality:'based on Asha Rao from accounts'},'based on'],[{build:'similar to a dancer'},'similar to']] as [Record<string,string>,string][])
+   expect(inventedProblem('Mira',{...description,...over}),JSON.stringify(over)).toBe(`Describe the figure directly rather than by comparison (“${phrase}”). A character must be an invented figure, not a likeness of anyone or anything that exists. Comparisons to art movements and styles belong in the drawing style.`);
+  // Described directly, and with ordinary art direction in the drawing style, a character is accepted.
+  for(const over of [{hair:'cloud-like copper curls'},{personality:'likes long walks and is childlike in her curiosity'},{clothing:'Dressed for rain in a long workwear coat'},{drawingStyle:'inspired by Bauhaus posters'},{drawingStyle:'in the style of Art Deco travel posters'},{drawingStyle:'like a children\'s picture book, similar to paper cut-outs'},{drawingStyle:'flat shapes based on screen printing'}])
    expect(inventedProblem('Mira',{...description,...over}),JSON.stringify(over)).toBeNull();
+  // The same finder is used for run text; it has no opinion on ordinary copy.
+  expect(realPersonPhrase('Five ways to plan a calmer week, like a pro')).toBeNull();expect(realPersonPhrase('What Elon Musk gets wrong about meetings')).toBe('elon musk');expect(realPersonPhrase('Mira beside someone who looks like the client')).toBe('looks like');
  });
  it('refuses them on create and edit, and again for a stored record before anything is estimated or sent',async()=>{
   await expect(createCharacter(req,marketingProject,input({name:'Priya Sharma'}))).rejects.toMatchObject({statusCode:400,message:characterNameRule});
@@ -301,7 +311,7 @@ describe('reference-sheet candidates go through the budget path',()=>{
   expect(e).toMatchObject({count:1,image:{references:2,holdMicros:460000,totalHoldMicros:460000},reservationMicros:460000});
   const sheet=await queueSheet(character,{count:1}),paint=painter();await processCharacterSheet(sheet._id,{generateImage:paint as never});
   expect((await sheetOf(sheet._id)).state).toBe('generated');
-  expect(paint.mock.calls[0]![0]).toMatch(/The 2 attached reference images show this character/);expect(paint.mock.calls[0]![2]!.references).toEqual([{mime:'image/png',bytes:png},{mime:'image/png',bytes:png}]);
+  expect(paint.mock.calls[0]![0]).toMatch(/The 2 attached reference images show this character/);expect(paint.mock.calls[0]![2]!.references).toEqual([{mime:'image/png',bytes:png,generated:true},{mime:'image/png',bytes:png,generated:true}]);
   expect((await receipts()).at(-1)).toMatchObject({state:'settled',reservedMicros:460000,costMicros:200});
  });
  it('refuses a sheet over the per-run cap before anything is queued, and a candidate at the daily cap before it is sent',async()=>{
@@ -436,7 +446,7 @@ describe('a run may name one approved character of its project',()=>{
   expect(paint).toHaveBeenCalledTimes(2);
   const blocks=paint.mock.calls.map(call=>call[0].split('\nCHARACTER_DATA\n')[1]!.split('\nVISUAL_DESCRIPTION\n')[0]);
   expect(blocks[0]).toBe(JSON.stringify({name:'Mira',description}));expect(blocks[1]).toBe(blocks[0]);
-  for(const call of paint.mock.calls){expect(call[0]).toContain(characterRule);expect(call[0]).toMatch(/The first reference image shows this character/);expect(call[2]).toMatchObject({size:'square',quality:'low',references:[{mime:'image/png',bytes:png}]});}
+  for(const call of paint.mock.calls){expect(call[0]).toContain(characterRule);expect(call[0]).toMatch(/The first reference image shows this character/);expect(call[2]).toMatchObject({size:'square',quality:'low',references:[{mime:'image/png',bytes:png,generated:true}]});}
   // One receipt for the run, held at the estimate and settled at what was reported.
   const run=(await receipts()).find(r=>r._id===job._id+':0:generation')!;expect(run).toMatchObject({state:'settled',reservedMicros:e.reservationMicros,costMicros:500});
  });
@@ -456,6 +466,9 @@ describe('a run may name one approved character of its project',()=>{
   await expect(queueStudio(req,marketingProject,itemId,{revision:good.revision,eventId:randomUUID(),kind:'carousel',options:{...base,characterId:character.id},contextToken:good.contextToken})).rejects.toMatchObject({statusCode:409,message:'The carousel estimate changed. Estimate again before generating.'});
   await assets().deleteOne({_id:new mongoose.mongo.ObjectId(back.references[0]!.assetId)});
   await expect(estimate({...base,characterId:character.id})).rejects.toMatchObject({statusCode:409,message:'The selected character\'s reference images are not available. Approve its references again.'});
+  // To someone who is not an owner, a character that is not approved answers exactly like one that does not exist.
+  await grant(['content.read','content.update','content.upload','generation.run']);
+  await expect(estimate({...base,characterId:draft.id},maker)).rejects.toMatchObject(missing);await expect(estimate({...base,characterId:foreign.id},maker)).rejects.toMatchObject(missing);
   // The person asking must be able to generate in this project.
   await grant(['content.read','content.update','content.upload']);
   await expect(estimate({...base,characterId:character.id},maker)).rejects.toMatchObject({statusCode:403});
@@ -493,6 +506,124 @@ describe('a run may name one approved character of its project',()=>{
   const withCharacter=await run({characterId:character.id});
   expect(withCharacter.job.state,withCharacter.job.error).toBe('generated');expect(withCharacter.job.character).toEqual({id:character.id,revision:character.revision,name:'Mira'});expect(withCharacter.job.options).toMatchObject({characterId:character.id});
   expect(withCharacter.e.character).toEqual({id:character.id,name:'Mira',revision:character.revision,references:1});expect(withCharacter.e.image).toMatchObject({references:1,characterReferences:1,holdMicros:380000});expect(withCharacter.job.reservationMicros).toBe(380000);
-  expect(withCharacter.call[0]).toContain(characterRule);expect(withCharacter.call[0]).toMatch(/\nCHARACTER_DATA\n\{"name":"Mira"/);expect(withCharacter.call[2]!.references).toEqual([{mime:'image/png',bytes:png}]);
+  expect(withCharacter.call[0]).toContain(characterRule);expect(withCharacter.call[0]).toMatch(/\nCHARACTER_DATA\n\{"name":"Mira"/);expect(withCharacter.call[2]!.references).toEqual([{mime:'image/png',bytes:png,generated:true}]);
+ });
+ it('refuses run text that names a real person when a character is used, and leaves the same text alone without one',async()=>{
+  const {character}=await approved('Mira',1),before=await calls(),o={...base,characterId:character.id};
+  await db().collection('content_items').updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{title:'What Elon Musk gets wrong about meetings'}});
+  await expect(estimate(o)).rejects.toMatchObject({statusCode:400,message:'A run that uses a character may not name or describe a real person or an existing character. Remove “elon musk” from the title, or generate without a character.'});
+  expect((await estimate()).contextToken).toMatch(/^[a-f0-9]{64}$/);
+  await db().collection('content_items').updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{title:'A lamp for long evenings',brief:'Make her look like the founder in every picture.'}});
+  await expect(estimate(o)).rejects.toMatchObject({statusCode:400,message:/Remove “look like” from the brief/});
+  await db().collection('content_items').updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{brief:'Warm light for long evenings.'}});
+  await expect(estimate({...o,brief:{audience:'Fans of Taylor Swift'}})).rejects.toMatchObject({statusCode:400,message:/Remove “taylor swift” from the brief field "audience"/});
+  const good=await estimate({...o,brief:{audience:'People who read at night'}});expect(good.character).toMatchObject({name:'Mira'});
+  // One image: the slide's own illustration direction is the requester's text.
+  const slides:Slide[]=[{id:'s0',type:'image',heading:'Aurora desk lamp',body:'Warm light.',visualPrompt:'Mira shaking hands with Narendra Modi',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,layout:'editorial'},{id:'s1',type:'image',heading:'Heading',body:'Body',visualPrompt:'A notebook',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,layout:'editorial'}];
+  await saveDeck(req,marketingProject,itemId,0,slides,'studio_edit',{storyboardApproved:true});
+  await expect(studioEstimate(req,marketingProject,itemId,'image','s0',{characterId:character.id} as never)).rejects.toMatchObject({statusCode:400,message:/Remove “narendra modi” from the illustration direction of this slide/});
+  expect((await studioEstimate(req,marketingProject,itemId,'image','s0')).image).toMatchObject({count:1,references:0});
+  expect((await studioEstimate(req,marketingProject,itemId,'image','s1',{characterId:character.id} as never)).character).toMatchObject({name:'Mira'});
+  expect(await calls()).toBe(before);expect(await studioJobs().countDocuments()).toBe(0);
+ });
+ it('replaces an illustration direction from the writing model that names a real person before any image is asked for',async()=>{
+  const {character}=await approved('Mira',1),o={...base,characterId:character.id};
+  const named=()=>vi.fn(async(provider:unknown,prompt:string)=>{const out=await writer()(provider,prompt);let n=0;for(const row of out.output.slides as {visualPrompt:string}[])if(row.visualPrompt)row.visualPrompt=n++?'Mira reading beside a desk lamp':'Mira on stage with Elon Musk, exactly like the keynote';return out;});
+  const paint=painter(),job=await queue(o);await processStudioJob(job._id,{generate:named() as never,generateImage:paint as never});
+  const done=await jobOf(job._id);expect(done.state,done.error).toBe('generated');
+  const directions=paint.mock.calls.map(call=>JSON.parse(call[0].split('\nVISUAL_DESCRIPTION\n')[1]!.split('\n')[0]!));
+  expect(directions).toEqual(['Mira in a plain, uncluttered setting that suits this slide.','Mira reading beside a desk lamp']);
+  for(const call of paint.mock.calls){expect(call[0]).not.toMatch(/Elon|Musk|keynote/);expect(call[0]).toContain(visualRule);expect(call[0].indexOf(visualRule)).toBeLessThan(call[0].indexOf('\nSTYLE_DATA\n'));}
+  expect(visualRule).toMatch(/VISUAL_DESCRIPTION: if it names or describes a real person, a public figure or an existing character, leave that out/);
+  const illustrated=done.result!.filter(slide=>slide.assetId);expect(illustrated.map(slide=>slide.visualPrompt)).toEqual(directions);
+  expect(done.quality!.warnings.filter(w=>/illustration direction referred to a real person/.test(w))).toHaveLength(1);
+  // Without a character the same direction is passed on as written, as it always was.
+  const plainPaint=painter(),plain=await queue({...base,imageCount:1});await processStudioJob(plain._id,{generate:named() as never,generateImage:plainPaint as never});
+  expect((await jobOf(plain._id)).state).toBe('generated');expect(plainPaint.mock.calls[0]![0]).toMatch(/Mira on stage with Elon Musk, exactly like the keynote/);expect(plainPaint.mock.calls[0]![0]).not.toContain('VISUAL_DESCRIPTION: if it names');
+ });
+});
+
+describe('review fixes: gate, sizes, lists, history and reconciliation',()=>{
+ it('leaves a sheet queued while content writes are paused, and runs it once they resume',async()=>{
+  const draft=await createCharacter(req,marketingProject,input()),sheet=await queueSheet(draft),paint=painter();
+  await db().collection('content_control').updateOne({_id:'gate' as never},{$set:{pauseUntil:new Date(Date.now()+600000)}},{upsert:true});
+  await expect(processCharacterSheet(sheet._id,{generateImage:paint as never})).rejects.toMatchObject({statusCode:503});
+  await expect(recoverCharacterSheets()).rejects.toMatchObject({statusCode:503});
+  expect((await sheetOf(sheet._id)).state).toBe('queued');expect(paint).not.toHaveBeenCalled();expect(await calls()).toBe(0);
+  await db().collection('content_control').updateOne({_id:'gate' as never},{$set:{pauseUntil:new Date(0)}});
+  await processCharacterSheet(sheet._id,{generateImage:paint as never});
+  expect((await sheetOf(sheet._id)).state).toBe('generated');expect(paint).toHaveBeenCalledTimes(2);
+  // Nothing is left holding the gate.
+  expect((await db().collection('content_control').findOne({_id:'gate' as never}))?.active).toEqual([]);
+ });
+ it('keeps every candidate Maple can generate choosable: up to 8 MiB as a reference, and nothing larger is kept',async()=>{
+  const big=Buffer.concat([png,Buffer.alloc(5*1024*1024-png.length)]),huge=Buffer.concat([png,Buffer.alloc(8*1024*1024+1-png.length)]);
+  const draft=await createCharacter(req,marketingProject,input()),sheet=await queueSheet(draft,{count:1});
+  await processCharacterSheet(sheet._id,{generateImage:vi.fn(async()=>({bytes:big,costMicros:200,usage:{},model:'test'})) as never});
+  const done=await sheetOf(sheet._id);expect(done.state,done.error).toBe('generated');
+  // Larger than an uploaded reference may be (4 MiB), and still usable: it is Maple's own image.
+  const chosen=await chooseCharacterReferences(req,marketingProject,draft.id,{revision:1,references:[{sheetId:sheet._id,assetId:done.candidates[0]!.assetId!}]}),ready=await setCharacterStatus(req,marketingProject,draft.id,{revision:chosen.revision,status:'approved'});
+  const paint=painter(),job=await queue({...base,characterId:ready.id});await processStudioJob(job._id,{generate:writer() as never,generateImage:paint as never});
+  expect((await jobOf(job._id)).state).toBe('generated');expect(paint.mock.calls[0]![2]!.references).toEqual([{mime:'image/png',bytes:big,generated:true}]);
+  // One that could never be a reference is not stored, and the sheet says why. Its cost is still recorded.
+  const second=await queueSheet(ready,{count:2}),oversized=vi.fn(async()=>({bytes:huge,costMicros:300,usage:{},model:'test'}));
+  await processCharacterSheet(second._id,{generateImage:oversized as never});
+  const stopped=await sheetOf(second._id);
+  expect(oversized).toHaveBeenCalledTimes(1);expect(stopped.state).toBe('failed');expect(stopped.candidates[0]).toMatchObject({state:'failed',costMicros:300,error:'The image was generated and charged, but it is larger than a reference image may be (8 MiB), so it was not kept.'});expect(stopped.candidates[0]).not.toHaveProperty('assetId');
+  expect(await assets().countDocuments({itemId:draft.id})).toBe(1);expect((await receipts()).at(-1)).toMatchObject({state:'settled',costMicros:300});
+ });
+ it('lists the newest characters first, and leaves out a broken record without failing the list',async()=>{
+  const first=await createCharacter(req,marketingProject,input({name:'Mira'})),second=await createCharacter(req,marketingProject,input({name:'Juno'})),{character:third}=await approved('Otto');
+  expect((await listCharacters(req,marketingProject)).characters.map(c=>c.name)).toEqual(['Otto','Juno','Mira']);
+  await db().collection('content_studio_characters').updateOne({_id:second.id as never},{$set:{versionId:'missing'}});
+  const owners=await listCharacters(req,marketingProject);
+  expect(owners.characters.map(c=>c.id)).toEqual([third.id,first.id]);expect(owners.unavailable).toBe(1);
+  await expect(readCharacter(req,marketingProject,second.id)).rejects.toMatchObject({statusCode:503});
+  await grant(['generation.run']);
+  expect(await listCharacters(maker,marketingProject)).toEqual({characters:[expect.objectContaining({id:third.id})]});
+ });
+ it('shows one history row for each revision even when a concurrent save lost',async()=>{
+  const draft=await createCharacter(req,marketingProject,input()),edited=await updateCharacter(req,marketingProject,draft.id,input({revision:1,description:{...description,hair:'a silver bob'}}));
+  // What a save that lost the race leaves behind: a second immutable candidate for revision 2 that never became current.
+  await db().collection('content_studio_character_versions').insertOne({_id:'lost' as never,characterId:draft.id,projectId:marketingProject,revision:2,profile:{...edited,description:{...description,hair:'a red bob'}},createdAt:new Date().toISOString(),createdBy:owner});
+  const read=await readCharacter(req,marketingProject,draft.id);
+  expect(read.history!.map(h=>h.revision)).toEqual([2,1]);expect(read.character).toMatchObject({revision:2,description:{hair:'a silver bob'}});
+  expect(await db().collection('content_studio_character_versions').countDocuments({characterId:draft.id,activated:true})).toBe(2);
+ });
+ it('always lists the sheets that hold a current reference, however many newer ones there are',async()=>{
+  const {character,sheet}=await approved('Mira',1),rows=Array.from({length:11},(_,i)=>({_id:`sheet:later:${i}`,projectId:marketingProject,characterId:character.id,revision:character.revision,actor:owner,tokenVersion:0,state:'failed',imageSize:'square',imageQuality:'low',count:1,candidates:[{requestId:randomUUID(),state:'unsent'}],contextHash:'a'.repeat(64),holdMicros:300000,reservationMicros:300000,model:'m',createdAt:new Date(Date.now()+60000+i*1000).toISOString()}));
+  await db().collection('content_studio_character_sheets').insertMany(rows as never);
+  const listed=await listCharacterSheets(req,marketingProject,character.id);
+  expect(listed).toHaveLength(11);expect(listed.slice(0,10).map(s=>s.id)).toEqual(rows.slice(1).reverse().map(r=>r._id));expect(listed[10]!.id).toBe(sheet._id);
+  expect(listed[10]!.candidates.map(c=>c.assetId)).toContain(character.references[0]!.assetId);
+ });
+ it('lets an owner record the outcome of a candidate that is not known: not charged releases the hold, charged settles within it',async()=>{
+  const draft=await createCharacter(req,marketingProject,input()),budget=()=>db().collection<{reservedMicros:number}>('content_ai_budget').find({}).toArray();
+  const uncertain=async()=>{const sheet=await queueSheet(draft,{count:2});let n=0;await processCharacterSheet(sheet._id,{generateImage:vi.fn(async()=>{if(n++)throw new Error('socket hang up');return {bytes:png,costMicros:200,usage:{},model:'test'};}) as never});return sheetOf(sheet._id);};
+  const one=await uncertain();expect(one.state).toBe('uncertain');expect(one.candidates.map(c=>c.state)).toEqual(['stored','uncertain']);
+  expect((await budget()).every(row=>row.reservedMicros===300200)).toBe(true);
+  // Only an owner, only an uncertain candidate, and never more than was held.
+  await grant(['generation.run','generation.read','generation.update','generation.costs']);
+  await expect(reconcileCharacterCandidate(maker,marketingProject,draft.id,{sheetId:one._id,candidate:1,outcome:'not_charged'})).rejects.toMatchObject({statusCode:403});
+  await expect(reconcileCharacterCandidate(req,marketingProject,draft.id,{sheetId:one._id,candidate:0,outcome:'not_charged'})).rejects.toMatchObject({statusCode:409,message:'Only a candidate whose outcome is not known can be reconciled.'});
+  await expect(reconcileCharacterCandidate(req,marketingProject,draft.id,{sheetId:one._id,candidate:1,outcome:'charged'})).rejects.toMatchObject({statusCode:400});
+  await expect(reconcileCharacterCandidate(req,marketingProject,draft.id,{sheetId:one._id,candidate:1,outcome:'charged',costMicros:300001})).rejects.toMatchObject({statusCode:400,message:'Enter what the provider charged for this request, up to the amount that was held.'});
+  await expect(reconcileCharacterCandidate(req,marketingProject,draft.id,{sheetId:'sheet:nobody:x',candidate:1,outcome:'not_charged'})).rejects.toMatchObject({statusCode:409});
+  expect((await receipts()).filter(r=>r.state==='reserved')).toHaveLength(1);
+  const released=await reconcileCharacterCandidate(req,marketingProject,draft.id,{sheetId:one._id,candidate:1,outcome:'not_charged'});
+  expect(released).toMatchObject({id:one._id,state:'generated',costMicros:200});expect(released.candidates[1]).toMatchObject({state:'failed',costMicros:0,error:expect.stringMatching(/^An owner recorded this request as not charged on \d{4}-\d{2}-\d{2}\.$/)});
+  expect((await receipts()).filter(r=>r.state==='reserved')).toEqual([]);expect((await budget()).every(row=>row.reservedMicros===200)).toBe(true);
+  // Once reconciled it cannot be reconciled again.
+  await expect(reconcileCharacterCandidate(req,marketingProject,draft.id,{sheetId:one._id,candidate:1,outcome:'charged',costMicros:100})).rejects.toMatchObject({statusCode:409});
+  // Charged: settled at what the owner read from the provider's usage record.
+  const two=await uncertain(),charged=await reconcileCharacterCandidate(req,marketingProject,draft.id,{sheetId:two._id,candidate:1,outcome:'charged',costMicros:250});
+  expect(charged).toMatchObject({state:'generated',costMicros:450});expect(charged.candidates[1]).toMatchObject({state:'failed',costMicros:250});
+  expect((await receipts()).at(-1)).toMatchObject({state:'settled',costMicros:250});expect((await budget()).every(row=>row.reservedMicros===650)).toBe(true);
+  const stored=await db().collection('content_studio_character_sheets').findOne({_id:two._id as never});
+  expect(stored!.reconciled).toEqual([expect.objectContaining({candidate:1,outcome:'charged',costMicros:250,by:owner})]);
+  // A sheet that was restored as uncertain before any hold was taken has nothing to release and can simply be closed.
+  const third=await queueSheet(draft,{count:1});
+  await db().collection('content_studio_character_sheets').updateOne({_id:third._id as never},{$set:{state:'uncertain','candidates.0.state':'uncertain'}});
+  expect(await reconcileCharacterCandidate(req,marketingProject,draft.id,{sheetId:third._id,candidate:0,outcome:'not_charged'})).toMatchObject({state:'failed'});
  });
 });
