@@ -509,6 +509,121 @@ canvas edit areas by the area that takes the tap):
 - The two focus styles (a ring on buttons, an outline on thumbnails and tiles) were left as they are.
 - The installed Next.js in this worktree is 15.5.22; the lockfile says 15.5.29. No install was run.
 
+## Phase 3, second round: a simpler way to make a carousel (8 December 2026)
+
+Asked for by the owner after the polish pass: creating a carousel was too many steps, an image sat boxed
+in the middle with no obvious way to put the text on it, and the slide was small in the item drawer.
+Only files under `src/components/pages/admin/content/` and this document changed. No backend, shared,
+settings or integration file, no API shape, no dependency. Every call is one that existed.
+
+### Creating a carousel
+
+- **One start.** "Make a carousel" is the main button on the Content page; "New content" stays beside
+  it for every other format and field. It opens one box, "What is the carousel about?", with a small
+  visual choice of style for people who may generate. The item is made with the existing create route:
+  the title is the first line or sentence, everything typed becomes the brief (which is what the
+  generator reads), the format is Carousel, the channel is Instagram, and the person who made it owns it
+  where they may assign. The studio then opens full screen.
+- **One screen, one confirmation.** "Generate with AI" opens on the cost: a line saying what will be
+  made, "What it costs", "What the generator will work from", and one button, "Generate carousel · sets
+  aside $X", which stays in view. Slide count, illustrations, size, quality, character, style, writing
+  skills and the copy-only and one-illustration actions are under "More options". Opening the dialog
+  checks the cost with the project's usual choices, and a changed choice checks it again a moment later;
+  a check asks the server for a figure and sets nothing aside. Typing in a brief line does not re-check
+  by itself; "Check the cost again" does. A question the generator must have answered is asked in the
+  same dialog. The confirmation is disabled in exactly the cases it was before.
+- **The result where the person is.** After the confirmation the dialog closes. A line above the
+  slides shows progress, then the result as thumbnails with "Use this carousel", "Details" and "Not
+  now". Results stays as the history.
+- **Someone who cannot generate** gets the same box without a style choice, starter slides, and one
+  line: click the text to write, add a picture under Image, pick a layout under Design, then save,
+  with the reason AI is not offered. No generate control is drawn for them.
+- **The next step, in one line** above the slides: an empty carousel offers Generate with AI or Write
+  it myself; unsaved changes offer Save; a saved deck with a boxed picture offers Put the text on the
+  image; a saved deck offers Export and Send for review. It replaces the two first-run cards.
+- **Words.** Generate with AI, Check the cost, set aside (was reservation and hold), slide copy (was
+  storyboard), "Generate part of it" (was Assisted creation), Use this result (was Apply result).
+
+### Layouts and images
+
+- A slide with an image is shown the "Text on the image" layouts first, then "Text only", then
+  "Original layouts · the image stays in a box". A slide without an image is shown "Text only" first.
+  Headings and order come from what the shared module says of each layout (`placement`, `media`,
+  `chrome`).
+- When a slide's image sits in a box (Classic, an original layout, or a text-only layout), the
+  inspector offers "Put the text on the image" on every tab, and the next-step line offers it for a
+  saved deck. It chooses the first such layout the slide's copy fits, bottom panel first, is one undo
+  step, and never happens unasked. Where the copy is too long for all of them it says so, and why,
+  with no button, because the switch would not show.
+- After a style is chosen the text says each slide's layout stays, names the layouts the style is made
+  for, and offers to use them on this slide or on all slides. A slide with an image gets one that puts
+  the text on it; a slide without gets one that needs no image; protected slides are left alone.
+
+### The slide is the largest thing on screen
+
+At 1440×900 the slide was drawn at 23% in the item drawer on the live site, and at 39% full screen. In
+the drawer it is now 39% (418×523 pixels), and nothing below it scrolls. What changed:
+- the two first-run cards became the one-line next step;
+- the designer / uploads switch sits at the start of the studio's own header, so that row is gone;
+- the drawer's header is one line in the designer, and its padding is tighter;
+- the canvas hint shares the line with the slide count;
+- in the designer the drawer covers the window, which also removes the strip of cut-off sidebar words.
+Full screen still hides the item's steps; its button now says "Full screen" in words.
+
+### The rest of the list
+
+- Step tracker: its second line wraps instead of being cut off, and the arrows have room.
+- Toolbar: Undo, Redo, Reload and Keyboard shortcuts show a label on hover; each has an accessible name.
+- Under the slide rail: "6 of 10 slides" and "Drag to reorder" are two centred lines.
+- Publish step: "Choose project account" is a bordered row with a chevron; a greyed "Save draft" has a
+  filled background and says "Nothing to save yet."
+- Board cards: the title has the card's full width; the picture sits with the format and channel
+  beneath it.
+- At phone width, full screen scrolls as one column instead of overlapping.
+
+### What would need a backend change
+
+1. **Saving the audience and takeaway into the Brief.** What is typed in the dialog goes with the run,
+   and the job records the brief it used. It is not written to the item's Brief, because patching the
+   item raises its revision, which voids the cost check and makes the result unusable for that revision.
+2. **Discarding a result.** "Not now" stops offering it in that browser; the result stays under
+   Results. There is no route to discard one.
+3. **A project's usual channel.** There is none in the API, so the box uses Instagram.
+4. **Knowing before the item exists whether the person may generate.** The studio says so once the
+   item exists. The box chooses its words, and whether to ask for a style, from the account's
+   generation permission and the Marketing project's id.
+5. **A pasted link** is kept as the brief text. Nothing fetches it.
+
+### Tests
+
+175 pass (169 before). New: the title and the create request made from what is typed (three tests);
+layout sections by whether the slide has an image, against a fixture and the shared module; which
+layouts box an image and which carry the text on it; a style's layout for a slide.
+
+### Seen in a local browser, with fixture data and a stub run
+
+No provider was called and nothing was generated; the stub run finishes by itself with fixture slides.
+- At 1440×900, looked at: the box as an owner and as a member without generation; the studio opening
+  full screen; the cost screen and its confirmation; progress and the result line; using nothing (the
+  apply itself was exercised in earlier rounds, not this one); the boxed-picture offer in the inspector
+  and in the next-step line, and the too-long-copy case; the layout sections for a slide with an image;
+  the style's layouts offer; the drawer at 39% with the header on one row; a tooltip on hover; the
+  Publish step; board cards; the upload view.
+- At 375×812, looked at: the box, the cost screen, the result line, full screen, the studio header.
+  Measured there (no sideways overflow, nothing under 40 pixels): the box, the Generate dialog, the
+  studio in the drawer.
+
+### Not seen
+
+- Anything against the real API: creating an item, a real cost check, a real run, using a real result.
+- "Use this carousel" was not clicked in this round; it calls the same apply as before.
+- The second project as an owner ("switched on for Maple Studios Marketing only"): the words are there,
+  the path was not opened.
+- A tooltip on keyboard focus: the preview pane did not show one; hover did.
+- Switching between the designer and "Upload finished assets" changes the drawer's width (full window
+  and 960 pixels), as it did before between 1360 and 960.
+- No screen reader, Safari or Firefox.
+
 ## Not verified in a browser
 
 Production could not be signed in to. What was seen was a local dev build of this branch with a
@@ -569,6 +684,16 @@ Automated checks on this branch after phase 2 and its review fixes: `node --test
     alone, because rounding a reservation is the owner's call.
 13. **A published item with no planned date still reads "Unscheduled"** in lists. Left alone; a
     different word there is a one-line change.
+14. **Opening the Generate dialog checks the cost by itself**, and again after a choice changes.
+    A check sets nothing aside, but it is a request to the server each time. Say if it should wait for a click.
+15. **The one-box start always makes an Instagram carousel** owned by the person who made it. Say if
+    another channel, or no owner, is the better default.
+16. **"Put the text on the image" from the next-step line changes every unprotected slide with a boxed
+    picture at once**, as one undo step. The inspector's button changes only the slide in view.
+17. **In the designer the item drawer now covers the window.** Full screen differs only by hiding the
+    item's steps. Say if the drawer should keep a margin on very wide screens.
+18. **"Open review →" is no longer in the designer's header row**; Review is in the step tracker and,
+    for a saved deck, in the next-step line.
 7. `complete-carousel-generation.md` still describes the Create, Edit slides, Results and Export tabs.
    Its wording needs updating when this is merged; it was left alone because it is not this stream's
    file.
