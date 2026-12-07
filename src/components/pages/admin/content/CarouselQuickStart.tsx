@@ -77,8 +77,8 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
           <div className="space-y-2">
             <Label htmlFor={`${field}-topic`}>What is the carousel about?</Label>
             <Textarea id={`${field}-topic`} autoFocus required rows={5} maxLength={startTopicLimit} value={topic} onChange={(event) => setTopic(event.target.value)}
-              placeholder="A topic, a few lines of brief, or a link. For example: five checkout fixes a small online store can ship this week." />
-            <p className="text-xs leading-5 text-muted-foreground">The first line becomes the title. The more you say about who it is for and the one thing they should take away, the less is assumed.</p>
+              placeholder="A topic, or a few lines of brief. For example: five checkout fixes a small online store can ship this week." />
+            <p className="text-xs leading-5 text-muted-foreground">The first line becomes the title. The more you say about who it is for and the one thing they should take away, the less is assumed. A link is kept as text; the page behind it is not read.</p>
           </div>
           {mayGenerate && styles.length > 0 && (
             <div className="max-h-64 overflow-y-auto rounded-lg border p-3">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useMemo, useEffect, useRef, useState, type DragEvent } from "react";
 import { ArrowDown, ArrowUp, Copy, LockKeyhole, Plus, Trash2, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -31,6 +31,7 @@ export function SlideRail({ slides, selected, editable, canEditDeck, previewAllo
   onMove: (offset: -1 | 1) => void;
   onDrop: (id: string, overId: string, half: "before" | "after") => void;
 }) {
+  const deck = useMemo(() => ({ slides, assetFor }), [slides, assetFor]);
   const [dragging, setDragging] = useState<string | null>(null);
   const [drop, setDrop] = useState<Drop>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -98,7 +99,7 @@ export function SlideRail({ slides, selected, editable, canEditDeck, previewAllo
                 )}
               >
                 <span className="pointer-events-none block overflow-hidden rounded-md border bg-muted">
-                  <SlideCanvas slide={value} index={n} total={slides.length} asset={assetFor(value)} loadMedia={loadMedia} previewAllowed={previewAllowed} size="thumb" delay={350} priority={renderPriority.rail} />
+                  <SlideCanvas slide={value} index={n} total={slides.length} asset={assetFor(value)} loadMedia={loadMedia} previewAllowed={previewAllowed} deck={deck} size="thumb" delay={350} priority={renderPriority.rail} />
                 </span>
                 <span className="mt-1 flex items-center justify-between gap-1 px-0.5 text-[11px] tabular-nums text-muted-foreground">
                   <span className={cn(current && "font-semibold text-foreground")}>{n + 1}</span>

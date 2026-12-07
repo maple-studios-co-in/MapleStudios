@@ -70,7 +70,7 @@ test("inactive and malformed styles are dropped; new optional fields are read", 
 
 test("applying a style changes the look only, and skips protected slides unless one is named", () => {
   const { sample } = styleViews([full])[0];
-  assert.deepEqual({ ...styleTokens(sample) }, { background: "#F5E8EC", textColor: "#48232E", accent: "#8D425F", font: "serif", footer: "Maple Studios", panelShape: undefined, accentStyle: undefined, headingCase: undefined });
+  assert.deepEqual({ ...styleTokens(sample) }, { background: "#F5E8EC", textColor: "#48232E", accent: "#8D425F", font: "serif", footer: "Maple Studios", panelShape: undefined, accentStyle: undefined, headingCase: undefined, surface: undefined });
   assert.equal(JSON.stringify(styleTokens(sample)), JSON.stringify({ background: "#F5E8EC", textColor: "#48232E", accent: "#8D425F", font: "serif", footer: "Maple Studios" }), "unset choices are not sent");
   const slides = [{ id: "a", heading: "A", layout: "quote", background: "#FFFFFF", locked: false }, { id: "b", heading: "B", background: "#FFFFFF", locked: true }];
   const all = applyStyle(slides, sample);
@@ -102,7 +102,11 @@ test("a style pack's extra choices, example lines and summary reach the sample",
   assert.equal(view.description, "A product hero on a coloured backdrop.");
   assert.deepEqual(view.layouts, ["panel-left", "panel-bottom"]);
   assert.deepEqual(view.sample, { background: "#F7F4EF", textColor: "#1B1B1F", accent: "#C2410C", font: "sans", footer: "Maple Studios", heading: "Built to last", body: "One clear benefit.", layout: "panel-left", spec: "Oak · 120 cm", button: "See the range", panelShape: "slant", accentStyle: "button", headingCase: "upper" });
-  assert.deepEqual([...optionalStyleTokens], ["panelShape", "accentStyle", "headingCase"]);
+  assert.deepEqual([...optionalStyleTokens], ["panelShape", "accentStyle", "headingCase", "surface"]);
+  // A soft surface is a style choice like the others: applying a style sets it, and a style without it clears it.
+  const soft = styleViews([{ ...packed, tokens: { ...packed.tokens, surface: "soft" } }])[0].sample;
+  assert.equal(applyStyle([{ id: "a", locked: false }], soft)[0].surface, "soft");
+  assert.equal(applyStyle([{ id: "a", locked: false, surface: "soft" }], view.sample)[0].surface, undefined);
 });
 
 test("applying a style copies its extra choices and clears the ones it does not make", () => {
@@ -145,16 +149,20 @@ test("the layouts that draw the whole frame are listed last with Classic, under 
   const listed = { carouselLayouts: [
     { id: "cover", kind: "typographic", chrome: "full", media: "optional", placement: "boxed" }, { id: "closing", kind: "typographic", chrome: "full", media: "optional", placement: "boxed" },
     { id: "headline", kind: "typographic", chrome: "none", media: "none", placement: "none" }, { id: "panel-left", kind: "full-bleed", chrome: "none", media: "required", placement: "fills" },
-    { id: "collage", kind: "collage", chrome: "none", media: "optional", placement: "grid" },
+    { id: "collage", kind: "typographic", chrome: "none", media: "optional", placement: "collage" }, { id: "poster", kind: "poster", chrome: "none", media: "optional", placement: "grid" },
   ] };
   const groups = layoutGroups(layoutOptions(listed), same);
   assert.deepEqual(groups.map((group) => [group.title, ids(group.items)]), [
-    ["Text only", ["headline"]], ["Text on the image", ["panel-left"]], ["Collage", ["collage"]], ["Original layouts", ["cover", "closing", ""]],
+    ["Text only", ["headline"]], ["Text on the image", ["panel-left"]], ["Cover from the deck's pictures", ["collage"]], ["Poster", ["poster"]], ["Original layouts", ["cover", "closing", ""]],
   ]);
+  assert.match(groups.find((group) => group.id === "collage").note, /other slides/);
   // A slide with an image is shown the layouts that put the text on it first; one without is shown them last of the newer ones.
   const titles = (hasImage) => layoutGroups(layoutOptions(listed), same, hasImage).map((group) => group.title);
-  assert.deepEqual(titles(true), ["Text on the image", "Text only", "Collage", "Original layouts"]);
-  assert.deepEqual(titles(false), ["Text only", "Collage", "Text on the image", "Original layouts"]);
+  assert.deepEqual(titles(true), ["Text on the image", "Text only", "Cover from the deck's pictures", "Poster", "Original layouts"]);
+  assert.deepEqual(titles(false), ["Text only", "Cover from the deck's pictures", "Poster", "Text on the image", "Original layouts"]);
+  // The module may mark the original layouts by kind as well as by their frame; either way there is one such section.
+  const byKind = { carouselLayouts: [{ id: "headline", kind: "typographic", chrome: "none", media: "none" }, { id: "cover", kind: "original", chrome: "full" }, { id: "quote", kind: "original" }] };
+  assert.deepEqual(layoutGroups(layoutOptions(byKind), same).map((group) => [group.title, ids(group.items)]), [["Text only", ["headline"]], ["Original layouts", ["cover", "quote", ""]]]);
   // Nothing is dropped: every option is in exactly one section.
   assert.equal(groups.flatMap((group) => group.items).length, layoutOptions(listed).length);
 });
@@ -213,4 +221,36 @@ test("a style's layouts are offered by whether the slide has an image, and never
   assert.equal(styleLayoutFor(["headline"], options, true), null);
   assert.equal(styleLayoutFor(["unknown"], options, true), null);
   assert.equal(styleLayoutFor([], options, true), null);
+});
+
+test("the collage cover and the closing keyword have their place in the deck and are never picked for a boxed picture", () => {
+  const options = layoutOptions({ carouselLayouts: [
+    { id: "collage", kind: "typographic", media: "optional", placement: "collage", chrome: "none" }, { id: "headline", media: "none", placement: "none" },
+    { id: "panel-bottom", media: "required", placement: "fills" }, { id: "keyword", kind: "full-bleed", media: "required", placement: "fills" },
+    { id: "finale", media: "required", placement: "fills", position: "last" },
+  ] });
+  const by = (id) => options.find((option) => option.id === id);
+  assert.equal(by("collage").position, "first");
+  assert.equal(by("keyword").position, "last");
+  assert.equal(by("finale").position, "last");
+  assert.equal(by("panel-bottom").position, undefined);
+  // A cover with an image of its own is not a boxed picture that needs the offer.
+  assert.equal(boxesImage(by("collage"), true), false);
+  assert.deepEqual(textOnImageLayouts(options, ["keyword", "finale"]), ["panel-bottom"]);
+  // A style that favours them gives the cover to the first slide only and the keyword to the last only.
+  const favoured = ["collage", "keyword", "panel-bottom", "headline"];
+  assert.equal(styleLayoutFor(favoured, options, false, { index: 0, total: 5 }), "collage");
+  assert.equal(styleLayoutFor(favoured, options, false, { index: 2, total: 5 }), "headline");
+  assert.equal(styleLayoutFor(favoured, options, true, { index: 4, total: 5 }), "keyword");
+  assert.equal(styleLayoutFor(favoured, options, true, { index: 2, total: 5 }), "panel-bottom");
+  assert.equal(styleLayoutFor(favoured, options, true), "panel-bottom");
+});
+
+test("in the shared module as it stands, the collage cover has its own section and the keyword sits with text on the image", () => {
+  if (!Array.isArray(shared.carouselLayouts) || !shared.carouselLayouts.some((entry) => entry.id === "collage")) return;
+  const groups = layoutGroups(layoutOptions(shared), same, true);
+  assert.deepEqual(groups.map((group) => group.title), ["Text on the image", "Text only", "Cover from the deck's pictures", "Original layouts"]);
+  assert.ok(ids(groups[0].items).includes("keyword"));
+  assert.deepEqual(ids(groups[2].items), ["collage"]);
+  assert.ok(!textOnImageLayouts(layoutOptions(shared)).includes("keyword"));
 });

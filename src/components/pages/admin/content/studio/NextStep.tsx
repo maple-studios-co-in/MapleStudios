@@ -74,7 +74,7 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
               const position = readyJob.result!.findIndex((entry) => entry.id === value.id);
               return (
                 <li key={value.id} className="w-20 shrink-0 overflow-hidden rounded-md border bg-card sm:w-24">
-                  <SlideCanvas slide={value} index={position} total={readyJob.result!.length} asset={s.allAssets.find((asset) => asset.id === value.assetId)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} size="thumb" label={`Generated slide ${position + 1}: ${value.heading || "Untitled"}`} />
+                  <SlideCanvas slide={value} index={position} total={readyJob.result!.length} asset={s.allAssets.find((asset) => asset.id === value.assetId)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={{ slides: readyJob.result!, assetFor: (entry) => s.allAssets.find((asset) => asset.id === entry.assetId) }} size="thumb" label={`Generated slide ${position + 1}: ${value.heading || "Untitled"}`} />
                 </li>
               );
             })}

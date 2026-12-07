@@ -66,6 +66,8 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
   ].filter(Boolean).sort().join(","), [slides, jobs, styleList]);
   const layouts = useMemo(() => layoutOptions(layoutModule as unknown as Record<string, unknown>, usedLayouts.split(",")), [usedLayouts]);
   const report = useMemo(() => (slide ? fitFeedback(slide, fitChecks) : null), [slide]);
+  // The deck, for every drawing that may be a cover made of its other slides' pictures.
+  const around = useMemo(() => ({ slides, assetFor: s.assetFor }), [slides, s.assetFor]);
   // The layout that would put a slide's text on its image: the first, of those its style favours and
   // then the rest, that its copy fits. Null when the slide has no image or already carries its text there.
   const textOnImage = useCallback((value: Slide, favoured?: string[]) => {
@@ -243,10 +245,10 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
             assetFor={s.assetFor} loadMedia={s.loadMedia} onSelect={s.selectSlide} onAdd={s.add} onDuplicate={s.duplicate} onRemove={s.remove} onMove={s.reorder} onDrop={s.moveTo}
           />
           <CanvasStage
-            ref={stage} slide={slide} index={s.index} total={slides.length} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export}
+            ref={stage} slide={slide} index={s.index} total={slides.length} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={around}
             editable={s.mayEdit} canType={s.editable} report={report} editing={editing} highlight={highlight} status={status} onEditing={setEditing} onChange={s.change}
           />
-          <Inspector s={s} slide={slide} report={report} layouts={layouts} styleList={styleList} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} onHighlight={setHighlight} textOnImage={textOnImage} />
+          <Inspector s={s} slide={slide} report={report} layouts={layouts} styleList={styleList} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} onHighlight={setHighlight} textOnImage={textOnImage} deck={around} />
         </div>
       ) : (
         <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No carousel has been created for this item.</div>

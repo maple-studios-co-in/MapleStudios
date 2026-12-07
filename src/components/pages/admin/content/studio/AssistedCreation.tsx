@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { CharacterPicker } from "./CharacterPicker";
 import { characterEstimateLine } from "./character-options";
 import { ImageChoiceFields } from "./ImageChoiceFields";
+import { collageInfo } from "./layout-module";
 import { imageEstimateLines } from "./image-options";
 import { usd } from "./types";
 import type { StudioController } from "./useCarouselStudio";
@@ -19,7 +20,9 @@ export function AssistedCreation({ s, className }: { s: StudioController; classN
   const { studio, slide, clean, busy, pending, estimate } = s;
   if (!studio || !s.canGenerate) return null;
   // Why one image cannot be estimated for this slide right now, so the greyed button is never a puzzle.
-  const imageBlocked = !slide ? "" : !clean ? "" : !studio.deck.storyboardApproved ? "Approve the copy first; then an illustration can be costed."
+  // A cover drawn from the other slides' pictures does not show an image of its own, so none is generated for it.
+  const coverFromDeck = !!slide && collageInfo(slide.layout, s.slides, s.index)?.mode === "collage";
+  const imageBlocked = !slide ? "" : coverFromDeck ? "This cover is made from the other slides' pictures and shows no image of its own, so no illustration is generated for it." : !clean ? "" : !studio.deck.storyboardApproved ? "Approve the copy first; then an illustration can be costed."
     : slide.locked ? "This slide is protected from AI edits, so no image is generated for it."
     : slide.type !== "image" ? "A video slide takes no generated image."
     : !slide.visualPrompt.trim() ? "Write a visual direction for this slide; then its illustration can be costed."
@@ -34,7 +37,7 @@ export function AssistedCreation({ s, className }: { s: StudioController; classN
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || s.requestInProgress("storyboard") || s.slides.every((value) => value.locked)} onClick={() => void s.getEstimate("storyboard")}>New copy: check the cost</Button>
         <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || studio.deck.storyboardApproved} onClick={s.approveStoryboard}><Check className="size-4" aria-hidden="true" />Approve the copy</Button>
-        <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || !studio.deck.storyboardApproved || !slide || slide.locked || slide.type !== "image" || !slide.visualPrompt.trim() || s.requestInProgress("image", slide.id)} onClick={() => void s.getEstimate("image")}>Illustration{slide ? ` for slide ${s.index + 1}` : ""}: check the cost</Button>
+        <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || !studio.deck.storyboardApproved || !slide || coverFromDeck || slide.locked || slide.type !== "image" || !slide.visualPrompt.trim() || s.requestInProgress("image", slide.id)} onClick={() => void s.getEstimate("image")}>Illustration{slide ? ` for slide ${s.index + 1}` : ""}: check the cost</Button>
       </div>
       <div className="space-y-1.5">
         <ImageChoiceFields value={s.imageChoice} disabled={!!busy || !!pending || s.defaultsLoading} onChange={s.setImageChoice} />

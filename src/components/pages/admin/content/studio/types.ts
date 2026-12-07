@@ -6,6 +6,11 @@ import type { CarouselSlide, MediaLoader as CarouselMediaLoader } from "../carou
 
 export type Slide = CarouselSlide;
 export type MediaLoader = CarouselMediaLoader<Asset>;
+/**
+ * The deck a slide belongs to, for the layouts that draw from it: a collage cover is made of the
+ * pictures on the deck's other slides, so drawing it needs every slide and a way to find each one's asset.
+ */
+export type DeckContext = { slides: readonly Slide[]; assetFor: (slide: Slide) => Asset | undefined };
 export type CarouselOptions = CarouselRequestOptions;
 export type CarouselNotes = { takeaway?: string; assumptions: string[]; proofWanted: { slideId: string; need: string }[]; decisions: string[] };
 export type SavedVersion = { revision: number; slides: Slide[]; updatedAt: string; updatedBy: string };
@@ -37,6 +42,8 @@ export type Estimate = {
   imageOptions?: ImageRequest;
   /** The character the run will use, where one was chosen and the server offers characters. */
   character?: EstimateCharacter;
+  /** True when the run will open on a cover made of the other slides' pictures, which takes no illustration of its own. */
+  collageCover?: boolean;
 };
 export type GenerationRequest = { options?: CarouselOptions | ImageRequest; contextToken?: string; revision: number; eventId: string; kind: JobKind; slideId?: string };
 export type StudioProps = {

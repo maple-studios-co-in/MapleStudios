@@ -15,8 +15,8 @@ import { LayoutPicker } from "./LayoutPicker";
 import { StylePicker } from "./StylePicker";
 import { imageGuidance, styleLayoutFor, type LayoutOption, type StyleView } from "./picker-data";
 import { AssistedCreation } from "./AssistedCreation";
-import { footerUse } from "./layout-module";
-import { selectClass, type Slide } from "./types";
+import { collageInfo, footerUse } from "./layout-module";
+import { selectClass, type DeckContext, type Slide } from "./types";
 import type { StudioController } from "./useCarouselStudio";
 
 const tone = { error: "text-destructive", warning: "text-amber-700", info: "text-muted-foreground" } as const;
@@ -32,7 +32,7 @@ function FieldNotes({ report, field, id }: { report: FitReport; field: FitField;
 }
 
 /** The inspector for the selected slide: Content, Design and Image. It edits the same slide the canvas does. */
-export function Inspector({ s, slide, report, layouts, styleList, canUpload, uploadsEnabled, onHighlight, textOnImage }: {
+export function Inspector({ s, slide, report, layouts, styleList, canUpload, uploadsEnabled, onHighlight, textOnImage, deck }: {
   s: StudioController;
   slide: Slide;
   report: FitReport;
@@ -43,6 +43,7 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
   onHighlight: (field: EditField | null) => void;
   /** The layout that would put this slide's text on its image, or null when there is nothing to offer. */
   textOnImage: (value: Slide, favoured?: string[]) => { id: string; fits: boolean; why?: string } | null;
+  deck?: DeckContext;
 }) {
   const field = useId();
   const [section, setSection] = useState("content");
@@ -60,6 +61,9 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
   const onImage = textOnImage(slide);
   const onImageName = layouts.find((option) => option.id === onImage?.id)?.name;
   const hasImage = slide.type === "image" && !!slide.assetId;
+  // A cover made of the deck's other pictures: the shared module's own sentence about what it is showing.
+  const cover = collageInfo(slide.layout, s.slides, s.index);
+  const place = (value: Slide) => ({ index: s.slides.findIndex((entry) => entry.id === value.id), total: s.slides.length });
   const bodyHint = layout?.body === "lines" ? "One item per line. Numbers are added for you." : layout?.body === "two-blocks" ? "Two blocks separated by a blank line. The first line of each is its label." : "";
   const withSamples = styleList.filter((style) => style.sample);
   const text = (key: "heading" | "body", rows: number) => {
@@ -180,7 +184,7 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
             {!!slide.sourceIds.length && <p className="break-all text-xs text-muted-foreground">Source references: {slide.sourceIds.join(", ")}</p>}
           </TabsContent>
           <TabsContent value="design" className="space-y-5">
-            <LayoutPicker slide={slide} index={s.index} total={s.slides.length} options={layouts} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} disabled={!editable}
+            <LayoutPicker slide={slide} index={s.index} total={s.slides.length} options={layouts} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={deck} disabled={!editable}
               onChoose={(id) => s.change({ layout: (id || undefined) as Slide["layout"] })} />
             {report.moved && <p className="text-xs leading-4 text-amber-700">The copy is too long for the chosen layout, so the canvas shows this slide in the {layouts.find((option) => option.id === report.drawnLayout)?.name ?? report.drawnLayout} layout.</p>}
             <div className="space-y-2">
@@ -195,14 +199,14 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
                   {(() => {
                     // A style is made with certain layouts in mind. Using them is a second, separate choice.
                     const names = lookStyle.layouts.map((id) => layouts.find((option) => option.id === id)?.name).filter(Boolean);
-                    const forThis = styleLayoutFor(lookStyle.layouts, layouts, hasImage);
+                    const forThis = styleLayoutFor(lookStyle.layouts, layouts, hasImage, place(slide));
                     if (!names.length) return null;
                     return (
                       <div className="basis-full space-y-2 rounded-lg border p-2.5">
                         <p className="text-xs leading-4">{lookStyle.name} is made for these layouts: {names.join(", ")}.</p>
                         <div className="flex flex-wrap gap-2">
                           {forThis && forThis !== (slide.layout ?? "") && <Button type="button" size="sm" variant="outline" onClick={() => { s.setLayouts(() => forThis, slide.id); }}>Use its layout on this slide</Button>}
-                          <Button type="button" size="sm" variant="outline" onClick={() => { s.setLayouts((value) => styleLayoutFor(lookStyle.layouts, layouts, value.type === "image" && !!value.assetId)); }}>Use its layouts on all slides</Button>
+                          <Button type="button" size="sm" variant="outline" onClick={() => { s.setLayouts((value) => styleLayoutFor(lookStyle.layouts, layouts, value.type === "image" && !!value.assetId, place(value))); }}>Use its layouts on all slides</Button>
                         </div>
                         <p className="text-xs leading-4 text-muted-foreground">A slide with an image gets one that puts the text on it; a slide without gets one that needs no image. Protected slides are left alone. One undo puts them back.</p>
                       </div>
@@ -232,6 +236,7 @@ export function Inspector({ s, slide, report, layouts, styleList, canUpload, upl
             </div>
           </TabsContent>
           <TabsContent value="image" className="space-y-4">
+            {cover && <p role="note" className="rounded-lg border bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">{cover.note}</p>}
             <div className="space-y-1.5">
               <Label htmlFor={`${field}-asset`}>{slide.type === "video" ? "Video on this slide" : "Image on this slide"}</Label>
               <select id={`${field}-asset`} className={selectClass} value={slide.assetId ?? ""} onChange={(event) => s.change({ assetId: event.target.value || undefined })}>

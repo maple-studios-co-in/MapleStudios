@@ -5,10 +5,10 @@ import { cn } from "@/lib/utils";
 import type { Asset } from "../api";
 import { SlideCanvas } from "./SlideCanvas";
 import { layoutGroups, originalGroup, withLayout, type LayoutOption } from "./picker-data";
-import type { MediaLoader, Slide } from "./types";
+import type { DeckContext, MediaLoader, Slide } from "./types";
 
 /** Each layout drawn with the current slide's own copy, colors and image, so the choice is visible before it is made. */
-export function LayoutPicker({ slide, index, total, options, asset, loadMedia, previewAllowed, disabled, onChoose }: {
+export function LayoutPicker({ slide, index, total, options, asset, loadMedia, previewAllowed, deck, disabled, onChoose }: {
   slide: Slide;
   index: number;
   total: number;
@@ -16,6 +16,8 @@ export function LayoutPicker({ slide, index, total, options, asset, loadMedia, p
   asset?: Asset;
   loadMedia: MediaLoader;
   previewAllowed: boolean;
+  /** The deck, so the collage cover's tile shows this deck's pictures. */
+  deck?: DeckContext;
   disabled: boolean;
   onChoose: (layoutId: string) => void;
 }) {
@@ -35,6 +37,7 @@ export function LayoutPicker({ slide, index, total, options, asset, loadMedia, p
       {groups.map((group) => (
         <div key={group.id || "all"} role="group" aria-label={group.title || undefined} className="space-y-1.5">
           {group.title && <p className="text-xs font-medium text-muted-foreground">{group.title}{group.id === originalGroup && hasImage ? " · the image stays in a box" : ""}</p>}
+          {group.note && <p className="text-[11px] leading-4 text-muted-foreground">{group.note}</p>}
           <ul className="grid grid-cols-3 items-start gap-2">
             {group.items.map(({ option, slide: preview }) => {
               const chosen = option.id === current;
@@ -52,7 +55,7 @@ export function LayoutPicker({ slide, index, total, options, asset, loadMedia, p
                     )}
                   >
                     <span className="pointer-events-none block overflow-hidden rounded-md border bg-muted">
-                      <SlideCanvas slide={preview} index={index} total={total} asset={asset} loadMedia={loadMedia} previewAllowed={previewAllowed} size="thumb" delay={500} label={`${option.name} layout preview`} />
+                      <SlideCanvas slide={preview} index={index} total={total} asset={asset} loadMedia={loadMedia} previewAllowed={previewAllowed} deck={deck} size="thumb" delay={500} label={`${option.name} layout preview`} />
                     </span>
                     <span className={cn("mt-1 block px-0.5 text-[11px] leading-[1.25]", chosen ? "font-semibold text-foreground" : "text-muted-foreground")}>{option.name}</span>
                     {hint && <span className="block px-0.5 text-[10px] leading-[1.3] text-amber-700">{hint}</span>}

@@ -501,10 +501,12 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     ));
   }
 
+  // A cover made of the deck's other pictures is exported and attached as it is drawn on the canvas.
+  const deckForRender = { slides, asset: (value: Slide) => allAssets.find((asset) => asset.id === value.assetId) };
   async function raster(slidesToExport: Slide[]) {
     for (const value of slidesToExport) {
       const position = slides.findIndex((s) => s.id === value.id);
-      const canvas = await renderSlide(value, position, slides.length, allAssets.find((a) => a.id === value.assetId), loadMedia);
+      const canvas = await renderSlide(value, position, slides.length, allAssets.find((a) => a.id === value.assetId), loadMedia, deckForRender);
       const blob = await canvasBlob(canvas, format);
       // Reauthorize at the download boundary even when media came from the local preview cache.
       const authorized = await contentApi<{ deckId: string; revision: number }>(`${path}/export`);
@@ -555,7 +557,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
         if (!original || original.mime !== "video/mp4") throw new Error(`Slide ${position + 1} needs a video asset before attaching.`);
         rendered.push(original);
       } else {
-        const canvas = await renderSlide(value, position, slides.length, allAssets.find((asset) => asset.id === value.assetId), loadMedia);
+        const canvas = await renderSlide(value, position, slides.length, allAssets.find((asset) => asset.id === value.assetId), loadMedia, deckForRender);
         const file = new File([await canvasBlob(canvas, "image/jpeg")], `slide-${position + 1}.jpg`, { type: "image/jpeg" });
         rendered.push(await uploadAsset(`/projects/${projectId}/items/${item.id}`, file, () => {}));
       }

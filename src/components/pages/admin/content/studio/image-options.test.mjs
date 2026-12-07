@@ -114,6 +114,9 @@ test("too many illustrations is explained with the numbers and what to do, and e
 
 test("the server's refusal for too many illustrations is recognised by its own words and nothing else is", () => {
   assert.equal(isIllustrationRoomRefusal("There are not enough empty, unprotected slides for new illustrations. Reduce the image count or remove an existing image."), true);
+  // The refusal for a style that opens on a collage cover is about the same control.
+  assert.equal(isIllustrationRoomRefusal("This style opens on a collage cover, which is made from the other slides' pictures and takes no illustration of its own, so this deck has room for 3 new illustrations. Reduce the image count or remove an existing image."), true);
+  assert.equal(isIllustrationRoomRefusal("This style opens on a collage cover, which is made from the other slides' pictures and takes no illustration of its own, so this deck has room for 1 new illustration. Reduce the image count or remove an existing image."), true);
   assert.equal(isIllustrationRoomRefusal("The deck changed. Reload before starting generation."), false);
   assert.equal(isIllustrationRoomRefusal(undefined), false);
 });

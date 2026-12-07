@@ -45,7 +45,8 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   const refusal = s.estimateError?.kind === "carousel" ? s.estimateError.text : "";
   const roomRefused = isIllustrationRoomRefusal(refusal);
   const roomNote = illustrationRoomMessage(s.illustrationRoom, generationOptions.slideCount, generationOptions.imageCount)
-    ?? (roomRefused ? "There are not enough slides free for this many new illustrations. Choose fewer, or unprotect a slide or remove a slide's image, save, and check the cost again." : null);
+    // Where the editor's own count sees no problem, the server's sentence is shown as it is: it knows things the editor does not, such as a cover that takes no illustration.
+    ?? (roomRefused ? refusal : null);
   const styleName = styleList.find((style) => style.id === generationOptions.styleId)?.name;
   const summary = [
     `${generationOptions.slideCount} slides`,
@@ -155,6 +156,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                   <p className="mt-1 text-sm leading-6">{carousel.reservationMicros === undefined ? "Your role cannot see costs. Ask an owner to check this request." : <>Set aside for this run: <strong>{usd(carousel.reservationMicros)}</strong>. That covers all the slide copy, the illustrations{carousel.repairReserveMicros ? <> and up to {usd(carousel.repairReserveMicros)} for one correction pass, sent only if the self-check finds a problem</> : null}. You are charged what the run actually uses; the rest is released.</>}</p>
                   {imageLines.length > 0 && <ul className="mt-2 space-y-0.5 text-sm leading-6" aria-label="Illustrations in this run">{imageLines.map((line) => <li key={line}>{line}</li>)}</ul>}
                   {characterLine && <p className="mt-1 text-sm leading-6">{characterLine}</p>}
+                  {carousel.collageCover && <p className="mt-1 text-sm leading-6">This style opens on a collage cover. The cover is made from the other slides&apos; pictures and takes no illustration of its own, so every illustration here goes to the other slides.</p>}
                   <p className="mt-2 text-xs text-muted-foreground">Comes out of this project&apos;s budget. Written by {carousel.model}.</p>
                 </div>
               )}

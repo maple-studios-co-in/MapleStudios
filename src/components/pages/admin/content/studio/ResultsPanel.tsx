@@ -18,8 +18,10 @@ const sentence = (text: string) => { const words = text.replace(/[_-]+/g, " ").t
 export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts?: LayoutOption[] }) {
   const { studio, jobs, busy, pending, slides, allAssets } = s;
   if (!studio) return null;
-  const canvas = (value: Slide, position: number, total: number) => (
-    <SlideCanvas slide={value} index={position} total={total} asset={allAssets.find((a) => a.id === value.assetId)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} size="thumb" explain />
+  // Each gallery is a deck of its own: a collage cover in a result is made of that result's pictures.
+  const assetFor = (value: Slide) => allAssets.find((a) => a.id === value.assetId);
+  const canvas = (value: Slide, position: number, deck: Slide[]) => (
+    <SlideCanvas slide={value} index={position} total={deck.length} asset={assetFor(value)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={{ slides: deck, assetFor }} size="thumb" explain />
   );
   return (
     <div className="space-y-4">
@@ -74,7 +76,7 @@ export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                       {job.result.map((value, position) => (
                         <div key={value.id} className="space-y-1.5">
-                          <div className="overflow-hidden rounded-md border">{canvas(value, position, job.result!.length)}</div>
+                          <div className="overflow-hidden rounded-md border">{canvas(value, position, job.result!)}</div>
                           <p className="text-xs text-muted-foreground">Slide {position + 1}{value.locked || value.type === "video" ? " · Protected" : ""}{value.layout ? ` · ${layouts.find((option) => option.id === value.layout)?.name ?? layoutLabel(value.layout)}` : ""}</p>
                         </div>
                       ))}
@@ -83,7 +85,7 @@ export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts
                     const proposed = job.result.find((value) => value.id === job.slideId)
                       ?? job.result.find((value) => value.assetId && !slides.some((old) => old.id === value.id && old.assetId === value.assetId));
                     return proposed && allAssets.some((a) => a.id === proposed.assetId)
-                      ? <div className="max-w-56 overflow-hidden rounded-md border">{canvas(proposed, job.result.findIndex((value) => value.id === proposed.id), job.result.length)}</div>
+                      ? <div className="max-w-56 overflow-hidden rounded-md border">{canvas(proposed, job.result.findIndex((value) => value.id === proposed.id), job.result)}</div>
                       : <p className="text-xs text-muted-foreground">The illustration is ready. Use it to see it on the slide.</p>;
                   })() : job.result.map((value, n) => (
                     <div key={value.id} className="border-b pb-3 last:border-0">
@@ -128,7 +130,7 @@ export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {s.previewVersion.slides.map((value, position) => (
                   <div key={value.id}>
-                    <div className="overflow-hidden rounded-md border">{canvas(value, position, s.previewVersion!.slides.length)}</div>
+                    <div className="overflow-hidden rounded-md border">{canvas(value, position, s.previewVersion!.slides)}</div>
                     <p className="mt-1 text-xs text-muted-foreground">Slide {position + 1}{value.locked ? " · Protected" : ""}</p>
                   </div>
                 ))}

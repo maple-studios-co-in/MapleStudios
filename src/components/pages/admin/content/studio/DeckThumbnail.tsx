@@ -5,9 +5,11 @@ import { contentApi, readAsset, type Asset } from "../api";
 import { cn } from "@/lib/utils";
 import { SlideCanvas } from "./SlideCanvas";
 import { createQueue, isAbort, renderPriority } from "./render-queue";
+import { collageKey, isCollageLayout } from "./layout-module";
 import type { MediaLoader, Slide, Studio } from "./types";
 
-type Cover = { slide: Slide; total: number; asset?: Asset; media: boolean };
+// `slides` and `assets` are kept for a collage cover, which is drawn from the deck's other pictures.
+type Cover = { slide: Slide; total: number; asset?: Asset; media: boolean; slides: Slide[]; assets: Asset[] };
 const maxMediaBytes = 6 * 1024 * 1024;
 const covers = new Map<string, Promise<Cover | null>>();
 const images = new Map<string, Promise<HTMLImageElement>>();
@@ -50,8 +52,11 @@ function loadCover(projectId: string, itemId: string, revision: number, signal: 
     if (!slide) return null;
     const asset = studio.assets?.find((entry) => entry.id === slide.assetId);
     // Media is drawn only for people who may download it, and only when it is a reasonably small image.
-    const media = !!asset && studio.capabilities.export && asset.mime.startsWith("image/") && asset.size <= maxMediaBytes;
-    return { slide, total: studio.deck.slides.length, asset, media };
+    const drawable = (entry?: Asset) => !!entry && studio.capabilities.export && entry.mime.startsWith("image/") && entry.size <= maxMediaBytes;
+    // A collage cover needs the other slides' pictures instead of its own, under the same rule for each of them.
+    const sources = isCollageLayout(slide.layout) ? collageKey(slide.layout, studio.deck.slides, 0).split(",").filter(Boolean).map((source) => source.split(":")[1]) : [];
+    const media = sources.length >= 2 ? sources.every((id) => drawable(studio.assets?.find((entry) => entry.id === id))) : drawable(asset);
+    return { slide, total: studio.deck.slides.length, asset, media, slides: studio.deck.slides, assets: studio.assets ?? [] };
   }, { signal });
   covers.set(key, request);
   // Only an answer is remembered. A failed or dropped lookup is tried again the next time the card is shown.
@@ -125,10 +130,11 @@ export function DeckThumbnail({ projectId, itemId, revision, fallback, className
     return () => { live = false; observer?.disconnect(); unwanted.abort(); };
   }, [projectId, itemId, revision, held]);
   const loadMedia = useMemo(() => loaderFor(projectId), [projectId]);
+  const deck = useMemo(() => (cover ? { slides: cover.slides, assetFor: (entry: Slide) => cover.assets.find((asset) => asset.id === entry.assetId) } : undefined), [cover]);
   return (
     <span ref={frame} className={cn("relative block aspect-[4/5] shrink-0 overflow-hidden rounded-md border bg-muted", className)}>
       {cover && !failed ? (
-        <SlideCanvas slide={cover.slide} index={0} total={cover.total} asset={cover.asset} loadMedia={loadMedia} previewAllowed={cover.media} size="thumb" priority={renderPriority.board}
+        <SlideCanvas slide={cover.slide} index={0} total={cover.total} asset={cover.asset} loadMedia={loadMedia} previewAllowed={cover.media} deck={deck} size="thumb" priority={renderPriority.board}
           label={`First slide: ${cover.slide.heading || "Untitled slide"}`} onError={(error) => { if (error) setFailed(true); }} />
       ) : (
         <span className="flex size-full items-center justify-center">{fallback}</span>

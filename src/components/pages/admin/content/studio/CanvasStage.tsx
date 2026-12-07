@@ -10,11 +10,11 @@ import { composition, fitText, wrapText } from "../carousel-renderer";
 import { SlideCanvas } from "./SlideCanvas";
 import { editRegions, fitZoom, hasFixedText, regionStyle, slideWidth, stepZoom, zoomLabel, type EditField, type EditRegion } from "./canvas-geometry";
 import { composedRegions } from "./composed-regions";
-import { footerTextBox } from "./layout-module";
+import { footerTextBox, collageKey, withoutMedia } from "./layout-module";
 import { fieldLimit, type FitNote, type FitReport } from "./fit-feedback";
 import { layoutLabel } from "./picker-data";
 import { renderPriority } from "./render-queue";
-import type { MediaLoader, Slide } from "./types";
+import type { MediaLoader, Slide, DeckContext } from "./types";
 
 export type CanvasStageHandle = { zoomIn: () => void; zoomOut: () => void; zoomFit: () => void };
 const fieldName: Record<EditField, string> = { heading: "heading", body: "body", footer: "footer", spec: "spec line", button: "button label" };
@@ -47,10 +47,10 @@ function fittedSize(value: string, region: EditRegion, family: string) {
 const STUDIO_SANS = '"Geist Sans", "Helvetica Neue", Arial, sans-serif';
 const studioFamily = (kind: string, serif: boolean) => (kind === "ui" ? "Arial, sans-serif" : serif ? "Georgia, serif" : STUDIO_SANS);
 const studioWeight = (weight: number, kind: string, serif: boolean) => (kind !== "ui" && serif ? Math.min(weight, 700) : weight);
-type Composer = (slide: object, index: number, total: number, hasMedia: boolean, measure: object) => { ops: { op: string }[] } | null;
+type Composer = (slide: object, index: number, total: number, hasMedia: boolean, measure: object, deck?: readonly object[]) => { ops: { op: string }[] } | null;
 
 /** The areas of a composed layout, read from the draw list the shared module builds for this exact slide. */
-function drawnRegions(slide: Slide, layout: string | undefined, index: number, total: number, hasMedia: boolean, plan: Record<string, { width?: number; leading?: number } | undefined>): EditRegion[] {
+function drawnRegions(slide: Slide, layout: string | undefined, index: number, total: number, hasMedia: boolean, plan: Record<string, { width?: number; leading?: number } | undefined>, deck?: readonly Slide[]): EditRegion[] {
   const shared = layoutModule as unknown as { composeSlide?: Composer; carouselLayouts?: { id?: string; body?: string }[] };
   const compose = shared.composeSlide;
   // A body the layout reads as a list or as two columns is drawn in pieces, so it is edited in the inspector.
@@ -64,7 +64,8 @@ function drawnRegions(slide: Slide, layout: string | undefined, index: number, t
     width(text: string, size: number, weight: number, kind: string) { ctx.font = font(weight, size, kind); return ctx.measureText(text).width; },
   };
   let composed: ReturnType<Composer> = null;
-  try { composed = compose({ ...slide, layout }, index, total, hasMedia, measure); } catch { return []; }
+  // The same deck the renderer is given: a collage cover's copy sits elsewhere when it falls back to a headline.
+  try { composed = compose({ ...slide, layout }, index, total, hasMedia, measure, deck); } catch { return []; }
   const extra = slide as Slide & { spec?: string; button?: string };
   return composedRegions(composed?.ops as never, { heading: slide.heading, body: slide.body, spec: extra.spec, button: extra.button, footer: slide.footer ?? "Maple Studios" },
     { heading: plan.heading?.width, body: plan.body?.width, spec: plan.spec?.width }, (op) => measure.width(op.text, op.size, op.weight, op.family),
@@ -84,6 +85,8 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
   asset?: Asset;
   loadMedia: MediaLoader;
   previewAllowed: boolean;
+  /** The deck, for a cover that is made of its other slides' pictures. */
+  deck?: DeckContext;
   /** Whether this account may edit the deck now; click-to-edit is offered only then. */
   editable: boolean;
   /** False while something other than a save is running: the in-place editor stays open but takes no input. */
@@ -94,7 +97,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
   status: string;
   onEditing: (field: EditField | null) => void;
   onChange: (patch: Partial<Slide>, group: string) => void;
-}>(function CanvasStage({ slide, index, total, asset, loadMedia, previewAllowed, editable, canType, report, editing, highlight, status, onEditing, onChange }, ref) {
+}>(function CanvasStage({ slide, index, total, asset, loadMedia, previewAllowed, deck, editable, canType, report, editing, highlight, status, onEditing, onChange }, ref) {
   const stage = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(0.4);
   const [manual, setManual] = useState<number | null>(null);
@@ -128,18 +131,21 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
     return () => fonts.removeEventListener?.("loadingdone", bump);
   }, []);
   const slideKey = JSON.stringify(slide);
+  // What the renderer is given: the deck as this person may see it, and which of its pictures a cover shows.
+  const around = useMemo(() => (deck ? (previewAllowed ? deck.slides : withoutMedia(deck.slides)) : undefined), [deck, previewAllowed]);
+  const pictures = collageKey(drawnLayout, around, index);
   const { regions, inPlace } = useMemo(() => {
     try {
       const plan = composition(drawnLayout as Slide["layout"], hasMedia);
       // Fixed boxes for the original layouts; for the newer ones, wherever the copy was actually drawn.
       if (hasFixedText(plan)) return { regions: editRegions(plan, styled, footerTextBox(drawnLayout, hasMedia)), inPlace: true };
-      const found = drawnRegions(JSON.parse(slideKey) as Slide, drawnLayout, index, total, hasMedia, plan as never);
+      const found = drawnRegions(JSON.parse(slideKey) as Slide, drawnLayout, index, total, hasMedia, plan as never, around);
       return { regions: found, inPlace: found.some((region) => region.field === "heading" || region.field === "body") };
     } catch {
       return { regions: [] as EditRegion[], inPlace: false };
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fontsReady only forces a re-measure
-  }, [drawnLayout, hasMedia, styled, slideKey, index, total, fontsReady]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fontsReady only forces a re-measure, and `pictures` stands for the deck
+  }, [drawnLayout, hasMedia, styled, slideKey, index, total, fontsReady, pictures]);
   // While a field is being typed in, its area can vanish for a moment (the field is empty, or the copy
   // no longer fits and nothing is drawn). The editor then stays where it last was.
   // That holds only for the same slide in the same layout: after a layout change (an undo, a pick) a
@@ -190,7 +196,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, {
     <section aria-label="Canvas" className="flex min-h-0 min-w-0 flex-col gap-2">
       <div ref={stage} className="relative flex h-[min(68dvh,440px)] sm:h-[min(68dvh,560px)] min-w-0 overflow-auto rounded-xl border bg-muted/70 lg:h-auto lg:min-h-0 lg:flex-1">
         <div className="relative m-auto shrink-0 rounded-md shadow-md" style={{ width: Math.round(slideWidth * zoom) }}>
-          <SlideCanvas slide={drawing} index={index} total={total} asset={asset} loadMedia={loadMedia} previewAllowed={previewAllowed} delay={active ? 0 : 90} priority={renderPriority.selected} className="rounded-md"
+          <SlideCanvas slide={drawing} index={index} total={total} asset={asset} loadMedia={loadMedia} previewAllowed={previewAllowed} deck={deck} delay={active ? 0 : 90} priority={renderPriority.selected} className="rounded-md"
             label={`Slide ${index + 1}: ${slide.heading || "Untitled slide"}. ${slide.body}`} />
           {editable && regions.map((region) => region.field !== editing && (
             <button

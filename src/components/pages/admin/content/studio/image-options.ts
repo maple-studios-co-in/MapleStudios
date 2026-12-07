@@ -49,7 +49,7 @@ export function illustrationRoom(saved: { locked?: boolean; type?: string; asset
   return { free: count - protectedSlides - keptImages, protectedSlides, keptImages };
 }
 /** The server's own sentence when it refuses a run for asking for more illustrations than there is room for. */
-export const isIllustrationRoomRefusal = (message: string | undefined) => !!message && /empty, unprotected slides/i.test(message);
+export const isIllustrationRoomRefusal = (message: string | undefined) => !!message && /empty, unprotected slides|room for \d+ new illustration/i.test(message);
 /** Why this many illustrations will be refused and what to do about it, or null when there is room. */
 export function illustrationRoomMessage(room: IllustrationRoom, slideCount: number, imageCount: number): string | null {
   if (imageCount <= room.free) return null;
