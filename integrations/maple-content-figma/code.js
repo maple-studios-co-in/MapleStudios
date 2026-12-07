@@ -52,7 +52,7 @@ const MapleDeck = (() => {
     assert(Array.isArray(deck.slides) && deck.slides.length >= 2 && deck.slides.length <= 10, "Choose a deck with 2–10 slides.");
     const ids = new Set();
     for (const slide of deck.slides) {
-      fields(slide, ["id", "type", "heading", "body", "visualPrompt", "assetId", "assetUrl", "embeddedImage", "background", "textColor", "locked", "layout", "accent", "font", "footer", "spec", "button", "panelShape", "accentStyle", "headingCase"], "Slide");
+      fields(slide, ["id", "type", "heading", "body", "visualPrompt", "assetId", "assetUrl", "embeddedImage", "background", "textColor", "locked", "layout", "accent", "font", "footer", "spec", "button", "panelShape", "accentStyle", "headingCase", "surface"], "Slide");
       identifier(slide.id, "Slide ID"); assert(!ids.has(slide.id), "Slide IDs must be unique."); ids.add(slide.id);
       assert(slide.type === "image" || slide.type === "video", "Slide type must be image or video.");
       string(slide.heading, 160, "Heading"); string(slide.body, 800, "Body"); string(slide.visualPrompt, 3000, "Visual prompt");
@@ -63,6 +63,7 @@ const MapleDeck = (() => {
       if (slide.panelShape !== undefined) assert(["curve", "straight", "slant", "arch"].includes(slide.panelShape), "Unsupported panel shape. Update the Maple Content plugin from Maple, then download the deck again.");
       if (slide.accentStyle !== undefined) assert(["benefit", "button", "both"].includes(slide.accentStyle), "Unsupported accent treatment.");
       if (slide.headingCase !== undefined) assert(slide.headingCase === "upper", "Unsupported heading case.");
+      if (slide.surface !== undefined) assert(slide.surface === "soft", "Unsupported panel finish. Update the Maple Content plugin from Maple, then download the deck again.");
       if (slide.accent !== undefined) color(slide.accent);
       if (slide.font !== undefined) assert(slide.font === "sans" || slide.font === "serif", "Unsupported slide font.");
       if (slide.footer !== undefined) string(slide.footer, 60, "Footer");
@@ -214,6 +215,17 @@ const MapleDeck = (() => {
     return { accent, benefit: treatment !== "button" && ratio >= 4.5 ? accent : text, label: ratio >= 4.5 ? accent : text, display: ratio >= 3 ? accent : text,
       buttonFilled: filled, buttonText: filled ? [background, text, "#FFFFFF", "#000000"].find(color => contrastRatio(color, accent) >= 4.5) || "#000000" : text };
   }
+  /** The deeper tone at the bottom of a soft panel, or null; the same rule and numbers as panelShade in the shared file. */
+  const SHADE = { tint: 0.14, lift: 0.45, stops: [[0, 1], [1, 0]] };
+  const mix = (from, to, share) => "#" + [1, 3, 5].map(i => Math.round(parseInt(from.slice(i, i + 2), 16) * (1 - share) + parseInt(to.slice(i, i + 2), 16) * share).toString(16).padStart(2, "0")).join("").toUpperCase();
+  function panelShade(slide) {
+    if (slide.surface !== "soft") return null;
+    const colors = slideColors(slide), text = slide.textColor;
+    const readable = tone => contrastRatio(text, tone) >= 4.5 && ((colors.benefit !== colors.accent && colors.label !== colors.accent) || colors.accent === text || contrastRatio(colors.accent, tone) >= 4.5)
+      && (colors.display !== colors.accent || colors.accent === text || contrastRatio(colors.accent, tone) >= 3);
+    const away = contrastRatio(text, "#FFFFFF") > contrastRatio(text, "#000000") ? "#FFFFFF" : "#000000";
+    return [mix(slide.background, colors.accent, SHADE.tint), mix(slide.background, away, SHADE.lift)].find(tone => tone !== slide.background.toUpperCase() && readable(tone)) || null;
+  }
 
   /**
    * Declarative slide structure. The Figma builder below walks this tree, and the tests lay the same
@@ -238,6 +250,8 @@ const MapleDeck = (() => {
       stack("Footer", "HORIZONTAL", {}, [label]),
     ]);
     const plan = layoutGeometry(layout, hasMedia), upper = slide.headingCase === "upper";
+    // A soft panel carries one more layer: its deeper tone, fading up from the bottom of the panel. `soft` is added to whatever holds the panel.
+    const shade = slide.background && slide.textColor ? panelShade(slide) : null, soft = shade ? { shade } : {};
     const heading = (fill, tone) => Object.assign(copy("heading", plan.heading, fill), upper ? { upper: true } : {}, tone ? { tone } : {}), body = (fill, tone) => Object.assign(copy("body", plan.body, fill), tone ? { tone } : {});
     const accent = width => rule("Accent rule", width || 72, 8), bar = () => rule("Accent bar", 8, "fill");
     const content = (direction, options, children) => stack("Content", direction, Object.assign({ height: "fill", padding: [24, 0, 24, 0] }, options), children);
@@ -260,7 +274,7 @@ const MapleDeck = (() => {
         Object.assign(copy("heading", plan.heading, true), { type: "Display", weight: "Extra Bold", minimum: plan.heading.min }, upper ? { upper: true } : {}), Object.assign(copy("body", plan.body, false), { minimum: plan.body.min })]);
       const children = [stack("Content", "VERTICAL", { height: "fill", gap: COLLAGE.after }, [tiles, words])];
       if (!index) children.push(stack("Brand", "HORIZONTAL", { padding: [0, inset, 0, inset] }, [{ kind: "text", role: "footer", name: "Brand line", type: "Meta", weight: "Bold", width: plan.heading.width, maxHeight: 44, size: 30, minimum: 16, step: 2, fill: true }]));
-      return stack("Slide", "VERTICAL", { width: 1080, height: 1350, padding: [COLLAGE.top, COLLAGE.x, index ? 1350 - plan.flow.bottom : 80, COLLAGE.x], gap: 46 }, children);
+      return stack("Slide", "VERTICAL", Object.assign({ width: 1080, height: 1350, padding: [COLLAGE.top, COLLAGE.x, index ? 1350 - plan.flow.bottom : 80, COLLAGE.x], gap: 46 }, soft), children);
     }
     if (plan.pill) {
       // The closing keyword: the image pinned behind, then a wash that holds the pill and a solid panel with one line and the brand line.
@@ -270,7 +284,7 @@ const MapleDeck = (() => {
         Object.assign({ kind: "text", role: "heading", name: "Heading", type: "Display", weight: "Extra Bold", width: "hug", estimate: plan.heading.width, maxWidth: plan.heading.width, maxHeight: PILL.height, size: PILL.size, minimum: PILL.min, step: 4, fill: false }, filled ? { tone: "buttonText" } : {}, upper ? { upper: true } : {})]);
       return stack("Slide", "VERTICAL", { width: 1080, height: 1350, justify: "MAX", backdrop: { panel: "none" } }, [stack("Lower", "VERTICAL", {}, [
         stack("Keyword zone", "VERTICAL", { align: "CENTER", paint: "wash", padding: [PILL.wash + PILL.lift - PILL.gap - PILL.height, edge, PILL.gap - PILL.lift, edge] }, [pill]),
-        stack("Panel", "VERTICAL", { align: "CENTER", paint: "background", gap: 46, padding: [PILL.lift, edge, 80, edge] }, [
+        stack("Panel", "VERTICAL", Object.assign({ align: "CENTER", paint: "background", gap: 46, padding: [PILL.lift, edge, 80, edge] }, soft), [
           Object.assign(copy("body", plan.body, false), { type: "Lead", weight: "Bold", minimum: plan.body.min, align: "CENTER" }),
           { kind: "text", role: "footer", name: "Brand line", type: "Meta", weight: "Bold", width: 952, maxHeight: 44, size: 30, minimum: 16, step: 2, fill: true, align: "CENTER" }])])]);
     }
@@ -285,13 +299,13 @@ const MapleDeck = (() => {
       const column = options => stack("Copy", "VERTICAL", Object.assign({ gap: plan.flow.gaps.body }, options), parts);
       const edge = 64, top = plan.flow.top, bottom = 1350 - plan.flow.bottom;
       if (plan.panel === "side" || plan.panel === "scrim" || plan.panel === "corner") return stack("Slide", "HORIZONTAL", { width: 1080, height: 1350, padding: [top, edge, bottom, edge], justify: plan.side === "right" ? "MAX" : "MIN",
-        backdrop: plan.panel === "scrim" ? { panel: "scrim", side: plan.side } : { panel: plan.panel, path: plan.panel === "corner" ? cornerPanelPath() : sidePanelPath(plan.side, slide.panelShape) } }, [
+        backdrop: plan.panel === "scrim" ? { panel: "scrim", side: plan.side } : Object.assign({ panel: plan.panel, path: plan.panel === "corner" ? cornerPanelPath() : sidePanelPath(plan.side, slide.panelShape) }, soft) }, [
         column({ width: plan.heading.width, height: "fill", justify: plan.panel === "corner" ? "MIN" : "CENTER" })]);
       if (plan.panel === "bottom") return stack("Slide", "VERTICAL", { width: 1080, height: 1350, justify: "MAX", backdrop: { panel: "none" } }, [
         stack("Lower", "VERTICAL", {}, [{ kind: "fade", role: "fade", name: "Fade", width: "fill", height: 240, solid: "bottom", stops: [[0, 1], [0.35, 0.82], [1, 0]] },
-          stack("Panel", "VERTICAL", { paint: "background", padding: [56, edge, bottom, edge] }, [column({})])])]);
+          stack("Panel", "VERTICAL", Object.assign({ paint: "background", padding: [56, edge, bottom, edge] }, soft), [column({})])])]);
       return stack("Slide", "VERTICAL", { width: 1080, height: 1350, justify: "MIN", backdrop: { panel: "none" } }, [
-        stack("Band", "VERTICAL", { paint: "background", padding: [top, edge, 64, edge] }, [column({})])]);
+        stack("Band", "VERTICAL", Object.assign({ paint: "background", padding: [top, edge, 64, edge] }, soft), [column({})])]);
     }
     if (plan.poster) {
       // The newer typographic layouts follow the full-bleed standard: no header, rule or footer, large display type, the
@@ -315,7 +329,7 @@ const MapleDeck = (() => {
       const children = [stack("Content", "VERTICAL", { height: "fill", justify: "CENTER", align: centre ? "CENTER" : "MIN", gap }, parts)];
       if (plan.poster.brand === "always" || (plan.poster.brand === "first" && !index)) children.push(Object.assign(
         { kind: "text", role: "footer", name: "Brand line", type: "Meta", weight: "Bold", width: plan.heading.width, maxHeight: 44, size: 30, minimum: 16, step: 2, fill: true }, centre ? { align: "CENTER" } : {}));
-      return stack("Slide", "VERTICAL", { width: 1080, height: 1350, padding: [plan.poster.top, edge, 1350 - plan.poster.bottom - (plan.poster.brand ? 90 : 0), edge], gap: plan.poster.brand ? 46 : 0 }, children);
+      return stack("Slide", "VERTICAL", Object.assign({ width: 1080, height: 1350, padding: [plan.poster.top, edge, 1350 - plan.poster.bottom - (plan.poster.brand ? 90 : 0), edge], gap: plan.poster.brand ? 46 : 0 }, soft), children);
     }
     let middle;
     if (plan.media && layout === "split") middle = content("HORIZONTAL", { gap: 48 }, [
@@ -332,7 +346,7 @@ const MapleDeck = (() => {
     return stack("Slide", "VERTICAL", { width: 1080, height: 1350, padding: [SAFE.top, SAFE.x, SAFE.bottom, SAFE.x] }, [header(), middle, footer(790)]);
   }
 
-  return { validateDeck, parseDeck, decodeImage, fileKey, assert, layoutGeometry, blueprint, SAFE, LAYOUTS, BLEED, BUTTON, COLLAGE, PILL, collageSources, collageColumns, sidePanelPath, cornerPanelPath, listItems, compareColumns, slideColors };
+  return { validateDeck, parseDeck, decodeImage, fileKey, assert, layoutGeometry, blueprint, SAFE, LAYOUTS, BLEED, BUTTON, COLLAGE, PILL, SHADE, panelShade, collageSources, collageColumns, sidePanelPath, cornerPanelPath, listItems, compareColumns, slideColors };
 })();
 
 if (typeof figma !== "undefined") {
@@ -409,6 +423,13 @@ if (typeof figma !== "undefined") {
     const tone = paint(hexColor).color, ordered = solid === "bottom" ? stops.map(stop => [1 - stop[0], stop[1]]).reverse() : stops;
     return { type: "GRADIENT_LINEAR", gradientTransform: solid === "bottom" ? [[0, 1, 0], [-1, 0, 1]] : solid === "right" ? [[-1, 0, 1], [0, 1, 0]] : [[1, 0, 0], [0, 1, 0]],
       gradientStops: ordered.map(stop => ({ position: stop[0], color: { r: tone.r, g: tone.g, b: tone.b, a: stop[1] } })) };
+  }
+  /** The deeper tone of a soft panel, pinned over the whole of whatever holds the panel and stretching with it. Its own fill, like a fade. */
+  function pinShade(parent, tone) {
+    const node = figma.createRectangle(); parent.appendChild(node); node.name = "Panel shade"; mark(node, "role", "shade");
+    node.layoutPositioning = "ABSOLUTE"; node.constraints = { horizontal: "STRETCH", vertical: "STRETCH" };
+    node.resize(parent.width, parent.height); node.x = 0; node.y = 0;
+    node.fills = [wash(tone, "bottom", MapleDeck.SHADE.stops)];
   }
   function auto(node, spec) {
     node.layoutMode = spec.direction; node.itemSpacing = spec.gap;
@@ -513,6 +534,7 @@ if (typeof figma !== "undefined") {
     else node.layoutSizingHorizontal = spec.width === "fill" ? "FILL" : "HUG";
     if (typeof spec.height === "number") { node.resize(node.width, spec.height); node.layoutSizingVertical = "FIXED"; }
     else node.layoutSizingVertical = spec.height === "fill" ? "FILL" : "HUG";
+    if (spec.shade) pinShade(node, spec.shade);
     for (const child of spec.children) await build(child, node, ctx);
     return node;
   }
@@ -546,6 +568,11 @@ if (typeof figma !== "undefined") {
     panel.vectorPaths = [{ windingRule: "NONZERO", data: spec.path.map(command => command.map((value, i) => typeof value === "number" && i % 2 === 1 ? value - left : value).join(" ")).join(" ") }];
     panel.x = left; panel.y = 0; panel.strokes = [];
     await panel.setFillStyleIdAsync(ctx.styles.color("Background", ctx.slide.background).id);
+    if (spec.shade) {
+      // The same outline again with the soft tone fading up it, so the gradient follows the panel's curve.
+      const tone = figma.createVector(); pin(tone); tone.name = "Panel shade"; mark(tone, "role", "shade");
+      tone.vectorPaths = panel.vectorPaths; tone.x = left; tone.y = 0; tone.strokes = []; tone.fills = [wash(spec.shade, "bottom", MapleDeck.SHADE.stops)];
+    }
   }
 
   async function importDeck(json, target) {
@@ -603,6 +630,7 @@ if (typeof figma !== "undefined") {
           placeholder: video ? "VIDEO POSTER\nOriginal video stays in Maple" : "IMAGE PLACEHOLDER\nPlace your downloaded asset here",
         } };
         if (spec.backdrop) await backdrop(spec.backdrop, frame, ctx);
+        if (spec.shade) pinShade(frame, spec.shade);
         for (const child of spec.children) await build(child, frame, ctx);
       }
       page.selection = frames;
@@ -672,7 +700,7 @@ if (typeof figma !== "undefined") {
       const result = { slideId:slide.id, nodeId:frame.id, type:slide.type, heading:texts[0].text, body,
         background:keep(slide.background, hex(frame.fills)), textColor:keep(slide.textColor, base.color), locked:slide.locked, texts, posterOnly:slide.type === "video" };
       if (slide.assetId !== undefined) result.assetId = slide.assetId;
-      for (const key of ["layout", "accent", "font", "footer", "panelShape", "accentStyle", "headingCase"]) if (slide[key] !== undefined) result[key] = slide[key];
+      for (const key of ["layout", "accent", "font", "footer", "panelShape", "accentStyle", "headingCase", "surface"]) if (slide[key] !== undefined) result[key] = slide[key];
       for (const entry of bleed ? [["spec", 80, "spec line"], ["button", 32, "button label"]] : slide.layout === "cta" ? [["button", 32, "button label"]] : []) {
         const value = single(entry[0], entry[1], entry[2]);
         // An emptied or deleted layer clears the line in Maple; an untouched slide returns what it was sent.

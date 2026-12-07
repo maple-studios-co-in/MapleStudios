@@ -1,6 +1,7 @@
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
+import {inflateSync} from 'node:zlib';
 import mongoose from 'mongoose';
 import {AdminUser} from '../modules/auth/admin.model.js';
 import {Project} from '../modules/business/business.model.js';
@@ -8,14 +9,14 @@ import {items,db} from '../modules/content/storage.js';
 import {createItem} from '../modules/content/workflow.js';
 import {settings,marketingProject} from '../modules/content/automation.js';
 import {studioEstimate,queueStudio,processStudioJob,studioJobs} from '../modules/content/studio-jobs.js';
-import {slidesSchema,type Slide,type StudioItem} from '../modules/content/studio.js';
+import {slidesSchema,slideSchema,type Slide,type StudioItem} from '../modules/content/studio.js';
 import {carouselSlots,collageCover,illustrationSlots,carouselStructure,carouselDraft,carouselCheck,carouselFinish,carouselImagePrompt,promptCheckLayouts,type CarouselOptions} from '../modules/content/studio-carousel.js';
-import {previewStudioStyle,saveStudioStyle,mapleEditorial,type StyleProfile} from '../modules/content/studio-styles.js';
+import {previewStudioStyle,saveStudioStyle,styleInput,mapleEditorial,type StyleProfile} from '../modules/content/studio-styles.js';
 import {builtinStyles} from '../modules/content/studio-style-library.js';
 import {carouselDeckPdf} from '../modules/content/carousel-deck-pdf.js';
 import {mapCanvaReturn} from '../modules/content/canva-return.js';
 import {readPptx} from '../modules/content/pptx-read.js';
-import {collageSources,collageState,layoutIds} from '../../../shared/carousel-layout.mjs';
+import {collageSources,collageState,layoutIds,panelShade} from '../../../shared/carousel-layout.mjs';
 import type {PolicyRequest} from '../modules/access/policy.js';
 import {pptxFile,boxesFrom} from './pptx-fixture.js';
 
@@ -212,5 +213,43 @@ describe('the deck file and text brought back from a design tool',()=>{
   // The pictures a design tool shows on the cover are not text, and a cover whose brand line is edited maps to the footer.
   const boxes=texts.map(page=>boxesFrom(page,'lines')),brand=boxes[0]!.find(box=>box.lines[0]==='maplestudios.ai')!;brand.lines=['maple.studio'];
   expect(mapCanvaReturn(slides,texts,readPptx(pptxFile(boxes))).changes).toEqual([{slide:1,slideId:'s1',field:'footer',from:'maplestudios.ai',to:'maple.studio'}]);
+ });
+});
+
+describe('a soft gradient on panels is a style choice a slide carries',()=>{
+ const base={type:'image' as const,visualPrompt:'',background:'#F5E8EC',textColor:'#321F2B',accent:'#8D425F',font:'sans' as const,locked:false,sourceIds:[] as string[]};
+ const deck=(surface?:'soft'):Slide[]=>[
+  {...base,id:'s1',layout:'headline',heading:'Small rooms that feel bigger',body:'Five changes.',footer:'maplestudios.ai'},
+  {...base,id:'s2',layout:'panel-left',heading:'Start with light',body:'Open the window wall.',assetId:asset(1)},
+  {...base,id:'s3',layout:'panel-bottom',heading:'One large rug',body:'It joins the room.',assetId:asset(1)},
+  {...base,id:'s4',layout:'overlay-left',heading:'Mirrors',body:'Opposite the window.',assetId:asset(1)},
+  {...base,id:'s5',layout:'editorial',heading:'What changes',body:'A paragraph.'},
+  {...base,id:'s6',layout:'cta',heading:'Start with one corner',body:'Pick it tonight.',button:'Save this',footer:'maplestudios.ai'},
+ ].map(slide=>({...slide,...(surface?{surface}:{})})) as Slide[];
+ const drawing=(bytes:Buffer)=>{const out:string[]=[],text=bytes.toString('latin1');let at=0;for(;;){const start=text.indexOf('stream\n',at);if(start<0)break;const end=text.indexOf('\nendstream',start);try{out.push(inflateSync(bytes.subarray(start+7,end)).toString('latin1'));}catch{/* fonts and images are not drawing operators */}at=end+10;}return out;};
+ const shadings=(bytes:Buffer)=>bytes.toString('latin1').split('/ShadingType').length-1;
+ it('is accepted on a slide and in a style, copied onto the slides a style creates, and absent means flat',async()=>{
+  expect(slideSchema.parse({...deck('soft')[0]})).toMatchObject({surface:'soft'});expect(()=>slideSchema.parse({...deck()[0],surface:'grain'})).toThrow();
+  const {revision:_r,...style}=mapleEditorial;void _r;
+  expect(styleInput.parse({...style,tokens:{...style.tokens,surface:'soft'}}).tokens.surface).toBe('soft');expect(()=>styleInput.parse({...style,tokens:{...style.tokens,surface:'flat'}})).toThrow();
+  const item=await stored(),soft={...mapleEditorial,tokens:{...mapleEditorial.tokens,surface:'soft' as const}};
+  expect(carouselSlots(item,options({styleId:'maple-editorial'}),soft).every(s=>s.surface==='soft')).toBe(true);
+  expect(carouselSlots(item,options({styleId:'maple-editorial'}),mapleEditorial).some(s=>'surface' in s)).toBe(false);
+  // No built-in style sets it, so nothing generated from them changes.
+  expect(builtinStyles.some(s=>s.tokens.surface)).toBe(false);
+ });
+ it('draws the gradient in the deck file over each panel, and leaves the text and every flat slide as they were',async()=>{
+  const images=()=>new Map([[asset(1),{mime:'image/png',bytes:png}]]);
+  const flat=await carouselDeckPdf({title:'Deck',slides:deck(),images:images()}),soft=await carouselDeckPdf({title:'Deck',slides:deck('soft'),images:images()});
+  // Text is where it was: the same pieces, lines and boxes on every page.
+  expect(soft.texts).toEqual(flat.texts);expect(soft.notes).toEqual(flat.notes);
+  // Four panels gain a gradient: the headline, the side panel, the bottom panel and the closing call. The wash over a picture and the original layout do not.
+  expect(shadings(soft.bytes)-shadings(flat.bytes)).toBeGreaterThanOrEqual(4);
+  const before=drawing(flat.bytes),after=drawing(soft.bytes);
+  expect(after.filter(page=>!before.includes(page)).length).toBeGreaterThanOrEqual(4);
+  // The pages without a panel to soften (the wash over a picture, the original layout) are drawn operator for operator as before.
+  expect(before.filter(page=>after.includes(page)).length).toBeGreaterThanOrEqual(2);
+  // The tone is the one the shared rule gives.
+  expect(panelShade(deck('soft')[0]!)).toBe('#E6D1D8');
  });
 });

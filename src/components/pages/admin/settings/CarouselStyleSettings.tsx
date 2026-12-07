@@ -61,7 +61,7 @@ function StylePreview({ profile }: { profile: Profile }) {
         const slide: CarouselSlide = {
           id: `preview-${index}`, type: "image", heading: example.heading, body: example.body, visualPrompt: "", sourceIds: [], locked: false,
           background: tokens.background, textColor: tokens.foreground, accent: tokens.accent, font: tokens.font, footer: tokens.footer, layout: example.layout,
-          ...(tokens.panelShape ? { panelShape: tokens.panelShape } : {}), ...(tokens.accentStyle ? { accentStyle: tokens.accentStyle } : {}), ...(tokens.headingCase ? { headingCase: tokens.headingCase } : {}),
+          ...(tokens.panelShape ? { panelShape: tokens.panelShape } : {}), ...(tokens.accentStyle ? { accentStyle: tokens.accentStyle } : {}), ...(tokens.headingCase ? { headingCase: tokens.headingCase } : {}), ...(tokens.surface ? { surface: tokens.surface } : {}),
           ...(example.spec ? { spec: example.spec } : {}), ...(example.button ? { button: example.button } : {}),
         };
         const canvas = await renderSlide(slide, index, slides.length, undefined, async () => { throw new Error("No media in a style preview."); });
@@ -111,6 +111,7 @@ type Profile = {
     panelShape?: "curve" | "straight" | "slant" | "arch";
     accentStyle?: "benefit" | "button" | "both";
     headingCase?: "upper";
+    surface?: "soft";
   };
   examples: Example[];
   pack?: Pack;
@@ -215,7 +216,7 @@ function OwnerStyles() {
     }
   }
   const pack = (value: Partial<Pack>) => change({ ...draft, pack: { ...(draft.pack ?? emptyPack), ...value } });
-  const token = (key: "panelShape" | "accentStyle" | "headingCase", value: string) => {
+  const token = (key: "panelShape" | "accentStyle" | "headingCase" | "surface", value: string) => {
     const tokens = { ...draft.tokens } as Record<string, unknown>;
     if (value) tokens[key] = value; else delete tokens[key];
     change({ ...draft, tokens: tokens as Profile["tokens"] });
@@ -390,7 +391,7 @@ function OwnerStyles() {
             />
           </div>
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-2">
             <Label htmlFor={`${field}-panel`}>Panel shape</Label>
             <select id={`${field}-panel`} className={selectClass} value={draft.tokens.panelShape ?? ""} onChange={(e) => token("panelShape", e.target.value)}>
@@ -417,9 +418,16 @@ function OwnerStyles() {
               <option value="upper">Capitals</option>
             </select>
           </div>
+          <div className="space-y-2">
+            <Label htmlFor={`${field}-surface`}>Panels</Label>
+            <select id={`${field}-surface`} className={selectClass} value={draft.tokens.surface ?? ""} onChange={(e) => token("surface", e.target.value)}>
+              <option value="">Flat colour</option>
+              <option value="soft">Soft gradient</option>
+            </select>
+          </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          The accent carries text only where it is readable on the background; otherwise the text colour is used.
+          The accent carries text only where it is readable on the background; otherwise the text colour is used. A soft gradient deepens each panel toward its lower edge, with a little of the accent where that keeps the text readable.
         </p>
         {draft.pack ? (
           <fieldset className="space-y-4 rounded-lg border p-3">

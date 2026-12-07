@@ -515,3 +515,52 @@ test("the closing keyword sets one word in a very large pill over the image, wit
   const plan = geometry.layoutGeometry("keyword", true);
   assert.deepEqual([plan.heading.width, plan.heading.height, plan.heading.size, plan.heading.min, plan.poster.brand, plan.centre], [784, 164, 164, 72, "always", true]); assert.deepEqual(geometry.layoutGeometry("keyword", false), plan);
 });
+
+// ---- Soft panels.
+test("a soft panel adds one gradient over each panel and changes nothing else; flat slides draw what they drew", async () => {
+  stage();
+  const isShade = tone => call => (call[0] === "rect" || call[0] === "path") && typeof call[1] === "object" && call[1].stops.every(stop => stop[1].startsWith(tone));
+  const cases = [["headline", sample.headline, undefined], ["list", sample.list, undefined], ["cta", sample.cta, undefined], ["panel-left", product, "asset"], ["panel-corner", product, "asset"], ["panel-bottom", product, "asset"], ["band-top", product, "asset"], ["keyword", { heading: "SAVE", body: "Keep this." }, "asset"]];
+  for (const [layout, copy, assetId] of cases) {
+    const flat = { ...tokens, layout, ...copy, assetId }, soft = { ...flat, surface: "soft" }, tone = geometry.panelShade(soft);
+    assert.equal(tone, "#E6D1D8", layout); assert.equal(geometry.panelShade(flat), null);
+    const before = await calls(flat), after = await calls(soft), added = after.filter(isShade(tone));
+    assert.equal(added.length, 1, `${layout}: one gradient`);
+    assert.equal(JSON.stringify(after.filter(call => !added.includes(call))), JSON.stringify(before), `${layout}: nothing else changes`);
+    // The tone is opaque at the bottom of the panel and gone at its top.
+    const [shade] = added, gradient = shade[1];
+    assert.deepEqual(gradient.stops, [[0, tone + "ff"], [1, tone + "00"]], layout);
+    assert.ok(gradient.gradient[1] > gradient.gradient[3], `${layout}: runs upward`); assert.equal(gradient.gradient[0], gradient.gradient[2]);
+    // It is drawn straight after the panel it softens, before any copy.
+    assert.ok(after.indexOf(shade) < after.findIndex(call => call[0] === "text"), layout);
+    if (shade[0] === "path") { const panel = after[after.indexOf(shade) - 1]; assert.deepEqual([panel[0], panel[1]], ["path", "#F5E8EC"]); assert.deepEqual(shade[2], panel[2], `${layout}: the gradient follows the panel's outline`); assert.deepEqual(gradient.gradient, [0, 1350, 0, 0]); }
+    else { const panel = after[after.indexOf(shade) - 1]; assert.equal(panel[1], "#F5E8EC", layout); if (panel.length === 6) assert.deepEqual(shade.slice(2), panel.slice(2), `${layout}: the gradient covers the panel`); assert.deepEqual(gradient.gradient, [0, shade[3] + shade[5], 0, shade[3]]); }
+  }
+  // A wash over a picture is not a panel, and a collage cover is softened across its whole background.
+  for (const layout of ["overlay-left", "overlay-right"]) assert.equal(JSON.stringify(await calls({ ...tokens, layout, ...product, assetId: "asset", surface: "soft" })), JSON.stringify(await calls({ ...tokens, layout, ...product, assetId: "asset" })));
+  const deck = [{ ...cover, surface: "soft" }, picture("a"), picture("b")], soft = await drawDeck(deck), tone = geometry.panelShade(deck[0]);
+  assert.deepEqual(soft.filter(isShade(tone)).map(call => call.slice(2)), [[0, 0, 1080, 1350]]); assert.ok(soft.findIndex(isShade(tone)) < soft.findIndex(call => call[0] === "clip"));
+  // The original layouts have no such choice: the field is carried and ignored.
+  assert.equal(JSON.stringify(await calls({ ...tokens, layout: "cover", heading: "A", body: "B", surface: "soft" })), JSON.stringify(await calls({ ...tokens, layout: "cover", heading: "A", body: "B" })));
+});
+test("the soft tone never makes a slide's text harder to read than the rules allow", () => {
+  const tone = (background, textColor, accent, accentStyle) => geometry.panelShade({ background, textColor, accent, accentStyle, surface: "soft" });
+  // A little of the accent where that keeps every colour readable.
+  assert.equal(tone("#F5E8EC", "#321F2B", "#8D425F", "both"), "#E6D1D8"); assert.equal(tone("#0D0B1E", "#F2F0FF", "#3DF2C4", "both"), "#142B35"); assert.equal(tone("#FFFFFF", "#14213D", "#1F5FBF", "button"), "#E0E9F6");
+  // Where the accent carries text and is only just readable on the panel, tinting toward it would cost that; the panel moves away from the text colour instead.
+  assert.equal(tone("#F7F4EF", "#1B1B1F", "#C2410C", "both"), "#FBF9F6"); assert.ok(contrastRatio("#C2410C", "#FBF9F6") >= 4.5 && contrastRatio("#C2410C", "#E0C9BD") < 4.5);
+  // That holds whichever accent treatment the style chose, because a comparison's column labels are set in the accent either way.
+  assert.equal(tone("#F7F4EF", "#1B1B1F", "#C2410C", "button"), "#FBF9F6");
+  // Every tone keeps copy at 4.5:1 and accent-coloured copy and display type at their thresholds; all thirteen built-in palettes get one.
+  const palettes = [["#F5E8EC", "#321F2B", "#8D425F", "both"], ["#FFF3D3", "#321F2B", "#741A14", "button"], ["#200906", "#FFF3D3", "#D6847E", "both"], ["#FAF8F5", "#231F20", "#741A14", "benefit"], ["#1B2CC1", "#FFFFFF", "#FFD84D", "both"], ["#FDF1EC", "#3B2F3A", "#A84864", "benefit"], ["#0D0B1E", "#F2F0FF", "#3DF2C4", "both"],
+    ["#F4EBDD", "#2E2A25", "#A63D25", "button"], ["#FFFFFF", "#14213D", "#1F5FBF", "button"], ["#EEF1E6", "#23301F", "#3F6B3A", "benefit"], ["#0B2545", "#EAF2FB", "#7FD1FF", "benefit"], ["#14110F", "#F3EDE2", "#C9A45C", "benefit"], ["#F7F4EF", "#1B1B1F", "#C2410C", "both"]];
+  for (const [background, textColor, accent, accentStyle] of palettes) {
+    const slide = { background, textColor, accent, accentStyle, surface: "soft" }, deep = geometry.panelShade(slide), colors = geometry.slideColors(slide);
+    assert.ok(deep && deep !== background, background); assert.ok(contrastRatio(textColor, deep) >= 4.5, background);
+    if (colors.benefit === accent || colors.label === accent) assert.ok(contrastRatio(accent, deep) >= 4.5, `${background}: accent copy`);
+    if (colors.display === accent) assert.ok(contrastRatio(accent, deep) >= 3, `${background}: display type`);
+  }
+  // Text that is only just readable on a white panel leaves no room either way: the panel stays flat rather than lose contrast.
+  assert.equal(tone("#FFFFFF", "#767676", "#767676", "both"), null);
+  assert.equal(geometry.panelShade({ background: "#FFFFFF", textColor: "#111111", accent: "#1F5FBF" }), null);
+});

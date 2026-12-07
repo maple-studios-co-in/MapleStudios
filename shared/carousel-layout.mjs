@@ -315,6 +315,24 @@ export function slideColors(slide) {
     buttonFilled: filled, buttonText: filled ? [background, text, "#FFFFFF", "#000000"].find(color => contrastRatio(color, accent) >= 4.5) ?? "#000000" : text };
 }
 
+const mix = (from, to, share) => "#" + [1, 3, 5].map(i => Math.round(parseInt(from.slice(i, i + 2), 16) * (1 - share) + parseInt(to.slice(i, i + 2), 16) * share).toString(16).padStart(2, "0")).join("").toUpperCase();
+/**
+ * A soft panel (`surface: "soft"`) runs from its background colour at the top to a deeper tone at the bottom. This is that tone:
+ * the background with a little of the accent in it, or, where that would make text harder to read, the background moved a
+ * little away from the text colour. Null when the slide's panels are flat, or when neither tone keeps every colour the slide
+ * sets text in as readable on it as the rules above require (4.5:1 for copy, 3:1 for display type).
+ */
+export function panelShade(slide) {
+  if (slide.surface !== "soft") return null;
+  const colors = slideColors(slide), text = slide.textColor;
+  const readable = tone => contrastRatio(text, tone) >= 4.5 && ((colors.benefit !== colors.accent && colors.label !== colors.accent) || colors.accent === text || contrastRatio(colors.accent, tone) >= 4.5)
+    && (colors.display !== colors.accent || colors.accent === text || contrastRatio(colors.accent, tone) >= 3);
+  const away = contrastRatio(text, "#FFFFFF") > contrastRatio(text, "#000000") ? "#FFFFFF" : "#000000";
+  return [mix(slide.background, colors.accent, SHADE.tint), mix(slide.background, away, SHADE.lift)].find(tone => tone !== slide.background.toUpperCase() && readable(tone)) ?? null;
+}
+/** How much of the accent, or of white or black, the deeper tone of a soft panel takes, and how it fades up the panel. */
+export const SHADE = { tint: 0.14, lift: 0.45, stops: [[0, 1], [1, 0]] };
+
 /**
  * Draw list for the full-bleed and newer typographic layouts, shared by the browser canvas and the
  * editable deck file so the two cannot drift. Returns null for the original layouts (and for any
@@ -374,8 +392,12 @@ export function composeSlide(slide, index, total, hasMedia, measure, deck) {
     if (brand.trim()) ops.push({ op: "text", text: brand, x: centred ? WIDTH / 2 : 64, y: 1270, size, weight: 700, color: text, baseline: "alphabetic", align: centred ? "center" : "left", family: "slide", role: "footer", part: 0 });
   };
   ops.push({ op: "fill", color: slide.background });
+  // A soft panel: its deeper tone at the bottom, fading to nothing at the top of the panel. A flat panel adds nothing.
+  const shade = panelShade(slide);
+  const soften = bounds => { if (shade) ops.push({ op: "fade", color: shade, x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, solid: "bottom", stops: SHADE.stops }); };
 
   if (plan.collage) {
+    soften(box(0, 0, WIDTH, HEIGHT));
     // The pictures come from the deck (or, with fewer than two, from this slide), so the cover follows it. Each tile is the accent
     // colour until its picture is drawn over it, which is what a renderer that cannot draw a picture leaves in its place.
     const shown = pictures.length >= 2 ? pictures : [{ slide: index, assetId: slide.assetId }];
@@ -404,7 +426,7 @@ export function composeSlide(slide, index, total, hasMedia, measure, deck) {
     // The picture fades into the background colour behind the pill, and is solid from just above the line beneath it.
     const solid = (body ? at.body : at.bottom) - PILL.lift;
     ops.push({ op: "fade", color: slide.background, x: 0, y: solid - PILL.wash, width: WIDTH, height: PILL.wash, solid: "bottom", stops: [[0, 1], [0.35, 0.82], [1, 0]] });
-    rect(slide.background, box(0, solid, WIDTH, HEIGHT - solid));
+    rect(slide.background, box(0, solid, WIDTH, HEIGHT - solid)); soften(box(0, solid, WIDTH, HEIGHT - solid));
     if (word) {
       // On a picture the pill is the accent colour; where the accent is kept for text, or there is no picture yet, it is the
       // background colour inside an accent ring, so the keyword is always readable.
@@ -429,9 +451,13 @@ export function composeSlide(slide, index, total, hasMedia, measure, deck) {
     // Without an image the picture area is a flat field of the accent colour, so the composition still reads.
     rect(colors.accent, box(0, 0, WIDTH, HEIGHT));
     if (hasMedia) ops.push({ op: "image", mode: "cover", x: 0, y: 0, width: WIDTH, height: HEIGHT });
-    if (plan.panel === "side" || plan.panel === "corner") ops.push({ op: "path", color: slide.background, commands: panelPath(slide) });
-    else if (plan.panel === "bottom") { const solid = at.top - 56; ops.push({ op: "fade", color: slide.background, x: 0, y: solid - 240, width: WIDTH, height: 240, solid: "bottom", stops: [[0, 1], [0.35, 0.82], [1, 0]] }); rect(slide.background, box(0, solid, WIDTH, HEIGHT - solid)); }
-    else if (plan.panel === "band") rect(slide.background, box(0, 0, WIDTH, at.bottom + 64));
+    if (plan.panel === "side" || plan.panel === "corner") {
+      ops.push({ op: "path", color: slide.background, commands: panelPath(slide) });
+      // The same outline again, filled with the fade, so the soft tone follows the panel's curve.
+      if (shade) ops.push({ op: "path", color: shade, commands: panelPath(slide), fade: { y: 0, height: HEIGHT, stops: SHADE.stops } });
+    }
+    else if (plan.panel === "bottom") { const solid = at.top - 56; ops.push({ op: "fade", color: slide.background, x: 0, y: solid - 240, width: WIDTH, height: 240, solid: "bottom", stops: [[0, 1], [0.35, 0.82], [1, 0]] }); rect(slide.background, box(0, solid, WIDTH, HEIGHT - solid)); soften(box(0, solid, WIDTH, HEIGHT - solid)); }
+    else if (plan.panel === "band") { rect(slide.background, box(0, 0, WIDTH, at.bottom + 64)); soften(box(0, 0, WIDTH, at.bottom + 64)); }
     else {
       // No panel: a wash of the background colour, solid under most of the copy and gone before the middle of the slide.
       const solid = 440, fade = 360;
@@ -448,6 +474,7 @@ export function composeSlide(slide, index, total, hasMedia, measure, deck) {
   // The newer typographic layouts follow the full-bleed standard: no header, rule or footer, large heavy type, and the
   // whole block set a little above the middle of the slide. Only the opening headline and the closing slide name the brand.
   const centre = !!plan.centre, align = centre ? "center" : "left", at = bounds => centre ? WIDTH / 2 : bounds.x, figure = layout === "stat", quote = layout === "testimonial";
+  soften(box(0, 0, WIDTH, HEIGHT));
   const from = ops.length;
   let y = plan.poster.top;
   if (plan.lead) { rect(colors.accent, { ...plan.lead.rule, y }); y += plan.lead.rule.height + plan.lead.gap; }

@@ -55,8 +55,11 @@ export function checkCarouselFit(slide: FitSlide): { layout: Layout | undefined;
 export function extrasFit(slide: FitSlide): { spec: boolean; button: boolean };
 
 export function contrastRatio(a:string,b:string):number;
-type ColorSlide = { background: string; textColor: string; accent?: string; accentStyle?: AccentStyle };
+type ColorSlide = { background: string; textColor: string; accent?: string; accentStyle?: AccentStyle; surface?: "soft" };
 export function slideColors(slide: ColorSlide): { accent: string; benefit: string; label: string; display: string; buttonFilled: boolean; buttonText: string };
+/** The deeper tone at the bottom of a soft panel (`surface: "soft"`), or null when the slide's panels are flat or no tone keeps its text readable. */
+export function panelShade(slide: ColorSlide): string | null;
+export const SHADE: { tint: number; lift: number; stops: [number, number][] };
 export type TextFamily = "slide" | "display" | "ui";
 export type TextWeight = 400 | 700 | 800;
 export type SlideMeasure = { wrap(text: string, width: number, size: number, weight: TextWeight, family: TextFamily): string[]; width(text: string, size: number, weight: TextWeight, family: TextFamily): number };
@@ -67,7 +70,8 @@ export type DrawOp =
   | { op: "rect"; color: string; x: number; y: number; width: number; height: number }
   /** A gradient of one colour: opaque at the `solid` edge, following `stops` ([distance from that edge 0..1, opacity]). */
   | { op: "fade"; color: string; x: number; y: number; width: number; height: number; solid: "bottom" | "left" | "right"; stops: [number, number][] }
-  | { op: "path"; color: string; commands: PathCommand[] }
+  /** With `fade`, the outline is filled with a gradient of the colour instead: opaque at the bottom of the band from `y` to `y + height`, following `stops` upward. */
+  | { op: "path"; color: string; commands: PathCommand[]; fade?: { y: number; height: number; stops: [number, number][] } }
   | { op: "pill"; color: string; filled: boolean; radius: number; x: number; y: number; width: number; height: number }
   /** A right-pointing arrow: a line `width` long centred on `y`, with a chevron head. */
   | { op: "arrow"; color: string; x: number; y: number; width: number; weight: number }

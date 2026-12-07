@@ -13,7 +13,9 @@ import {layoutIds,panelShapes,type Layout,type PanelShape} from '../../../../sha
 export const layoutSchema=z.enum(layoutIds as [Layout,...Layout[]]);
 const oneLine=(max:number,label:string)=>z.string().max(max).refine(v=>!/[\r\n\t]/.test(v),label+' must be a single line.');
 /** Style choices a slide carries from its style pack, so every renderer draws it the same without looking the style up. */
-export const slideStyleFields={panelShape:z.enum(panelShapes as [PanelShape,...PanelShape[]]).optional(),accentStyle:z.enum(['benefit','button','both']).optional(),headingCase:z.literal('upper').optional()};
+export const slideStyleFields={panelShape:z.enum(panelShapes as [PanelShape,...PanelShape[]]).optional(),accentStyle:z.enum(['benefit','button','both']).optional(),headingCase:z.literal('upper').optional(),
+ // A soft gradient on the slide's panels. Absent means flat, which is what every slide saved before this choice existed is.
+ surface:z.literal('soft').optional()};
 export const slideSchema=z.object({id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),type:z.enum(['image','video']),heading:z.string().max(160),body:z.string().max(800),visualPrompt:z.string().max(3000),assetId:id.optional(),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),textColor:z.string().regex(/^#[0-9a-fA-F]{6}$/),locked:z.boolean(),sourceIds:z.array(z.string().max(128)).max(10).default([]),layout:layoutSchema.optional(),accent:z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),font:z.enum(['sans','serif']).optional(),footer:z.string().max(60).optional(),spec:oneLine(80,'The spec line').optional(),button:oneLine(32,'The button label').optional(),...slideStyleFields}).strict();
 export const slidesSchema=z.array(slideSchema).min(2).max(10).refine(slides=>new Set(slides.map(s=>s.id)).size===slides.length,'Slide IDs must be unique.');
 export type Slide=z.infer<typeof slideSchema>;

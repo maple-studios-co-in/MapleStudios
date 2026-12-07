@@ -186,7 +186,12 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         for (const [at, opacity] of op.stops) gradient.stop(at, op.color, opacity);
         doc.rect(pt(op.x), pt(op.y), pt(op.width), pt(op.height)).fill(gradient);
       } else if (op.op === "path") {
-        trace(op.commands); doc.fill(op.color);
+        trace(op.commands);
+        if (op.fade) {
+          const gradient = doc.linearGradient(0, pt(op.fade.y + op.fade.height), 0, pt(op.fade.y));
+          for (const [at, opacity] of op.fade.stops) gradient.stop(at, op.color, opacity);
+          doc.fill(gradient);
+        } else doc.fill(op.color);
       } else if (op.op === "tile") {
         // One picture of a collage cover: the image of another slide (or of this one), clipped to the tile. A picture the file
         // cannot carry leaves the tile in the accent colour, with the same note its own slide gets.

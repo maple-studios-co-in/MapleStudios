@@ -64,7 +64,10 @@ test("plugin layout boxes match the production renderer geometry", async () => {
   // The helpers the new layouts depend on are copies too: panel outlines, list items, comparison columns and accent rules.
   for (const side of ["left", "right"]) for (const shape of [...shared.panelShapes, undefined]) assert.deepEqual(plain(api.sidePanelPath(side, shape)), shared.sidePanelPath(side, shape));
   assert.deepEqual(plain(api.cornerPanelPath()), shared.cornerPanelPath()); assert.deepEqual(plain(api.BUTTON), shared.BUTTON);
-  assert.deepEqual(plain(api.COLLAGE), shared.COLLAGE); assert.deepEqual(plain(api.PILL), shared.PILL);
+  assert.deepEqual(plain(api.COLLAGE), shared.COLLAGE); assert.deepEqual(plain(api.PILL), shared.PILL); assert.deepEqual(plain(api.SHADE), shared.SHADE);
+  // The soft panel's tone is the same rule: a little of the accent, or away from the text colour, or none.
+  for (const [background, textColor, accent, accentStyle] of [["#F5E8EC", "#321F2B", "#8D425F", "both"], ["#F7F4EF", "#1B1B1F", "#C2410C", "both"], ["#0D0B1E", "#F2F0FF", "#3DF2C4", "both"], ["#FFFFFF", "#14213D", "#1F5FBF", "button"], ["#14110F", "#F3EDE2", "#C9A45C", "benefit"], ["#FFFFFF", "#767676", "#767676", "both"], ["#1B2CC1", "#FFFFFF", undefined, undefined]])
+    for (const surface of ["soft", undefined]) { const slide = { background, textColor, accent, accentStyle, surface }; assert.equal(api.panelShade(slide), shared.panelShade(slide), `${background} ${surface}`); }
   for (const body of ["1. One\n2) Two\n- Three\n\n• Four", "", "Plain line"]) assert.deepEqual(plain(api.listItems(body)), shared.listItems(body));
   for (const body of ["Before\nA\nB\n\nAfter\nC", "A\nB\nC", "Only", "", "A\n\nB\n\nC"]) assert.deepEqual(plain(api.compareColumns(body)), shared.compareColumns(body));
   for (const slide of [{ background: "#FFFFFF", textColor: "#111111", accent: "#B75B77" }, { background: "#111111", textColor: "#FFFFFF", accent: "#FFE08A", accentStyle: "benefit" }, { background: "#FAF8F5", textColor: "#231F20", accent: "#D9D0C5", accentStyle: "button" }, { background: "#FFFFFF", textColor: "#111111" }])
@@ -246,4 +249,23 @@ test("a style's capital headings are set on the original layouts too", () => {
     assert.equal(upper.length, 1, `${layout} ${media}`); assert.equal(upper[0].upper, true, `${layout} ${media}`);
     assert.equal(plain.length, 1); assert.equal(plain[0].upper, undefined, `${layout} ${media}`);
   }
+});
+
+test("a soft panel adds its tone to whatever holds the panel, and a flat slide's blueprint is unchanged", () => {
+  const slide = { background: "#F5E8EC", textColor: "#321F2B", accent: "#8D425F", spec: "Spec", button: "Button" }, soft = Object.assign({ surface: "soft" }, slide), tone = api.panelShade(soft);
+  const find = (node, name) => node.name === name ? node : (node.children || []).map(child => find(child, name)).find(Boolean), plain = value => JSON.parse(JSON.stringify(value));
+  const strip = node => { const { shade, ...rest } = node; void shade; if (rest.backdrop) { const { shade: inner, ...backdrop } = rest.backdrop; void inner; rest.backdrop = backdrop; } if (rest.children) rest.children = rest.children.map(strip); return rest; };
+  assert.equal(tone, "#E6D1D8");
+  for (const layout of api.LAYOUTS.slice(6)) {
+    const media = api.BLEED.includes(layout) || layout === "keyword", deck = [soft, { type: "image", assetId: "a" }, { type: "image", assetId: "b" }];
+    const flat = api.blueprint(layout, media, slide, 0, deck), shaded = api.blueprint(layout, media, soft, 0, deck);
+    // Nothing but the tone is added.
+    assert.deepEqual(plain(strip(plain(shaded))), plain(flat), layout);
+    const where = layout.startsWith("overlay") ? null : layout === "panel-bottom" || layout === "keyword" ? find(shaded, "Panel") : layout === "band-top" ? find(shaded, "Band") : api.BLEED.includes(layout) ? shaded.backdrop : shaded;
+    const count = JSON.stringify(shaded).split('"shade":"' + tone + '"').length - 1;
+    assert.equal(count, where ? 1 : 0, `${layout}: one tone`); if (where) assert.equal(where.shade, tone, layout);
+  }
+  // The original six have no panel to soften.
+  for (const layout of api.LAYOUTS.slice(0, 6)) assert.ok(!JSON.stringify(api.blueprint(layout, false, soft, 0)).includes('"shade"'), layout);
+  assert.throws(() => api.validateDeck({ schemaVersion: 1, deckId: "d", revision: 0, title: "T", width: 1080, height: 1350, slides: [Object.assign({ id: "a", type: "image", heading: "", body: "", visualPrompt: "", locked: false, surface: "grain" }, slide), Object.assign({ id: "b", type: "image", heading: "", body: "", visualPrompt: "", locked: false }, slide)] }), /Unsupported panel finish\. Update the Maple Content plugin/);
 });

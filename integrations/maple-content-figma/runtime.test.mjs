@@ -460,3 +460,31 @@ test("a collage cover is built from the other slides' pictures and a closing key
   await load(bare, plain); const headline = runtime(); plain.slides[0].layout = "headline"; await load(headline, plain);
   assert.deepEqual(names(bare.figma.currentPage.selection[0]), names(headline.figma.currentPage.selection[0])); assert.equal(bare.role(bare.figma.currentPage.selection[0], "tile").length, 0);
 });
+
+test("soft panels import with one shade layer over each panel, follow a side panel's outline, and return unchanged", async () => {
+  const value = studio(); for (const slide of value.slides) slide.surface = "soft";
+  const flat = runtime(), r = runtime(); await load(flat, studio()); assert.equal((await load(r, value)).type, "status");
+  const frames = r.figma.currentPage.selection, before = flat.figma.currentPage.selection;
+  frames.forEach((frame, i) => {
+    const shades = r.role(frame, "shade"), layout = value.slides[i].layout;
+    assert.equal(shades.length, layout.startsWith("overlay") ? 0 : 1, layout);
+    // Apart from that layer the frame is what a flat slide builds.
+    assert.deepEqual(names(frame).filter(name => name !== "Panel shade"), names(before[i]), layout);
+    if (!shades.length) return;
+    const [shade] = shades, fill = shade.fills[0];
+    assert.equal(fill.type, "GRADIENT_LINEAR"); assert.equal(shade.layoutPositioning, "ABSOLUTE"); assert.equal(shade.fillStyleId, "");
+    // Opaque at the bottom, gone at the top, in the tone the shared rule gives.
+    assert.equal(fill.gradientStops.length, 2); assert.deepEqual([fill.gradientStops[0].position, fill.gradientStops[0].color.a, fill.gradientStops[1].position, fill.gradientStops[1].color.a], [0, 0, 1, 1]);
+    assert.equal(Math.round(fill.gradientStops[1].color.r * 255), Math.round(0xFB * 0.86 + 0x8D * 0.14), "the background with 14% of the accent in it");
+    if (layout === "panel-left" || layout === "panel-right" || layout === "panel-corner") {
+      const panel = r.role(frame, "panel")[0];
+      assert.equal(shade.type, "VECTOR"); assert.equal(shade.vectorPaths[0].data, panel.vectorPaths[0].data); assert.equal(shade.x, panel.x);
+      assert.ok(frame.children.indexOf(shade) === frame.children.indexOf(panel) + 1, "the shade sits directly over the panel, behind the copy");
+    } else { assert.equal(shade.type, "RECTANGLE"); assert.ok(["Slide", "Panel", "Band"].some(name => shade.parent.name === name || shade.parent === frame), shade.parent.name); assert.equal(shade.parent.children.indexOf(shade), shade.parent === frame && frame.children[0].name.startsWith("Media") ? 1 : 0); }
+  });
+  // The background still reads from the frame, and the choice returns with every slide.
+  const exported = await exportIt(r);
+  assert.equal(exported.type, "manifest", exported.text);
+  exported.manifest.frames.forEach((frame, i) => { assert.equal(frame.surface, "soft"); assert.equal(frame.background, value.slides[i].background); });
+  assert.ok((await exportIt(flat)).manifest.frames.every(frame => !("surface" in frame)));
+});

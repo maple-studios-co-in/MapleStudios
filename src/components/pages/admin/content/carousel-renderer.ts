@@ -8,11 +8,11 @@ export type CarouselSlide = {
   accent?: string; font?: "sans" | "serif"; footer?: string;
   /** Drawn by the full-bleed layouts only: one spec line and one button label. */
   spec?: string; button?: string;
-  /** Style choices a slide carries from its style pack. */
-  panelShape?: "curve" | "straight" | "slant" | "arch"; accentStyle?: "benefit" | "button" | "both"; headingCase?: "upper";
+  /** Style choices a slide carries from its style pack. `surface: "soft"` gives its panels a soft gradient; without it they are flat. */
+  panelShape?: "curve" | "straight" | "slant" | "arch"; accentStyle?: "benefit" | "button" | "both"; headingCase?: "upper"; surface?: "soft";
 };
 /** The layout list and helpers, so pickers read layouts from data instead of a hard-coded list. */
-export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, fillsSlide, slideColors, listItems, compareColumns, footerGeometry, panelPath, extrasFit, collageSources, collageState } from "../../../../../shared/carousel-layout.mjs";
+export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, fillsSlide, slideColors, listItems, compareColumns, footerGeometry, panelPath, extrasFit, collageSources, collageState, panelShade } from "../../../../../shared/carousel-layout.mjs";
 export type MediaLoader<A> = (asset: A) => Promise<HTMLImageElement | HTMLVideoElement>;
 /**
  * The deck a slide belongs to: every slide in order, and how to find a slide's asset. Only the collage cover reads it,
@@ -107,7 +107,13 @@ function paint(ctx: CanvasRenderingContext2D, ops: DrawOp[], serif: boolean, log
       for (const [at, opacity] of op.stops) gradient.addColorStop(at, op.color + alpha(opacity));
       ctx.fillStyle = gradient; ctx.fillRect(op.x, op.y, op.width, op.height);
     } else if (op.op === "path") {
-      trace(ctx, op.commands); ctx.fillStyle = op.color; ctx.fill();
+      trace(ctx, op.commands);
+      if (op.fade) {
+        const gradient = ctx.createLinearGradient(0, op.fade.y + op.fade.height, 0, op.fade.y);
+        for (const [at, opacity] of op.fade.stops) gradient.addColorStop(at, op.color + alpha(opacity));
+        ctx.fillStyle = gradient;
+      } else ctx.fillStyle = op.color;
+      ctx.fill();
     } else if (op.op === "tile") {
       // The tile is the accent colour until its picture is drawn over it, clipped to the tile's rounded outline.
       trace(ctx, op.commands); ctx.fillStyle = op.color; ctx.fill();
