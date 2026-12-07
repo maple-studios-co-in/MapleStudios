@@ -97,6 +97,14 @@ test('sends stills for review only when every scene has a current one and no rou
 test('asks the server for exactly what was chosen, and queues exactly what the cost check described', () => {
   assert.equal(estimateQuery({ imageQuality: 'low', anchor: true }), 'imageQuality=low&anchor=true');
   assert.equal(estimateQuery({ sceneIds: ['scene-2', 'scene-5'], imageQuality: 'high', characterId: 'c'.repeat(24), anchor: false, acknowledgeStrip: true }), `imageQuality=high&anchor=false&sceneIds=scene-2%2Cscene-5&characterId=${'c'.repeat(24)}&acknowledgeStrip=true`);
+  // Product images are named in the cost check and repeated, exactly as costed, in the run.
+  assert.equal(estimateQuery({ imageQuality: 'low', productAssetIds: ['a'.repeat(24), 'b'.repeat(24)], anchor: true }), `imageQuality=low&anchor=true&productAssetIds=${'a'.repeat(24)}%2C${'b'.repeat(24)}`);
+  assert.equal(estimateQuery({ imageQuality: 'low', productAssetIds: [], anchor: true }), 'imageQuality=low&anchor=true');
+  assert.deepEqual(runBody(estimate({ productAssetIds: ['a'.repeat(24)] }), 'event-3', false).productAssetIds, ['a'.repeat(24)]);
+  const withProduct = estimateLines(estimate({ productAssetIds: ['a'.repeat(24)], image: { ...estimate().image, references: 2, productReferences: 1 } }));
+  assert.ok(withProduct.includes('1 product image travels with every request. The product is drawn to match it: same shape, colours and details, with no logo or printed text.'));
+  assert.ok(withProduct.some(line => line.includes('1 style reference image')), 'the product image is not counted as a style reference');
+  assert.ok(estimateLines(estimate({ image: { ...estimate().image, references: 2, productReferences: 2 } })).some(line => line.startsWith('2 product images travel with every request. The product is drawn to match them')));
   assert.deepEqual(runBody(estimate(), 'event-1', false), { eventId: 'event-1', storyboardRevision: 4, sceneIds: ['scene-1', 'scene-2', 'scene-3'], imageQuality: 'low', anchor: true, contextToken: 'f'.repeat(64), confirmed: true });
   assert.deepEqual(runBody(estimate({ character: { id: 'char', name: 'Mira', revision: 1, references: 2 } }), 'event-2', true), { eventId: 'event-2', storyboardRevision: 4, sceneIds: ['scene-1', 'scene-2', 'scene-3'], imageQuality: 'low', anchor: true, characterId: 'char', acknowledgeStrip: true, contextToken: 'f'.repeat(64), confirmed: true });
 });

@@ -94,6 +94,15 @@ it('never reclaims a paid still as an orphan, whatever its age, and still reclai
  // An image a run stored is kept even when its still record is gone.
  await database().collection('content_reel_stills').deleteMany({kind:'still',sceneId:'scene-2'});await database().collection('content_reel_stills').updateOne({kind:'strip'},{$set:{stills:[{sceneId:'scene-1',assetId:one.id}]}});
  expect((await reconcileOffline(database())).removed).toBe(0);expect(await database().collection('content_assets').countDocuments({_id:new mongoose.mongo.ObjectId(two.id)})).toBe(1);
+ // An uploaded picture of the product that a still was made with, or that a run names, is kept however old it is.
+ const product=await image(new Date(0),'f'),queued=await image(new Date(0),'g');
+ await database().collection('content_reel_stills').updateOne({kind:'still',sceneId:'scene-1',assetId:one.id},{$set:{references:{product:[product.id],style:{id:'maple-editorial',revision:1,assetIds:[]}}}});
+ await database().collection('content_reel_still_runs').updateOne({_id:'run:one' as never},{$set:{productAssetIds:[queued.id]}});
+ expect((await reconcileOffline(database())).removed).toBe(0);expect(await database().collection('content_assets').countDocuments({_id:{$in:[product.id,queued.id].map(id=>new mongoose.mongo.ObjectId(id))}})).toBe(2);
+ await verifyReelStills(database());
+ // What a still was made with must have the right shape.
+ await database().collection('content_reel_stills').updateOne({kind:'still',sceneId:'scene-1',assetId:one.id},{$set:{'references.product':['not-an-id']}});
+ await expect(verifyReelStills(database())).rejects.toThrow('Invalid reel still references');
 });
 it('closes queued and running runs on restore so that nothing is sent again, and keeps finished ones and their stills',async()=>{
  await seed();const runs=database().collection('content_reel_still_runs'),base={projectId,itemId,channel,storyboardRevision:1,actor:owner,tokenVersion:0,imageQuality:'low',anchor:true,acknowledgeStrip:false,contextHash:'a'.repeat(64),reservationMicros:900000,model:'m',createdAt:now};

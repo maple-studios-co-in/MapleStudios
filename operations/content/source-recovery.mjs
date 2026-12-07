@@ -82,6 +82,8 @@ export async function verifyReelStills(db){
   if(!await parent(record.projectId,record.itemId))throw Error('Missing parent creative for reel still');
   if(!await filed(record.projectId,record.itemId,record.assetId))throw Error('Invalid reel still image');
   if(record.kind==='still'&&(typeof record.sceneId!=='string'||!record.sceneId||typeof record.sceneHash!=='string'||!/^[a-f0-9]{64}$/.test(record.sceneHash)))throw Error('Invalid reel still record identity');
+  // What a still was made with names images by ID. A product image may since have been removed, so only the shape is held to.
+  if(record.kind==='still'&&record.references!==undefined){const made=record.references,ids=value=>Array.isArray(value)&&value.length<=3&&value.every(validId);if(!made||typeof made!=='object'||!ids(made.product)||(made.earlierStill!==undefined&&!validId(made.earlierStill))||!made.style||typeof made.style.id!=='string'||!ids(made.style.assetIds)||(made.character!==undefined&&(!validId(made.character.id)||!ids(made.character.assetIds))))throw Error('Invalid reel still references');}
   if(record.kind==='strip'){
    if(!Array.isArray(record.stills)||record.stills.length<1||record.stills.length>40)throw Error('Invalid reel still strip');
    for(const still of record.stills)if(typeof still?.sceneId!=='string'||!await filed(record.projectId,record.itemId,still.assetId))throw Error('Invalid reel still strip');
@@ -99,8 +101,9 @@ export async function verifyReelStills(db){
 /** Whether a reel still uses an asset: as a still, in or as a strip, or as the image a run stored. Paid images are never reclaimed as orphans. */
 export async function reelStillReferenced(db,asset){
  const assetId=String(asset._id),scope={projectId:asset.projectId,itemId:asset.itemId};
- if(await db.collection('content_reel_stills').findOne({...scope,$or:[{assetId},{'stills.assetId':assetId}]},{projection:{_id:1}}))return true;
- return !!await db.collection('content_reel_still_runs').findOne({...scope,'stills.assetId':assetId},{projection:{_id:1}});
+ // A product image a still was made with is kept too, so the same references can be sent again with that still.
+ if(await db.collection('content_reel_stills').findOne({...scope,$or:[{assetId},{'stills.assetId':assetId},{'references.product':assetId}]},{projection:{_id:1}}))return true;
+ return !!await db.collection('content_reel_still_runs').findOne({...scope,$or:[{'stills.assetId':assetId},{productAssetIds:assetId}]},{projection:{_id:1}});
 }
 export async function validateSource(db,source){
  if(!validId(source._id)||!validId(source.projectId)||!validId(source.actorId)||source.referenceOnly!==true||!['document','url','visual'].includes(source.kind))throw Error('Invalid source import identity');

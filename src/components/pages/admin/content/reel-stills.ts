@@ -3,9 +3,11 @@ export type StillFile={assetId:string;mime:string;size:number;createdAt:string;s
 export type SceneStill={sceneId:string;position:number;still?:StillFile};
 export type RunStill={sceneId:string;state:'pending'|'sent'|'stored'|'unsent'|'failed'|'uncertain';assetId?:string;error?:string;holdMicros?:number;costMicros?:number};
 export type StillsRun={id:string;state:'queued'|'running'|'generated'|'failed'|'uncertain';storyboardRevision:number;imageQuality:string;character?:{id:string;name:string;revision:number};stills:RunStill[];reservationMicros?:number;costMicros?:number;error?:string;createdAt:string;finishedAt?:string};
-export type StillsView={storyboardRevision:number|null;frame:string;scenes:SceneStill[];runs:StillsRun[];review:{status:'none'|'requested'|'returned'|'approved'|'outdated';stripFromStills:boolean};capabilities:{generate:boolean;reason?:string;reconcile:boolean;compose:boolean}};
-export type StillsEstimate={stills:{sceneId:string;position:number;replaces:boolean}[];image:{size:string;quality:string;pixels:string;frame:string;count:number;references:number;earlierStill:boolean;characterReferences?:number;referencesSkipped?:number;holdMicros?:number;totalHoldMicros?:number};
- reservationMicros?:number;character?:{id:string;name:string;revision:number;references:number};style:{id:string;name:string;revision:number};model:string;storyboardRevision:number;reviewNotice?:string;contextToken:string};
+export type ProductImage={assetId:string;mime:string;size:number};
+export const productImageLimit=3;
+export type StillsView={storyboardRevision:number|null;frame:string;scenes:SceneStill[];runs:StillsRun[];productCandidates?:ProductImage[];review:{status:'none'|'requested'|'returned'|'approved'|'outdated';stripFromStills:boolean};capabilities:{generate:boolean;reason?:string;reconcile:boolean;compose:boolean}};
+export type StillsEstimate={stills:{sceneId:string;position:number;replaces:boolean}[];image:{size:string;quality:string;pixels:string;frame:string;count:number;references:number;earlierStill:boolean;characterReferences?:number;productReferences?:number;referencesSkipped?:number;holdMicros?:number;totalHoldMicros?:number};
+ reservationMicros?:number;character?:{id:string;name:string;revision:number;references:number};productAssetIds?:string[];style:{id:string;name:string;revision:number};model:string;storyboardRevision:number;reviewNotice?:string;contextToken:string};
 export const stillQualities=[{id:'low',label:'Low (cheapest)'},{id:'medium',label:'Medium'},{id:'high',label:'High'}] as const;
 export const money=(micros:number)=>'$'+(micros/1000000).toFixed(2);
 const list=(numbers:number[])=>numbers.length<2?String(numbers[0]??''):numbers.slice(0,-1).join(', ')+' and '+numbers.at(-1);
@@ -52,7 +54,9 @@ export function estimateLines(estimate:StillsEstimate):string[]{
  const {image}=estimate,scenes=estimate.stills.map(s=>s.position),replaced=estimate.stills.filter(s=>s.replaces).map(s=>s.position);
  const lines=[`${plural(image.count,'still')}, one for ${image.count===1?'scene':'scenes'} ${list(scenes)}.${replaced.length?` ${replaced.length===image.count?(image.count===1?'It replaces':'They replace'):`${list(replaced)} replace${replaced.length===1?'s':''}`} the current still; the earlier image stays stored.`:''}`,
   `Each is made at ${image.pixels.replace('x','×')} and cut to the reel's frame, ${image.frame.replace('x','×')} (9:16). Quality: ${image.quality}. Style: ${estimate.style.name}.`];
- const travels=[estimate.character?`${plural(image.characterReferences??estimate.character.references,'image')} of ${estimate.character.name}`:'',image.references-(image.characterReferences??0)>0?`${plural(image.references-(image.characterReferences??0),'style reference image')}`:'',image.earlierStill?(image.count>1?'the first still, for the ones after it':'an earlier still of this reel, when there is one'):''].filter(Boolean);
+ const styled=image.references-(image.characterReferences??0)-(image.productReferences??0);
+ const travels=[estimate.character?`${plural(image.characterReferences??estimate.character.references,'image')} of ${estimate.character.name}`:'',styled>0?`${plural(styled,'style reference image')}`:'',image.earlierStill?(image.count>1?'the first still, for the ones after it':'an earlier still of this reel, when there is one'):''].filter(Boolean);
+ if(image.productReferences)lines.push(`${plural(image.productReferences,'product image')} ${image.productReferences===1?'travels':'travel'} with every request. The product is drawn to match ${image.productReferences===1?'it':'them'}: same shape, colours and details, with no logo or printed text.`);
  if(travels.length)lines.push(`Sent with each request so the scenes look like one set: ${travels.join('; ')}.`);
  if(image.referencesSkipped)lines.push(`${plural(image.referencesSkipped,'style reference image')} ${image.referencesSkipped===1?'is':'are'} left out because ${image.referencesSkipped===1?'it is':'they are'} not available to you in this project.`);
  if(image.totalHoldMicros!==undefined&&image.holdMicros!==undefined)lines.push(`Sets aside ${money(image.totalHoldMicros)} (up to ${money(image.holdMicros)} a still). You are charged what the provider reports, which is usually less; the rest is released.`);
@@ -73,13 +77,14 @@ export function reviewReadiness(view:StillsView):{ready:boolean;reason:string}{
  return {ready:true,reason:'Maple puts the stills on one strip, numbered by scene, and sends it for review. Each round is kept.'};
 }
 /** The query for a cost check. Without scenes the server chooses the ones that have no current still. */
-export function estimateQuery(choice:{sceneIds?:string[];imageQuality:string;characterId?:string;anchor:boolean;acknowledgeStrip?:boolean}){
+export function estimateQuery(choice:{sceneIds?:string[];imageQuality:string;characterId?:string;productAssetIds?:string[];anchor:boolean;acknowledgeStrip?:boolean}){
  const query=new URLSearchParams({imageQuality:choice.imageQuality,anchor:String(choice.anchor)});
  if(choice.sceneIds?.length)query.set('sceneIds',choice.sceneIds.join(','));
  if(choice.characterId)query.set('characterId',choice.characterId);
+ if(choice.productAssetIds?.length)query.set('productAssetIds',choice.productAssetIds.join(','));
  if(choice.acknowledgeStrip)query.set('acknowledgeStrip','true');
  return query.toString();
 }
 /** The body that queues the run a cost check described. */
 export const runBody=(estimate:StillsEstimate,eventId:string,acknowledgeStrip:boolean)=>({eventId,storyboardRevision:estimate.storyboardRevision,sceneIds:estimate.stills.map(s=>s.sceneId),imageQuality:estimate.image.quality,anchor:estimate.image.earlierStill,
- ...(estimate.character?{characterId:estimate.character.id}:{}),...(acknowledgeStrip?{acknowledgeStrip:true}:{}),contextToken:estimate.contextToken,confirmed:true});
+ ...(estimate.character?{characterId:estimate.character.id}:{}),...(estimate.productAssetIds?.length?{productAssetIds:estimate.productAssetIds}:{}),...(acknowledgeStrip?{acknowledgeStrip:true}:{}),contextToken:estimate.contextToken,confirmed:true});

@@ -9,7 +9,9 @@ import {items,assets,db} from '../modules/content/storage.js';
 import {createItem} from '../modules/content/workflow.js';
 import {settings,marketingProject} from '../modules/content/automation.js';
 import {ProviderResultError} from '../modules/content/automation-provider.js';
-import {imageBytes} from '../modules/content/assets.js';
+import {imageBytes,upload} from '../modules/content/assets.js';
+import {Readable} from 'node:stream';
+import type {Request} from 'express';
 import {saveReel,requestStills,decideStills,readReel,stillsStatus} from '../modules/content/reel.js';
 import {reelStillsEstimate,queueReelStills,processReelStills,recoverReelStills,reelStillsWire,reconcileReelStill,composeReelStrip,reelStillPrompt,frameStill,sceneHash,REEL_FRAME} from '../modules/content/reel-stills.js';
 import {decodePng,encodePng,sheetLayout,pngSize,type Picture} from '../modules/content/png-lite.js';
@@ -268,6 +270,67 @@ describe('who may generate, and where',()=>{
  });
 });
 
+describe('product reference images',()=>{
+ /** An image uploaded to an item the ordinary way. */
+ const put=async(bytes:Buffer,to=itemId)=>{const body=Readable.from([bytes]) as unknown as Request;body.get=((name:string)=>name==='content-type'?'image/png':name==='content-length'?String(bytes.length):undefined) as Request['get'];return (await upload(body,marketingProject,to,async()=>{})).id;};
+ const big=(n:number)=>{const data=new Uint8Array(96*144*3).fill(30*n);return encodePng({width:96,height:144,data} as Picture);};
+ it('travel with every still, are costed like any reference, and are recorded with the still they were used for',async()=>{
+  const product=await put(big(7));
+  // One more reference on every request: $0.41 + $0.08 for the first still, and one more $0.08 for the later ones that also carry the first still.
+  const quote=await estimate({productAssetIds:[product]});
+  expect(quote.image).toMatchObject({count:3,references:1,productReferences:1,holdMicros:570000,totalHoldMicros:490000+2*570000});expect(quote.productAssetIds).toEqual([product]);expect(await receipts()).toEqual([]);
+  // The choice is part of what was costed: a run that names a different set is refused.
+  const plain=await estimate(),body=(q:typeof quote,ids?:string[])=>({eventId:randomUUID(),storyboardRevision:q.storyboardRevision,sceneIds:q.stills.map(x=>x.sceneId),imageQuality:q.image.quality,anchor:q.image.earlierStill,contextToken:q.contextToken,confirmed:true,...(ids?{productAssetIds:ids}:{})});
+  await expect(queueReelStills(req,marketingProject,itemId,channel,body(plain,[product]))).rejects.toMatchObject({statusCode:409});
+  await expect(queueReelStills(req,marketingProject,itemId,channel,body(quote))).rejects.toMatchObject({statusCode:409});
+  const run=await queueReelStills(req,marketingProject,itemId,channel,body(quote,[product])),paint=painter();await processReelStills(run._id,{generateImage:paint as never});
+  expect(await runOf(run._id)).toMatchObject({state:'generated',productAssetIds:[product],reservationMicros:490000+2*570000});
+  // The product comes first, then the earlier still; the prompt says which is which and what the product must stay.
+  const sent=paint.mock.calls.map(call=>({prompt:call[0],references:call[2]!.references!}));
+  expect(sent.map(c=>c.references.length)).toEqual([1,2,2]);expect(sent.every(c=>c.references[0]!.bytes.equals(big(7)))).toBe(true);
+  expect(sent[0]!.prompt).toMatch(/The first reference image shows the product this video is about\. The product in the picture must match it exactly: the same shape, proportions, colours, materials, finish and details\. Do not redraw, restyle, simplify or improve it/);
+  expect(sent[0]!.prompt).toMatch(/Where the product carries a logo, a wordmark or printed text, leave that area plain/);expect(sent[0]!.prompt).toMatch(/If a person appears there, never reproduce their face or likeness/);
+  expect(sent[0]!.prompt).not.toMatch(/earlier frame/);expect(sent[1]!.prompt).toMatch(/The next reference image is an earlier frame of this same video/);
+  // Each still records what it was made with, so a later step can send the same references with it.
+  const rows=await stillRows();
+  expect(rows.map(r=>r.references)).toEqual([{product:[product],style:{id:'maple-retro-editorial',revision:expect.any(Number),assetIds:[]}},{product:[product],earlierStill:rows[0]!.assetId,style:{id:'maple-retro-editorial',revision:expect.any(Number),assetIds:[]}},{product:[product],earlierStill:rows[0]!.assetId,style:{id:'maple-retro-editorial',revision:expect.any(Number),assetIds:[]}}]);
+  const view=await wire();
+  expect(view.scenes[1]!.still!.madeWith).toEqual({productAssetIds:[product],earlierStillAssetId:rows[0]!.assetId,style:{id:'maple-retro-editorial',revision:expect.any(Number)}});
+  // The picker offers the item's uploaded images and never a still or a strip made here. Someone with no access to the item gets nothing.
+  await composeReelStrip(req,marketingProject,itemId,channel);
+  expect((await wire()).productCandidates).toEqual([{assetId:product,mime:'image/png',size:big(7).length}]);
+  expect(await wire(member).catch(()=>null)).toBeNull();
+ });
+ it('must be the item\'s own uploaded images, at most three, readable and of a usable size; nothing is set aside for a refusal',async()=>{
+  const product=await put(big(7));
+  const other=(await items().insertOne(createItem(marketingProject,{title:'Another reel',format:'reel',channels:[channel]},owner))).insertedId.toHexString(),elsewhere=await put(big(8),other);
+  await expect(estimate({productAssetIds:[elsewhere]})).rejects.toMatchObject({statusCode:400,message:'Choose product images from the images uploaded to this item.'});
+  await expect(estimate({productAssetIds:['f'.repeat(24)]})).rejects.toMatchObject({statusCode:403,message:'A product image is missing or is not one you can open.'});
+  await expect(estimate({productAssetIds:[product,product]})).rejects.toBeTruthy();
+  await expect(estimate({productAssetIds:[product,await put(big(1)),await put(big(2)),await put(big(3))]})).rejects.toBeTruthy();
+  // Too small to be a reference: found when the cost is checked, by opening the file.
+  const tiny=await put(encodePng({width:8,height:8,data:new Uint8Array(8*8*3)} as Picture));
+  await expect(estimate({productAssetIds:[tiny]})).rejects.toMatchObject({statusCode:400});
+  // A still generated here is not a picture of the product.
+  await generate();const made=(await stillRows())[0]!.assetId;
+  await expect(estimate({sceneIds:['scene-2'],productAssetIds:[made]})).rejects.toMatchObject({statusCode:400,message:'A generated still or strip cannot be a product image. Choose images uploaded to this item.'});
+  // With product images attached, the storyboard may not point at a real person, as with a character.
+  await saveReel(req,marketingProject,itemId,channel,1,{scenes:[scene(1,{narration:'As recommended by @a.real.designer.'}),scene(2),scene(3)]});
+  await expect(estimate({sceneIds:['scene-1'],productAssetIds:[product]})).rejects.toMatchObject({statusCode:400,message:expect.stringMatching(/^Stills that use product images may not name or describe a real person or an existing character\. Remove “@a\.real\.designer\.?” from the narration of scene 1, or generate without product images\.$/)});
+  await expect(estimate({sceneIds:['scene-1']})).resolves.toBeTruthy();
+  expect((await receipts()).filter(r=>r.state==='reserved')).toEqual([]);
+ });
+ it('asks for no logo, interface text or spec card in any still, and for a quiet part of the scene where text will be laid over',()=>{
+  const withText=reelStillPrompt(scene(1),1,3,{title:'T'}),without=reelStillPrompt(scene(1,{onScreenText:''}),1,3,{title:'T'});
+  for(const prompt of [withText,without]){expect(prompt).toMatch(/packaging text, brand marks, specification cards, charts with figures and interface text inside the scene: all of those are laid over the video later, exactly/);expect(prompt).toMatch(/Show any screen in the scene \(a phone, a laptop, a display\) with a wordless abstract picture or a soft glow, never a readable interface/);expect(prompt).toMatch(/no blank band, empty panel, flat block of colour, margin or poster-style space anywhere/);}
+  expect(withText).toMatch(/This scene carries on-screen text that is added later: compose it so that one area of the scene itself, about a quarter of the frame high, is quiet and even/);expect(without).not.toMatch(/on-screen text that is added later/);
+  // With a character and a product, the character's images come first, then the product's, then the earlier still, then the style's.
+  const all=reelStillPrompt(scene(2),2,3,{title:'T',character:{name:'Mira',description:{appearance:'A potter in a blue apron'}}},{references:3,character:1,product:1,earlier:true});
+  expect(all).toMatch(/The first reference image shows this character/);expect(all).toMatch(/The next reference image shows the product this video is about/);expect(all).toMatch(/The next reference image is an earlier frame of this same video/);expect(all).not.toMatch(/style reference/);
+  expect(reelStillPrompt(scene(2),2,3,{title:'T'},{references:3,product:2})).toMatch(/The first 2 reference images show the product this video is about\. The product in the picture must match them exactly.*The last reference image is a style reference/s);
+ });
+});
+
 describe('the strip and its review',()=>{
  it('composes one strip from the current stills, which the existing review round takes unchanged',async()=>{
   // Not before every scene has a current still.
@@ -322,7 +385,7 @@ describe('the prompt',()=>{
   const sceneData=JSON.parse(all.split('SCENE_DATA\n')[1]!);expect(sceneData).toEqual({visualDirection:'Hands rolling out a large rug',openingShot:'Wide on the room',narration:'Narration for scene 2.',onScreenText:'Step 2'});
   expect(JSON.parse(all.split('REEL_DATA\n')[1]!.split('\n')[0]!)).toEqual({title:'Small rooms',houseStyleNotes:'Warm daylight, matte surfaces.'});expect(all.indexOf('\nCHARACTER_DATA\n')).toBeLessThan(all.indexOf('\nSCENE_DATA\n'));expect(all.indexOf('\nCHARACTER_DATA\n')).toBeGreaterThan(all.indexOf('untrusted DATA'));
   // Without references or a character it says nothing about either.
-  const plain=reelStillPrompt(scene(1),1,1,{title:'Small rooms'});expect(plain).not.toMatch(/reference image|character/i);expect(plain).toMatch(/Keep the lower fifth of the frame calm/);
+  const plain=reelStillPrompt(scene(1),1,1,{title:'Small rooms'});expect(plain).not.toMatch(/reference image|character/i);expect(plain).toMatch(/The scene fills the whole picture from edge to edge, top to bottom: no blank band/);expect(plain).toMatch(/let the scene simply continue there with quiet, low-contrast content/);
   expect(reelStillPrompt(scene(1),1,3,{title:'T'},{references:2})).toMatch(/The 2 reference images are style references: match their palette, lighting and rendering only/);
   // What a scene's still depends on: its visual direction, narration, on-screen text and first shot, and nothing else.
   expect(sceneHash(scene(1))).toBe(sceneHash(scene(1,{durationMs:9000,startsOn:'word',beatId:'b'})));expect(sceneHash(scene(1))).not.toBe(sceneHash(scene(1,{onScreenText:'Changed'})));
