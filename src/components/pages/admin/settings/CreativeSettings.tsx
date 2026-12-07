@@ -13,6 +13,7 @@ import {contentApi} from '../content/api';
 import ContentGenerationSettings from './ContentGenerationSettings';
 import ContentStudioSettings from './ContentStudioSettings';
 import CarouselStyleSettings from './CarouselStyleSettings';
+import CharacterSettings from './CharacterSettings';
 import EditorialLibrary from './EditorialLibrary';
 import CopywritingSkills from './CopywritingSkills';
 import CreativeConnectors from './CreativeConnectors';
@@ -64,6 +65,7 @@ export default function CreativeSettings(){
     {profile.brand.assets.map((a,i)=><fieldset disabled={!editable} key={i} className="mt-4 grid gap-2 sm:grid-cols-[1fr_120px_2fr_auto]"><Input aria-label={`Asset ${i+1} name`} value={a.name} placeholder="Asset name" maxLength={80} onChange={e=>setProfile({...profile,brand:{...profile.brand,assets:profile.brand.assets.map((v,n)=>n===i?{...v,name:e.target.value}:v)}})}/><select aria-label={`Asset ${i+1} type`} className={selectClass} value={a.kind} onChange={e=>setProfile({...profile,brand:{...profile.brand,assets:profile.brand.assets.map((v,n)=>n===i?{...v,kind:e.target.value as typeof a.kind}:v)}})}>{['logo','font','reference','asset'].map(v=><option key={v}>{v}</option>)}</select><Input aria-label={`Asset ${i+1} HTTPS link`} value={a.url} type="url" placeholder="https://" onChange={e=>setProfile({...profile,brand:{...profile.brand,assets:profile.brand.assets.map((v,n)=>n===i?{...v,url:e.target.value}:v)}})}/><Button variant="ghost" size="icon" aria-label={`Remove asset ${i+1}`} onClick={()=>setProfile({...profile,brand:{...profile.brand,assets:profile.brand.assets.filter((_,n)=>n!==i)}})}><Trash2 className="size-4"/></Button></fieldset>)}
     </div>
     {account?.role==='owner'&&<details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm font-medium">Edit styles: art direction, layouts, reference images and Markdown guidance</summary><CarouselStyleSettings/></details>}
+    {account?.role==='owner'&&projectId===marketing&&<details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm font-medium">Characters: invented figures that stay recognisable across a deck</summary><CharacterSettings projectId={projectId}/></details>}
    </TabsContent>
    <TabsContent value="defaults"><fieldset disabled={!editable} className="grid gap-5 rounded-xl border bg-card p-5 md:grid-cols-2">
     <Field label="Preferred format"><select className={selectClass} value={profile.defaults.format} onChange={e=>defaults('format',e.target.value)}>{['carousel','image','reel','story','text'].map(v=><option key={v}>{v}</option>)}</select></Field>

@@ -250,8 +250,10 @@ Thirteen, all revision 1: `maple-editorial`, `maple-retro-editorial`, `maple-cin
 
 ```ts
 type AssetReference = { projectId: string; assetId: string };          // a stored content asset; never a URL
+type CharacterReference = { projectId: string; characterId: string; assetId: string };   // an image generated in Maple for that character
+type AnyReference = AssetReference | CharacterReference;
 
-generateReferencedImage(req, { projectId, requestId, prompt, references, size?, quality? })
+generateReferencedImage(req, { projectId, requestId, prompt, references, size?, quality? }, { generateImage, beforeSend? }?)
   // -> { bytes: Buffer (PNG), costMicros, usage, model, reservationMicros }
 referencedImageHoldMicros({ size?, quality? }, referenceCount)           // what the call will hold, to show first
 assertReferences(req, references, projectId, { pixels? })  // validate a list for a run in projectId; throws 403 / 400
@@ -275,7 +277,9 @@ What a reference may be:
 - At most three per request. PNG, JPEG or WebP, at most 4 MiB, 64 to 4,096 pixels on each side, no more than three times as long as it is wide (`referenceImageBounds`). Type, byte size, file signature and pixel size are read from the stored file itself, when a list is saved and again before sending.
 - The pixel bounds are Maple's own. OpenAI publishes no pixel limits for an input image on these models and no token count for one. The hold assumes 10,000 image input tokens per reference ($0.08); the last published rule, for an earlier model at high fidelity, gives about 6,700 for an image within these bounds.
 - Bytes are read from Maple's asset store only. No function takes a URL and nothing is fetched from the internet.
-- The requester must hold `content.read` and `content.download` on the creative the asset belongs to, the same rule as downloading it. A missing asset and a forbidden one give the same answer.
+- For a creative's asset, the requester must hold `content.read` and `content.download` on the creative it belongs to, the same rule as downloading it. A missing asset and a forbidden one give the same answer.
+- A character's reference (`CharacterReference`) is stored under the character, not under a creative. It is usable only if a reference sheet of that character recorded it as generated for it, in the project of the run, and the requester has `generation.read` or `generation.run` there. A style pack cannot name one: `assertStoredReferences` takes creative assets only.
+- `beforeSend` (optional) is the caller's own check, run with the function's checks before the hold and again at the send boundary. The reference sheet uses it to stop when the character changed.
 
 The request goes to `POST /v1/images/edits` with the images as multipart `image[]` files. `generateImage(prompt, expected?, { size?, quality?, references? })` in `studio-provider.ts` is the lower-level call the carousel job uses inside its own hold; it checks type, size and pixel size again but knows nothing of projects or budgets, so other modules should call `generateReferencedImage`.
 
@@ -305,3 +309,162 @@ None of this is done; it is listed so the editor session can do it in its own fi
 5. For a comparison, give the user two text areas and join them with a blank line; for a list, one item per line.
 6. Keep using `renderSlide` for preview, export and attachment; it handles every layout. Its signature is unchanged.
 7. Regenerating one image: pass `options: { imageSize, imageQuality }` in the job and the estimate.
+
+## 9. Characters
+
+A character is an invented figure a project can reuse so that it stays recognisable across a deck. It is never a real person. Backend: `backend/src/modules/content/studio-characters.ts` and `studio-character.routes.ts`. All paths are under `/api/v1/content`. Every route is limited to projects generation is allowed for (today only Maple Studios Marketing; any other project answers 403) and every read and write is scoped to the project in the path: an id that belongs to another project answers 404.
+
+### Who may do what
+
+| | Who |
+| --- | --- |
+| List characters, read one, load a reference image | Anyone with `generation.read` or `generation.run` on the project. They see **approved** characters only. |
+| Create, edit, approve, retire, generate reference candidates, choose references, see drafts, retired characters, candidates and history | Owners only, the same rule as style packs, checked again inside the write. |
+| Use a character in a run | Whoever may start the run (`generation.run`) and may read the character. |
+
+### Shape
+
+```ts
+type Character = {
+  id: string;                      // 24 hex characters
+  projectId: string;
+  name: string;                    // one invented word, 2 to 24 letters
+  description: {                   // each a single line
+    ageRange: string;              // 1 to 60, e.g. "an adult in their thirties"
+    build: string; hair: string; clothing: string; palette: string;
+    personality: string; drawingStyle: string;   // each 1 to 200
+  };
+  status: "draft" | "approved" | "retired";
+  revision: number;                // starts at 1; every change is a new immutable revision
+  references: { assetId: string }[];   // 0 to 3 approved reference images, in order; owners also get each one's `sheetId`
+  // owners only:
+  invented?: { confirmedBy: string; confirmedAt: string };   // who confirmed "this is an invented figure", and when
+  createdAt?: string; updatedAt?: string; updatedBy?: string;
+};
+```
+
+### Routes
+
+| Method and path | Who | Body or query | Answer |
+| --- | --- | --- | --- |
+| `GET /projects/:projectId/studio/characters` | read | | `{ characters: Character[] }`; approved only unless owner |
+| `GET /projects/:projectId/studio/characters/:characterId` | read | | `{ character, history? }`; `history` (owners) is `{ revision, status, name, createdAt, createdBy }[]` |
+| `POST /projects/:projectId/studio/characters` | owner | `{ name, description, inventedFigure: true }` | 201 `{ character }`, status `draft`, revision 1 |
+| `PUT /projects/:projectId/studio/characters/:characterId` | owner | `{ revision, name, description, inventedFigure: true }` | `{ character }`; returns to `draft`, references kept |
+| `POST …/characters/:characterId/status` | owner | `{ revision, status }` | `{ character }` |
+| `GET …/characters/:characterId/sheets/estimate` | owner | query `count` (1 to 4, default 2), `imageSize`, `imageQuality` | see "Reference sheet" |
+| `POST …/characters/:characterId/sheets` | owner | `{ revision, eventId, count, imageSize, imageQuality, contextToken, confirmed: true }` | 202 `{ sheet: { id, state } }` |
+| `GET …/characters/:characterId/sheets` | owner | | `{ sheets: Sheet[] }`, newest first, at most 10 |
+| `POST …/characters/:characterId/references` | owner | `{ revision, references: { sheetId, assetId }[] }` (0 to 3) | `{ character }` |
+| `GET …/characters/:characterId/images/:assetId` | read | | the PNG, `Cache-Control: private, no-store`. People who are not owners can load approved references of approved characters only. |
+
+`revision` is the character's current revision; a stale one answers 409 `The character changed. Reload before saving.`
+
+Status changes allowed: `draft` → `approved` (needs at least one reference image: 409 `Choose at least one reference image before approving this character.`; the invented-figure rules and the reference files are checked again), `draft` or `approved` → `retired`, `retired` → `draft`, `approved` → `draft`. Anything else is 409 (`A retired character cannot become approved.`). Every status change, edit and change of references is a new revision. A retired character cannot be edited or given references until it is restored to draft (409). Removing every reference from an approved character returns it to draft.
+
+"From an approved description" in the goal is read as: the saved description of a character that is not retired, which an owner confirmed as an invented figure and which passes the rules below. Candidates are generated while the character is a draft; approving the character is the step that makes it usable in runs.
+
+### Never a real person
+
+Applied on create, on every edit, and again to the stored record before any image request is sent:
+
+- The body must carry `inventedFigure: true`. Without it: 400 `Confirm that this is an invented figure. A character may never be a real person.` Who confirmed and when is stored on every revision.
+- The name is one invented word. A full name is refused because it can identify a real person: 400 `Give the character a single invented name, such as "Mira" or "Pip". Full names are refused because they can identify a real person.`
+- The name and description are refused when they name or point at a real person, a public figure, a celebrity, a politician or a trademarked character, or ask for anyone's likeness ("looks like …", "in the likeness of …", "based on …", "in the style of …" followed by a name, handles, links): 400 `A character must be an invented figure. Remove the reference to a real person, public figure or existing character (“…”) and describe the figure in your own words.` The quoted part is the phrase that was refused.
+- Reference images can only be candidates generated in Maple for this character. There is no upload, and any other asset id is refused: 400 `Reference images must be ones generated in Maple for this character. Uploaded images are refused, because a character may never be a real person.`
+- Every image prompt that carries a character says, outside the untrusted data, that the figure is invented and must not depict or resemble any real person, public figure, celebrity, politician or trademarked character, whatever the description says.
+
+The word and name lists cannot be complete. The structural rules (one-word name, no likeness phrasing, generated references only, the recorded confirmation) are what carry the rule; an owner remains responsible for what they confirm.
+
+### Reference sheet (candidate images)
+
+Candidates are generated from the saved description, through the guarded reference call (`generateReferencedImage`), one hold per candidate. If the character already has approved references they travel with each request, so a second round stays consistent.
+
+`GET …/sheets/estimate` answers:
+
+```jsonc
+{
+  "count": 2,
+  "image": { "size": "square", "quality": "low", "pixels": "1024x1024", "references": 0,
+             "holdMicros": 300000, "totalHoldMicros": 600000 },   // the two hold fields only with generation.costs
+  "reservationMicros": 600000,   // only with generation.costs
+  "model": "gpt-image-2.5-flare",
+  "revision": 3,                 // the character revision estimated against
+  "contextToken": "…64 hex…"
+}
+```
+
+`POST …/sheets` needs `confirmed: true` (400 `Confirm the estimate before generating reference images.`) and the `contextToken` from an estimate of the same choices; `eventId` is a UUID the client makes, and repeating it returns the same sheet. Nothing is reserved or sent by the estimate or by queueing. The whole sheet's hold must be within the per-run cap (409 at the estimate, before anything is queued). Each candidate's hold is taken under the daily and monthly caps just before that candidate is sent, and the character, the owner's access and the settings are checked again then.
+
+The sheet stops at the first candidate that is not stored, and nothing is retried:
+
+| Candidate ends as | What happened | Its hold |
+| --- | --- | --- |
+| `stored` | generated and saved under the character | settled at the provider's reported usage |
+| `unsent` | refused before leaving Maple: a cap, a changed or retired character, lost access, a disabled connector | none taken, or released |
+| `failed` | the provider rejected the request or returned an unusable image, or the image could not be stored | settled at the reported usage |
+| `uncertain` | no known outcome (a timeout, a dropped connection, a stopped worker) | kept until an owner reconciles it |
+
+The sheet is `generated` when at least one candidate was stored and none is uncertain, `uncertain` when one is, otherwise `failed`. Stored candidates of a sheet that stopped can still be chosen.
+
+```ts
+type Sheet = {
+  id: string; characterId: string; revision: number;        // the character revision it was generated for
+  state: "queued" | "running" | "generated" | "failed" | "uncertain";
+  imageSize: "square" | "portrait"; imageQuality: "low" | "medium" | "high";
+  candidates: { state: "pending" | "sent" | "stored" | "unsent" | "failed" | "uncertain"; assetId?: string; error?: string;
+                costMicros?: number }[];                    // costMicros only with generation.costs
+  reservationMicros?: number; costMicros?: number;          // only with generation.costs
+  error?: string; createdAt: string; finishedAt?: string;
+};
+```
+
+Poll `GET …/sheets` while a sheet is `queued` or `running`. A candidate with an `assetId` can be shown with the image route and chosen with `POST …/references`. One sheet per character may be queued or running at a time (409).
+
+Errors before any spend: 403 (not an owner, or another project), 404 (unknown character), 409 `Retired characters cannot generate reference images.`, `Enable content generation in Settings first.`, `Enable the OpenAI image connector in Settings.`, `The conservative reservation exceeds the saved per-run cap.`, `The character or the estimate changed. Estimate again before generating.`, `Reference images are already being generated for this character.`; 503 `Private media recovery must be ready first.`
+
+### Using a character in a run
+
+`carouselOptionsSchema` gained `characterId` (24 hex, optional). It is accepted in:
+
+- the estimate query: `GET /projects/:projectId/items/:itemId/studio/estimate?kind=carousel&characterId=…` (and `kind=image`);
+- the job: `POST …/studio/jobs` with `options: { …, characterId }` for `kind: "carousel"`, and `options: { imageSize, imageQuality, characterId }` for `kind: "image"`.
+
+With a character, every illustrated slide's image request carries the character's approved reference images and a prompt that describes the character the same way each time; the writing request is told the character's name and description so each illustration direction places it in the scene.
+
+**Three-reference limit and precedence.** A request carries at most three reference images. The character's come first, all of them (one to three); the style's reference images fill whatever places are left, in the style's order. So a character with three references displaces the style's reference images entirely; the style's art direction still travels as text.
+
+The estimate gains:
+
+```jsonc
+{
+  "character": { "id": "…", "name": "Mira", "revision": 4, "references": 2 },
+  "image": { "references": 3, "characterReferences": 2,
+             "referencesDisplaced": 2,   // only when present: the style's references left out to make room
+             /* … as before; holdMicros includes every reference sent */ }
+}
+```
+
+The hold per image is `imageHoldMicros(size, quality, total references)`, so it covers the character's references. When style references are displaced the result's `quality.warnings` says so: `N of this style's reference images was/were left out to make room for the character's.`
+
+**One hold for the run.** A run's image requests use the same guarded reference functions as `generateReferencedImage` (project, permission, type, size and pixel checks at the estimate, at queueing and again when the bytes are read before sending), but inside the run's own single reservation, not through `generateReferencedImage` itself. That function takes a hold of its own per call, which would put each image outside the run's per-run cap and outside the one receipt a run is settled on. Reference-sheet candidates, which are not part of a run, do go through it. `contextToken` changes when the character, its revision or its references change. The job records what was used: `job.character = { id, revision, name }` (in `GET …/studio/jobs`).
+
+Refused before any spend, at the estimate, at queueing and again before each request is sent:
+
+| Case | Status | Message |
+| --- | --- | --- |
+| Unknown id, a character of another project, or one the requester may not read | 404 | `The selected character is missing or is not one you can use in this project.` |
+| Draft or retired | 409 | `The selected character is not approved. Choose an approved character.` |
+| Its reference images cannot be read | 409 | `The selected character's reference images are not available. Approve its references again.` |
+| Its description no longer passes the invented-figure rules | 400 | the refusal above |
+
+A character that is edited, retired or given new references between the estimate and the run stops the run with the existing 409 (`The carousel estimate changed. …` at queueing, `The deck, style, sources or permissions changed. …` in the run), before the next request is sent.
+
+A run without `characterId` is unchanged: same request, same prompt, same hold, same `contextToken`.
+
+### What the editor needs to do for characters
+
+1. In the Generate dialog, load `GET /projects/:projectId/studio/characters` and offer "No character" plus each approved character, with its first reference image from the image route (fetch it with the session's credentials and show it as a blob; it is not a public URL).
+2. Pass `characterId` in the estimate query and in the job's `options`. Show `estimate.character` and that `estimate.image.references` now includes the character's.
+3. For "regenerate this image", pass the same `characterId` in `options` if the user wants the character in the new image; it is not remembered on the deck.
+4. Show `job.character` on a finished run.

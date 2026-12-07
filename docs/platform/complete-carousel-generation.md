@@ -234,6 +234,61 @@ An image request can carry up to three reference images so that a deck looks lik
 - Requests with references go to the edits endpoint. The prompt asks the model to match palette, lighting and rendering style, and not to copy subjects or any text in the references.
 - The function other features will call for a referenced image (`generateReferencedImage`) is complete on its own. It checks that generation is allowed for the project and the person, takes its own hold under the per-run, daily and monthly caps before sending, and records the reported usage. A caller cannot use it to skip a check or spend outside the caps.
 
+## Characters
+
+Built on 7 December 2026 on branch `dev/carousel-engine-bca5d3`, after the phase 1 release. Not released. Routes and shapes are in section 9 of `carousel-engine-contract.md`.
+
+A character is an invented figure a project can place in a deck's illustrations so that it stays recognisable from slide to slide: one name, a written description (age range, build, hair, clothing, palette, personality, drawing style), a status (draft, approved, retired) and up to three approved reference images. Every change is kept as an immutable revision. Owners manage characters in Creative settings → Brand & styles → Characters.
+
+### The rules enforced
+
+**Who.** Characters belong to one project, and every read and write is scoped to it; another project's id answers as unknown. Today only Maple Studios Marketing can have them, because generation is limited to that project. People with generation read or run on the project see approved characters and their approved reference images. Creating, editing, approving, retiring, generating candidates and choosing references are owner-only, checked in the request and again inside the write, as for style packs.
+
+**Never a real person.** This is carried by structure, with the word lists as one layer of it:
+
+- Whoever creates or edits a character must confirm "this is an invented figure". Who confirmed and when is stored on every revision. Without the confirmation the save is refused.
+- The name is a single invented word. A full name is refused because it can identify someone.
+- The name and description are refused when they name a well-known real person or an existing character (a list, matched without regard to case or accents), use words that say the figure is or stands for a real person (likeness, lookalike, celebrity, politician, public figure, "a real person", "a famous cricketer", "prime minister"), carry a handle or a link, or make a comparison that is followed by a proper name ("looks like …", "based on …", "dressed as …", "in the style of …"). The refusal quotes the phrase and asks for the figure to be described in the owner's own words.
+- A reference image can only be a candidate generated in Maple for this character and recorded as such. There is no upload route, and any other image, including one stored under the character by some other means, is refused.
+- Every image prompt that carries a character states, outside the description, that the figure is invented and must not depict, resemble or imitate any real person, public figure, celebrity, politician or trademarked character, whatever the description says. The description travels as data.
+- The rules are applied again to the stored record when a character is approved, before a reference sheet is estimated, and before a run that names it is estimated, queued or sent.
+
+No list of names can be complete, and a description can identify a private person without tripping any rule. The owner's recorded confirmation is the last line; these checks do not replace their judgment.
+
+**Reference images through the budget.** An owner generates a small set of candidates from the saved description: two by default, four at most, at a chosen size and quality.
+
+- The estimate shows how many images, at what size and quality, and the hold for each and in total. It reserves and sends nothing.
+- Generating needs an explicit confirmation and the token of that estimate; a changed character, choice or setting needs a new estimate.
+- The whole set's hold must be within the per-run cap, checked at the estimate.
+- Each candidate goes through the guarded reference call: its own hold is taken under the daily and monthly caps before it is sent, and the provider's reported usage is recorded afterwards.
+- Nothing is retried. The set stops at the first candidate that is not stored. A request refused before it leaves Maple holds nothing; a rejected one is settled at what the provider reported; one with no known outcome keeps its hold for an owner to reconcile.
+- Candidates are stored as ordinary private assets of the project, filed under the character. They cannot be opened through a creative's asset link.
+- The owner chooses up to three candidates as the character's references, then approves the character. If it already has references, they are sent with later candidates so a second round stays the same figure.
+
+**Use in a deck.** A run, or one regenerated image, may name one approved character of the same project.
+
+- Every illustrated slide's image request then carries the character's reference images and one fixed description of it, and the writing request is told its name and description so each illustration places it in the scene.
+- At most three reference images travel with a request. The character's come first, all of them; the style's reference images fill the places left. A character with three references leaves no room for the style's, whose art direction still travels as text. The result says how many were left out.
+- The hold for each image includes every reference sent, so the per-run cap is checked against the character's references too. The run has one hold and one receipt, as before.
+- A character that is a draft or retired, belongs to another project, is unknown, cannot be read by the requester, or has lost its reference images is refused at the estimate, at queueing and again before each request is sent. A character changed after the estimate needs a new estimate.
+- The job records which character and which revision was used.
+- A run that names no character sends the same requests and takes the same holds as before. Estimates made before this is released stay valid: the same estimate, token and stored job context were produced by the released code and by this code for eight kinds of request.
+
+### Not verified
+
+- No image was generated. Nothing shows that the image model keeps a character recognisable from reference images, that two references work better than one, or that candidates of one description look like one figure. That needs an owner-run reference sheet and a deck.
+- A real candidate's file size is not known. A reference must be 4 MiB or smaller; a candidate larger than that could be shown but not chosen. Square images are the default for candidates for this reason.
+- The settings screen was type-checked and linted but not opened against a running backend.
+- The real-person rules were tested against the phrases in the test file. How they behave on what owners actually write, and how often they refuse an innocent description, is not known.
+
+### Left
+
+- The editor's Generate dialog does not offer a character yet; what it needs is at the end of section 9 of the contract note.
+- A deck does not remember its character: "regenerate this image" must be told which character to use.
+- A character cannot yet be chosen per slide (it appears in every illustration of the run or in none), and a run takes one character, not several.
+- No owner screen lists holds that are kept after an unknown outcome; they are reconciled the way other uncertain generation calls are.
+- Characters for another project wait on the same decision as generation for another project.
+
 ## Style library
 
 There are thirteen built-in styles. Each is a complete pack: palette and type (background, text and accent colours, sans or serif, optional capital headings), panel shape, accent treatment, image art direction (subject framing, lighting, motifs, what to avoid), the layouts it favours, written guidance and three example slides.
@@ -312,4 +367,4 @@ Provider calls are mocked in automated tests; local checks do not spend API cred
 - A picker for a style's reference images; today an owner enters the project and asset IDs.
 - Exact 4:5 image sizes. The models accept custom sizes, which would avoid the crop, but no price is published for them.
 - Revisiting the holds after the first real runs.
-- Characters, which will call the reference-image function.
+- Characters: built on 7 December 2026, see "Characters" above.
