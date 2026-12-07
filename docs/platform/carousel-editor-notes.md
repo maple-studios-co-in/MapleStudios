@@ -1,7 +1,8 @@
 # Carousel editor and Content page: notes from the editor stream
 
-Branch `refs/heads/dev/carousel-editor-007fc9`, written 6 December 2026. Not pushed, not merged, not
-deployed. No generation was run and no backend, renderer or shared layout file was changed.
+Branch `refs/heads/dev/carousel-editor-007fc9`, written 6 December 2026 and extended on 7 December
+("Phase 2" below). Phase 1 was released on 6 December; phase 2 is not pushed, merged or deployed. No
+generation was run and no backend, renderer or shared layout file was changed.
 
 This covers items 5 and 6 of `carousel-studio-goal.md`: the editor and the Content page.
 
@@ -172,21 +173,17 @@ with all fourteen layouts then listed, and a style sample using a slanted panel.
 full-bleed layouts at `eaacf2c` and the reworked typographic layouts at `4f9802c` (no header, footer
 or page count; `headline` and `cta` added) were not looked at in a browser from this branch.
 
-### Still to wire after the merge
+### Still to wire
 
-These need the engine's API or types, so they were not started here:
+Items 1, 2 and 4 of the first list (image size and quality, the same for one image, click-to-edit on
+the flowing layouts) were done in phase 2; see below. What remains:
 
-1. `imageSize` and `imageQuality` in the generation options, the estimate query and the job options,
-   the illustration limit of 10, and showing `estimate.image`. On this branch the request shapes are
-   the ones production accepts today.
-2. The same two options when regenerating one image.
-3. Two text areas for a comparison instead of one body with a blank line.
-4. Click-to-edit for the flowing layouts, placed from `composeSlide`'s real positions.
-5. `knownLayouts` in `studio/picker-data.ts` (the interim list of six) can be deleted once the shared
-   module's list is on the release branch.
-6. A light way to get a deck's first slide. Board thumbnails call the existing
-   `GET …/items/:id/studio` once per carousel card as it scrolls into view, one at a time, cached per
-   item revision. That response includes every saved version.
+1. Two text areas for a comparison instead of one body with a blank line.
+2. `knownLayouts` in `studio/picker-data.ts` (the interim list of six) can be deleted now that the
+   shared module's list is released; it is only read when the module exports none.
+3. A light way to get a deck's first slide. Board thumbnails call the existing
+   `GET …/items/:id/studio` once per carousel card as it scrolls into view, cached per item revision.
+   That response includes every saved version.
 
 ## Review fixes (6 December, after the first merge)
 
@@ -233,6 +230,105 @@ all nineteen layouts plus Classic drawn in three groups; a closing-call slide wi
 Brand line; a full-bleed slide with Spec line and Button label and no footer field. The pane was
 hidden during this check, so dialog exit animations were switched off for it.
 
+## Phase 2 (7 December 2026)
+
+Built on the released code (`feature/content-creative-agents` at `965816e`, which includes phase 1
+and the engine). Not pushed, merged or deployed; no generation was run.
+
+### What changed for users
+
+- **Illustration size and quality.** When a run includes illustrations, the Generate dialog offers
+  Illustration size (Square 1024 × 1024, Portrait 1024 × 1536) and Illustration quality (Low, Medium,
+  High), starting from the project's saved defaults. The estimate then says what will be generated,
+  what is held for each illustration and in total, and how many reference images go with each.
+  Changing size or quality drops the estimate, so a fresh one is needed before generating. The same
+  two choices sit beside "Estimate this image" for a single illustration. Up to ten illustrations can
+  be asked for (never more than one per slide); a run the per-run cap refuses shows the server's own
+  message.
+- **Characters.** Where the server offers characters, the Generate dialog shows the project's approved
+  ones with their first reference image, "No character" first and chosen by default, only for runs
+  with illustrations. Choosing one drops the estimate; the new estimate names the character, says how
+  many of the reference images are its own, and its hold already includes them. A finished run shows
+  the character it used. The same picker sits beside "Estimate this image", because a new image does
+  not remember the deck's character. Where the route is missing or refused the dialog is exactly as
+  before and no `characterId` is sent.
+- **Copy on the newer layouts is edited on the slide.** The full-bleed layouts and the newer
+  typographic ones place their copy to suit its length. The canvas now finds where each piece was
+  drawn and offers the heading, body, spec line, button label and brand line for editing in place
+  there. On these layouts the slide stays drawn whole while you type and the editor sits over the
+  text; the six original layouts are unchanged. A list or comparison body is drawn in pieces, so it is
+  still edited in the inspector.
+- **Spec line and button label** show their limits (80 and 32) and the renderer's fit notes in the
+  inspector, and are highlighted on the canvas while their field has focus.
+- **Image guidance.** With a layout built around an image and no image on the slide, the inspector
+  says so and offers Upload an image, Generate this image and Choose from attached media. With an
+  image on a layout it fills, it says the image may be cropped. With an image on a layout that has no
+  place for one, it says the slide is drawn the standard way instead.
+- **A carousel with nothing saved** opens with two options side by side: Generate a carousel (for
+  people who may) and Write it yourself, which opens the first heading for typing. Its status reads
+  "Starter slides · nothing saved yet", never "Unsaved changes", until a slide is changed.
+- **Phone width.** At 388px every control in the item view, the studio's dialogs and the Content page
+  is at least 40px in both directions. They were 29 to 38px.
+
+### Rules that carry over
+
+Nothing new bypasses a capability check or the item lock. Size, quality and character are form state
+that only reaches the server through the existing estimate and job calls, which go through the same
+`run` guard (`locked`, `busy`) and the same `canGenerate` gate as before. In-place editing of the new
+fields uses the same `mayEdit` and `editable` rules as the heading and body. Upload from the image
+guidance needs `canUpload` and uploads enabled; Generate this image needs `canGenerate`.
+
+Request shapes follow `carousel-engine-contract.md`: `imageSize`, `imageQuality` and `characterId` are
+estimate query parameters and job `options` fields. A run without illustrations sends none of them,
+and a run without a character sends no `characterId`, so such a request is byte-for-byte what it was.
+
+### Tests
+
+New pure modules with tests: `studio/image-options` (choices, defaults, illustration counts, the
+single-image request, stale estimates, the hold in words), `studio/character-options` (which
+characters are offered, falling back to none, the estimate and job lines), `studio/composed-regions`
+(finding drawn copy, checked against the shared module's own draw list for every layout that lists a
+spec line or button). Added to existing ones: request building and estimate invalidation for size,
+quality and character in `carousel-brief.test.mjs`; the starter-deck status in
+`carousel-draft.test.mjs`; the image guidance in `picker-data.test.mjs`. 152 tests in all.
+
+### Seen in a local browser, with fixture data
+
+Chromium against a temporary page that replaces `fetch` (not in the branch), at 1440×900 and 388×800:
+the size and quality fields defaulting to the fixture project's portrait and medium; seven
+illustration choices for six slides; the character tiles with pictures, a draft character left out;
+an estimate showing the hold per image and in total, three references split between character and
+style, and the character line; the dialog without a Character section when the route answers 404; the
+first-run panel, its status, Start writing opening the heading, and Generate opening step 1; a
+full-bleed slide with four editable areas and the spec line typed in place and undone; the cropped
+and needs-an-image notes with their actions; at 388px no control under 40px and no sideways scroll in
+the item view, the Generate and Export dialogs (handoff panel open) and the Content page.
+
+### Not seen
+
+- Anything against the real API: real defaults, a real estimate's `image` block, the cap refusal.
+- Characters against a real server. The API was read from the contract at `00e99b5`, ahead of its
+  implementation; the response shapes are as written there and nothing more.
+- A queued run with these options, a finished run's character line, and regenerating one image with a
+  character.
+- In-place editing on every newer layout by eye. It was typed into on `panel-left` only; the areas
+  for the others are covered by the test against the shared draw list.
+- Upload from the image guidance, real touch input, Safari and Firefox.
+
+### Needed from the engine
+
+1. **Export the canvas measure and font stack.** In-place editing on the newer layouts has to measure
+   text exactly as the renderer does, so `STUDIO_SANS` and the weight rule are repeated in
+   `studio/CanvasStage.tsx`. If the renderer's faces change, typed text will sit slightly off until
+   that copy is updated. Exporting the measure (or `studioFont`) from `carousel-renderer.ts` removes it.
+2. **Tag the text operations.** `composeSlide` returns text operations without saying which field
+   each belongs to, so the editor matches them by their words. A `field` on each text operation would
+   make that exact, and would let list items and comparison columns be edited in place too.
+3. **Where characters are managed.** The picker says "An owner creates and approves them" without a
+   link, because the contract names no screen. A path to it would let the empty state link there.
+4. **`characterReferences` when a character has none sent.** The estimate line assumes
+   `image.characterReferences` is absent or 0 without a character, as the contract shows.
+
 ## Not verified in a browser
 
 Production could not be signed in to. What was seen was a local dev build of this branch with a
@@ -264,8 +360,8 @@ Not seen, and so unproven:
 - Decks with video slides, and thumbnails for decks whose first slide has a large image (over 6 MB is
   drawn without its image).
 
-Automated checks on this branch: `node --test` (111 tests, 56 of them new), `tsc --noEmit` and `eslint`
-on the changed files and `npm run build` all pass on the final code.
+Automated checks on this branch after phase 2: `node --test` (152 tests), `tsc --noEmit`, `eslint` on
+the changed files and `npm run build` all pass on the final code.
 
 ## Decisions for the owner
 
@@ -290,7 +386,8 @@ New, under `src/components/pages/admin/content/studio/`: pure modules with tests
 `slide-ops`, `picker-data`, `keyboard-map`, `fit-feedback`, `canvas-geometry`), the state hook
 (`useCarouselStudio`), and the components (`SlideRail`, `CanvasStage`, `SlideCanvas`, `Inspector`,
 `LayoutPicker`, `StylePicker`, `GeneratePanel`, `ResultsPanel`, `AssistedCreation`, `ExportPanel`,
-`StudioAlerts`, `DeckThumbnail`). Changed: `CarouselStudio.tsx` (now the shell), `ItemEditor.tsx`,
+`StudioAlerts`, `DeckThumbnail`). Phase 2 added `image-options`, `character-options` and
+`composed-regions` (pure, tested) and `ImageChoiceFields` and `CharacterPicker`. Changed: `CarouselStudio.tsx` (now the shell), `ItemEditor.tsx`,
 `CreativeFlow.tsx`, `ContentWorkspace.tsx`, `ContentPlanner.tsx`, `views.tsx`. Not touched: the
 renderer and its test, `shared/carousel-layout.*`, the backend, settings, `integrations/`, the reel
 files, `globals.css`.

@@ -5,7 +5,9 @@ import { contentApi, readAsset, uploadAsset, channels, type Asset, type Channel,
 import { TeamRequestError } from "../../team/api";
 import { message } from "../../business/api";
 import { afterConflict, hasCarouselEdits } from "../carousel-draft";
-import { carouselRequest, estimateQuery, sameRequest, type CarouselBrief, type SkillChoice } from "../carousel-brief";
+import { carouselRequest, estimateQuery, sameRequest, type CarouselBrief, type ImageChoice, type SkillChoice } from "../carousel-brief";
+import { characterViews, keptCharacter, type CharacterView } from "./character-options";
+import { clampIllustrations, defaultImageChoice, fallbackImageChoice, imageEstimateStale, imageQuery, imageRequest, withImageChoice } from "./image-options";
 import type { CopywritingSkills } from "../copywriting";
 import { renderSlide } from "../carousel-renderer";
 import { canRedo, canUndo, createHistory, record, redo, select, undo, type History } from "./editor-history";
@@ -62,6 +64,11 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   const [jobsError, setJobsError] = useState("");
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [generationOptions, setGenerationOptions] = useState<CarouselOptions>({ slideCount: 5, imageCount: 0, styleId: "maple-retro-editorial" });
+  // Size and quality of generated illustrations, for a complete carousel and for a single image alike.
+  const [imageChoice, setImageChoiceState] = useState<ImageChoice>(fallbackImageChoice);
+  // Approved characters of the project, or null where the server offers none (older server, or no access).
+  const [characters, setCharacters] = useState<CharacterView[] | null>(null);
+  const [characterId, setCharacterId] = useState("");
   const [briefDraft, setBriefDraft] = useState<CarouselBrief>({});
   const [skillLibrary, setSkillLibrary] = useState<CopywritingSkills | null>(null);
   const [skillChoice, setSkillChoice] = useState<SkillChoice>({ automatic: true, selected: [] });
@@ -150,10 +157,13 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
       const activeStyles = (Array.isArray(result.styles) ? result.styles : []).filter((style): style is { id: string; active: boolean } =>
         !!style && typeof style === "object" && typeof (style as { id?: unknown }).id === "string" && (style as { active?: unknown }).active === true);
       setStyles(activeStyles);
-      if (!generationTouched.current) setGenerationOptions({
-        slideCount: saved.defaults.slideCount, imageCount: saved.defaults.imageCount,
-        styleId: activeStyles.some((s) => s.id === saved.defaults.styleId) ? saved.defaults.styleId : activeStyles[0]?.id ?? "",
-      });
+      if (!generationTouched.current) {
+        setGenerationOptions({
+          slideCount: saved.defaults.slideCount, imageCount: clampIllustrations(saved.defaults.imageCount, saved.defaults.slideCount),
+          styleId: activeStyles.some((s) => s.id === saved.defaults.styleId) ? saved.defaults.styleId : activeStyles[0]?.id ?? "",
+        });
+        setImageChoiceState(defaultImageChoice(saved.defaults));
+      }
       setEstimate(null);
       setStylesError("");
     }).catch((e) => { if (live) setStylesError(message(e)); }).finally(() => { if (live) setDefaultsLoading(false); });
@@ -164,6 +174,14 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     // The skills library is optional context. Without access to it the picker is hidden and the server sends no skills.
     void contentApi<CopywritingSkills>(`/projects/${item.projectId}/copywriting/skills`)
       .then((library) => { if (live) setSkillLibrary(library); }).catch(() => { if (live) setSkillLibrary(null); });
+    return () => { live = false; };
+  }, [item.projectId, attempt]);
+  useEffect(() => {
+    let live = true;
+    // Characters are optional. A server without the route, or an account without access, leaves the dialog as it was.
+    void contentApi<unknown>(`/projects/${item.projectId}/studio/characters`)
+      .then((response) => { if (live) { const views = characterViews(response); setCharacters(views); setCharacterId((chosen) => keptCharacter(chosen, views)); } })
+      .catch(() => { if (live) { setCharacters(null); setCharacterId(""); } });
     return () => { live = false; };
   }, [item.projectId, attempt]);
   useEffect(() => {
@@ -362,7 +380,11 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     ));
   }
 
-  const currentRequest = carouselRequest(generationOptions, briefDraft, skillChoice);
+  const chosenCharacter = keptCharacter(characterId, characters);
+  const requestOptions = { ...generationOptions, ...imageChoice, characterId: chosenCharacter };
+  const currentRequest = carouselRequest(requestOptions, briefDraft, skillChoice);
+  /** A single-image estimate made for another size or quality is not one to generate from. */
+  const imageEstimateCurrent = estimate?.kind !== "image" || !imageEstimateStale(estimate.imageOptions, imageChoice, chosenCharacter);
   const estimateCurrent = estimate?.kind === "carousel" && sameRequest(estimate.options, currentRequest);
   const requiredQuestion = estimate?.kind === "carousel" ? estimate.brief?.questions?.find((question) => question.required) : undefined;
   const activeSkills = skillLibrary?.skills.filter((skill) => skill.status === "active") ?? [];
@@ -370,8 +392,20 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     generationTouched.current = true;
     setGenerationOptions((current) => {
       const next = { ...current, ...patch };
-      return { ...next, imageCount: Math.min(next.imageCount, next.slideCount) };
+      return { ...next, imageCount: clampIllustrations(next.imageCount, next.slideCount) };
     });
+    setEstimate(null);
+  }
+  /** A character adds its reference images to every illustration and to the hold, so any estimate on screen is dropped. */
+  function setCharacter(id: string) {
+    generationTouched.current = true;
+    setCharacterId(keptCharacter(id, characters));
+    setEstimate(null);
+  }
+  /** Changing the size or quality changes the hold, so any estimate on screen is dropped. */
+  function setImageChoice(patch: Partial<ImageChoice>) {
+    generationTouched.current = true;
+    setImageChoiceState((current) => withImageChoice(current, patch));
     setEstimate(null);
   }
   async function getEstimate(kind: JobKind) {
@@ -379,20 +413,21 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     await run("estimate", async () => {
       const slideId = kind === "image" ? slide?.id : undefined;
       const next = await contentApi<Omit<Estimate, "kind" | "slideId">>(
-        `${path}/estimate?kind=${kind}${slideId ? `&slideId=${encodeURIComponent(slideId)}` : ""}${kind === "carousel" ? `&${estimateQuery(carouselRequest(generationOptions, briefDraft, skillChoice))}` : ""}`,
+        `${path}/estimate?kind=${kind}${slideId ? `&slideId=${encodeURIComponent(slideId)}` : ""}${kind === "carousel" ? `&${estimateQuery(currentRequest)}` : kind === "image" ? `&${imageQuery(imageChoice, chosenCharacter)}` : ""}`,
       );
       if (next.revision !== studio.deck.revision) throw new Error("The deck changed. Reload before starting generation.");
-      setEstimate({ ...next, kind, ...(kind === "carousel" ? { options: carouselRequest(generationOptions, briefDraft, skillChoice) } : {}), ...(slideId ? { slideId } : {}) });
+      setEstimate({ ...next, kind, ...(kind === "carousel" ? { options: currentRequest } : kind === "image" ? { imageOptions: imageRequest(imageChoice, chosenCharacter) } : {}), ...(slideId ? { slideId } : {}) });
       if (kind === "carousel") setGenerateStep("cost");
     });
   }
   async function queue() {
     if ((!estimate && !pending)
+      || (!pending && !imageEstimateCurrent)
       || (!pending && !(estimate?.kind === "carousel" ? generationClean : clean))
       || (!pending && estimate && requestInProgress(estimate.kind, estimate.slideId))) return;
     const request: GenerationRequest = pending ?? {
       revision: estimate!.revision, eventId: crypto.randomUUID(), kind: estimate!.kind,
-      ...(estimate!.options ? { options: estimate!.options, contextToken: estimate!.contextToken } : {}),
+      ...(estimate!.options ? { options: estimate!.options, contextToken: estimate!.contextToken } : estimate!.imageOptions ? { options: estimate!.imageOptions } : {}),
       ...(estimate!.slideId ? { slideId: estimate!.slideId } : {}),
     };
     setPending(request);
@@ -557,7 +592,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     canUndo: editable && canUndo(history), canRedo: editable && canRedo(history), undoEdit, redoEdit,
     change, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
     dialog, setDialog, generateStep, setGenerateStep, openGenerate,
-    styles, stylesError, defaultsLoading, generationOptions, setGeneration, briefDraft, setBriefDraft,
+    styles, stylesError, defaultsLoading, generationOptions, setGeneration, imageChoice, setImageChoice, imageEstimateCurrent, characters, characterId: chosenCharacter, setCharacter, briefDraft, setBriefDraft,
     skillLibrary, skillChoice, setSkillChoice, activeSkills,
     estimate, estimateCurrent, requiredQuestion, getEstimate, queue, requestInProgress, hasRunningJob, hasReadyJob,
     jobs, jobsError, loadJobs, expandedResultId, setExpandedResultId, applyJob, cancelJob, approveStoryboard,

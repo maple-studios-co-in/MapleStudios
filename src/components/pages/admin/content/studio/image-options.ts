@@ -1,0 +1,83 @@
+/**
+ * The size and quality of generated illustrations: the choices the estimate route accepts, the
+ * project's defaults, and how the hold the estimate returns is put into words. Pure.
+ */
+import type { ImageChoice, ImageQuality, ImageSize } from "../carousel-brief";
+
+export const imageSizes: { id: ImageSize; label: string; pixels: string }[] = [
+  { id: "square", label: "Square", pixels: "1024 × 1024" },
+  { id: "portrait", label: "Portrait", pixels: "1024 × 1536" },
+];
+export const imageQualities: { id: ImageQuality; label: string }[] = [
+  { id: "low", label: "Low" }, { id: "medium", label: "Medium" }, { id: "high", label: "High" },
+];
+/** The most illustrations one run may ask for. The per-run spending cap can refuse fewer; the server says so. */
+export const maxIllustrations = 10;
+/** What the server uses when a project has saved no default. */
+export const fallbackImageChoice: ImageChoice = { imageSize: "square", imageQuality: "low" };
+
+const isSize = (value: unknown): value is ImageSize => imageSizes.some((size) => size.id === value);
+const isQuality = (value: unknown): value is ImageQuality => imageQualities.some((quality) => quality.id === value);
+
+/** The project's saved defaults, with the server's fallback for anything missing or unknown. */
+export function defaultImageChoice(defaults: unknown): ImageChoice {
+  const saved = defaults && typeof defaults === "object" ? (defaults as Record<string, unknown>) : {};
+  return { imageSize: isSize(saved.imageSize) ? saved.imageSize : fallbackImageChoice.imageSize, imageQuality: isQuality(saved.imageQuality) ? saved.imageQuality : fallbackImageChoice.imageQuality };
+}
+
+/** Illustration counts on offer for a deck of this many slides: none up to one per slide, capped at the route's limit. */
+export function illustrationChoices(slideCount: number): number[] {
+  const most = Math.max(0, Math.min(maxIllustrations, Math.floor(slideCount) || 0));
+  return Array.from({ length: most + 1 }, (_, n) => n);
+}
+export const clampIllustrations = (imageCount: number, slideCount: number) => Math.max(0, Math.min(imageCount, slideCount, maxIllustrations));
+
+/** A change to the size or quality that keeps the other and ignores anything the route would refuse. */
+export function withImageChoice(current: ImageChoice, patch: { imageSize?: unknown; imageQuality?: unknown }): ImageChoice {
+  return { imageSize: isSize(patch.imageSize) ? patch.imageSize : current.imageSize, imageQuality: isQuality(patch.imageQuality) ? patch.imageQuality : current.imageQuality };
+}
+
+export type ImageRequest = ImageChoice & { characterId?: string };
+/** The options a single-image request carries, and the same as estimate query parameters. A character is named only when one is chosen. */
+export const imageRequest = (choice: ImageChoice, characterId?: string): ImageRequest => ({ imageSize: choice.imageSize, imageQuality: choice.imageQuality, ...(characterId ? { characterId } : {}) });
+export const imageQuery = (choice: ImageChoice, characterId?: string) => new URLSearchParams(imageRequest(choice, characterId)).toString();
+
+/** True when a single-image estimate on screen was made for a different size, quality or character than is now chosen. */
+export function imageEstimateStale(estimated: Partial<ImageRequest> | undefined, current: ImageChoice, characterId?: string) {
+  return !!estimated && (estimated.imageSize !== current.imageSize || estimated.imageQuality !== current.imageQuality || (estimated.characterId ?? "") !== (characterId ?? ""));
+}
+
+export type ImageEstimate = {
+  size?: string; quality?: string; pixels?: string; count?: number; references?: number; referencesSkipped?: number;
+  /** How many of `references` are the chosen character's. */
+  characterReferences?: number;
+  /** Per image and in total. Present only for people who may see costs. */
+  holdMicros?: number; totalHoldMicros?: number;
+};
+export const describeChoice = (size: string | undefined, quality: string | undefined, pixels?: string) => {
+  const known = imageSizes.find((entry) => entry.id === size);
+  return [known?.label ?? size, pixels?.replace("x", " × ") ?? known?.pixels, quality ? `${imageQualities.find((entry) => entry.id === quality)?.label.toLowerCase() ?? quality} quality` : ""].filter(Boolean).join(" · ");
+};
+
+/**
+ * The image part of an estimate as sentences: what will be generated, what is held for it, and what
+ * is sent with each request. Returns nothing for a run that generates no image.
+ */
+export function imageEstimateLines(image: ImageEstimate | undefined, money: (micros: number) => string): string[] {
+  if (!image || !image.count) return [];
+  const count = image.count, plural = count === 1 ? "" : "s";
+  const lines = [`${count} illustration${plural}: ${describeChoice(image.size, image.quality, image.pixels)}.`];
+  if (image.holdMicros !== undefined) {
+    const total = image.totalHoldMicros ?? image.holdMicros * count;
+    lines.push(count === 1 ? `Held for it: ${money(image.holdMicros)}.` : `Held for them: ${money(image.holdMicros)} each, ${money(total)} in total.`);
+  }
+  if (image.references) {
+    const fromCharacter = Math.min(image.characterReferences ?? 0, image.references), fromStyle = image.references - fromCharacter;
+    const kinds = [fromCharacter ? `${fromCharacter} of the character` : "", fromStyle ? `${fromStyle} of the style` : ""].filter(Boolean).join(" and ");
+    lines.push(fromCharacter
+      ? `${image.references} reference image${image.references === 1 ? " is" : "s are"} sent with each one (${kinds})${image.holdMicros !== undefined ? ", and counted in the hold" : ""}.`
+      : `${image.references} style reference image${image.references === 1 ? " is" : "s are"} sent with each one.`);
+  }
+  if (image.referencesSkipped) lines.push(`${image.referencesSkipped} reference image${image.referencesSkipped === 1 ? " was" : "s were"} left out because ${image.referencesSkipped === 1 ? "it is" : "they are"} not available to you in this project.`);
+  return lines;
+}

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as shared from "../../../../../../shared/carousel-layout.mjs";
 import { loadModule } from "./load-module.mjs";
-const { layoutOptions, layoutSource, layoutLabel, knownLayouts, withLayout, styleViews, styleTokens, applyStyle, optionalStyleTokens } = loadModule("./picker-data.ts", import.meta.url);
+const { layoutOptions, layoutSource, layoutLabel, knownLayouts, withLayout, styleViews, styleTokens, applyStyle, optionalStyleTokens, imageGuidance } = loadModule("./picker-data.ts", import.meta.url);
 const ids = (options) => options.map((option) => option.id);
 
 const unlisted = { layoutGeometry: shared.layoutGeometry };
@@ -87,7 +87,7 @@ test("a layout's kind, drawn fields and body reading are passed through for the 
     { id: "panel-left", name: "Side panel, left", kind: "full-bleed", media: "required", placement: "fills", slots: ["heading", "body", "spec", "button"], body: "plain", description: "Image edge to edge." },
     { id: "list", name: "Numbered list", kind: "typographic", media: "none", slots: ["heading", "body"], body: "lines" },
   ] });
-  assert.deepEqual(panel, { id: "panel-left", name: "Side panel, left", description: "Image edge to edge.", media: "required", kind: "full-bleed", slots: ["heading", "body", "spec", "button"], body: "plain" });
+  assert.deepEqual(panel, { id: "panel-left", name: "Side panel, left", description: "Image edge to edge.", media: "required", kind: "full-bleed", slots: ["heading", "body", "spec", "button"], body: "plain", placement: "fills" });
   assert.equal(list.body, "lines");
   assert.equal(list.media, "none");
 });
@@ -116,4 +116,26 @@ test("applying a style copies its extra choices and clears the ones it does not 
   assert.equal(JSON.stringify(plain).includes("panelShape"), false);
   assert.equal(JSON.stringify(plain).includes("headingCase"), false);
   assert.equal(plain.spec, "Kept");
+});
+
+test("the image guidance follows what the shared module says a layout does with an image", () => {
+  const options = layoutOptions(shared);
+  const find = (test) => options.find(test);
+  const bleed = find((option) => option.media === "required"), boxed = find((option) => option.id === "cover"), none = find((option) => option.media === "none");
+  assert.equal(imageGuidance(boxed, true), null);
+  assert.equal(imageGuidance(boxed, false), null);
+  assert.equal(imageGuidance(undefined, true), null);
+  if (bleed) {
+    assert.equal(imageGuidance(bleed, false).kind, "needs-image");
+    assert.match(imageGuidance(bleed, false).message, /built around an image that fills the slide/);
+    assert.equal(imageGuidance(bleed, true).kind, "cropped");
+    assert.match(imageGuidance(bleed, true).message, /fills the slide and may be cropped/);
+  }
+  if (none) assert.equal(imageGuidance(none, true).kind, "unused");
+  if (none) assert.equal(imageGuidance(none, false), null);
+  // The same answers for a list this editor has never seen.
+  const made = layoutOptions({ carouselLayouts: [{ id: "poster", name: "Poster", media: "required", placement: "fills" }, { id: "memo", name: "Memo", media: "none", placement: "none" }] });
+  assert.deepEqual(imageGuidance(made[1], false), { kind: "needs-image", message: "Poster is built around an image that fills the slide. Until this slide has one, the picture area is a flat field of the accent colour." });
+  assert.equal(imageGuidance(made[1], true).kind, "cropped");
+  assert.equal(imageGuidance(made[2], true).kind, "unused");
 });

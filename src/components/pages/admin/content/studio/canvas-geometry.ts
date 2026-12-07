@@ -3,8 +3,12 @@ export const slideWidth = 1080;
 export const slideHeight = 1350;
 export const zoomSteps = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5];
 export type Box = { x: number; y: number; width: number; height: number; size?: number };
-export type EditField = "heading" | "body" | "footer";
-export type EditRegion = Required<Box> & { field: EditField };
+export type EditField = "heading" | "body" | "footer" | "spec" | "button";
+/**
+ * An area of the slide that can be edited in place. `drawn` is set when the area was found in a
+ * composed layout's draw list: the text is then where the layout put it, in the type it was drawn in.
+ */
+export type EditRegion = Required<Box> & { field: EditField; drawn?: { weight: number; family: string; align: "left" | "right" | "center"; lineHeight: number; color: string } };
 
 /** The largest zoom at which the whole slide is visible inside the stage, never above 100%. */
 export function fitZoom(stage: { width: number; height: number }, padding = 48): number {
