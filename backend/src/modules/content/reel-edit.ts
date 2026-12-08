@@ -92,7 +92,59 @@ export function imageProblem(mime:string,bytes:Buffer):string|null{
  const size=imageDimensions(mime,bytes);
  if(!size||size.width<1||size.height<1)return 'its size cannot be read';
  if(size.width>editLimits.width||size.height>editLimits.height)return `it is ${size.width}×${size.height}, larger than the reel's frame of ${editLimits.width}×${editLimits.height}`;
+ // The video tool reads an image file as a run of images. The file must therefore be one image and nothing more: a second
+ // picture after the one measured here could have any shape.
+ const end=imageEnd(mime,bytes);
+ if(end===null)return 'it is not a complete image';
+ if(end!==bytes.length)return 'it holds other data after the image';
  return null;
+}
+/** Where an image ends in its file: after a PNG's closing chunk, or a JPEG's end marker. Null when it never ends properly. */
+export function imageEnd(mime:string,b:Buffer):number|null{
+ if(mime==='image/png'){
+  for(let i=8;i+12<=b.length;){
+   const length=b.readUInt32BE(i),type=b.toString('latin1',i+4,i+8),next=i+12+length;
+   if(next>b.length)return null;
+   if(type==='IEND')return next;
+   i=next;
+  }
+  return null;
+ }
+ if(mime==='image/jpeg'){
+  for(let i=2;i+1<b.length;){
+   if(b[i]!==0xff)return null;
+   const marker=b[i+1]!;
+   if(marker===0xd9)return i+2;
+   // A fill byte, a restart marker or the temporary marker stands alone; every other segment says how long it is.
+   if(marker===0xff){i++;continue;}
+   if((marker>=0xd0&&marker<=0xd7)||marker===0x01){i+=2;continue;}
+   if(i+4>b.length)return null;
+   i+=2+b.readUInt16BE(i+2);
+   // After the start of a scan comes picture data, up to the next marker that is not a stuffed zero or a restart.
+   if(marker===0xda)while(i+1<b.length&&!(b[i]===0xff&&b[i+1]!==0x00&&b[i+1]!==0xff&&!(b[i+1]!>=0xd0&&b[i+1]!<=0xd7)))i++;
+  }
+  return null;
+ }
+ return null;
+}
+/**
+ * Whether a picture is too far from the reel's shape to be a cut. A cut's picture is scaled until it covers the frame and
+ * then cropped, so a very wide or very tall picture is scaled to many times the frame before the crop: a valid 1080 by 4
+ * image would become about 518,400 by 1,920, more than a gigabyte for one frame. A picture is refused when covering the
+ * frame would make it more than four times the frame's area. That keeps an ordinary landscape photograph or clip usable
+ * (16:9 covers the frame at about three times its area) and holds one scaled frame to about eight million pixels. This,
+ * with the one-image rule and the pixel ceiling on what the tool decodes, is what bounds the memory a render can ask for.
+ */
+export const cutScaleLimit=4;
+export function shapeProblem(width:number,height:number):string|null{
+ const scale=Math.max(editLimits.width/width,editLimits.height/height);
+ return width*scale*height*scale>editLimits.width*editLimits.height*cutScaleLimit?`it is ${width}×${height}, too far from the reel's upright shape to fill the frame`:null;
+}
+/** Why an image cannot be a cut, or null: what holds for any image laid into a video, and that its shape can fill the frame. */
+export function cutImageProblem(mime:string,bytes:Buffer):string|null{
+ const wrong=imageProblem(mime,bytes);if(wrong)return wrong;
+ const size=imageDimensions(mime,bytes)!;
+ return shapeProblem(size.width,size.height);
 }
 /** How long a cut lasts on screen: its span of the source, at its speed. An image is held for its span. */
 export const cutLengthMs=(cut:Pick<EditCut,'inMs'|'outMs'|'speed'|'source'>)=>Math.round((cut.outMs-cut.inMs)/(cut.source.kind==='image'?1:cut.speed));
@@ -109,12 +161,16 @@ async function checkImages(projectId:string,itemId:string,edit:Pick<ReelEdit,'cu
  const wanted=[...new Set(edit.cuts.flatMap(cut=>[cut.source.kind==='image'?cut.source.assetId:undefined,cut.overlay?.assetId]).filter((value):value is string=>!!value))],checked=new Map<string,string|null>();
  if(!wanted.length)return checked;
  const rows=new Map((await assets().find({_id:{$in:wanted.map(value=>new mongoose.mongo.ObjectId(value))},projectId,itemId},{projection:{_id:1,mime:1,size:1}}).toArray()).map(asset=>[asset._id.toHexString(),asset]));
- for(const assetId of wanted)checked.set(assetId,await imageCheck(projectId,itemId,assetId,rows.get(assetId)));
+ // A picture used as a cut is also held to a shape that can fill the frame; one used as an overlay is stretched to the frame as it is.
+ for(const cut of edit.cuts){
+  if(cut.source.kind==='image'&&!checked.has('cut:'+cut.source.assetId))checked.set('cut:'+cut.source.assetId,await imageCheck(projectId,itemId,cut.source.assetId,rows.get(cut.source.assetId),true));
+  if(cut.overlay&&!checked.has('over:'+cut.overlay.assetId))checked.set('over:'+cut.overlay.assetId,await imageCheck(projectId,itemId,cut.overlay.assetId,rows.get(cut.overlay.assetId),false));
+ }
  return checked;
 }
-async function imageCheck(projectId:string,itemId:string,assetId:string,file:{size:number}|undefined){
+async function imageCheck(projectId:string,itemId:string,assetId:string,file:{size:number}|undefined,asCut:boolean){
  const held=file&&file.size<=editImageBytes?await assetBytes(projectId,itemId,assetId,editImageBytes,imageMimes):null;
- return !file?'it is not stored':file.size>editImageBytes?`it is larger than ${editImageBytes/1048576} MiB`:!held?'it could not be read':imageProblem(held.mime,held.bytes);
+ return !file?'it is not stored':file.size>editImageBytes?`it is larger than ${editImageBytes/1048576} MiB`:!held?'it could not be read':asCut?cutImageProblem(held.mime,held.bytes):imageProblem(held.mime,held.bytes);
 }
 async function resolveEdit(projectId:string,itemId:string,channel:Channel,edit:ReelEdit,tools:VideoTools,checked=new Map<string,string|null>()):Promise<Resolved>{
  const takes=new Map((await takesForEdit(projectId,itemId,channel)).map(take=>[take.id,take]));
@@ -123,9 +179,10 @@ async function resolveEdit(projectId:string,itemId:string,channel:Channel,edit:R
  const cuts:Resolved['cuts']=[];let totalMs=0;
  // An image is checked once however many cuts use it: its type by its own bytes, its size, and that it fits the frame.
  // One read before the gate is the usual case; an image that was not read then is read now.
- const image=async(assetId:string)=>{
-  if(!checked.has(assetId))checked.set(assetId,await imageCheck(projectId,itemId,assetId,files.get(assetId)));
-  return checked.get(assetId)!;
+ const image=async(assetId:string,asCut:boolean)=>{
+  const key=(asCut?'cut:':'over:')+assetId;
+  if(!checked.has(key))checked.set(key,await imageCheck(projectId,itemId,assetId,files.get(assetId),asCut));
+  return checked.get(key)!;
  };
  for(const [index,cut] of edit.cuts.entries()){
   const n=index+1;let assetId:string,outMs=cut.outMs;
@@ -141,14 +198,14 @@ async function resolveEdit(projectId:string,itemId:string,channel:Channel,edit:R
    const file=files.get(cut.source.assetId);
    if(!file||!imageMimes.includes(file.mime))throw AppError.badRequest(`Cut ${n} uses an image that is not one of this item's PNG or JPEG images.`);
    if(cut.inMs!==0)throw AppError.badRequest(`Cut ${n} is an image, which is held from the start for its length.`);
-   const wrong=await image(cut.source.assetId);if(wrong)throw AppError.badRequest(`The image of cut ${n} cannot be used: ${wrong}.`);
+   const wrong=await image(cut.source.assetId,true);if(wrong)throw AppError.badRequest(`The image of cut ${n} cannot be used: ${wrong}.`);
    assetId=cut.source.assetId;
   }
   const lengthMs=cutLengthMs({...cut,outMs});
   if(lengthMs<editLimits.cutMinMs||lengthMs>editLimits.cutMaxMs)throw AppError.badRequest(`Cut ${n} would last ${(lengthMs/1000).toFixed(1)} seconds on screen. A cut lasts ${editLimits.cutMinMs/1000} to ${editLimits.cutMaxMs/1000} seconds.`);
   if(cut.overlay){const file=files.get(cut.overlay.assetId);if(!file||file.mime!=='image/png')throw AppError.badRequest(`The overlay of cut ${n} is not a PNG image of this item.`);
    if(cut.overlay.fadeMs*2>lengthMs)throw AppError.badRequest(`The overlay of cut ${n} fades for longer than the cut lasts.`);
-   const wrong=await image(cut.overlay.assetId);if(wrong)throw AppError.badRequest(`The overlay of cut ${n} cannot be used: ${wrong}.`);}
+   const wrong=await image(cut.overlay.assetId,false);if(wrong)throw AppError.badRequest(`The overlay of cut ${n} cannot be used: ${wrong}.`);}
   let join=cut.join,joinMs=0;
   if(index===0){if(cut.join!=='cut')throw AppError.badRequest('The first cut has nothing before it to dissolve from.');}
   else if(cut.join==='dissolve'){
@@ -435,9 +492,11 @@ export async function processReelRender(key:string,deps:{run:Runner}={run:runPro
     let info:ReturnType<typeof readMp4Tracks>;
     try{info=readMp4Tracks(bytes);}catch(error){if(error instanceof Mp4Error)throw refuse('a video could not be read');throw error;}
     if(asPicture&&(!info.video||info.width>4096||info.height>4096))throw refuse('a video has no usable picture');
+    // A take is scaled to cover the frame like a card, so it is held to the same shape rule.
+    if(asPicture&&shapeProblem(info.width,info.height))throw refuse('a video is too far from the reel\'s upright shape');
     if(asSound&&!info.audio)throw new AppError(409,'SOUND','The file chosen for the sound has no sound in it. Choose another, or render without sound.');
    }else if(imageMimes.includes(saved.mime)){
-    const wrong=asSound?'an image was given as the sound':saved.size>editImageBytes?'an image is too large':imageProblem(saved.mime,bytes);
+    const wrong=asSound?'an image was given as the sound':saved.size>editImageBytes?'an image is too large':render.plan.cuts.some(cut=>cut.kind==='image'&&cut.assetId===assetId)?cutImageProblem(saved.mime,bytes):imageProblem(saved.mime,bytes);
     if(wrong)throw refuse(wrong);
    }else{
     if(asPicture)throw refuse('a sound file was given as a picture');

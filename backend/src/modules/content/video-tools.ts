@@ -1,5 +1,5 @@
 import {spawn} from 'node:child_process';
-import {access,constants} from 'node:fs/promises';
+import {access,constants,writeFile} from 'node:fs/promises';
 import {setPriority} from 'node:os';
 import {isAbsolute} from 'node:path';
 /**
@@ -40,6 +40,9 @@ export const runProgram:Runner=(file,args,options)=>new Promise(resolve=>{
  const add=(text:string,more:Buffer)=>(text+more.toString('utf8')).slice(-keep);
  child.stdout.on('data',(part:Buffer)=>{stdout=add(stdout,part);});child.stderr.on('data',(part:Buffer)=>{stderr=add(stderr,part);});
  if(options.lowPriority&&child.pid!==undefined){try{setPriority(child.pid,10);}catch{/* a priority that cannot be lowered does not stop the run */}}
+ // Where the system has one, the child is marked as the first process to stop if memory runs short, so that a render
+ // that asks for too much is what goes, and not the services beside it. Raising one's own child's mark needs no rights.
+ if(options.lowPriority&&child.pid!==undefined)void writeFile(`/proc/${child.pid}/oom_score_adj`,'1000').catch(()=>{/* no such file on this system, or not allowed: the run goes on */});
  const timer=setTimeout(()=>{timedOut=true;child.kill('SIGKILL');},options.timeoutMs);
  const finish=(code:number|null,signal:NodeJS.Signals|null)=>{if(done)return;done=true;clearTimeout(timer);resolve({code,signal,stdout,stderr,timedOut});};
  child.on('error',()=>finish(null,null));child.on('close',finish);

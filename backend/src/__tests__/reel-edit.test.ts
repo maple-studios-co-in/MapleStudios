@@ -15,7 +15,7 @@ import {createItem} from '../modules/content/workflow.js';
 import {marketingProject} from '../modules/content/automation.js';
 import {upload} from '../modules/content/assets.js';
 import {saveReel} from '../modules/content/reel.js';
-import {reelEditWire,saveReelEdit,queueReelRender,processReelRender,recoverReelRenders,sweepRenderFolders,renderArguments,openOptions,workFormat,type WorkFile,cutLengthMs,editLimits,renderTiming,reelEditSchema,addReelTrack,confirmReelTrackRights,findReelTrackBeats,imageProblem,renderTicket} from '../modules/content/reel-edit.js';
+import {reelEditWire,saveReelEdit,queueReelRender,processReelRender,recoverReelRenders,sweepRenderFolders,renderArguments,openOptions,workFormat,type WorkFile,cutLengthMs,editLimits,renderTiming,reelEditSchema,addReelTrack,confirmReelTrackRights,findReelTrackBeats,imageProblem,imageEnd,shapeProblem,cutImageProblem,renderTicket} from '../modules/content/reel-edit.js';
 import {readAudio} from '../modules/content/audio-lite.js';
 import {estimateBeats} from '../modules/content/beat-lite.js';
 import request from 'supertest';
@@ -160,6 +160,10 @@ describe('the saved edit',()=>{
    [{cuts:[cut(1,{kind:'take',takeId:a.id},{outMs:5000})],sound:{kind:'none'}},/Cut 1 runs past the end of its take, which lasts 4\.0 seconds/],
    [{cuts:[cut(1,{kind:'image',assetId:elsewhere.toHexString()})],sound:{kind:'none'}},/Cut 1 uses an image that is not one of this item's PNG or JPEG images/],
    [{cuts:[cut(1,{kind:'image',assetId:a.assetId})],sound:{kind:'none'}},/not one of this item's PNG or JPEG images/],
+   // A sliver of an image cannot be a card: covering the frame would scale it to many times the frame.
+   [{cuts:[cut(1,{kind:'image',assetId:await put(encodePng({width:1080,height:4,data:new Uint8Array(1080*4*3)} as Picture),'image/png')})],sound:{kind:'none'}},/The image of cut 1 cannot be used: it is 1080×4, too far from the reel's upright shape/],
+   // Two images in one file: the second is never measured, so the file is refused.
+   [{cuts:[cut(1,{kind:'image',assetId:await put(Buffer.concat([encodePng({width:108,height:192,data:new Uint8Array(108*192*3)} as Picture),encodePng({width:108,height:192,data:new Uint8Array(108*192*3)} as Picture)]),'image/png')})],sound:{kind:'none'}},/The image of cut 1 cannot be used: it holds other data after the image/],
    // A WebP is not laid into a video: its header and its picture can disagree about its size.
    [{cuts:[cut(1,{kind:'image',assetId:await put(Buffer.concat([Buffer.from('RIFF'),Buffer.from([40,0,0,0]),Buffer.from('WEBPVP8X'),Buffer.alloc(36,1)]),'image/webp')})],sound:{kind:'none'}},/not one of this item's PNG or JPEG images/],
    [{cuts:[cut(1,{kind:'take',takeId:a.id},{outMs:200})],sound:{kind:'none'}},/would last 0\.2 seconds on screen\. A cut lasts 0\.3 to 30 seconds/],
@@ -369,6 +373,21 @@ describe('images are checked like any upload before the video tool opens them',(
   expect(imageProblem('image/png',Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBe('it is not the kind of image it claims to be');
   expect(imageProblem('image/svg+xml',Buffer.from('<svg/>'))).toBe('it is not the kind of image it claims to be');
   expect(imageProblem('image/png',encodePng({width:108,height:192,data:new Uint8Array(108*192*3)} as Picture))).toBeNull();
+  // One image and nothing more: the tool reads an image file as a run of images, so what follows the one Maple measured could have any shape.
+  const whole=encodePng({width:108,height:192,data:new Uint8Array(108*192*3)} as Picture);
+  expect(imageEnd('image/png',whole)).toBe(whole.length);
+  expect(imageProblem('image/png',Buffer.concat([whole,whole]))).toBe('it holds other data after the image');expect(imageProblem('image/png',Buffer.concat([whole,Buffer.from('x')]))).toBe('it holds other data after the image');
+  expect(imageProblem('image/png',whole.subarray(0,whole.length-6))).toBe('it is not a complete image');
+  // A JPEG ends at its end marker. Segments, a scan with stuffed bytes and restart markers, then the end; a thumbnail's own markers sit inside a segment and are not the end.
+  const segment=(marker:number,body:number[])=>[0xff,marker,(body.length+2)>>8,(body.length+2)&255,...body];
+  const jpeg=Buffer.from([0xff,0xd8,...segment(0xe1,[0xff,0xd8,0xff,0xd9,1,2]),...segment(0xc0,[8,0,192,0,108,1,1,0x11,0]),...segment(0xda,[1,1,0,0,63,0]),0x12,0xff,0x00,0x34,0xff,0xd0,0x56,0xff,0xd9]);
+  expect(imageEnd('image/jpeg',jpeg)).toBe(jpeg.length);expect(imageProblem('image/jpeg',jpeg)).toBeNull();
+  expect(imageProblem('image/jpeg',Buffer.concat([jpeg,jpeg]))).toBe('it holds other data after the image');expect(imageProblem('image/jpeg',jpeg.subarray(0,jpeg.length-2))).toBe('it is not a complete image');
+  // A cut is scaled until it covers the frame, then cropped. A sliver would be scaled to hundreds of thousands of pixels wide first.
+  expect(shapeProblem(1080,1920)).toBeNull();expect(shapeProblem(720,1280)).toBeNull();expect(shapeProblem(1080,1080)).toBeNull();expect(shapeProblem(1920,1080)).toBeNull();
+  expect(shapeProblem(1080,4)).toMatch(/too far from the reel's upright shape/);expect(shapeProblem(4,1920)).toMatch(/too far/);expect(shapeProblem(2560,1080)).toMatch(/too far/);
+  const sliver=encodePng({width:1080,height:4,data:new Uint8Array(1080*4*3)} as Picture);
+  expect(imageProblem('image/png',sliver)).toBeNull();expect(cutImageProblem('image/png',sliver)).toMatch(/1080×4, too far from the reel's upright shape/);
  });
  it('refuses, on the copy in the working folder, a source whose bytes are not what its record says, and never runs the tool',async()=>{
   const a=await take('scene-1',4),card=await image();
