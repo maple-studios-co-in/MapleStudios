@@ -38,8 +38,9 @@ import {geminiOmniFlash,videoProvider,VideoProviderError,type VideoImage,type Vi
  * A clip is copied into Maple's own storage as soon as it exists, because the provider deletes its copy after 48 hours.
  * Each stored clip is a take of its scene. Takes are never overwritten, and one take per scene is chosen by a person.
  *
- * One request is made per scheduler step, inside the content write gate, and never awaited by the scheduler itself: a
- * slow request holds up no other job, and a backup waits at most for the request in flight.
+ * One request is made per scheduler step and never awaited by the scheduler itself. The write gate is held only to
+ * prepare and claim a request and again to record what became of it; the wait for the provider is outside it, so a slow
+ * request holds up no other job and no backup.
  */
 type Channel=z.infer<typeof channelSchema>;
 /** The most one run may send. Constants in this pass. */
@@ -352,12 +353,15 @@ type Job={key:string;run:Run;index:number;entry:Entry;provider:VideoProvider;api
 export async function processReelClips(key:string){
  const job=await withWrite(()=>prepare(key));
  if(!job)return;
- const outcome:Outcome={};
+ const outcome:Outcome={};let noted:Promise<unknown>|undefined;
  try{
-  outcome.result=await job.provider.start(job.apiKey,job.request);
+  // The request's ID is written down as soon as the provider gives one, through the gate, so a worker that stops while
+  // waiting for the video leaves a request that can still be asked for by its ID.
+  outcome.result=await job.provider.start(job.apiKey,job.request,id=>{noted=gated(()=>runs().updateOne({_id:job.key,state:'running',[`entries.${job.index}.state`]:'sent'},{$set:{[`entries.${job.index}.interactionId`]:id}})).catch(()=>{});});
   const bytes=await job.provider.fetch(job.apiKey,outcome.result.file,maxBytes);
   outcome.fetched={bytes,info:readMp4(bytes)};
  }catch(error){outcome.failure=error;}
+ await noted;
  // If the gate cannot be entered for a long while (a restore is under way), the entry stays as sent and recovery closes it as uncertain.
  const take=await gated(()=>record(job,outcome)).catch(()=>undefined);
  if(take&&job.run.transcript&&outcome.fetched)await checkSpeech(take,outcome.fetched.bytes,job.apiKey,job.provider).catch(()=>{});
@@ -421,6 +425,9 @@ async function record(job:Job,outcome:Outcome):Promise<Take|undefined>{
  const mark=(patch:Partial<Entry>)=>runs().updateOne({_id:key,state:'running',[`entries.${index}.state`]:'sent'},{$set:{...Object.fromEntries(Object.entries(patch).map(([field,value])=>[`entries.${index}.${field}`,value])),heartbeatAt:now()}});
  // The space set aside for the clip is given back; storing it takes exactly what the file needs.
  await releaseRoom(entry);
+ // If recovery closed this entry while the request was out, its ID is still kept, so the clip can be asked for again.
+ const known=outcome.result?.interactionId??(outcome.failure instanceof VideoProviderError?outcome.failure.detail.interactionId:undefined);
+ if(known)await runs().updateOne({_id:key,[`entries.${index}.state`]:'uncertain',[`entries.${index}.interactionId`]:{$exists:false}},{$set:{[`entries.${index}.interactionId`]:known}});
  try{
   const {result,fetched,failure}=outcome;
   if(result){

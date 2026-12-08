@@ -533,6 +533,31 @@ describe.skipIf(!local)('a real render with the ffmpeg on this machine',()=>{
    if(process.env.REEL_EDIT_KEEP)await writeFile(process.env.REEL_EDIT_KEEP,stored);
   }finally{await rm(scratch,{recursive:true,force:true});}
  },120000);
+ // Run by hand with REEL_EDIT_REAL_TAKES set to a folder of generated takes: whole-take cuts of real clips, whose headers
+ // and frames do not always agree to the millisecond, must still add up to the length the render planned for.
+ it.skipIf(!process.env.REEL_EDIT_REAL_TAKES)('puts whole real takes together into a video of the planned length',async()=>{
+  forgetVideoTools();vi.stubEnv('CONTENT_FFMPEG_PATH',local!);
+  const found=await videoTools();expect(found.available,JSON.stringify(found)).toBe(true);
+  const folder=process.env.REEL_EDIT_REAL_TAKES!,names=(await readdir(folder)).filter(name=>name.endsWith('.mp4')&&!name.startsWith('real-takes')).sort();
+  expect(names.length).toBeGreaterThan(0);
+  const real=[];for(const [index,name] of names.entries()){const bytes=await readFile(join(folder,name)),info=readMp4(bytes);real.push({...await take('scene-'+(index+1),info.durationMs/1000,{audio:info.audio,bytes}),ms:info.durationMs});}
+  const scratch=await mkdtemp(join(tmpdir(),'reel-edit-real-'));
+  try{
+   const made=await runProgram(local!,['-nostdin','-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=0x200906:size=1080x1920','-frames:v','1','card.png'],{timeoutMs:60000,cwd:scratch});expect(made.code,made.stderr).toBe(0);
+   const card=await put(await readFile(join(scratch,'card.png')),'image/png');
+   // Every take whole, twice over, each asked for a little past its end as an edit screen might; then a dissolve into a card.
+   const cuts=[...real,...real].map((one,index)=>cut(index+1,{kind:'take',takeId:one.id},{outMs:one.ms+80})),joined=found.available&&found.dissolve;
+   const saved=await save({cuts:[...cuts,cut(99,{kind:'image',assetId:card},{outMs:2000,join:joined?'dissolve':'cut',joinMs:400})],sound:{kind:'none'}});
+   const queued=await queue(saved.edit.revision),planned=real.reduce((sum,one)=>sum+one.ms,0)*2+2000-(joined?400:0);
+   // The plan is held to what each take has, not to what was asked for.
+   expect(queued.plan.totalMs).toBe(planned);
+   await processReelRender(queued._id);
+   const done=await renderOf(queued._id);
+   expect(done.state,done.error).toBe('rendered');expect(done.video).toMatchObject({width:1080,height:1920});expect(Math.abs(done.video.durationMs-planned)).toBeLessThanOrEqual(250);
+   console.log(`real takes: ${names.length} takes of ${real.map(one=>one.ms).join(', ')} ms; planned ${planned} ms, rendered ${done.video.durationMs} ms, ${done.size} bytes`);
+   if(process.env.REEL_EDIT_KEEP){const chunks:Buffer[]=[];for await(const part of new mongoose.mongo.GridFSBucket(db(),{bucketName:'content_media'}).openDownloadStream(new mongoose.mongo.ObjectId(done.assetId)))chunks.push(part as Buffer);await writeFile(process.env.REEL_EDIT_KEEP,Buffer.concat(chunks));}
+  }finally{await rm(scratch,{recursive:true,force:true});}
+ },180000);
  it('joins hard cuts and then dissolves into an end card, the ordinary shape of an ad',async()=>{
   forgetVideoTools();vi.stubEnv('CONTENT_FFMPEG_PATH',local!);
   const found=await videoTools();

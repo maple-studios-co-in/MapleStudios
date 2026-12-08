@@ -528,6 +528,13 @@ describe('what an independent review of the stills found',()=>{
   const next=await queue({sceneIds:['scene-2']});
   expect(await runOf(stuck._id)).toMatchObject({state:'failed',error:'This run was never started, so nothing was sent or set aside. Generate again.'});
   expect(next.state).toBe('queued');
+  // A run that has waited twenty or forty minutes for a busy worker is still waiting: it is not closed, and it still holds the reel.
+  for(const minutes of [20,40]){
+   await db().collection('content_reel_still_runs').updateOne({_id:next._id as never},{$set:{createdAt:new Date(Date.now()-minutes*60000).toISOString()}});
+   await recoverReelStills();
+   expect((await runOf(next._id)).state,minutes+' minutes').toBe('queued');
+   await expect(queue({sceneIds:['scene-3']})).rejects.toThrow(/already being generated/);
+  }
   // The worker's own recovery closes one too, and a run it has closed is never started.
   await db().collection('content_reel_still_runs').updateOne({_id:next._id as never},{$set:{createdAt:new Date(Date.now()-46*60000).toISOString()}});
   await recoverReelStills();

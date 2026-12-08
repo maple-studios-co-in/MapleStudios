@@ -3,7 +3,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {mkdir,readdir,readFile,rm,stat,statfs} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import type {Request} from 'express';
 import {z} from 'zod';
 import {AppError} from '../../lib/AppError.js';
@@ -100,24 +100,42 @@ export const cutLengthMs=(cut:Pick<EditCut,'inMs'|'outMs'|'speed'|'source'>)=>Ma
  * Holds an edit to what is stored: every source is a take of this reel or an image of this item, every span lies inside its
  * source, every overlay is a PNG of this item, and the whole fits the limits. Answers the edit as the render will read it.
  */
-async function resolveEdit(projectId:string,itemId:string,channel:Channel,edit:ReelEdit,tools:VideoTools):Promise<Resolved>{
+/**
+ * Reads every image an edit uses and says what, if anything, is wrong with each. A stored file never changes, so this is
+ * done before the write gate is entered and its answers are used inside it: up to 120 files are not read while every
+ * other write waits.
+ */
+async function checkImages(projectId:string,itemId:string,edit:Pick<ReelEdit,'cuts'>){
+ const wanted=[...new Set(edit.cuts.flatMap(cut=>[cut.source.kind==='image'?cut.source.assetId:undefined,cut.overlay?.assetId]).filter((value):value is string=>!!value))],checked=new Map<string,string|null>();
+ if(!wanted.length)return checked;
+ const rows=new Map((await assets().find({_id:{$in:wanted.map(value=>new mongoose.mongo.ObjectId(value))},projectId,itemId},{projection:{_id:1,mime:1,size:1}}).toArray()).map(asset=>[asset._id.toHexString(),asset]));
+ for(const assetId of wanted)checked.set(assetId,await imageCheck(projectId,itemId,assetId,rows.get(assetId)));
+ return checked;
+}
+async function imageCheck(projectId:string,itemId:string,assetId:string,file:{size:number}|undefined){
+ const held=file&&file.size<=editImageBytes?await assetBytes(projectId,itemId,assetId,editImageBytes,imageMimes):null;
+ return !file?'it is not stored':file.size>editImageBytes?`it is larger than ${editImageBytes/1048576} MiB`:!held?'it could not be read':imageProblem(held.mime,held.bytes);
+}
+async function resolveEdit(projectId:string,itemId:string,channel:Channel,edit:ReelEdit,tools:VideoTools,checked=new Map<string,string|null>()):Promise<Resolved>{
  const takes=new Map((await takesForEdit(projectId,itemId,channel)).map(take=>[take.id,take]));
  const wanted=[...new Set([...edit.cuts.flatMap(cut=>[cut.source.kind==='image'?cut.source.assetId:undefined,cut.overlay?.assetId]),edit.sound.kind==='asset'?edit.sound.assetId:undefined,...edit.cuts.flatMap(cut=>cut.source.kind==='take'?[takes.get(cut.source.takeId)?.assetId]:[])].filter((value):value is string=>!!value))];
  const files=new Map((await assets().find({_id:{$in:wanted.map(value=>new mongoose.mongo.ObjectId(value))},projectId,itemId},{projection:{_id:1,mime:1,size:1}}).toArray()).map(asset=>[asset._id.toHexString(),asset]));
  const cuts:Resolved['cuts']=[];let totalMs=0;
  // An image is checked once however many cuts use it: its type by its own bytes, its size, and that it fits the frame.
- const checked=new Map<string,string|null>();
+ // One read before the gate is the usual case; an image that was not read then is read now.
  const image=async(assetId:string)=>{
-  if(!checked.has(assetId)){const file=files.get(assetId),held=file&&file.size<=editImageBytes?await assetBytes(projectId,itemId,assetId,editImageBytes,imageMimes):null;checked.set(assetId,!file?'it is not stored':file.size>editImageBytes?`it is larger than ${editImageBytes/1048576} MiB`:!held?'it could not be read':imageProblem(held.mime,held.bytes));}
+  if(!checked.has(assetId))checked.set(assetId,await imageCheck(projectId,itemId,assetId,files.get(assetId)));
   return checked.get(assetId)!;
  };
  for(const [index,cut] of edit.cuts.entries()){
-  const n=index+1;let assetId:string;
+  const n=index+1;let assetId:string,outMs=cut.outMs;
   if(cut.source.kind==='take'){
    const take=takes.get(cut.source.takeId),file=take?files.get(take.assetId):undefined;
    if(!take||!file||file.mime!=='video/mp4')throw AppError.badRequest(`Cut ${n} uses a take that is not one of this reel's stored takes.`);
-   // A span may run a little past what the header says a clip lasts; it is held to the clip.
+   // A span may be asked for a little past what the header says a clip lasts. It is held to the clip, so the length the
+   // render plans for is a length the take has: many whole-take cuts would otherwise add up to a video shorter than planned.
    if(cut.inMs>=take.durationMs||cut.outMs>take.durationMs+100)throw AppError.badRequest(`Cut ${n} runs past the end of its take, which lasts ${(take.durationMs/1000).toFixed(1)} seconds.`);
+   outMs=Math.min(cut.outMs,take.durationMs);
    assetId=take.assetId;
   }else{
    const file=files.get(cut.source.assetId);
@@ -126,7 +144,7 @@ async function resolveEdit(projectId:string,itemId:string,channel:Channel,edit:R
    const wrong=await image(cut.source.assetId);if(wrong)throw AppError.badRequest(`The image of cut ${n} cannot be used: ${wrong}.`);
    assetId=cut.source.assetId;
   }
-  const lengthMs=cutLengthMs(cut);
+  const lengthMs=cutLengthMs({...cut,outMs});
   if(lengthMs<editLimits.cutMinMs||lengthMs>editLimits.cutMaxMs)throw AppError.badRequest(`Cut ${n} would last ${(lengthMs/1000).toFixed(1)} seconds on screen. A cut lasts ${editLimits.cutMinMs/1000} to ${editLimits.cutMaxMs/1000} seconds.`);
   if(cut.overlay){const file=files.get(cut.overlay.assetId);if(!file||file.mime!=='image/png')throw AppError.badRequest(`The overlay of cut ${n} is not a PNG image of this item.`);
    if(cut.overlay.fadeMs*2>lengthMs)throw AppError.badRequest(`The overlay of cut ${n} fades for longer than the cut lasts.`);
@@ -138,7 +156,7 @@ async function resolveEdit(projectId:string,itemId:string,channel:Channel,edit:R
    if(!tools.available||!tools.dissolve)join='cut';
    else{joinMs=cut.joinMs??500;const before=cuts[index-1]!;if(joinMs*2>lengthMs||joinMs*2>before.lengthMs)throw AppError.badRequest(`The dissolve into cut ${n} is longer than half of the cuts it joins.`);}
   }
-  cuts.push({id:cut.id,kind:cut.source.kind,assetId,inMs:cut.inMs,outMs:cut.outMs,speed:cut.source.kind==='image'?1:cut.speed,lengthMs,...(cut.overlay?{overlay:cut.overlay}:{}),join,joinMs});
+  cuts.push({id:cut.id,kind:cut.source.kind,assetId,inMs:cut.inMs,outMs,speed:cut.source.kind==='image'?1:cut.speed,lengthMs,...(cut.overlay?{overlay:cut.overlay}:{}),join,joinMs});
   totalMs+=lengthMs-joinMs;
  }
  if(totalMs>editLimits.totalMs)throw AppError.badRequest(`This edit would last ${(totalMs/1000).toFixed(1)} seconds. A reel is put together up to ${editLimits.totalMs/1000} seconds.`);
@@ -319,9 +337,11 @@ const saveInput=z.object({revision:z.number().int().min(0),edit:z.unknown()}).st
 /** Saves the edit. It is held to what is stored when it is saved, and again when it is rendered. */
 export async function saveReelEdit(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
  const input=saveInput.parse(value),edit=reelEditSchema.parse(input.edit);
+ await readReel(req,projectId,itemId,channel,'update');
+ const checked=await checkImages(projectId,itemId,edit),tools=await videoTools();
  return withWrite(async()=>{
   await readReel(req,projectId,itemId,channel,'update');
-  await resolveEdit(projectId,itemId,channel,edit,await videoTools());
+  await resolveEdit(projectId,itemId,channel,edit,tools,checked);
   const _id=editKey(itemId,channel),old=await edits().findOne({_id,projectId});
   if((old?.revision??0)!==input.revision)throw AppError.conflict('This edit changed. Reload before saving.');
   const next:EditDoc={_id,projectId,itemId,channel,revision:input.revision+1,cuts:edit.cuts,sound:edit.sound,updatedBy:req.admin!.id,updatedAt:now()};
@@ -334,6 +354,9 @@ const queueInput=z.object({eventId:z.string().uuid(),revision:z.number().int().m
 /** Queues a render of the saved edit. Nothing is run here. One render per reel can be waiting or running. */
 export async function queueReelRender(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
  const input=queueInput.parse(value);
+ // The images of the saved edit are read before the gate; if the edit is another by the time the gate is entered, they are read again.
+ await readReel(req,projectId,itemId,channel,'update');
+ const seen=await edits().findOne({_id:editKey(itemId,channel),projectId}),checked=seen?.revision===input.revision?await checkImages(projectId,itemId,seen):undefined;
  return withWrite(async()=>{
   if(await restoreBlocked())throw AppError.conflict('Rendering is paused by a backup or restore. Complete recovery before continuing.');
   const item=await readReel(req,projectId,itemId,channel,'update');
@@ -346,7 +369,7 @@ export async function queueReelRender(req:PolicyRequest,projectId:string,itemId:
   const saved=await edits().findOne({_id:editKey(itemId,channel),projectId});
   if(!saved)throw AppError.conflict('Save the edit first.');
   if(saved.revision!==input.revision)throw AppError.conflict('The edit changed. Reload before rendering.');
-  const plan=await resolveEdit(projectId,itemId,channel,{cuts:saved.cuts,sound:saved.sound},tools);
+  const plan=await resolveEdit(projectId,itemId,channel,{cuts:saved.cuts,sound:saved.sound},tools,saved.updatedAt===seen?.updatedAt?checked:undefined);
   if(await quotaRoom()<editLimits.outputBytes)throw new AppError(413,'QUOTA','Content storage has no room for the finished video. Free some storage first.');
   await renders().createIndex({itemId:1,channel:1},{name:'reel_active_render',unique:true,partialFilterExpression:{state:{$in:['queued','running']}}});
   await renders().createIndex({projectId:1,itemId:1,channel:1,createdAt:-1},{name:'reel_renders_by_reel'});
@@ -363,8 +386,11 @@ export async function queueReelRender(req:PolicyRequest,projectId:string,itemId:
   }
  });
 }
-/** Where working files go: the content staging path, or the system's temporary folder. Each render has a folder of its own there. */
-const stagingRoot=()=>process.env.CONTENT_STAGING_PATH||tmpdir();
+/**
+ * Where working files go: the content staging path, or the system's temporary folder. Each render has a folder of its own
+ * there. The path is made absolute, because the tool runs inside the working folder and is given full paths.
+ */
+const stagingRoot=()=>resolve(process.env.CONTENT_STAGING_PATH||tmpdir());
 const workName=/^maple-render-[a-f0-9]{24}$/;
 const stream=(path:string,size:number)=>{const out=createReadStream(path) as unknown as Request;out.get=((name:string)=>name==='content-type'?'video/mp4':name==='content-length'?String(size):undefined) as Request['get'];return out;};
 /** How long a render may be waited for before it is closed, and a queued one before it is given up. */
@@ -491,10 +517,12 @@ export async function sweepRenderFolders(at=new Date()){
  return removed;
 }
 // One render at a time for the whole server, started by the scheduler and never waited for by it.
-let working=false;
+let working=false,sweptAt=0;
 registerTick('content-reel-renders',async()=>{
  if(process.env.CONTENT_WORKSPACE_ENABLED!=='true'||await restoreBlocked())return;
  await recoverReelRenders();
+ // Folders a stopped process left behind are looked for every ten minutes, whether or not anything is rendered here again.
+ if(Date.now()-sweptAt>10*60000){sweptAt=Date.now();void sweepRenderFolders().catch(()=>{});}
  if(working)return;
  if(await renders().findOne({state:'running'},{projection:{_id:1}}))return;
  const next=await renders().findOne({state:'queued'},{sort:{createdAt:1}});if(!next)return;

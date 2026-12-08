@@ -45,7 +45,8 @@ export type VideoProvider={
  /** What one request is expected to cost, in millionths of a dollar. `historySeconds` is the video already in the conversation an extension continues. */
  estimateMicros(input:{seconds:number;images:number;historySeconds?:number}):number;
  costMicros(usage:VideoUsage):number;
- start(key:string,request:VideoRequest):Promise<VideoResult>;
+ /** `accepted` is told the request's ID as soon as the provider has given one, before the wait for the video. */
+ start(key:string,request:VideoRequest,accepted?:(interactionId:string)=>void):Promise<VideoResult>;
  /** Reads an earlier request by the provider's ID. It sends nothing new. */
  read(key:string,interactionId:string):Promise<{state:'running'}|{state:'done';result:VideoResult}>;
  fetch(key:string,file:VideoFile,limit:number):Promise<Buffer>;
@@ -91,6 +92,7 @@ function refusal(status:number,text:string):VideoProviderError{
  return new VideoProviderError('failed',`Google answered with an error (${label}). Maple cannot see whether Google charged for it; check your usage in Google AI Studio.${tail}`,detail);
 }
 function resultOf(value:Interaction):VideoResult{
+ const finished=value.status==='completed';
  const id=typeof value.id==='string'&&idPattern.test(value.id)?value.id:undefined,usage=usageOf(value),detail={...(id?{interactionId:id}:{}),...(usage?{usage}:{})};
  let inline:string|undefined,uri:string|undefined;
  for(const step of value.steps??[])for(const part of step.content??[])if(part?.type==='video'){if(typeof part.data==='string')inline=part.data;if(typeof part.uri==='string')uri=part.uri;}
@@ -102,6 +104,8 @@ function resultOf(value:Interaction):VideoResult{
   if(named)return {...detail,file:{kind:'file',fileId:named}};
   throw new VideoProviderError('failed','Google reported a video at an address Maple does not read. The clip may have been charged; it can be found in Google AI Studio.',detail);
  }
+ // An answer with no video that does not say the request completed is not a refusal by the filter: nothing is known of how it ended.
+ if(!finished)throw new VideoProviderError('uncertain','Google answered without a video and without saying how this request ended. Maple cannot see whether it was charged: look at your usage in Google AI Studio.',detail);
  throw new VideoProviderError('filtered','Google completed this request without a video, which is what its safety filter does to a blocked result.'+(usage?.outputTokens?' Google reported output for it, so it may have been charged.':''),detail);
 }
 async function getJson(key:string,url:string,limit=1024*1024){
@@ -127,8 +131,10 @@ async function settled(key:string,first:Interaction):Promise<VideoResult>{
 }
 export const geminiOmniFlash:VideoProvider={
  id:'gemini-omni-flash',name:'Gemini Omni Flash',model:MODEL,account:'your own Google account',
- // The daily figure is from a real refusal on 8 December 2026 ("limit: 40 requests per day on Tier 1"); the per-minute one from Google's rate-limit page.
- limitsNote:'Google limits this model for your whole Google project. On its first paid tier that is 40 requests a day and 8 a minute (seen on 8 December 2026). A request Google refuses for a limit is not charged and is not sent again by Maple: generate again when the limit resets.',
+ // Only what was observed is stated: one real refusal on 8 December 2026 ("limit: 40 requests per day on Tier 1"). A limit
+ // per minute is listed on Google's rate-limit page and has not been met here. Whether a refused request is charged is
+ // not something Maple can see.
+ limitsNote:'Google limits this model for your whole Google project. On 8 December 2026 Google refused a request on its first paid tier at 40 requests a day; it also lists a limit per minute. Maple does not send a refused request again: generate again when the limit resets. Maple cannot confirm whether Google charges for a request it refuses, so check your usage in Google AI Studio.',
  limits:{minSeconds:3,maxSeconds:15,images:6,characterImages:3,resolution:'720p',aspect:'9:16',extends:true,exactFirstFrame:false,imageBytes:14*1024*1024,promptBytes:12000},
  rates:{readOn:'2026-12-08',source:'https://aistudio.google.com/docs/pricing',outputPerMillionUsd:12,inputPerMillionUsd:1.5,outputTokensPerSecond:5792,inputTokensPerImage:1120,perSecondUsd:0.07},
  async validate(key){
@@ -148,7 +154,7 @@ export const geminiOmniFlash:VideoProvider={
   return Math.ceil(seconds*r.outputTokensPerSecond*r.outputPerMillionUsd+(images*r.inputTokensPerImage+historySeconds*r.outputTokensPerSecond)*r.inputPerMillionUsd);
  },
  costMicros(usage){return Math.ceil(usage.outputTokens*this.rates.outputPerMillionUsd+usage.inputTokens*this.rates.inputPerMillionUsd);},
- async start(key,request){
+ async start(key,request,accepted){
   const l=this.limits;
   if(!Number.isInteger(request.seconds)||request.seconds<l.minSeconds||request.seconds>l.maxSeconds)throw new VideoProviderError('unsent',`A clip is ${l.minSeconds} to ${l.maxSeconds} whole seconds.`);
   if(request.images.length>l.images)throw new VideoProviderError('unsent',`A clip travels with at most ${l.images} images.`);
@@ -166,6 +172,7 @@ export const geminiOmniFlash:VideoProvider={
   if(!response.ok)throw refusal(response.status,text);
   let value:Interaction;
   try{value=JSON.parse(text) as Interaction;}catch{throw new VideoProviderError('uncertain','Google answered, and the answer could not be read.',{httpStatus:response.status});}
+  if(typeof value.id==='string'&&idPattern.test(value.id))accepted?.(value.id);
   return settled(key,value);
  },
  async read(key,interactionId){

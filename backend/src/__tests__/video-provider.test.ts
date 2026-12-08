@@ -108,6 +108,21 @@ describe('how a request can end without a video',()=>{
   const error=await failure(omni.start(key,ask()));
   expect(error.kind).toBe('filtered');expect(error.detail).toEqual({interactionId:'int_none',usage:{outputTokens:0,inputTokens:900}});expect(error.message).not.toMatch(/may have been charged/);
  });
+ it('does not call an answer filtered when it has no video and does not say the request completed',async()=>{
+  // Nothing is known of how such a request ended, so it is not reported as blocked, which would read as not charged.
+  fetchMock.mockResolvedValueOnce(Response.json({id:'int_blank',usage:{total_output_tokens:0,total_input_tokens:900}}));
+  const error=await failure(omni.start(key,ask()));
+  expect(error.kind).toBe('uncertain');expect(error.detail).toEqual({interactionId:'int_blank',usage:{outputTokens:0,inputTokens:900}});expect(error.message).toMatch(/without saying how this request ended\. Maple cannot see whether it was charged/);
+ });
+ it('tells its caller the request\'s ID as soon as Google gives one, before the wait for the video',async()=>{
+  const told:string[]=[];
+  fetchMock.mockResolvedValueOnce(Response.json({id:'int_early',status:'in_progress'})).mockImplementationOnce(async()=>{expect(told).toEqual(['int_early']);return Response.json({id:'int_early',status:'failed',error:{message:'Internal error.'}});});
+  const error=await failure(omni.start(key,ask(),id=>{told.push(id);}));
+  expect(error.kind).toBe('failed');expect(told).toEqual(['int_early']);
+  // A refused request has no ID to tell.
+  fetchMock.mockResolvedValueOnce(refused(429,{status:'RESOURCE_EXHAUSTED',message:'Quota exceeded.'}));
+  await failure(omni.start(key,ask(),id=>{told.push(id);}));expect(told).toEqual(['int_early']);
+ });
  it('reports a failed generation as failed',async()=>{
   fetchMock.mockResolvedValueOnce(Response.json({id:'int_bad',status:'failed',error:{message:'Internal error.'}}));
   const error=await failure(omni.start(key,ask()));expect(error.kind).toBe('failed');expect(error.detail.interactionId).toBe('int_bad');

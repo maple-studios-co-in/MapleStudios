@@ -40,7 +40,7 @@ let itemId:string;
 // ---- A stand-in for Google.
 type Sent={url:string;method:string;key?:string;body?:{input:{type:string;data?:string;mime_type?:string;text?:string}[];response_format:{duration:string;resolution:string;aspect_ratio:string;delivery:string};store:boolean;previous_interaction_id?:string;model:string}};
 const google={sent:[] as Sent[],next:[] as ((n:number)=>Response|Promise<Response>)[],lengths:new Map<string,number>(),download:(_file:string)=>undefined as Response|undefined,heard:'' as string|Response,n:0};
-const fetchMock=vi.fn(async(input:unknown,init:{method?:string;headers?:Record<string,string>;body?:string}={})=>{
+const googleStandIn=async(input:unknown,init:{method?:string;headers?:Record<string,string>;body?:string}={})=>{
  const url=String(input),method=init.method??'GET',body=init.body?JSON.parse(init.body):undefined;
  google.sent.push({url,method,key:init.headers?.['x-goog-api-key'],body});
  if(method==='POST'&&url===API+'/interactions'){
@@ -56,7 +56,8 @@ const fetchMock=vi.fn(async(input:unknown,init:{method?:string;headers?:Record<s
  if(file)return google.download('file_'+file[1])??new Response(mp4({seconds:google.lengths.get('int_'+file[1])??4,fill:2048}));
  if(url.endsWith(':generateContent'))return typeof google.heard==='string'?Response.json({candidates:[{content:{parts:[{text:google.heard}]}}],usageMetadata:{totalTokenCount:3000}}):google.heard;
  return new Response('unexpected',{status:500});
-});
+};
+const fetchMock=vi.fn(googleStandIn);
 const posts=()=>google.sent.filter(call=>call.method==='POST'&&call.url===API+'/interactions');
 const connect=(person:string,key:string)=>db().collection('content_studio_settings').insertOne({_id:'video-user:'+person as never,kind:'video-connection',actor:person,provider:'gemini-omni-flash',keyEnc:encrypt(JSON.stringify({person,key})),addedAt:'2026-12-08T00:00:00.000Z',testedAt:'2026-12-08T00:00:00.000Z',test:{ok:true,modelListed:true}});
 const stored=async()=>(await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!;
@@ -101,7 +102,7 @@ afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();vi.restoreAllMocks();Obj
 describe('the estimate comes first and sends nothing',()=>{
  it('says the clips, the seconds, the published rate and the total, and whose money it is',async()=>{
   const quote=await estimate();
-  expect(quote.provider).toEqual({id:'gemini-omni-flash',name:'Gemini Omni Flash',model:'gemini-omni-1.2-flash',account:'your own Google account',limitsNote:expect.stringMatching(/40 requests a day and 8 a minute.*not charged and is not sent again by Maple/)});
+  expect(quote.provider).toEqual({id:'gemini-omni-flash',name:'Gemini Omni Flash',model:'gemini-omni-1.2-flash',account:'your own Google account',limitsNote:expect.stringMatching(/^Google limits this model for your whole Google project\. On 8 December 2026 Google refused a request on its first paid tier at 40 requests a day; it also lists a limit per minute\. Maple does not send a refused request again.*Maple cannot confirm whether Google charges for a request it refuses/)});
   expect(quote.clips).toEqual([1,2,3].map(n=>({sceneId:'scene-'+n,position:n,kind:'silent',seconds:4,requests:[{step:0,seconds:4,images:0,estimateMicros:278016}],takes:0})));
   expect(quote.totals).toEqual({requests:3,seconds:12,clipsMicros:834048,transcriptMicros:0,estimateMicros:834048});
   expect(quote.rate).toEqual({perSecondUsd:0.07,outputPerMillionUsd:12,inputPerMillionUsd:1.5,outputTokensPerSecond:5792,readOn:'2026-12-08',source:'https://aistudio.google.com/docs/pricing'});
@@ -642,6 +643,27 @@ describe('what a second review found',()=>{
   const done=await work(run._id);
   expect(done).toMatchObject({state:'failed',entries:[{state:'unsent'}]});expect(done.entries[0].error).toBeTruthy();
   expect(posts()).toHaveLength(0);expect((await db().collection('content_control').findOne({_id:'quota' as never}))?.reservations??{}).toEqual({});
+ });
+ it('writes the request\'s ID down as soon as Google gives one, so a request closed while it was out can still be asked for',async()=>{
+  // Google accepts the request and is still making the video. While Maple waits, the worker's run is closed as recovery would close it.
+  google.next=[n=>Response.json({id:'int_'+n,status:'in_progress'})];
+  const run=await queue({sceneIds:['scene-1']}),real=googleStandIn;let midway:{state:string;interactionId?:string}|undefined;
+  fetchMock.mockImplementation(async(input:unknown,init?:{method?:string;headers?:Record<string,string>;body?:string})=>{
+   if(String(input).endsWith('/interactions/int_1')&&!midway){
+    // The ID is on the entry while the request is still out, before anything is known of the video.
+    await vi.waitFor(async()=>{expect((await runOf(run._id)).entries[0].interactionId).toBe('int_1');},{timeout:3000});
+    midway=(await runOf(run._id)).entries[0];
+    await db().collection('content_reel_clip_runs').updateOne({_id:run._id as never},{$set:{state:'uncertain','entries.0.state':'uncertain','entries.0.error':'The worker stopped while this request was out.'}});
+   }
+   return real(input,init);
+  });
+  try{await processReelClips(run._id);}finally{fetchMock.mockImplementation(real);}
+  expect(midway).toMatchObject({state:'sent',interactionId:'int_1'});
+  // The clip was not stored, because the run was closed; its ID is kept, so "Look again" can fetch it without a new request.
+  expect(await takes()).toHaveLength(0);expect((await runOf(run._id)).entries[0]).toMatchObject({state:'uncertain',interactionId:'int_1'});
+  expect((await wire()).runs[0]!.entries[0]).toMatchObject({canLookAgain:true});
+  const found=await resolveReelClip(req,marketingProject,itemId,channel,{runId:run._id,index:0,action:'look'});
+  expect(found.run.entries[0]).toMatchObject({state:'stored'});expect(await takes()).toHaveLength(1);expect(posts()).toHaveLength(1);
  });
  it('never sends the scenes after a request that ended without a clip, even if the process died before the run was closed',async()=>{
   const run=await queue();
