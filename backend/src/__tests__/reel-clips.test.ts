@@ -312,6 +312,10 @@ describe('a clip that was generated and is not in Maple',()=>{
   await expect(resolveReelClip(req,marketingProject,itemId,channel,{runId:done._id,index:0,action:'look'})).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(/no ID to ask the provider for/)});
   const closed=await resolveReelClip(req,marketingProject,itemId,channel,{runId:done._id,index:0,action:'not_charged'});
   expect(closed.run).toMatchObject({state:'failed',entries:[{state:'failed',closed:'not_charged',error:expect.stringMatching(/the provider's usage shows it was not charged\. It has no clip in Maple/)}]});
+  // Whether it was charged is the person's money: they see it, and a reader of the reel does not.
+  expect((await wire()).runs[0]!.entries[0]).toMatchObject({closed:'not_charged'});
+  const role=await AccessRole.create({name:'Reader',grants:[['content','read'],['content','download']].map(([resource,action])=>({resource,action,scope:'all'}))});await AdminUser.updateOne({_id:maker},{$set:{accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
+  const theirs=await wire(member);expect(theirs.runs[0]!.entries[0]).toMatchObject({state:'failed'});expect(JSON.stringify(theirs.runs)).not.toMatch(/closed|charged/);
   expect(posts()).toHaveLength(1);
  });
  it('left out by a worker that stopped is closed as uncertain and never sent again',async()=>{
@@ -365,6 +369,12 @@ describe('a talking take',()=>{
   expect(rows[2]!.speech.transcript).toMatchObject({match:false,text:''});
   const view=(await wire()).scenes[0]!;
   expect(view.takes.map(t=>[t.step,t.seconds,t.kind])).toEqual([[2,30,'talking'],[1,25,'talking'],[0,15,'talking']]);expect(view.takes[1]!.speech!.transcript).toMatchObject({repeated:['our']});
+  // The person whose key it was sees what the check used. A reader sees the words and how they differ, and nothing of the usage.
+  expect(view.takes[2]!.speech!.transcript).toMatchObject({tokens:3000});
+  const role=await AccessRole.create({name:'Reader',grants:[['content','read'],['content','download']].map(([resource,action])=>({resource,action,scope:'all'}))});await AdminUser.updateOne({_id:maker},{$set:{accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
+  const theirs=(await wire(member)).scenes[0]!.takes;
+  expect(theirs[2]!.speech!.transcript).toEqual({text:expect.any(String),match:true,missing:[],extra:[],repeated:[],at:expect.any(String)});expect(theirs[1]!.speech!.transcript).toMatchObject({match:false,missing:['step'],extra:['go'],repeated:['our']});
+  expect(JSON.stringify(theirs)).not.toMatch(/tokens|Micros/);
  });
  it('keeps the earlier take when an extension fails, and records a transcript that could not be made without failing the take',async()=>{
   await plan(talking);
@@ -373,6 +383,13 @@ describe('a talking take',()=>{
   const done=await generate({sceneIds:['scene-1']});
   expect(done.entries.map((e:{state:string})=>e.state)).toEqual(['stored','no_balance','pending']);
   const rows=await takes();expect(rows).toHaveLength(1);expect(rows[0]!.speech.transcript).toMatchObject({error:expect.stringMatching(/a limit of your account was reached/)});
+  // Why the check failed quotes Google, and can say how the person's balance stands. That is for the person whose key it was;
+  // a reader is told only that the check could not be made, and nothing of whether a request was charged.
+  expect((await wire()).scenes[0]!.takes[0]!.speech!.transcript).toMatchObject({error:expect.stringMatching(/Google said: “Quota exceeded\.”/)});
+  const role=await AccessRole.create({name:'Reader',grants:[['content','read'],['content','download']].map(([resource,action])=>({resource,action,scope:'all'}))});await AdminUser.updateOne({_id:maker},{$set:{accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
+  const theirs=await wire(member);
+  expect(theirs.scenes[0]!.takes[0]!.speech!.transcript).toEqual({error:'The words of this take could not be checked against its script.',at:expect.any(String)});
+  expect(JSON.stringify(theirs)).not.toMatch(/Google said|Quota exceeded|Depleted|prepaid balance|tokens|Micros|"closed"/);
   // Without the transcript check nothing but the clip is asked for.
   await db().collection('content_reel_clip_runs').deleteMany({});google.sent=[];
   await plan({scenes:[{sceneId:'scene-1',kind:'talking',steps:[{seconds:5,lines:['Hello there.']}]}]});

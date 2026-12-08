@@ -486,17 +486,29 @@ async function expireIdle(at:Date,only:{itemId?:string;channel?:Channel}={}){
  * it was and for people who may see costs; everyone else who can read the reel sees how each request ended, in a word.
  */
 const runWire=(run:Run,full:boolean)=>({id:run._id,state:run.state,storyboardRevision:run.storyboardRevision,provider:run.provider,resolution:run.resolution,mine:false as boolean,...(run.character?{character:run.character}:{}),
- entries:run.entries.map((e,index)=>({index,sceneId:e.sceneId,step:e.step,steps:e.steps,kind:e.kind,seconds:e.seconds,state:e.state,...(e.takeId?{takeId:e.takeId}:{}),...(e.closed?{closed:e.closed.outcome}:{}),
-  ...(full?{estimateMicros:e.estimateMicros,...(e.costMicros!==undefined?{costMicros:e.costMicros}:{}),...(e.error?{error:e.error}:{}),...(e.interactionId?{canLookAgain:e.state==='uncertain'||e.state==='lost'}:{})}:{})})),
+ entries:run.entries.map((e,index)=>({index,sceneId:e.sceneId,step:e.step,steps:e.steps,kind:e.kind,seconds:e.seconds,state:e.state,...(e.takeId?{takeId:e.takeId}:{}),
+  // Whether a request was charged is money too: it goes with the costs.
+  ...(full?{...(e.closed?{closed:e.closed.outcome}:{}),estimateMicros:e.estimateMicros,...(e.costMicros!==undefined?{costMicros:e.costMicros}:{}),...(e.error?{error:e.error}:{}),...(e.interactionId?{canLookAgain:e.state==='uncertain'||e.state==='lost'}:{})}:{})})),
  ...(full?{estimateMicros:run.estimateMicros,...(run.costMicros!==undefined?{costMicros:run.costMicros}:{}),...(run.error?{error:run.error}:{})}:{}),createdAt:run.createdAt,...(run.finishedAt?{finishedAt:run.finishedAt}:{})});
 /** Whether a take was made from the scene, plan and still as they are now. */
 const takeOutdated=(take:Take,hash:string,stills:SceneStills|undefined)=>take.clipHash!==hash||(!!take.references.still&&take.references.still!==stills?.approved&&take.references.still!==stills?.newest);
+/**
+ * The transcript check of a talking take as a person sees it. The words heard and how they differ from the script are for
+ * everyone who can read the reel. Why a check failed can quote the provider, including the state of the person's balance,
+ * and the tokens it used are usage: those are for the person whose money it was and for people who may see costs. Everyone
+ * else is told only that the check could not be made.
+ */
+const transcriptWire=(transcript:NonNullable<Speech['transcript']>,full:boolean)=>{
+ if('error'in transcript)return {error:full?transcript.error:'The words of this take could not be checked against its script.',at:transcript.at};
+ if(full)return transcript;
+ return {text:transcript.text,match:transcript.match,missing:transcript.missing,extra:transcript.extra,repeated:transcript.repeated,at:transcript.at};
+};
 const takeWire=(take:Take,file:{mime:string;size:number}|undefined,current:{hash:string;stills?:SceneStills},costs:boolean)=>({id:take._id.toHexString(),assetId:take.assetId,...(file?{mime:file.mime,size:file.size}:{}),kind:take.clipKind,resolution:take.resolution??clipResolutions[0],seconds:take.totalSeconds,step:take.step,...(take.extends?{extends:take.extends}:{}),
  durationMs:take.video.durationMs,width:take.video.width,height:take.video.height,audio:take.video.audio,checks:take.checks,createdAt:take.createdAt,storyboardRevision:take.storyboardRevision,
  // Outdated when the scene or its plan changed, or when the still it opened on is no longer one of the scene's stills.
  outdated:takeOutdated(take,current.hash,current.stills),
  madeWith:{...(take.references.character?{character:{id:take.references.character.id,revision:take.references.character.revision}}:{}),productAssetIds:take.references.product,...(take.references.still?{stillAssetId:take.references.still}:{})},
- ...(take.speech?{speech:{lines:take.speech.lines,...(take.speech.transcript?{transcript:take.speech.transcript}:{})}}:{}),...(costs&&take.costMicros!==undefined?{costMicros:take.costMicros}:{}),provider:take.provider});
+ ...(take.speech?{speech:{lines:take.speech.lines,...(take.speech.transcript?{transcript:transcriptWire(take.speech.transcript,costs)}:{})}}:{}),...(costs&&take.costMicros!==undefined?{costMicros:take.costMicros}:{}),provider:take.provider});
 /**
  * The clips of a reel as the production record shows them: each scene with its plan, the still its clip opens on, its
  * takes and the chosen one, the latest runs, this person's own connection, and what this person may do.
