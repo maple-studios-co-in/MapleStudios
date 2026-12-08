@@ -651,3 +651,14 @@ Built on 8 December 2026. The full description, with what was and was not verifi
 - **Runs.** `content_reel_clip_runs`, one open run per reel, one entry per request. The entry states are the provider's failures plus `pending`, `sent`, `stored` and `lost`.
 - **What assembly will need that is not here:** a frame from a take (for a logo check and for a first-and-last-frame transition), the length of a take as played (the header's figure is stored as `video.durationMs`), and a place for the edit itself.
 
+## 14. Assembly: the edit and the render
+
+Built on 8 December 2026. The full description is in `docs/platform/reel-workflow.md` under "Putting the reel together: the edit and the render". What another part of Maple needs to rely on:
+
+- **No provider, no money.** A render runs the server's own video tool. Nothing is sent anywhere and `content_ai_calls` has no row for it.
+- **The tool may be absent.** `videoTools()` in `video-tools.ts` answers `{ available: true, path, version, dissolve }` or `{ available: false, reason }`. Everything that needs the tool asks first and says the reason in words. Nothing assumes a filter.
+- **The edit.** `content_reel_edits`, `_id` `<itemId>:<channel>`: `{ revision, cuts: [{ id, source: { kind: "take", takeId } | { kind: "image", assetId }, inMs, outMs, speed, overlay?: { assetId, fadeMs }, join, joinMs? }], sound }`. IDs and numbers only. A template (part D) fills this together with the storyboard and the clip plan.
+- **Text.** Drawn by Maple's canvas renderer in the browser (`drawOverlay`, `drawCard` in `reel-edit.ts`) and uploaded as a PNG of the item. The server composites pixels.
+- **The render.** `content_reel_renders`: `queued`, `running`, `rendered` (with `assetId`, an MP4 of the item) or `failed` (with Maple's own words). One running render for the whole server.
+- **Attaching.** The finished MP4 goes onto the channel draft through the existing `POST …/reel/:channel/final`.
+

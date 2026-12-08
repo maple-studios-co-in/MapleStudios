@@ -54,7 +54,7 @@ it('authenticates the takes, the chosen take and the runs in a backup, and detec
  const {bytes}=await seed();
  await expect(inspect(database())).resolves.toEqual({count:2,bytes});
  const manifest=await snapshot();
- expect(manifest.schema).toBe(11);expect(manifest.evidence.content_reel_clips.count).toBe(3);expect(manifest.evidence.content_reel_clip_runs.count).toBe(1);
+ expect(manifest.schema).toBe(12);expect(manifest.evidence.content_reel_clips.count).toBe(3);expect(manifest.evidence.content_reel_clip_runs.count).toBe(1);
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:2,bytes});
  // A different chosen take, or a run whose recorded cost was changed, is a different inventory.
  await database().collection('content_reel_clip_runs').updateOne({_id:'run:one' as never},{$set:{costMicros:1}});
@@ -122,7 +122,7 @@ it('closes queued and running runs on restore so that nothing is sent again, and
  await expect(inspect(database())).resolves.toMatchObject({count:3});
 });
 it('does not accept clip records under a manifest that cannot authenticate them',async()=>{
- const manifest=await snapshot();manifest.schema=10;for(const name of reelClipCollections)delete manifest.evidence[name];
+ const manifest=await snapshot();manifest.schema=10;for(const name of [...reelClipCollections,'content_reel_edits','content_reel_renders'])delete manifest.evidence[name];
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});
  for(const name of reelClipCollections){
   await database().collection(name).insertOne({_id:'untrusted' as never});

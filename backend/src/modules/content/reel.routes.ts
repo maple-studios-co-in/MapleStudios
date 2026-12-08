@@ -5,6 +5,7 @@ import {params} from './studio.js';
 import {id,revision,channel} from './workflow.js';
 import {readReel,reelWire,saveReel,saveReelRecord,saveReelClipPlan,importReelCues,requestStills,decideStills,attachFinalMp4,stillsStatus} from './reel.js';
 import {reelClipsWire,reelClipsEstimate,queueReelClips,chooseReelClip,resolveReelClip} from './reel-clips.js';
+import {reelEditWire,saveReelEdit,queueReelRender} from './reel-edit.js';
 import {reelStillsWire,reelStillsEstimate,queueReelStills,reconcileReelStill,composeReelStrip} from './reel-stills.js';
 import {draftReel,reelScenesSchema,reelBeatsSchema,reelAssetsSchema,reelCuesSchema,reelStyleNotesSchema,cueCsvSchema,reelProductionPackage} from './reel-schema.js';
 export const reelRoutes=Router();
@@ -44,3 +45,9 @@ reelRoutes.get(clips+'/estimate',async(req,res)=>{const p=params(req),c=channel.
 reelRoutes.post(clips+'/runs',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),run=await queueReelClips(req,p.projectId,p.itemId,c,req.body);res.status(202).json({run:{id:run._id,state:run.state}});});
 reelRoutes.post(clips+'/choose',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.json(await chooseReelClip(req,p.projectId,p.itemId,c,req.body));});
 reelRoutes.post(clips+'/resolve',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.json(await resolveReelClip(req,p.projectId,p.itemId,c,req.body));});
+// Putting the reel together: a saved edit of cuts, and a render of it on the server. Nothing here is sent to a provider or costs anything.
+// Reading follows the reel; saving the edit needs the right to change the item; rendering also needs the right to add files to it.
+const edit=path+'/edit';
+reelRoutes.get(edit,async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.set('Cache-Control','private, no-store').json(await reelEditWire(req,p.projectId,p.itemId,c));});
+reelRoutes.put(edit,async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.json(await saveReelEdit(req,p.projectId,p.itemId,c,req.body));});
+reelRoutes.post(edit+'/renders',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),render=await queueReelRender(req,p.projectId,p.itemId,c,req.body);res.status(202).json({render:{id:render._id,state:render.state}});});

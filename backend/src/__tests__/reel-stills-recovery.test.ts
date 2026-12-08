@@ -49,7 +49,7 @@ it('authenticates the stills and their runs in a backup, and detects tampering a
  const {bytes}=await seed();
  await expect(inspect(database())).resolves.toEqual({count:3,bytes});
  const manifest=await snapshot();
- expect(manifest.schema).toBe(11);expect(manifest.evidence.content_reel_stills.count).toBe(3);expect(manifest.evidence.content_reel_still_runs.count).toBe(1);
+ expect(manifest.schema).toBe(12);expect(manifest.evidence.content_reel_stills.count).toBe(3);expect(manifest.evidence.content_reel_still_runs.count).toBe(1);
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:3,bytes});
  // A still pointed at another scene, or a run whose cost was changed, is a different inventory.
  await database().collection('content_reel_stills').updateOne({kind:'still',sceneId:'scene-2'},{$set:{sceneId:'scene-9'}});
@@ -122,7 +122,7 @@ it('closes queued and running runs on restore so that nothing is sent again, and
  await expect(inspect(database())).resolves.toMatchObject({count:4});
 });
 it('does not accept still records under a manifest that cannot authenticate them',async()=>{
- const manifest=await snapshot();manifest.schema=9;for(const name of [...reelStillCollections,'content_reel_clips','content_reel_clip_runs'])delete manifest.evidence[name];
+ const manifest=await snapshot();manifest.schema=9;for(const name of [...reelStillCollections,'content_reel_clips','content_reel_clip_runs','content_reel_edits','content_reel_renders'])delete manifest.evidence[name];
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});
  for(const name of reelStillCollections){
   await database().collection(name).insertOne({_id:'untrusted' as never});

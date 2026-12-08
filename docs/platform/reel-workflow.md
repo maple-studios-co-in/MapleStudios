@@ -376,3 +376,79 @@ A second test the same day (a talking take in two steps) was refused by Google o
 - Generated video carries Google's SynthID watermark.
 - Google keeps a stored request (it is sent with `store: true`, which extensions need) for the retention period set in the person's own Google project, and keeps the file for 48 hours.
 - A person should agree to this at the point of adding a key. The card says it in words today; a recorded consent needs the legal pages first.
+
+## Putting the reel together: the edit and the render
+
+Built on 8 December 2026. This is the first pass of assembly: a saved edit and a render of it into one MP4 on the server. A render sends nothing to any provider and costs nothing.
+
+### What the release server needs
+
+- **ffmpeg, installed by the owner.** On 8 December 2026 the release server (Ubuntu 24.04) had no ffmpeg and no ffprobe. Ubuntu's own package, `ffmpeg 7:6.1.1-3ubuntu5` from universe, is the one this is designed for. Maple installs nothing.
+- Maple looks for the tool at `CONTENT_FFMPEG_PATH` when that is an absolute path, then at `/usr/bin/ffmpeg`, `/usr/local/bin/ffmpeg` and `/opt/homebrew/bin/ffmpeg`. It is never looked up through `PATH` and never run through a shell. ffprobe is not needed: Maple reads MP4 headers itself.
+- At the first question after start-up Maple asks the tool for its version, encoders and filters, once, and keeps the answer until the process restarts.
+- **It must have** the `libx264` and `aac` encoders and these filters: `trim`, `setpts`, `scale`, `crop`, `setsar`, `fps`, `format`, `overlay`, `fade`, `concat`, `atrim`, `asetpts`, `aresample`, `afade`. **It may have** `xfade`; without it every dissolve is rendered as a hard cut and the screen says so.
+- If the tool is missing, or lacks something in the first list, the edit screen and the render route say so in plain words, naming what is missing. The edit can still be made and saved, and nothing else in Maple changes.
+- Nothing about Ubuntu's build is confirmed until it is installed; the capability check will say exactly what it has. `drawtext`, `zscale`, `tonemap` and `loudnorm` are not used.
+
+### The edit
+
+One per reel and channel, in `content_reel_edits`, with a revision. It is a list of up to 60 cuts in order, and a sound.
+
+- A **cut** takes its picture from a take of this reel, or from an image of this item held for a time (which is how a text card or an end card is made). It has an in point and an out point in its source, a constant speed from 0.25× to 4×, an optional overlay image with a fade in and out, and how it joins the cut before it: a hard cut or a dissolve of 0.1 to 2 seconds. A cut lasts 0.3 to 30 seconds on screen, and the whole edit up to 180 seconds.
+- The **sound** is none, or the sound of one MP4 of this item from a start point, running under the whole video. That is how a presenter's talking take keeps running over cutaways. It fades out over the last 0.3 seconds.
+- **Text is pixels before it reaches the server.** The edit screen draws each overlay and each card with Maple's own canvas renderer, at the reel's 1080×1920 frame, and uploads the result as a PNG of the item. The edit holds only IDs and numbers: there is nowhere in it for a person's words to be. The words themselves are not stored with the edit, only the image.
+- An edit is held to what is stored when it is saved and again when it is rendered: every source a take of this reel or an image of this item, every span inside its source, every overlay a PNG of this item, the sound an MP4 of this item.
+- "Start an edit from the chosen takes" makes a first edit: the chosen take of each scene in storyboard order, each used whole, with hard cuts, and the talking take's sound when there is one. It names the scenes it leaves out.
+
+### The render
+
+- **One at a time for the whole server.** One render per reel can be waiting or running, and a database index lets only one render be running anywhere. The scheduler starts a render and does not wait for it. The write gate is entered to claim the render and to store its result, and is not held while the tool runs.
+- **A child process with a list of arguments**, at low priority, with two threads. No shell is involved. Every file name is made by Maple, by position (`source-0`, `source-1`, `output.mp4`), inside a folder named `maple-render-` and 24 random hexadecimal characters under the content staging path (`CONTENT_STAGING_PATH`, or the system's temporary folder). All numbers in the filter graph are formatted by Maple. Nothing a person typed reaches a path or the graph.
+- **Hard limits:** 60 cuts; 180 seconds; 400 MiB of source files in all; 10 minutes of wall time, after which the process is killed; an output of at most 25 MiB, held by a bitrate ceiling worked out from the edit's length and by the tool's own file-size limit. The output is 1080×1920 at 30 frames a second, H.264 with AAC at 48 kHz, with the index at the front of the file.
+- **Before it runs:** the disk under the staging path must have room for the sources, twice the output and a margin; 25 MiB is set aside in the content quota; and a sound file with no sound in it is refused in words.
+- **After it runs:** the output is read as an MP4 and kept only if it is 1080×1920 and within half a second of the edit's length. It is then stored as an ordinary private MP4 of the item. The working folder is removed whatever happened, and the quota hold released. Folders left by a process that was killed are swept away once they are older than any render can be; only folders with Maple's own name are touched.
+- **A failure says why in Maple's own words** (the tool is missing, a source is gone, it took too long, the result was the wrong size). What the tool printed goes to the server's log and never to the record or the screen.
+- A render that was queued for 45 minutes and never started, or running for 20 minutes, is closed as failed. It sent nothing anywhere, so it is simply made again.
+- A finished render of the saved edit can be attached to the channel draft as its final MP4 with the existing route, with the same recorded override when the stills are not approved.
+
+### Who may do what
+
+- **Read** the edit and its renders: anyone who can read the reel.
+- **Save** the edit: `content.update` on the item.
+- **Render**: `content.update` and `content.upload` on the item. No generation right is needed and the generation project limit does not apply, because nothing is generated.
+
+### Routes
+
+All under `/api/v1/content/projects/:projectId/items/:itemId/reel/:channel/edit`.
+
+| Method and path | Who | What |
+| --- | --- | --- |
+| `GET` | `content.read` | The saved edit, the takes and images it can be made from, the five latest renders, the limits, whether this server has the video tool and what it lacks, and what the caller may do. |
+| `PUT` | `content.update` | `{ revision, edit: { cuts: [{ id, source: { kind: "take", takeId } \| { kind: "image", assetId }, inMs, outMs, speed, overlay?: { assetId, fadeMs }, join: "cut" \| "dissolve", joinMs? }], sound: { kind: "none" } \| { kind: "asset", assetId, startMs } } }`. `revision` is 0 for the first save. |
+| `POST /renders` | `content.update`, `content.upload` | `{ eventId, revision }` → 202. 409 with the reason when the server has no usable video tool. |
+
+### Backup and recovery
+
+Backup manifests are now version 12 and authenticate `content_reel_edits` and `content_reel_renders`; older manifests refuse a restore that holds such records. Verification holds an edit to an existing creative and well-formed names, and a render to a finished MP4 filed under its creative exactly when it is rendered. Offline cleanup never reclaims a finished video or a card, overlay or sound file a saved edit names. A restored queued or running render is closed as failed, to be made again. Working files are never part of a backup.
+
+### Verified
+
+- `reel-edit.test.ts` (14 tests): the capability check against stand-in listings (present, lacking an encoder and a filter, not ffmpeg, not answering, not installed); a program run with its arguments as given, killed at its time limit, with bounded output; the edit's rules and limits; the exact argument list for a small edit; a render with a stand-in for the tool (one run, the working folder, generated names only, the gate not held, nothing left behind, nothing charged); each failure in words with the tool's output kept out; one render per reel and one for the server; the fallback without a dissolve filter; the restore gate; stale renders and folders; access.
+- **One real render**, in the same test file, with the ffmpeg on the build machine (Homebrew ffmpeg 9.0.1, which has every required filter and `xfade`): two clips with sound, a card with a half-transparent overlay, two dissolves and a sound track came out as one 1080×1920, 30 fps, H.264 and AAC file of 3.70 seconds, as the edit asked. The test is skipped on a machine without ffmpeg.
+- `reel-edit-recovery.test.ts` (5) and the frontend `reel-edit.test.mjs` (6): the first edit from the chosen takes, the edit checked in words, what is sent, and the drawing of overlays and cards inside the margins.
+
+### Not verified
+
+- **Nothing has run against ffmpeg 6.1.1**, the version the release server will have. The real render used 9.0.1. The filters and options used are long-standing ones, but that was not checked against the 6.1 documentation or a 6.1 build; the capability check on that server will say what the build has, and a first render there is the real test.
+- No render has been made from real generated takes, only from test patterns.
+- The edit screen has not been opened in a browser, so the canvas drawing of overlays and cards has been checked against a stand-in canvas only.
+- How long a render takes on the shared server, and what it does to the other services there, is not measured. It is limited to two threads and low priority.
+
+### Not in this pass
+
+- **Music as an audio file.** Uploads take images, PDF and MP4 only. MP3, M4A and WAV would widen the upload types across the upload route, the proxy and the review screens; that is a decision for the owner. Until then a track can be used if it is uploaded as an MP4.
+- **Snapping cuts to the beat.** It needs the track decoded to samples and an onset and tempo estimate; it follows music.
+- **Whip-blur and speed ramps** (optional filters, to go behind the capability check), each cut's own sound mixed across cuts, and loudness levelling.
+- **A generated transition between two shots** in the provider's first-and-last-frame mode. It needs a frame cut from a take and a paid request.
+- **An output larger than 25 MiB.** That is what the server-side store takes for one file. A 60-second edit fits at about 3 Mbps.
+- Templates and the product library (parts D and E).

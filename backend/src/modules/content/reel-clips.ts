@@ -619,3 +619,9 @@ registerTick('content-reel-clips',async()=>{
  const run=await runs().findOne({state:{$in:['queued','running']},'entries.state':{$ne:'sent'}},{sort:{createdAt:1}});if(!run)return;
  working=true;void processReelClips(run._id).catch(()=>{}).finally(()=>{working=false;});
 });
+/** The takes of a reel as an edit uses them: where each clip is stored, how long it is and whether it has sound, and which take each scene's person chose. */
+export async function takesForEdit(projectId:string,itemId:string,channel:Channel){
+ const rows=await records().find({kind:{$in:['take','choice']},projectId,itemId,channel}).sort({_id:1}).limit(4000).toArray();
+ const chosen=new Map((rows.filter(row=>row.kind==='choice') as Choice[]).map(choice=>[choice.sceneId,choice.takeId]));
+ return (rows.filter(row=>row.kind==='take') as Take[]).map(take=>({id:take._id.toHexString(),sceneId:take.sceneId,assetId:take.assetId,kind:take.clipKind,step:take.step,seconds:take.totalSeconds,durationMs:take.video.durationMs,width:take.video.width,height:take.video.height,audio:take.video.audio,createdAt:take.createdAt,chosen:chosen.get(take.sceneId)===take._id.toHexString()}));
+}

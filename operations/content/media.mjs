@@ -1,6 +1,6 @@
 import { verifyClientHandoffs } from './client-handoff-recovery.mjs';
 import { verifyProposalParents } from './proposal-recovery.mjs';
-import {studioCollections,studioStyleCollections,studioCharacterCollections,reelStillCollections,reelClipCollections,verifyStudioStyles,verifyStudioCharacters,verifyReelStills,verifyReelClips,reelStillReferenced,reelClipReferenced,sourceExtractionBytes,sourceAssetParent,characterAssetParent,characterAssetReferenced,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
+import {studioCollections,studioStyleCollections,studioCharacterCollections,reelStillCollections,reelClipCollections,reelEditCollections,verifyStudioStyles,verifyStudioCharacters,verifyReelStills,verifyReelClips,verifyReelEdits,reelStillReferenced,reelClipReferenced,reelEditReferenced,sourceExtractionBytes,sourceAssetParent,characterAssetParent,characterAssetReferenced,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
 // Run with the repository's installed backend dependencies.
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -39,6 +39,7 @@ async function verifyReferences(db) {
   await verifyStudioCharacters(db);
   await verifyReelStills(db);
   await verifyReelClips(db);
+  await verifyReelEdits(db);
   await verifyStudioReferences(db);
   for await (const item of db.collection("content_items").find()) {
     if (
@@ -309,6 +310,7 @@ async function inventory(
   characterEvidence = true,
   reelStillEvidence = true,
   reelClipEvidence = true,
+  reelEditEvidence = true,
 ) {
   const evidence = {};
   for (const name of [
@@ -322,6 +324,7 @@ async function inventory(
     ...(characterEvidence ? studioCharacterCollections : []),
     ...(reelStillEvidence ? reelStillCollections : []),
     ...(reelClipEvidence ? reelClipCollections : []),
+    ...(reelEditEvidence ? reelEditCollections : []),
     ...(publishingEvidence ? ["content_publishing_jobs", "content_publish_destinations"] : []),
     ...(uploadEvidence
       ? ["content_upload_sessions", "content_upload_chunks"]
@@ -366,7 +369,7 @@ export async function verify(
 ) {
   if (
     !manifest ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(manifest.schema) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(manifest.schema) ||
     !manifest.backupId ||
     !expectedSource ||
     manifest.sourceDatabase !== expectedSource
@@ -401,6 +404,7 @@ export async function verify(
   if(manifest.schema < 9)for(const name of studioCharacterCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate studio character records");
   if(manifest.schema < 10)for(const name of reelStillCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate reel still records");
   if(manifest.schema < 11)for(const name of reelClipCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate reel clip records");
+  if(manifest.schema < 12)for(const name of reelEditCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate reel edit records");
   const result = await inspect(db, {
     ...options,
     remoteVerification: "metadata",
@@ -420,6 +424,7 @@ export async function verify(
         manifest.schema >= 9,
         manifest.schema >= 10,
         manifest.schema >= 11,
+        manifest.schema >= 12,
       ),
       manifest.evidence,
     )
@@ -515,7 +520,7 @@ export async function backup(
       archive = join(temp, "backup.gz");
     await writeFile(config, JSON.stringify({ uri }), { mode: 0o600 });
     const manifest = {
-      schema: 11,
+      schema: 12,
       backupId: token,
       sourceDatabase: db.databaseName,
       createdAt: new Date().toISOString(),
@@ -575,7 +580,7 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw Error("Choose an offline reconciliation limit between1 and100");
   // A reference sheet that was queued or running at the snapshot would otherwise be picked up again after a restore and spend with fresh holds.
-  const hasStudioRecovery=!!(await db.collection("content_studio_jobs").findOne({state:{$in:["queued","running","generated"]}}))||!!(await db.collection("content_studio_admission").findOne({}))||!!(await db.collection("content_studio_character_sheets").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_still_runs").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_clip_runs").findOne({state:{$in:["queued","running"]}}));
+  const hasStudioRecovery=!!(await db.collection("content_studio_jobs").findOne({state:{$in:["queued","running","generated"]}}))||!!(await db.collection("content_studio_admission").findOne({}))||!!(await db.collection("content_studio_character_sheets").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_still_runs").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_clip_runs").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_renders").findOne({state:{$in:["queued","running"]}}));
   if(hasStudioRecovery&&!options.offlineConfirmed)throw Error("Explicit offline confirmation is required before reconciling studio jobs. Stop every writer first.");
   if(hasStudioRecovery)await db.collection("content_control").updateOne({_id:"gate"},{$set:{pauseUntil:new Date('9999-12-31T00:00:00Z'),lastBackup:"in_progress"},$setOnInsert:{active:[]}},{upsert:true});
   await verifyReferences(db);
@@ -593,7 +598,7 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
     const item = await db
       .collection("content_items")
       .findOne({ _id: ObjectId.isValid(a.itemId)?new ObjectId(a.itemId):null });
-    if ((item && refs(item).some((r) => r.id === String(a._id))) || await sourceAssetParent(db,a) || await studioAssetReferenced(db,a,item) || await characterAssetReferenced(db,a) || await reelStillReferenced(db,a) || await reelClipReferenced(db,a)) continue;
+    if ((item && refs(item).some((r) => r.id === String(a._id))) || await sourceAssetParent(db,a) || await studioAssetReferenced(db,a,item) || await characterAssetReferenced(db,a) || await reelStillReferenced(db,a) || await reelClipReferenced(db,a) || await reelEditReferenced(db,a)) continue;
     await assets.deleteOne({ _id: a._id });
     removed++;
   }
@@ -692,6 +697,8 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
       const end=closed(run.entries,clipsNote);
       await db.collection("content_reel_clip_runs").updateOne({_id:run._id},{$set:{state:end.state,finishedAt,error:clipsNote,entries:end.entries}});
     }
+    // A render that was waiting or running is closed. It sent nothing anywhere and cost nothing: it can simply be made again.
+    await db.collection("content_reel_renders").updateMany({state:{$in:["queued","running"]}},{$set:{state:"failed",finishedAt,error:"Restored or interrupted render. Render again."}});
   }
   await db.collection("content_upload_chunks").deleteMany({});
   const total = await assets

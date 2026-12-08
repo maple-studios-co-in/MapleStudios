@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { finished, pipeline } from "node:stream/promises";
+import { createWriteStream } from "node:fs";
+import { rm } from "node:fs/promises";
 import type { Readable } from "node:stream";
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
@@ -239,5 +241,34 @@ export async function imageBytes(projectId: string, itemId: string, assetId: str
     }
     if (size !== stored.size || hash.digest("hex") !== stored.sha256) throw AppError.unavailable("Private asset failed its integrity check.");
     return { mime: stored.mime, bytes: Buffer.concat(chunks) };
+  } finally { opened.close(); }
+}
+/**
+ * Copies one stored asset of an item to a file on disk, for server-side work that needs a file (putting a video together).
+ * Callers must already have authorized reading the item. The copy is checked against the stored size and hash; a file that
+ * fails the check is removed. Returns null when the asset is missing, is not one of the given types, or is larger than the limit.
+ */
+export async function saveAssetTo(projectId: string, itemId: string, assetId: string, path: string, limit: number, mimes: string[]): Promise<{ mime: string; size: number } | null> {
+  const stored = await assets().findOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), projectId, itemId });
+  if (!stored || !mimes.includes(stored.mime)) return null;
+  if (!Number.isSafeInteger(stored.size) || stored.size <= 0 || stored.size > limit) return null;
+  const opened = await openStored(stored, projectId);
+  try {
+    const hash = createHash("sha256"), out = createWriteStream(path, { flags: "wx", mode: 0o600 });
+    let size = 0;
+    await pipeline(opened.source, async function* (source: AsyncIterable<Buffer | string>) {
+      for await (const part of source) {
+        const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part);
+        size += chunk.length;
+        if (size > stored.size) throw AppError.unavailable("Private asset size is invalid.");
+        hash.update(chunk);
+        yield chunk;
+      }
+    }, out);
+    if (size !== stored.size || hash.digest("hex") !== stored.sha256) throw AppError.unavailable("Private asset failed its integrity check.");
+    return { mime: stored.mime, size: stored.size };
+  } catch (error) {
+    await rm(path, { force: true }).catch(() => {});
+    throw error;
   } finally { opened.close(); }
 }

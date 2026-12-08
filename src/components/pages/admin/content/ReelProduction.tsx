@@ -10,6 +10,7 @@ import {contentApi,readAsset,uploadAsset} from './api';
 import {message} from '../business/api';
 import {ReelStills} from './ReelStills';
 import {ReelClips} from './ReelClips';
+import {ReelEdit} from './ReelEdit';
 import {cleanRegister,cueSheetProblem,cuesByScene,registerProblems,seconds,stillsLabels,type Reel,type ReelWire,type RegisterAsset} from './reel-plan';
 
 /**
@@ -62,6 +63,9 @@ export function ReelProduction({reel,viewerId,capabilities,projectId,path,locked
 
   <ReelClips projectId={projectId} path={path} storyboardRevision={reel.storyboardRevision} revision={reel.revision} locked={locked} blocked={dirty} uploadsEnabled={uploadsEnabled}
    onSavePlan={plan=>write(()=>contentApi<ReelWire>(path+'/clips/plan','PUT',{revision:reel.revision,plan}),'Clip plan saved.')}/>
+
+  <ReelEdit projectId={projectId} itemId={reel.itemId} path={path} revision={reel.revision} locked={locked} blocked={dirty} uploadsEnabled={uploadsEnabled} stillsApproved={reel.finalMp4.stillsApproved}
+   onAttachFinal={assetId=>write(()=>contentApi<ReelWire>(path+'/final','POST',{revision:reel.revision,assetId,...(reel.finalMp4.stillsApproved?{}:{acknowledgeUnapprovedStills:true})}),reel.finalMp4.stillsApproved?'Final MP4 attached to the channel draft.':'Final MP4 attached to the channel draft. The stills override was recorded under your name.')}/>
 
   <div className={block}>
    <h4 className="text-sm font-semibold">Stills review</h4>
