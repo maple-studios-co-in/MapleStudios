@@ -966,7 +966,7 @@ Save and back after undo; Alt + arrow to move a slide and undo; the title menu; 
 a category chosen and sample words; the Style sub-panel with thirteen styles; the cost screen on the
 dark surface opened from the top bar, and its "Copy or one illustration" screen opened from the bar
 (the fixture answers the cost check; nothing was confirmed); the one box and a carousel made from it
-opening in the editor on the cost screen; the light editor; the phone layout and its bottom sheet.
+opening in the editor on the cost screen; the light editor; the phone layout and its bottom sheet. The production build was made after the fixture was removed.
 At 375 no control in the editor or the sheet measured under 40px and the page did not scroll sideways.
 
 Before and after screenshots are in the shared notes folder under
@@ -981,8 +981,9 @@ the browser pane scales it down, and they show the development build's badge in 
   saved version, a running generation and using a result: unchanged code behind new entry points, not
   exercised again here.
 - Anything against the real API, a real generation, a touch device, a screen reader, Safari or Firefox.
-- The Overview grid and the Preview dialog were opened only in passing during the build, not at all
-  three widths.
+- The overview of every slide, the Preview, a slide's "more" menu, the Save and export menu, and the
+  Colours and type, Footer line, Pictures and Image sub-panels were opened at 1440×900 only. "Put the
+  text on the image" was used once from a slide's panel and switched it to Bottom panel.
 
 ## Not verified in a browser
 
