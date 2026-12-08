@@ -43,8 +43,9 @@ export function runLine(run:StillsRun,position:(sceneId:string)=>number|undefine
  if(run.state==='queued')return `Waiting to start: ${plural(total,'still')}.`;
  if(run.state==='running'){const current=run.stills.find(s=>s.state==='sent'||s.state==='pending'),n=current?position(current.sceneId):undefined;return `Generating still ${Math.min(done+1,total)} of ${total}${n?` (scene ${n})`:''}. This can take a few minutes; you can leave this page.`;}
  const tail=stopped?` It stopped at ${at?'scene '+at:'one scene'}: ${stopped.error??'the still was not made.'}${total-done>1?' Nothing was sent for the scenes after it.':''}`:'';
- if(run.state==='generated')return `${done===total?`All ${plural(total,'still')} made.`:`${done} of ${plural(total,'still')} made.`}${tail}`;
- if(run.state==='uncertain')return `${done} of ${plural(total,'still')} made.${tail} What was set aside for it is kept until an owner records what the provider charged.`;
+ if(run.state==='generated')return `${done===total?(total===1?'The still was made.':`All ${total} stills made.`):`${done} of ${plural(total,'still')} made.`}${tail}`;
+ // The request's own words already say its hold is kept, when they do; the sentence is not said twice.
+ if(run.state==='uncertain')return `${done} of ${plural(total,'still')} made.${tail}${/hold is kept/.test(stopped?.error??'')?'':' What was set aside for it is kept until an owner records what the provider charged.'}`;
  return `No still was made.${tail||(run.error?' '+run.error:'')}`;
 }
 /** Stills whose outcome is not known and that an owner has to close. */

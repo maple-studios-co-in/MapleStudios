@@ -85,8 +85,10 @@ export function clipRunLine(run:ClipRun,position:(sceneId:string)=>number|undefi
  if(run.state==='queued')return `Waiting to start: ${plural(total,'request')}.`;
  if(run.state==='running'){const current=run.entries.find(e=>e.state==='sent'||e.state==='pending'),n=current?position(current.sceneId):undefined;return `Generating clip ${Math.min(done+1,total)} of ${total}${n?` (scene ${n})`:''}. Each takes from twenty seconds to two minutes; you can leave this page.`;}
  const tail=stopped?` It stopped at ${at?'scene '+at:'one scene'}: ${stopped.error??entryState(stopped.state)+'.'}${left?` Nothing was sent for the ${plural(left,'request')} after it.`:''}`:'';
- return `${done===total?`All ${plural(total,'clip')} made.`:done?`${done} of ${plural(total,'clip')} made.`:'No clip was made.'}${tail}`;
+ return `${done===total?(total===1?'The clip was made.':`All ${total} clips made.`):done?`${done} of ${plural(total,'clip')} made.`:'No clip was made.'}${tail}`;
 }
+/** What the provider reported a finished run used, as a sentence. */
+export const clipSpentLine=(micros:number)=>micros<=0?'Google reported no usage for this run.':micros<10000?'Google reported usage worth under $0.01 for this run.':`Google reported usage worth about ${clipMoney(micros)} for this run.`;
 /** Requests of this person's own runs that did not end with a stored clip and can still be looked at again or closed. */
 export const openRequests=(view:Pick<ClipsView,'runs'>)=>view.runs.flatMap(run=>run.mine&&run.state!=='queued'&&run.state!=='running'?run.entries.filter(e=>e.state==='uncertain'||e.state==='lost').map(e=>({runId:run.id,index:e.index,sceneId:e.sceneId,state:e.state,canLookAgain:!!e.canLookAgain,error:e.error})):[]);
 /** What the cost check found, as the lines shown before the confirmation. */

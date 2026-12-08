@@ -35,7 +35,7 @@ export function templateCost(template:Template,product?:Pick<Product,'clips'>){
 export function templateLines(template:Template,product?:Pick<Product,'clips'>):string[]{
  const cost=templateCost(template,product);
  return [
-  `The finished video is about ${Math.round(template.lengthSeconds)} seconds in ${plural(template.cuts,'cut')}, cut from ${plural(template.shots.filter(shot=>shot.kind!=='card').length,'clip')}: most clips are cut from twice, so fewer seconds are paid for.`,
+  `The finished video is about ${Math.round(template.lengthSeconds)} seconds in ${plural(template.cuts,'cut')}, cut from ${plural(template.shots.filter(shot=>shot.kind!=='card').length,'clip')}: a clip is cut from more than once where it can be, so fewer seconds are paid for.`,
   `${plural(cost.shots,'clip')} and ${cost.seconds} seconds of video would be generated: about ${money(cost.estimateMicros)} on your own Google account, at about $${template.rate.perSecondUsd.toFixed(2)} a second. This is not charged by starting from the template; the exact cost is shown again before any clip is made.`,
   ...(cost.reused.length?[`Not generated again, because this product's library already holds a clip: ${quoted(cost.reused)}.`]:[]),
   template.sound==='track'?'It is cut to a sound track you add yourself in the edit.':'Its sound is the presenter’s own voice, which carries on under the cutaways.'];

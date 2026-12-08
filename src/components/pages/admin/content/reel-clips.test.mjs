@@ -6,7 +6,7 @@ import ts from 'typescript';
 const code = ts.transpileModule(readFileSync(new URL('./reel-clips.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const loaded = { exports: {} };
 new Function('module', 'exports', 'require', code)(loaded, loaded.exports, () => { throw Error('Unexpected runtime import'); });
-const { clipMoney, clipsSummary, planLine, speechLine, takeMarks, takeLine, libraryLine, activeClipRun, clipRunLine, openRequests, clipEstimateLines, clipConfirmLabel, clipEstimateQuery, clipRunBody, planDraft, planProblem, planEntry, planBody, entryState } = loaded.exports;
+const { clipMoney, clipsSummary, planLine, speechLine, takeMarks, takeLine, libraryLine, activeClipRun, clipRunLine, clipSpentLine, openRequests, clipEstimateLines, clipConfirmLabel, clipEstimateQuery, clipRunBody, planDraft, planProblem, planEntry, planBody, entryState } = loaded.exports;
 
 const limits = { minSeconds: 3, maxSeconds: 15 };
 const take = (over = {}) => ({ id: 't1', assetId: 'a'.repeat(24), mime: 'video/mp4', size: 2000000, kind: 'silent', seconds: 4, step: 0, durationMs: 4032, width: 720, height: 1280, audio: true, checks: { shape: true, length: true }, createdAt: '2026-12-08T00:00:00.000Z', storyboardRevision: 1, outdated: false, madeWith: { productAssetIds: [] }, provider: 'gemini-omni-flash', ...over });
@@ -63,6 +63,8 @@ test('a run is described while it works and when it ends, with where it stopped 
   assert.equal(clipRunLine(run({ state: 'queued', entries: [entry(0, { state: 'pending' })] }), position), 'Waiting to start: 1 request.');
   assert.equal(clipRunLine(run({ state: 'running', entries: [entry(0), entry(1, { state: 'sent' }), entry(2, { state: 'pending' })] }), position), 'Generating clip 2 of 3 (scene 2). Each takes from twenty seconds to two minutes; you can leave this page.');
   assert.equal(clipRunLine(run(), position), 'All 3 clips made.');
+  assert.equal(clipRunLine(run({ entries: [entry(0)] }), position), 'The clip was made.');
+  assert.equal(clipSpentLine(0), 'Google reported no usage for this run.'); assert.equal(clipSpentLine(5400), 'Google reported usage worth under $0.01 for this run.'); assert.equal(clipSpentLine(278766), 'Google reported usage worth about $0.28 for this run.');
   assert.equal(clipRunLine(run({ entries: [entry(0), entry(1, { state: 'no_balance', error: 'Your balance cannot cover this request.' }), entry(2, { state: 'pending' })] }), position), '1 of 3 clips made. It stopped at scene 2: Your balance cannot cover this request. Nothing was sent for the 1 request after it.');
   assert.equal(clipRunLine(run({ state: 'failed', entries: [entry(0, { state: 'filtered' })] }), position), 'No clip was made. It stopped at scene 1: blocked by the provider\'s filter.');
   // A reader who is not sent the money or the provider's words still sees how the run ended.

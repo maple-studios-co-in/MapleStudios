@@ -127,6 +127,6 @@ export function ReelStudio({item,projectId,channel,active,canEdit,otherDirty,onS
   <p className="text-xs text-muted-foreground">Saving the storyboard starts a fresh channel review when needed and makes an earlier stills approval outdated. The production package holds the saved beats, scenes, shots, claims that are not cut, the asset register, credits, sound cues and style notes in one file for the outside pipeline.</p>
   {dataMatches&&data&&data.features?.videoClips&&(data.capabilities.edit||data.reel.template)&&<ReelTemplate projectId={projectId} itemId={item.id} path={path} revision={data.reel.revision} hasStoryboard={data.reel.storyboardRevision!==null} applied={data.reel.template}
    canApply={data.capabilities.edit&&canEdit&&data.capabilities.upload} locked={busy||stale||otherDirty||dirty||recordDirty} run={runRecord}/>}
-  {dataMatches&&data&&data.reel.storyboardRevision!==null&&<ReelProduction reel={data.reel} viewerId={data.viewerId} capabilities={{...data.capabilities,edit:data.capabilities.edit&&canEdit}} projectId={projectId} path={path} locked={busy||stale||otherDirty||dirty} run={runRecord} onDirty={setRecordDirty}/>}
+  {dataMatches&&data&&data.reel.storyboardRevision!==null&&<ReelProduction reel={data.reel} viewerId={data.viewerId} capabilities={{...data.capabilities,edit:data.capabilities.edit&&canEdit}} projectId={projectId} path={path} locked={busy||stale||otherDirty||dirty} run={runRecord} onDirty={setRecordDirty} videoClips={data.features?.videoClips!==false}/>}
  </section>;
 }

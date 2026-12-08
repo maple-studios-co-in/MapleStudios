@@ -64,7 +64,7 @@ export function ReelStills({projectId,path,storyboardRevision,locked,blocked,upl
  const choose=(patch:{quality?:string;characterId?:string;products?:string[];anchor?:boolean})=>{const next={quality:patch.quality??quality,characterId:patch.characterId??characterId,products:patch.products??products,anchor:patch.anchor??anchor};setQuality(next.quality);setCharacterId(next.characterId);setProducts(next.products);setAnchor(next.anchor);if(panel)void check(panel,next);};
  async function generate(){
   if(!estimate)return;setBusy(true);setRefusal('');
-  try{await contentApi(`${base}/runs`,'POST',runBody(estimate,eventId||crypto.randomUUID(),acknowledged));setPanel(null);setEstimate(null);setNotice('Generating. The stills appear here as each one is made.');await load();}
+  try{await contentApi(`${base}/runs`,'POST',runBody(estimate,eventId||crypto.randomUUID(),acknowledged));setPanel(null);setEstimate(null);await load();}
   catch(e){setRefusal(message(e));}
   finally{setBusy(false);}
  }
@@ -103,7 +103,7 @@ export function ReelStills({projectId,path,storyboardRevision,locked,blocked,upl
    {scene.still?<Still projectId={projectId} file={scene.still} alt={`Still for scene ${scene.position}`}/>:<div className="flex aspect-[9/16] items-center justify-center rounded-md border border-dashed bg-muted/40 p-2 text-center text-xs text-muted-foreground">No still yet</div>}
    <p className="text-xs font-medium">Scene {scene.position}</p>
    {scene.still&&marks.map(mark=><p key={mark} className={`text-xs ${mark==='Approved'?'text-muted-foreground':'text-amber-700 dark:text-amber-300'}`}>{mark}</p>)}
-   {view.capabilities.generate&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayGenerate} aria-label={scene.still?`Generate the still for scene ${scene.position} again`:`Generate the still for scene ${scene.position}`} onClick={()=>open({sceneIds:[scene.sceneId]})}><RefreshCw className="size-3.5"/>{scene.still?'Generate again':'Generate this still'}</Button>}
+   {view.capabilities.generate&&<Button type="button" size="sm" variant="ghost" className="h-auto min-h-8 w-full justify-start whitespace-normal px-2 py-1 text-left text-xs" disabled={!mayGenerate} aria-label={scene.still?`Generate the still for scene ${scene.position} again`:`Generate the still for scene ${scene.position}`} onClick={()=>open({sceneIds:[scene.sceneId]})}><RefreshCw className="size-3.5"/>{scene.still?'Generate again':'Generate this still'}</Button>}
   </li>;})}</ol>}
   {view.capabilities.generate?<div className="flex flex-wrap items-center gap-2">
    {summary.todo.length>0&&<Button type="button" size="sm" disabled={!mayGenerate} onClick={()=>open({})}><Sparkles className="size-4"/>Generate stills with AI</Button>}

@@ -17,7 +17,7 @@ import {editFromRecipe,recipeNotice} from './reel-template';
  * rendered into one MP4 on the server. Text is drawn here, by Maple, and uploaded as an image before the render; the
  * server never draws text. A render sends nothing to any provider and costs nothing.
  */
-type Props={projectId:string;itemId:string;path:string;revision:number;locked:boolean;blocked:boolean;uploadsEnabled:boolean;stillsApproved:boolean;onAttachFinal:(assetId:string)=>Promise<boolean>};
+type Props={projectId:string;itemId:string;path:string;revision:number;/** Changes when the takes or the chosen takes changed under Clips, so they are read again here. */refresh?:number;/** False where clips cannot be generated on this server. */clipsOffered?:boolean;locked:boolean;blocked:boolean;uploadsEnabled:boolean;stillsApproved:boolean;onAttachFinal:(assetId:string)=>Promise<boolean>};
 const block='space-y-3 rounded-lg border p-3';
 const seconds=(ms:number)=>Math.round(ms/100)/10;
 
@@ -35,7 +35,7 @@ function Rendered({projectId,render}:{projectId:string;render:EditRender}){
  return <Button type="button" size="sm" variant="outline" disabled={state==='loading'} onClick={()=>void play()}><Play className="size-4"/>{state==='loading'?'Loading…':state==='failed'?'It could not be loaded. Try again':'Play the finished video'}</Button>;
 }
 
-export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsEnabled,stillsApproved,onAttachFinal}:Props){
+export function ReelEdit({projectId,itemId,path,revision,refresh,clipsOffered,locked,blocked,uploadsEnabled,stillsApproved,onAttachFinal}:Props){
  const base=path+'/edit',field=useId(),itemPath=`/projects/${projectId}/items/${itemId}`;
  const [view,setView]=useState<EditView|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  // The edit as it is being worked on. It follows the saved one until the person changes it.
@@ -46,12 +46,14 @@ export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsE
  const [acknowledged,setAcknowledged]=useState(false);
  const trackFile=useRef<HTMLInputElement>(null);
  const load=useCallback(async()=>{try{setView(await contentApi<EditView>(base));setError('');}catch(e){setError(message(e));}},[base]);
- useEffect(()=>{void load();},[load,revision]);
+ useEffect(()=>{void load();},[load,revision,refresh]);
  useEffect(()=>{if(view&&!dirty){setCuts(view.edit?.cuts??null);setSound(view.edit?.sound??{kind:'none'});}},[view,dirty]);
  const running=view?activeRender(view):undefined;
  useEffect(()=>{if(!running)return;const timer=window.setInterval(()=>{void load();},4000);return()=>window.clearInterval(timer);},[running,load]);
  async function act(work:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await work();}catch(e){setError(message(e));}finally{setBusy(false);}}
  if(!view)return <div className={block}><h4 className="text-sm font-semibold">Edit and render</h4>{error?<p role="alert" className="text-sm text-destructive">{error}</p>:<p role="status" className="text-sm text-muted-foreground">Loading the edit…</p>}</div>;
+ // An edit is made from takes. Where none can be generated and the reel has none, there is nothing to put together here.
+ if(clipsOffered===false&&!view.takes.length&&!view.edit)return null;
  const dissolve=view.tools.available&&view.tools.dissolve,may=view.capabilities.edit&&!locked&&!blocked,list=cuts??[];
  const problems=cuts?editProblems(list,view.takes,view.limits,dissolve):[],ready=readyRender(view),latest=view.renders[0];
  const change=(next:EditCut[])=>{setCuts(next);setDirty(true);setNotice('');};
@@ -118,8 +120,8 @@ export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsE
   {!view.tools.available&&<p role="status" className="rounded-md border border-amber-300 p-2 text-sm text-amber-700 dark:text-amber-300">{view.tools.reason} You can still make and save the edit.</p>}
   {view.tools.available&&!view.tools.dissolve&&<p className="text-xs text-muted-foreground">The video tool on this server has no dissolve, so every join is a hard cut.</p>}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
-  {may&&<div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant={cuts?'outline':'default'} disabled={busy} onClick={()=>{if(cuts&&!window.confirm('Replace the cuts with a new edit from the chosen takes?'))return;start();}}><Film className="size-4"/>{cuts?'Start again from the chosen takes':'Start an edit from the chosen takes'}</Button>
-   {view.template&&<Button type="button" size="sm" variant={cuts?'outline':'default'} disabled={busy||!uploadsEnabled} onClick={()=>{if(cuts&&!window.confirm('Replace the cuts with the template’s edit?'))return;void fromTemplate();}}><LayoutTemplate className="size-4"/>Build the edit from the template</Button>}</div>}
+  {may&&<div className="flex flex-wrap gap-2"><Button type="button" size="sm" className="h-auto min-h-9 max-w-full whitespace-normal text-left" variant={cuts?'outline':'default'} disabled={busy} onClick={()=>{if(cuts&&!window.confirm('Replace the cuts with a new edit from the chosen takes?'))return;start();}}><Film className="size-4"/>{cuts?'Start again from the chosen takes':'Start an edit from the chosen takes'}</Button>
+   {view.template&&<Button type="button" size="sm" className="h-auto min-h-9 max-w-full whitespace-normal text-left" variant={cuts?'outline':'default'} disabled={busy||!uploadsEnabled} onClick={()=>{if(cuts&&!window.confirm('Replace the cuts with the template’s edit?'))return;void fromTemplate();}}><LayoutTemplate className="size-4"/>Build the edit from the template</Button>}</div>}
   {may&&view.template&&<p className="text-xs text-muted-foreground">This reel was started from “{view.template.name}”. Its cut list uses each chosen take two or three times, lays its lines of text over the cuts, and ends on a card with the name, all drawn by Maple.</p>}
   {cuts&&<>
    <ol className="space-y-2">{list.map((cut,index)=>{const n=index+1,isImage=cut.source.kind==='image';return <li key={cut.id} className="space-y-2 rounded-md border p-2">
@@ -165,7 +167,7 @@ export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsE
    {tracks.length>0&&<ul className="space-y-2">{tracks.map(track=><li key={track.assetId} className="space-y-1 text-sm">
     <p className="break-all"><Music className="mr-1 inline size-3.5" aria-hidden="true"/>{trackLine(track)}</p>
     {beatLine(track)&&<p className="text-xs text-muted-foreground">{beatLine(track)}</p>}
-    {track.rights.confirmed?<p className="text-xs text-muted-foreground">{track.rights.mine?'You':'A teammate'} confirmed on {new Date(track.rights.at).toLocaleDateString()} that this track may be used.</p>
+    {track.rights.confirmed?<p className="text-xs text-muted-foreground">{track.rights.mine?'You':'A teammate'} confirmed on {new Date(track.rights.at).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})} that this track may be used.</p>
      :may&&<label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" disabled={busy} checked={false} onChange={()=>void confirmRights(track)}/><span>I own this track or have licensed it for this video. This is recorded under your name with today&apos;s date, and the track cannot be used until it is ticked.</span></label>}
    </li>)}</ul>}
    {may&&view.capabilities.render&&<><input ref={trackFile} type="file" accept=".mp3,.m4a,audio/mpeg,audio/mp4,audio/x-m4a" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={event=>{const file=event.target.files?.[0];if(trackFile.current)trackFile.current.value='';if(file)void addTrack(file);}}/>

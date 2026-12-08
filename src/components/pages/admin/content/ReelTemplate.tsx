@@ -80,12 +80,13 @@ export function ReelTemplate({projectId,itemId,path,revision,hasStoryboard,appli
   setBusy(true);setError('');setNotice('');let result:TemplateResult|undefined;
   const failure=await run(async()=>{const done=await contentApi<ReelWire&{applied:TemplateResult}>(path+'/template','POST',applyBody(template,blanks,revision));result=done.applied;return done;});
   setBusy(false);
-  if(failure)setError(failure);else if(result){setNotice(appliedLine(result));void loadProducts().catch(()=>{});}
+  // The reel is filled: the form is put away, and what was done is said in its place.
+  if(failure)setError(failure);else if(result){setNotice(appliedLine(result));setOpen(false);void loadProducts().catch(()=>{});}
  }
  return <div className={block}>
   <h4 className="flex items-center gap-2 text-sm font-semibold"><LayoutTemplate className="size-4"/>Start from a template</h4>
   <p className="text-xs text-muted-foreground">A template is a shot list for one product: it fills this reel&apos;s storyboard, its clip plan and its cuts from a few blanks. Starting from one generates nothing and costs nothing.</p>
-  {applied&&<p className="text-sm text-muted-foreground">This reel was started from “{applied.name}” for {applied.productName} on {new Date(applied.appliedAt).toLocaleDateString()}.</p>}
+  {applied&&<p className="text-sm text-muted-foreground">This reel was started from “{applied.name}” for {applied.productName} on {new Date(applied.appliedAt).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})}.</p>}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
   {!open&&<Button type="button" size="sm" variant="outline" onClick={()=>setOpen(true)}><Film className="size-4"/>{applied?'Start again from a template':'Choose a template'}</Button>}
   {open&&!templates&&!error&&<p role="status" className="text-sm text-muted-foreground">Loading the templates…</p>}
@@ -94,8 +95,8 @@ export function ReelTemplate({projectId,itemId,path,revision,hasStoryboard,appli
     {templates.map(one=><label key={one.id} className={`flex cursor-pointer items-start gap-2 rounded-md border p-2 text-sm ${one.id===templateId?'border-foreground':''}`}><input type="radio" name={`${field}-template`} className="mt-1" checked={one.id===templateId} onChange={()=>{setTemplateId(one.id);setNotice('');}}/><span><span className="font-medium">{one.name}</span><span className="mt-0.5 block text-xs text-muted-foreground">{one.description}</span></span></label>)}
    </fieldset>
    <div className="grid gap-3 sm:grid-cols-2">
-    <label htmlFor={`${field}-product`} className="grid gap-1 text-sm">Product<select id={`${field}-product`} className="rounded-md border bg-background p-2" value={blanks.productId} onChange={e=>{fill({productId:e.target.value});setRename(null);}}><option value="">Choose a product</option>{products.products.map(one=><option key={one.id} value={one.id}>{one.name}</option>)}</select></label>
-    {template&&<label htmlFor={`${field}-presenter`} className="grid gap-1 text-sm">Presenter{template.presenter==='optional'?' (optional)':''}<select id={`${field}-presenter`} className="rounded-md border bg-background p-2" value={blanks.characterId} onChange={e=>fill({characterId:e.target.value})}><option value="">{template.presenter==='optional'?'No presenter: hands only':'Choose an approved character'}</option>{(characters??[]).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+    <label htmlFor={`${field}-product`} className="grid content-start gap-1 text-sm">Product<select id={`${field}-product`} className="rounded-md border bg-background p-2" value={blanks.productId} onChange={e=>{fill({productId:e.target.value});setRename(null);}}><option value="">Choose a product</option>{products.products.map(one=><option key={one.id} value={one.id}>{one.name}</option>)}</select></label>
+    {template&&<label htmlFor={`${field}-presenter`} className="grid content-start gap-1 text-sm">Presenter{template.presenter==='optional'?' (optional)':''}<select id={`${field}-presenter`} className="rounded-md border bg-background p-2" value={blanks.characterId} onChange={e=>fill({characterId:e.target.value})}><option value="">{template.presenter==='optional'?'No presenter: hands only':'Choose an approved character'}</option>{(characters??[]).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
      <span className="text-xs text-muted-foreground">A presenter is an approved character made in Maple, never a photo of a person.{characters&&!characters.length?' No approved character can be chosen here yet.':''}</span></label>}
    </div>
    {manage&&<div className="flex flex-wrap items-end gap-2">
@@ -117,7 +118,7 @@ export function ReelTemplate({projectId,itemId,path,revision,hasStoryboard,appli
      <Button type="button" size="sm" variant="outline" disabled={busy||!uploadsEnabled||!canApply||product.photos.length>=products.limits.photos} onClick={()=>photoFile.current?.click()}><ImagePlus className="size-4"/>Add a photo</Button>
      <Button type="button" size="sm" variant="outline" disabled={busy||!uploadsEnabled||!canApply} onClick={()=>logoFile.current?.click()}><ImagePlus className="size-4"/>{product.logo?'Replace the logo':'Add the logo'}</Button>
     </div>}
-    {product.clips.length>0&&<div><p className="text-xs font-medium">Clips kept from earlier videos</p><ul className="mt-1 space-y-1">{product.clips.map(clip=><li key={clip.id} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span>{clip.label} · {clip.shot==='scenery'?'scenery':clip.shot==='product'?'product only':'other'} · {clip.seconds} s · kept {new Date(clip.addedAt).toLocaleDateString()}</span>{manage&&<Button type="button" size="sm" variant="ghost" className="h-7 px-1 text-xs" disabled={busy} aria-label={`Remove the clip ${clip.label}`} onClick={()=>void remove(clip.assetId,'clip')}><Trash2 className="size-3"/>Remove</Button>}</li>)}</ul></div>}
+    {product.clips.length>0&&<div><p className="text-xs font-medium">Clips kept from earlier videos</p><ul className="mt-1 space-y-1">{product.clips.map(clip=><li key={clip.id} className="flex flex-wrap items-center justify-between gap-2 text-xs"><span>{clip.label} · {clip.shot==='scenery'?'scenery':clip.shot==='product'?'product only':'other'} · {clip.seconds} s · kept {new Date(clip.addedAt).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})}</span>{manage&&<Button type="button" size="sm" variant="ghost" className="h-7 px-1 text-xs" disabled={busy} aria-label={`Remove the clip ${clip.label}`} onClick={()=>void remove(clip.assetId,'clip')}><Trash2 className="size-3"/>Remove</Button>}</li>)}</ul></div>}
     {!product.clips.length&&<p className="text-xs text-muted-foreground">No clips are kept yet. After a video is made, keep its product-only and scenery takes here from Clips, and the next video for this product reuses them instead of paying for them again.</p>}
    </div>}
    {template&&<>
@@ -130,7 +131,7 @@ export function ReelTemplate({projectId,itemId,path,revision,hasStoryboard,appli
     {canApply&&!uploadsEnabled&&<p className="text-xs text-muted-foreground">Private uploads are switched off in this environment, so the product&apos;s photos cannot be added to this reel.</p>}
    </>}
    <div className="flex flex-wrap gap-2">
-    {canApply&&<Button type="button" size="sm" disabled={busy||!may||!template||problems.length>0} onClick={()=>void apply()}><LayoutTemplate className="size-4"/>Fill this reel from the template</Button>}
+    {canApply&&<Button type="button" size="sm" className="h-auto min-h-9 max-w-full whitespace-normal text-left" disabled={busy||!may||!template||problems.length>0} onClick={()=>void apply()}><LayoutTemplate className="size-4"/>Fill this reel from the template</Button>}
     <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>setOpen(false)}>Close</Button>
    </div>
    {locked&&<p className="text-xs text-muted-foreground">Save or discard the open changes to this reel first.</p>}

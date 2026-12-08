@@ -10,7 +10,7 @@ import {contentApi,readAsset} from './api';
 import {message} from '../business/api';
 import {libraryKey,type Product} from './reel-template';
 import {VideoConnectionCard} from '../settings/VideoConnection';
-import {activeClipRun,clipConfirmLabel,clipEstimateLines,clipEstimateQuery,clipMoney,clipProductLimit,clipRunBody,clipRunLine,clipsSummary,fromLibrary,libraryLine,openRequests,planBody,planDraft,planEntry,planLine,planProblem,speechLine,takeLine,takeMarks,
+import {activeClipRun,clipConfirmLabel,clipEstimateLines,clipEstimateQuery,clipProductLimit,clipRunBody,clipRunLine,clipSpentLine,clipsSummary,fromLibrary,libraryLine,openRequests,planBody,planDraft,planEntry,planLine,planProblem,speechLine,takeLine,takeMarks,
  type ClipKind,type ClipPlan,type ClipScene,type ClipTake,type ClipsEstimate,type ClipsView,type PlanDraft} from './reel-clips';
 
 /**
@@ -18,7 +18,7 @@ import {activeClipRun,clipConfirmLabel,clipEstimateLines,clipEstimateQuery,clipM
  * a talking take, or no clip), its takes, and the take a person chose. The cost is shown before anything is sent, and it is
  * the person's own money: Maple holds none of it.
  */
-type Props={projectId:string;itemId:string;channel:string;path:string;storyboardRevision:number|null;revision:number;locked:boolean;blocked:boolean;uploadsEnabled:boolean;onSavePlan:(plan:{look?:string;scenes:ClipPlan[]})=>Promise<boolean>};
+type Props={projectId:string;itemId:string;channel:string;/** Told when the takes or the chosen takes change, so the edit below can read them again. */onChanged?:()=>void;path:string;storyboardRevision:number|null;revision:number;locked:boolean;blocked:boolean;uploadsEnabled:boolean;onSavePlan:(plan:{look?:string;scenes:ClipPlan[]})=>Promise<boolean>};
 type CharacterOption={id:string;name:string};
 const block='space-y-3 rounded-lg border p-3';
 
@@ -49,7 +49,7 @@ function Take({projectId,take,label}:{projectId:string;take:ClipTake;label:strin
  </button>;
 }
 
-export function ReelClips({projectId,itemId,channel,path,storyboardRevision,revision,locked,blocked,uploadsEnabled,onSavePlan}:Props){
+export function ReelClips({projectId,itemId,channel,onChanged,path,storyboardRevision,revision,locked,blocked,uploadsEnabled,onSavePlan}:Props){
  const base=path+'/clips',field=useId();
  const [view,setView]=useState<ClipsView|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  // The cost check: which scenes it is for (none named means every scene without a current take), and what it found.
@@ -69,6 +69,9 @@ export function ReelClips({projectId,itemId,channel,path,storyboardRevision,revi
  const suggestion=view?.suggested?JSON.stringify(view.suggested):'',offered=useRef('');
  useEffect(()=>{if(!view?.suggested||offered.current===suggestion)return;offered.current=suggestion;const usable=new Set((view.productCandidates??[]).map(image=>image.assetId));setCharacterId(view.suggested.characterId??'');setProducts(view.suggested.productAssetIds.filter(id=>usable.has(id)).slice(0,clipProductLimit));},[view,suggestion]);
  const running=view?activeClipRun(view):undefined;
+ // The edit below is made from the takes and the chosen takes: it is told when either changes.
+ const takesKey=view?view.scenes.map(scene=>`${scene.sceneId}:${scene.chosenTakeId??''}:${scene.takes.length}`).join('|'):'',told=useRef('');
+ useEffect(()=>{if(!view||told.current===takesKey)return;const first=told.current==='';told.current=takesKey;if(!first)onChanged?.();},[view,takesKey,onChanged]);
  // While a run is working the takes arrive one by one; look again every few seconds.
  useEffect(()=>{if(!running)return;const timer=window.setInterval(()=>{void load();},5000);return()=>window.clearInterval(timer);},[running,load]);
  const check=useCallback(async(target:{sceneIds?:string[]},choice:{characterId:string;products:string[];useStills:boolean;unreviewed:boolean;transcript:boolean})=>{
@@ -85,7 +88,7 @@ export function ReelClips({projectId,itemId,channel,path,storyboardRevision,revi
  async function act(work:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await work();}catch(e){setError(message(e));}finally{setBusy(false);}}
  async function generate(){
   if(!estimate)return;setBusy(true);setRefusal('');
-  try{await contentApi(`${base}/runs`,'POST',clipRunBody(estimate,eventId||crypto.randomUUID()));setPanel(null);setEstimate(null);setNotice('Generating. Each take appears here when it is stored.');await load();}
+  try{await contentApi(`${base}/runs`,'POST',clipRunBody(estimate,eventId||crypto.randomUUID()));setPanel(null);setEstimate(null);await load();}
   catch(e){setRefusal(message(e));}
   finally{setBusy(false);}
  }
@@ -134,7 +137,7 @@ export function ReelClips({projectId,itemId,channel,path,storyboardRevision,revi
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
   {view.capabilities.generate&&!view.connection.connected&&<VideoConnectionCard compact onChange={next=>{if(!!next.connection!==view.connection.connected)void load();}}/>}
   {view.capabilities.generate&&view.connection.connected&&view.connection.tested===false&&<p role="status" className="text-sm text-amber-700 dark:text-amber-300">Google refused your key the last time it was tested. Check it in My connections before generating.</p>}
-  {latest&&<p role="status" className={`text-sm ${latest.state==='failed'||latest.state==='uncertain'||latest.error?'text-amber-700 dark:text-amber-300':'text-muted-foreground'}`}>{clipRunLine(latest,position)}{latest.costMicros!==undefined&&latest.state!=='queued'&&latest.state!=='running'?` Google reported usage worth about ${clipMoney(latest.costMicros)} for this run.`:''}</p>}
+  {latest&&<p role="status" className={`text-sm ${latest.state==='failed'||latest.state==='uncertain'||latest.error?'text-amber-700 dark:text-amber-300':'text-muted-foreground'}`}>{clipRunLine(latest,position)}{latest.costMicros!==undefined&&latest.state!=='queued'&&latest.state!=='running'?' '+clipSpentLine(latest.costMicros):''}</p>}
   {open_.map(item=><div key={item.runId+item.index} className="space-y-2 rounded-md border border-amber-300 p-2 text-sm">
    <p>Scene {position(item.sceneId)??'removed'}: {item.state==='lost'?'the clip was generated and is not stored in Maple.':'the request was sent and its outcome is not known.'} {item.canLookAgain?'Maple can ask Google for it again by its ID. That sends nothing new and costs nothing.':'Check your usage in Google AI Studio, then record what it shows.'}</p>
    <div className="flex flex-wrap gap-2">
@@ -155,12 +158,12 @@ export function ReelClips({projectId,itemId,channel,path,storyboardRevision,revi
     <p className="text-sm font-medium">Scene {scene.position} <span className="font-normal text-muted-foreground">· {planLine(scene.plan)}{scene.plan.kind==='none'?'':scene.still?scene.still.approved?' · opens on its approved still':' · its still is not approved, so it is not sent unless you choose to':' · no still'}</span></p>
     <div className="flex flex-wrap gap-2">
      {view.capabilities.plan&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayPlan||busy} aria-label={`Change the clip plan of scene ${scene.position}`} onClick={()=>setDraft(draft?.sceneId===scene.sceneId?null:planDraft(scene.plan,view.limits))}>Change the plan</Button>}
-     {view.capabilities.generate&&scene.plan.kind!=='none'&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayGenerate||!view.connection.connected} aria-label={scene.takes.length?`Generate another take of scene ${scene.position}`:`Generate a take of scene ${scene.position}`} onClick={()=>open({sceneIds:[scene.sceneId]})}><RefreshCw className="size-3.5"/>{!scene.takes.length?'Generate a take':scene.takes.every(fromLibrary)?'Generate a fresh take':'Generate another take'}</Button>}
+     {view.capabilities.generate&&scene.plan.kind!=='none'&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayGenerate||!view.connection.connected} aria-label={!scene.takes.length?`Generate a take of scene ${scene.position}`:scene.takes.every(fromLibrary)?`Generate a fresh take of scene ${scene.position}`:`Generate another take of scene ${scene.position}`} onClick={()=>open({sceneIds:[scene.sceneId]})}><RefreshCw className="size-3.5"/>{!scene.takes.length?'Generate a take':scene.takes.every(fromLibrary)?'Generate a fresh take':'Generate another take'}</Button>}
     </div>
    </div>
    {editor(scene)}
    {view.library&&libraryLine(scene,view.library.productName)&&<p className="rounded-md border border-dashed p-2 text-xs text-muted-foreground">{libraryLine(scene,view.library.productName)}</p>}
-   {scene.takes.length>0&&<ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">{scene.takes.map((take,n)=>{const marks=takeMarks(take,scene.chosenTakeId),said=speechLine(take),label=`Take ${scene.takes.length-n} of scene ${scene.position}`,reusable=view.library?.shots.find(shot=>shot.sceneId===scene.sceneId);return <li key={take.id} className="space-y-1">
+   {scene.takes.length>0&&<ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{scene.takes.map((take,n)=>{const marks=takeMarks(take,scene.chosenTakeId),said=speechLine(take),label=`Take ${scene.takes.length-n} of scene ${scene.position}`,reusable=view.library?.shots.find(shot=>shot.sceneId===scene.sceneId);return <li key={take.id} className="space-y-1">
     <Take projectId={projectId} take={take} label={label}/>
     <p className="text-xs font-medium">{takeLine(take,scene.takes.length-n)}</p>
     {marks.map(mark=><p key={mark} className={`text-xs ${mark==='Chosen'?'font-medium text-foreground':'text-amber-700 dark:text-amber-300'}`}>{mark}</p>)}
@@ -171,7 +174,7 @@ export function ReelClips({projectId,itemId,channel,path,storyboardRevision,revi
      :<Button type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" disabled={busy||locked} aria-label={`Use ${label.toLowerCase()}`} onClick={()=>void act(async()=>{await contentApi(`${base}/choose`,'POST',{sceneId:scene.sceneId,takeId:take.id});await load();})}><Check className="size-3.5"/>Use this take</Button>)}
     {reusable&&view.capabilities.plan&&take.kind==='silent'&&!take.outdated&&!fromLibrary(take)&&(kept.includes(take.id)
      ?<p className="text-xs text-muted-foreground">Kept for {view.library!.productName}</p>
-     :<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={busy||locked||!uploadsEnabled} aria-label={`Keep ${label.toLowerCase()} for ${view.library!.productName}`} onClick={()=>void keepInLibrary(scene,take,reusable)}><Package className="size-3.5"/>Keep for this product</Button>)}
+     :<Button type="button" size="sm" variant="ghost" className="h-auto min-h-8 w-full justify-start whitespace-normal px-2 py-1 text-left text-xs" disabled={busy||locked||!uploadsEnabled} aria-label={`Keep ${label.toLowerCase()} for ${view.library!.productName}`} onClick={()=>void keepInLibrary(scene,take,reusable)}><Package className="size-3.5"/>Keep for this product</Button>)}
    </li>;})}</ul>}
   </li>)}</ol>}
   {view.capabilities.generate?<div className="flex flex-wrap items-center gap-2">
