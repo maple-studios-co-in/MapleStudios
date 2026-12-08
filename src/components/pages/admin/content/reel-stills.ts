@@ -1,6 +1,6 @@
 /** Shapes and pure rules for the stills generated from a reel's storyboard. The server decides; this says it in words. */
 export type StillFile={assetId:string;mime:string;size:number;createdAt:string;storyboardRevision:number;outdated:boolean;/** Kept as the provider sent it: Maple could not cut it to the frame. */uncropped?:boolean;reviewed?:boolean;inStrip?:boolean};
-export type SceneStill={sceneId:string;position:number;still?:StillFile};
+export type SceneStill={sceneId:string;position:number;/** A card Maple draws itself when the video is put together: it has no still and needs none. */drawn?:boolean;still?:StillFile};
 export type RunStill={sceneId:string;state:'pending'|'sent'|'stored'|'unsent'|'failed'|'uncertain';assetId?:string;error?:string;holdMicros?:number;costMicros?:number};
 export type StillsRun={id:string;state:'queued'|'running'|'generated'|'failed'|'uncertain';storyboardRevision:number;imageQuality:string;character?:{id:string;name:string;revision:number};stills:RunStill[];reservationMicros?:number;costMicros?:number;error?:string;createdAt:string;finishedAt?:string};
 export type ProductImage={assetId:string;mime:string;size:number};
@@ -15,12 +15,14 @@ const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`;
 
 /** Where the stills stand against the saved storyboard, as one line and as lists the screen can act on. */
 export function stillsSummary(view:Pick<StillsView,'scenes'>){
- const missing=view.scenes.filter(s=>!s.still).map(s=>s.position),outdated=view.scenes.filter(s=>s.still?.outdated).map(s=>s.position),total=view.scenes.length,current=total-missing.length-outdated.length;
- const line=!total?'Save the storyboard to generate its stills.'
+ // A card Maple draws itself is not counted: nothing is generated for it and the strip is complete without it.
+ const scenes=view.scenes.filter(s=>!s.drawn),drawn=view.scenes.length-scenes.length;
+ const missing=scenes.filter(s=>!s.still).map(s=>s.position),outdated=scenes.filter(s=>s.still?.outdated).map(s=>s.position),total=scenes.length,current=total-missing.length-outdated.length;
+ const line=!total?(drawn?'Every scene of this storyboard is a card that Maple draws, so there are no stills to generate.':'Save the storyboard to generate its stills.')
   :current===total?`Every scene has a still for the storyboard as it is saved now (${plural(total,'scene')}).`
   :!current&&missing.length===total?`No stills yet. One is generated for each of the ${plural(total,'scene')}.`
   :[current?`${current} of ${plural(total,'scene')} ${current===1?'has':'have'} a current still.`:`No scene has a current still (${plural(total,'scene')}).`,missing.length?`${missing.length===1?'Scene':'Scenes'} ${list(missing)} ${missing.length===1?'has':'have'} none.`:'',outdated.length?`${outdated.length===1?'Scene':'Scenes'} ${list(outdated)} changed after ${outdated.length===1?'its':'their'} still was made.`:''].filter(Boolean).join(' ');
- return {missing,outdated,current,total,line,todo:[...missing,...outdated].sort((a,b)=>a-b)};
+ return {missing,outdated,current,total,line:drawn&&total?`${line} ${drawn===1?'One scene is a card':`${drawn} scenes are cards`} that Maple draws, with no still.`:line,todo:[...missing,...outdated].sort((a,b)=>a-b)};
 }
 /** The marks shown on one still. */
 export function stillMarks(still:StillFile|undefined,review:StillsView['review']):string[]{
@@ -72,7 +74,7 @@ export function reviewReadiness(view:StillsView):{ready:boolean;reason:string}{
  if(view.review.status==='approved')return {ready:false,reason:'The stills for this storyboard are approved. A new round starts when the storyboard changes.'};
  if(summary.todo.length)return {ready:false,reason:`${summary.todo.length===1?'Scene':'Scenes'} ${list(summary.todo)} ${summary.todo.length===1?'needs':'need'} a current still before the stills can be sent for review.`};
  if(activeRun(view))return {ready:false,reason:'Wait for the stills that are being generated.'};
- const whole=view.scenes.filter(scene=>scene.still?.uncropped).map(scene=>scene.position);
+ const whole=view.scenes.filter(scene=>!scene.drawn&&scene.still?.uncropped).map(scene=>scene.position);
  if(whole.length)return {ready:false,reason:`${whole.length===1?'The still for scene':'The stills for scenes'} ${list(whole)} ${whole.length===1?'was':'were'} kept as the image provider sent ${whole.length===1?'it':'them'} and cannot go on a strip. Generate ${whole.length===1?'it':'them'} again first.`};
  if(!view.capabilities.compose)return {ready:false,reason:''};
  return {ready:true,reason:'Maple puts the stills on one strip, numbered by scene, and sends it for review. Each round is kept.'};
