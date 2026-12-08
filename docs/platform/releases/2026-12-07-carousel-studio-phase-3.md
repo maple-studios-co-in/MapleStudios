@@ -66,3 +66,14 @@ Changes (`CarouselQuickStart.tsx`, `studio/GeneratePanel.tsx`): the box's button
 Checked: locally with the fixture page at 1000×650 and 375×812 (buttons in view, the empty-box message and focus, save then cost); type-check, lint, 196 frontend tests and a production build; on the server 196 frontend tests and the build; routes and both access checks passed; on the live site as owner at 1000×650 the button is in view and enabled, with the style named beside it. Not checked on the live site: "Save and check the cost" (it needs an edit to a real item), and creating an item from the box.
 
 Receipt: `/home/deploy/private/quickstart-fix-638658ba/`. Scripts and logs: `/home/deploy/private/quickstart-fix-release/`. Rollback: restore `.next-before-638658ba` and check out `21efc0b`.
+
+## Follow-up release, 8 December 03:52 UTC: image requests no longer send `complexity`
+
+Deployed at `c716bef8479beb0999ceeaae04e92f051fc568cb` (full release; previous `638658b`; both services restarted). Approved by the owner in session.
+
+A real local run with the owner's own key on 8 December showed that `gpt-image-2.5-flare` refuses the `complexity` field Maple sent with every image request (HTTP 400, `invalid_value`, nothing charged), so carousel illustrations and character reference images failed for that model. The field is no longer sent, and a refusal now names the provider's error code and parameter. The change is `ead8147` from `dev/carousel-engine-bca5d3`, taken alone onto the release branch as `c716bef`; an independent reviewer found it sound (holds and the charge calculation untouched).
+
+Checked: locally the backend type-check and 94 tests around image requests; on the server 1,112 backend tests passed and 1 skipped across 106 files, both builds passed; backups taken and authenticated (`pre-carousel-c716bef8`, `cms-c716bef8.enc`); routes, `healthz`, `readyz` and the live access checks passed; public pages and the plugin download return 200; the built provider no longer contains the field. Not verified: a real image generated on the live site since the release; which image model the live settings name; `gpt-image-2.5-sunburst`, which now runs on the provider's default.
+
+Receipt: `/home/deploy/private/image-fix-c716bef8/`. Scripts and logs: `/home/deploy/private/image-fix-release/`. Rollback: restore `.next-before-c716bef8` and `backend/dist-before-c716bef8` and check out `638658b`.
+
