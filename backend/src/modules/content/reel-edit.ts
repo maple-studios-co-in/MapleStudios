@@ -28,7 +28,8 @@ import {runProgram,videoTools,type Runner,type VideoTools} from './video-tools.j
  * An edit is a list of cuts in order. Each cut takes its picture from a take of this reel, or from an image of this item
  * held for a time (which is how a text card or an end card is made), between an in point and an out point, at a constant
  * speed. A cut may carry one overlay image, faded in and out, and joins the cut before it with a hard cut or a dissolve.
- * The sound is none, or the sound of one MP4 of this item from a start point.
+ * The sound is none, or one sound from a start point: that of a take of this reel, or a sound track added to this item
+ * whose use a person has vouched for.
  *
  * Text never reaches the server as text. The edit screen draws every overlay and card with Maple's own renderer and
  * uploads the result as an image, so what is laid over the video is pixels a person has already seen.
@@ -76,7 +77,11 @@ const now=()=>new Date().toISOString();
  * The backup tooling makes the same name (`renderTicket` in operations/content/source-recovery.mjs).
  */
 export const renderTicket=(renderId:string)=>'render-'+createHash('sha256').update(renderId).digest('hex').slice(0,32);
-const imageMimes=['image/png','image/jpeg','image/webp'];
+/**
+ * A card is a PNG or a JPEG, and an overlay a PNG. No other kind of image is laid into a video: these two say their size
+ * in one place that their decoders also use, so what Maple reads is what the video tool will decode.
+ */
+const imageMimes=['image/png','image/jpeg'];
 /**
  * Whether an image may be laid into a video: it is the type it claims to be by its own bytes, and no larger than the
  * reel's frame. Returns why not, in words, or null. The same check is made when an edit is saved and again on the copy
@@ -116,7 +121,7 @@ async function resolveEdit(projectId:string,itemId:string,channel:Channel,edit:R
    assetId=take.assetId;
   }else{
    const file=files.get(cut.source.assetId);
-   if(!file||!imageMimes.includes(file.mime))throw AppError.badRequest(`Cut ${n} uses an image that is not one of this item's images.`);
+   if(!file||!imageMimes.includes(file.mime))throw AppError.badRequest(`Cut ${n} uses an image that is not one of this item's PNG or JPEG images.`);
    if(cut.inMs!==0)throw AppError.badRequest(`Cut ${n} is an image, which is held from the start for its length.`);
    const wrong=await image(cut.source.assetId);if(wrong)throw AppError.badRequest(`The image of cut ${n} cannot be used: ${wrong}.`);
    assetId=cut.source.assetId;
@@ -161,9 +166,21 @@ const seconds=(ms:number)=>(ms/1000).toFixed(3);
  * The arguments for the video tool. `files` names the working file of each asset; every name was made by this code. All
  * numbers are formatted here. Nothing a person typed is in the result: an edit holds IDs and numbers only.
  */
-export function renderArguments(plan:Resolved,files:Map<string,string>,output:string){
+export type WorkFile={path:string;format:'mov'|'mp3'|'png_pipe'|'jpeg_pipe'};
+/** The reader the video tool is told to use for a file Maple has read to be of this type. */
+export const workFormat=(mime:string):WorkFile['format']|null=>mime==='video/mp4'||mime==='audio/mp4'?'mov':mime==='audio/mpeg'?'mp3':mime==='image/png'?'png_pipe':mime==='image/jpeg'?'jpeg_pipe':null;
+/**
+ * How every input is opened: from a local file and nothing else, by the one reader for its kind and never by guessing
+ * from its contents, with one decoding thread, and with a ceiling on the pixels of a frame so a file that lies about its
+ * size cannot make the tool allocate more than a frame of the reel (for an image) or of a 4096 by 4096 clip (for a take).
+ * A decoder rounds a frame's sides up before it allocates (a 1080 by 1920 image is held as 1088 by 1920), so the ceiling
+ * leaves 64 pixels on each side for that. Checked on a real run: at exactly 1080 by 1920 the tool refuses its own frame.
+ */
+const pixelCeiling=(width:number,height:number)=>String((width+64)*(height+64));
+export const openOptions=(file:WorkFile)=>['-protocol_whitelist','file','-f',file.format,...(file.format==='mp3'?[]:['-max_pixels',file.format==='mov'?pixelCeiling(4096,4096):pixelCeiling(editLimits.width,editLimits.height)]),'-threads','1'];
+export function renderArguments(plan:Resolved,files:Map<string,WorkFile>,output:string){
  const {width,height,fps}=editLimits,inputs:string[]=[],graph:string[]=[];let count=0;
- const input=(options:string[],assetId:string)=>{inputs.push(...options,'-i',files.get(assetId)!);return count++;};
+ const input=(options:string[],assetId:string)=>{const file=files.get(assetId)!;inputs.push(...options,...openOptions(file),'-i',file.path);return count++;};
  const joined:{label:string;lengthMs:number}[]=[];
  plan.cuts.forEach((cut,index)=>{
   const length=seconds(cut.lengthMs);
@@ -172,7 +189,8 @@ export function renderArguments(plan:Resolved,files:Map<string,string>,output:st
   graph.push(`[${source}:v]setpts=(PTS-STARTPTS)/${cut.speed.toFixed(3)},scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=${fps},format=yuv420p,trim=duration=${length},setpts=PTS-STARTPTS[${label}]`);
   if(cut.overlay){
    const over=input(['-loop','1','-framerate',String(fps),'-t',length],cut.overlay.assetId),fade=cut.overlay.fadeMs?`,fade=t=in:st=0:d=${seconds(cut.overlay.fadeMs)}:alpha=1,fade=t=out:st=${seconds(cut.lengthMs-cut.overlay.fadeMs)}:d=${seconds(cut.overlay.fadeMs)}:alpha=1`:'';
-   graph.push(`[${over}:v]scale=${width}:${height},format=rgba${fade}[o${index}]`,`[${label}][o${index}]overlay=0:0:shortest=1,format=yuv420p[c${index}o]`);label=`c${index}o`;
+   // The picture stays on the reel's frame rate after the overlay too, so whatever joins it next sees one timebase.
+   graph.push(`[${over}:v]scale=${width}:${height},format=rgba${fade}[o${index}]`,`[${label}][o${index}]overlay=0:0:shortest=1,format=yuv420p,fps=${fps}[c${index}o]`);label=`c${index}o`;
   }
   joined.push({label,lengthMs:cut.lengthMs});
  });
@@ -193,8 +211,11 @@ export function renderArguments(plan:Resolved,files:Map<string,string>,output:st
  }
  // The picture's share of the file is held under what one stored asset may be, whatever the edit's length.
  const kbps=Math.max(600,Math.min(6000,Math.floor(editLimits.outputBytes*0.85*8/(plan.totalMs/1000)/1000)-(plan.sound?160:0)));
- return ['-nostdin','-hide_banner','-loglevel','error','-y','-threads',String(editLimits.threads),...inputs,'-filter_complex',graph.join(';'),...maps,
-  '-c:v','libx264','-preset','veryfast','-crf','21','-maxrate',kbps+'k','-bufsize',kbps*2+'k','-pix_fmt','yuv420p','-r',String(fps),
+ // The server is shared: the filter graph and the encoder each get two threads, and each input's decoder one. A thread
+ // count before the first input would limit only that input's decoder.
+ // It stops at the first error: an input it cannot decode is not retried for as long as the render is allowed to run.
+ return ['-nostdin','-hide_banner','-loglevel','error','-y','-xerror','-filter_complex_threads',String(editLimits.threads),...inputs,'-filter_complex',graph.join(';'),...maps,
+  '-threads',String(editLimits.threads),'-c:v','libx264','-preset','veryfast','-crf','21','-maxrate',kbps+'k','-bufsize',kbps*2+'k','-pix_fmt','yuv420p','-r',String(fps),
   ...(plan.sound?['-c:a','aac','-b:a','160k','-ar','48000','-ac','2']:['-an']),'-movflags','+faststart','-t',total,'-fs',String(editLimits.outputBytes),'-f','mp4',output];
 }
 const toolsWire=(tools:VideoTools)=>tools.available?{available:true as const,dissolve:tools.dissolve}:{available:false as const,reason:tools.reason};
@@ -256,6 +277,8 @@ export async function confirmReelTrackRights(req:PolicyRequest,projectId:string,
  });
 }
 const beatsInput=z.object({assetId:id}).strict();
+/** The beat is estimated from the first three minutes of a track, which is longer than any reel. */
+const beatSeconds=180;
 /**
  * Finds the beat of a track. The server's video tool turns the track into plain samples in a working folder, Maple's own
  * code estimates the tempo from them, and the folder is removed. Nothing is sent anywhere. The answer says whether the
@@ -273,7 +296,7 @@ export async function findReelTrackBeats(req:PolicyRequest,projectId:string,item
   await mkdir(folder,{mode:0o700});
   const source=join(folder,'source-0'),samples=join(folder,'samples.pcm'),rate=11025;
   if(!await saveAssetTo(projectId,itemId,track._id,source,audioBytes,audioMimes))throw new AudioError('The sound track is no longer stored.');
-  const result=await deps.run(tools.path,['-nostdin','-hide_banner','-loglevel','error','-y','-threads','1','-i',source,'-vn','-ac','1','-ar',String(rate),'-t','600','-f','s16le',samples],{timeoutMs:60000,cwd:folder,lowPriority:true,keep:2048});
+  const result=await deps.run(tools.path,['-nostdin','-hide_banner','-loglevel','error','-y','-xerror',...openOptions({path:source,format:workFormat(track.mime)==='mp3'?'mp3':'mov'}),'-i',source,'-vn','-ac','1','-ar',String(rate),'-t',String(beatSeconds),'-threads','1','-f','s16le',samples],{timeoutMs:60000,cwd:folder,lowPriority:true,keep:2048});
   if(result.timedOut||result.code!==0)throw new AudioError('The video tool could not read this track.');
   const raw=await readFile(samples),found=estimateBeats(new Int16Array(raw.buffer,raw.byteOffset,Math.floor(raw.length/2)),rate);
   beats=found?{...found,at:now()}:{error:'No beat was found in this track.',at:now()};
@@ -367,11 +390,13 @@ export async function processReelRender(key:string,deps:{run:Runner}={run:runPro
   await reserveQuota(ticket,editLimits.outputBytes);room=true;
   await mkdir(folder,{mode:0o700});
   // Every source is copied to a file named by its position. No name comes from a person.
-  const files=new Map<string,string>(),used=[...new Set([...render.plan.cuts.flatMap(cut=>[cut.assetId,cut.overlay?.assetId]),render.plan.sound?.assetId].filter((value):value is string=>!!value))];
+  const files=new Map<string,WorkFile>(),used=[...new Set([...render.plan.cuts.flatMap(cut=>[cut.assetId,cut.overlay?.assetId]),render.plan.sound?.assetId].filter((value):value is string=>!!value))];
   for(const [index,assetId] of used.entries()){
-   const path=join(folder,'source-'+index),saved=await saveAssetTo(render.projectId,render.itemId,assetId,path,maxBytes*10,[...imageMimes,'video/mp4',...audioMimes]);
+   // A take, a track and an image are each stored by Maple's own server path, which takes at most this much for one file.
+   const path=join(folder,'source-'+index),saved=await saveAssetTo(render.projectId,render.itemId,assetId,path,maxBytes,[...imageMimes,'video/mp4',...audioMimes]),format=saved?workFormat(saved.mime):null;
    if(!saved)throw new AppError(409,'SOURCE','A file this edit uses is no longer stored. Save the edit again, then render.');
-   files.set(assetId,path);
+   if(!format)throw new AppError(409,'SOURCE','A file this edit uses is not a kind of file an edit can use. Save the edit again, then render.');
+   files.set(assetId,{path,format});
    // The video tool is given nothing Maple has not itself read on this copy: a picture source is a video with a picture
    // track or an image that fits the frame, and the sound is a file with sound in it, each told by its own bytes.
    const bytes=await readFile(path),asPicture=render.plan.cuts.some(cut=>cut.assetId===assetId||cut.overlay?.assetId===assetId),asSound=render.plan.sound?.assetId===assetId;

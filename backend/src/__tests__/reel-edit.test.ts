@@ -15,13 +15,13 @@ import {createItem} from '../modules/content/workflow.js';
 import {marketingProject} from '../modules/content/automation.js';
 import {upload} from '../modules/content/assets.js';
 import {saveReel} from '../modules/content/reel.js';
-import {reelEditWire,saveReelEdit,queueReelRender,processReelRender,recoverReelRenders,sweepRenderFolders,renderArguments,cutLengthMs,editLimits,renderTiming,reelEditSchema,addReelTrack,confirmReelTrackRights,findReelTrackBeats,imageProblem,renderTicket} from '../modules/content/reel-edit.js';
+import {reelEditWire,saveReelEdit,queueReelRender,processReelRender,recoverReelRenders,sweepRenderFolders,renderArguments,openOptions,workFormat,type WorkFile,cutLengthMs,editLimits,renderTiming,reelEditSchema,addReelTrack,confirmReelTrackRights,findReelTrackBeats,imageProblem,renderTicket} from '../modules/content/reel-edit.js';
 import {readAudio} from '../modules/content/audio-lite.js';
 import {estimateBeats} from '../modules/content/beat-lite.js';
 import request from 'supertest';
 import {createApp} from '../app.js';
 import {signAccessToken} from '../middleware/auth.js';
-import {assumeVideoTools,forgetVideoTools,inspectTools,videoTools,runProgram,requiredFilters,type Runner,type RunOptions,type VideoTools} from '../modules/content/video-tools.js';
+import {assumeVideoTools,forgetVideoTools,inspectTools,videoTools,runProgram,requiredFilters,toolsTiming,type Runner,type RunOptions,type VideoTools} from '../modules/content/video-tools.js';
 import {readMp4} from '../modules/content/mp4-lite.js';
 import {encodePng,type Picture} from '../modules/content/png-lite.js';
 import type {ReelScene} from '../modules/content/reel-schema.js';
@@ -76,20 +76,42 @@ beforeEach(async()=>{
 afterEach(async()=>{vi.unstubAllEnvs();vi.restoreAllMocks();forgetVideoTools();Object.assign(renderTiming,timing);await rm(staging,{recursive:true,force:true});});
 
 describe('the video tool is found and asked, never assumed',()=>{
- const listing=(encoders:string[],filters:string[]):Runner=>async(_file,args)=>({code:0,signal:null,timedOut:false,stderr:'',
-  stdout:args.includes('-version')?'ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers\nbuilt with gcc 13':args.includes('-encoders')?'Encoders:\n V..... = Video\n ------\n'+encoders.map(name=>` V....D ${name}              some encoder`).join('\n'):'Filters:\n  T.. = Timeline support\n'+filters.map(name=>` TS ${name}             V->V       does something`).join('\n')});
+ const listing=(encoders:string[],filters:string[],demuxers:string[]=['mov,mp4,m4a,3gp,3g2,mj2','mp3','png_pipe','jpeg_pipe','webp_pipe']):Runner=>async(_file,args)=>({code:0,signal:null,timedOut:false,stderr:'',
+  stdout:args.includes('-version')?'ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers\nbuilt with gcc 13':args.includes('-encoders')?'Encoders:\n V..... = Video\n ------\n'+encoders.map(name=>` V....D ${name}              some encoder`).join('\n'):args.includes('-demuxers')?'File formats:\n D. = Demuxing supported\n .E = Muxing supported\n --\n'+demuxers.map(name=>` D  ${name}             some format`).join('\n'):'Filters:\n  T.. = Timeline support\n'+filters.map(name=>` TS ${name}             V->V       does something`).join('\n')});
  it('reads the real encoders and filters once, with a list of arguments and no shell',async()=>{
   const seen:string[][]=[],run:Runner=async(file,args,options)=>{seen.push([file,...args]);return listing(['libx264','aac','mpeg4'],[...requiredFilters,'xfade'])(file,args,options);};
   expect(await inspectTools('/usr/bin/ffmpeg',run)).toEqual({available:true,path:'/usr/bin/ffmpeg',version:'6.1.1-3ubuntu5',dissolve:true});
-  expect(seen).toEqual([['/usr/bin/ffmpeg','-hide_banner','-version'],['/usr/bin/ffmpeg','-hide_banner','-encoders'],['/usr/bin/ffmpeg','-hide_banner','-filters']]);
+  expect(seen).toEqual([['/usr/bin/ffmpeg','-hide_banner','-version'],['/usr/bin/ffmpeg','-hide_banner','-encoders'],['/usr/bin/ffmpeg','-hide_banner','-filters'],['/usr/bin/ffmpeg','-hide_banner','-demuxers']]);
   // A build without the dissolve filter is still usable; it joins with hard cuts.
   expect(await inspectTools('/usr/bin/ffmpeg',listing(['libx264','aac'],[...requiredFilters]))).toMatchObject({available:true,dissolve:false});
  });
  it('says in plain words what a build lacks, and that a program which is not ffmpeg is not it',async()=>{
   expect(await inspectTools('/usr/bin/ffmpeg',listing(['aac'],requiredFilters.filter(name=>name!=='overlay')))).toEqual({available:false,path:'/usr/bin/ffmpeg',version:'6.1.1-3ubuntu5',missing:['the libx264 encoder','the overlay filter'],
    reason:'The video tool on this server (ffmpeg 6.1.1-3ubuntu5) lacks the libx264 encoder and the overlay filter, which putting a video together needs.'});
+  // Every input is opened by the reader for its kind, so a build without one of those readers cannot be used either. The newer listing has a third column.
+  expect(await inspectTools('/usr/bin/ffmpeg',listing(['libx264','aac'],[...requiredFilters],['mov,mp4,m4a,3gp,3g2,mj2','png_pipe']))).toMatchObject({available:false,missing:['the mp3 reader','the jpeg_pipe reader']});
+  expect(await inspectTools('/usr/bin/ffmpeg',async(_file,args)=>args.includes('-demuxers')?{code:0,signal:null,timedOut:false,stderr:'',stdout:' D   jpeg_pipe       piped jpeg sequence\n D   mov,mp4,m4a,3gp,3g2,mj2 QuickTime / MOV\n D   mp3             MP2/3\n D   png_pipe        piped png sequence\n  E  mp4             MP4'}:listing(['libx264','aac'],[...requiredFilters])(_file,args,{timeoutMs:1}))).toMatchObject({available:true});
   expect(await inspectTools('/usr/bin/ffmpeg',async()=>({code:0,signal:null,timedOut:false,stdout:'something else 1.0',stderr:''}))).toMatchObject({available:false,reason:'The program found where the video tool should be is not ffmpeg.'});
-  expect(await inspectTools('/usr/bin/ffmpeg',async()=>({code:null,signal:null,timedOut:false,stdout:'',stderr:''}))).toMatchObject({available:false,reason:expect.stringMatching(/did not answer/)});
+  expect(await inspectTools('/usr/bin/ffmpeg',async()=>({code:null,signal:null,timedOut:false,stdout:'',stderr:''}))).toMatchObject({available:false,transient:true,reason:expect.stringMatching(/did not answer/)});
+ });
+ it('asks again after a tool that did not answer, and keeps an answer about what it can do',async()=>{
+  forgetVideoTools();vi.stubEnv('CONTENT_FFMPEG_PATH',process.execPath);
+  const retry=toolsTiming.retryMs;let slow=true,asked=0;
+  const run:Runner=async(file,args,options)=>{asked++;return slow?{code:null,signal:null,timedOut:true,stdout:'',stderr:''}:listing(['libx264','aac'],[...requiredFilters,'xfade'])(file,args,options);};
+  try{
+   expect(await videoTools(run)).toMatchObject({available:false,transient:true});
+   // Within the minute the same answer stands and the tool is not asked again.
+   expect(await videoTools(run)).toMatchObject({available:false});expect(asked).toBe(1);
+   toolsTiming.retryMs=-1;slow=false;
+   expect(await videoTools(run)).toMatchObject({available:true,dissolve:true});
+   // A real answer is kept: it is not asked for again, however long passes.
+   const before=asked;expect(await videoTools(run)).toMatchObject({available:true});expect(asked).toBe(before);
+  }finally{toolsTiming.retryMs=retry;}
+ });
+ it('tells a child process nothing of the server\'s own environment',async()=>{
+  vi.stubEnv('MAPLE_TEST_SECRET','not-for-a-child');
+  const told=await runProgram('/usr/bin/env',[],{timeoutMs:10000});
+  expect(told.code).toBe(0);expect(told.stdout).not.toContain('MAPLE_TEST_SECRET');expect(told.stdout.trim().split('\n').map(line=>line.split('=')[0]).sort()).toEqual(['LANG','PATH']);
  });
  it('says so when no tool is installed, and everything else about the edit still works',async()=>{
   forgetVideoTools();vi.stubEnv('CONTENT_FFMPEG_PATH','relative/ffmpeg');
@@ -136,8 +158,10 @@ describe('the saved edit',()=>{
   const cases:[unknown,RegExp][]=[
    [{cuts:[cut(1,{kind:'take',takeId:'f'.repeat(24)})],sound:{kind:'none'}},/Cut 1 uses a take that is not one of this reel's stored takes/],
    [{cuts:[cut(1,{kind:'take',takeId:a.id},{outMs:5000})],sound:{kind:'none'}},/Cut 1 runs past the end of its take, which lasts 4\.0 seconds/],
-   [{cuts:[cut(1,{kind:'image',assetId:elsewhere.toHexString()})],sound:{kind:'none'}},/Cut 1 uses an image that is not one of this item's images/],
-   [{cuts:[cut(1,{kind:'image',assetId:a.assetId})],sound:{kind:'none'}},/not one of this item's images/],
+   [{cuts:[cut(1,{kind:'image',assetId:elsewhere.toHexString()})],sound:{kind:'none'}},/Cut 1 uses an image that is not one of this item's PNG or JPEG images/],
+   [{cuts:[cut(1,{kind:'image',assetId:a.assetId})],sound:{kind:'none'}},/not one of this item's PNG or JPEG images/],
+   // A WebP is not laid into a video: its header and its picture can disagree about its size.
+   [{cuts:[cut(1,{kind:'image',assetId:await put(Buffer.concat([Buffer.from('RIFF'),Buffer.from([40,0,0,0]),Buffer.from('WEBPVP8X'),Buffer.alloc(36,1)]),'image/webp')})],sound:{kind:'none'}},/not one of this item's PNG or JPEG images/],
    [{cuts:[cut(1,{kind:'take',takeId:a.id},{outMs:200})],sound:{kind:'none'}},/would last 0\.2 seconds on screen\. A cut lasts 0\.3 to 30 seconds/],
    [{cuts:[cut(1,{kind:'take',takeId:a.id},{speed:4,outMs:1000})],sound:{kind:'none'}},/would last 0\.3 seconds|A cut lasts/],
    [{cuts:[cut(1,{kind:'take',takeId:a.id},{overlay:{assetId:a.assetId,fadeMs:0}})],sound:{kind:'none'}},/The overlay of cut 1 is not a PNG image of this item/],
@@ -174,21 +198,26 @@ describe('the saved edit',()=>{
 
 describe('what the video tool is given',()=>{
  it('builds its arguments from IDs and numbers only, with file names made by position',()=>{
-  const files=new Map([['A','/work/source-0'],['B','/work/source-1'],['O','/work/source-2']]);
+  const files=new Map<string,WorkFile>([['A',{path:'/work/source-0',format:'mov'}],['B',{path:'/work/source-1',format:'jpeg_pipe'}],['O',{path:'/work/source-2',format:'png_pipe'}]]);
+  const video=['-protocol_whitelist','file','-f','mov','-max_pixels',String(4160*4160),'-threads','1'],still=(format:string)=>['-protocol_whitelist','file','-f',format,'-max_pixels',String(1144*1984),'-threads','1'];
   const args=renderArguments({cuts:[{id:'1',kind:'take',assetId:'A',inMs:500,outMs:3500,speed:2,lengthMs:1500,join:'cut',joinMs:0},{id:'2',kind:'image',assetId:'B',inMs:0,outMs:2000,speed:1,lengthMs:2000,overlay:{assetId:'O',fadeMs:300},join:'dissolve',joinMs:400},{id:'3',kind:'take',assetId:'A',inMs:0,outMs:1000,speed:1,lengthMs:1000,join:'cut',joinMs:0}],sound:{assetId:'A',startMs:250},totalMs:4100,inputBytes:1},files,'/work/output.mp4');
-  expect(args).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-threads','2',
-   '-ss','0.500','-t','3.000','-i','/work/source-0','-loop','1','-framerate','30','-t','2.000','-i','/work/source-1','-loop','1','-framerate','30','-t','2.000','-i','/work/source-2','-ss','0.000','-t','1.000','-i','/work/source-0','-ss','0.250','-t','4.100','-i','/work/source-0',
+  // Every input is opened from a local file, by the reader for its kind, with a ceiling on its pixels and one decoding thread.
+  expect(args).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-xerror','-filter_complex_threads','2',
+   '-ss','0.500','-t','3.000',...video,'-i','/work/source-0','-loop','1','-framerate','30','-t','2.000',...still('jpeg_pipe'),'-i','/work/source-1','-loop','1','-framerate','30','-t','2.000',...still('png_pipe'),'-i','/work/source-2','-ss','0.000','-t','1.000',...video,'-i','/work/source-0','-ss','0.250','-t','4.100',...video,'-i','/work/source-0',
    '-filter_complex',[
     '[0:v]setpts=(PTS-STARTPTS)/2.000,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,trim=duration=1.500,setpts=PTS-STARTPTS[c0]',
     '[1:v]setpts=(PTS-STARTPTS)/1.000,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,trim=duration=2.000,setpts=PTS-STARTPTS[c1]',
-    '[2:v]scale=1080:1920,format=rgba,fade=t=in:st=0:d=0.300:alpha=1,fade=t=out:st=1.700:d=0.300:alpha=1[o1]','[c1][o1]overlay=0:0:shortest=1,format=yuv420p[c1o]',
+    '[2:v]scale=1080:1920,format=rgba,fade=t=in:st=0:d=0.300:alpha=1,fade=t=out:st=1.700:d=0.300:alpha=1[o1]','[c1][o1]overlay=0:0:shortest=1,format=yuv420p,fps=30[c1o]',
     '[3:v]setpts=(PTS-STARTPTS)/1.000,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,trim=duration=1.000,setpts=PTS-STARTPTS[c2]',
     '[c0][c1o]xfade=transition=fade:duration=0.400:offset=1.100[j1]','[j1][c2]concat=n=2:v=1:a=0,fps=30[j2]',
     '[4:a]atrim=duration=4.100,asetpts=PTS-STARTPTS,aresample=48000,afade=t=out:st=3.800:d=0.300[sound]'].join(';'),
-   '-map','[j2]','-map','[sound]','-c:v','libx264','-preset','veryfast','-crf','21','-maxrate','6000k','-bufsize','12000k','-pix_fmt','yuv420p','-r','30','-c:a','aac','-b:a','160k','-ar','48000','-ac','2',
+   // The encoder's thread limit is among the output options, where it limits the encoder.
+   '-map','[j2]','-map','[sound]','-threads','2','-c:v','libx264','-preset','veryfast','-crf','21','-maxrate','6000k','-bufsize','12000k','-pix_fmt','yuv420p','-r','30','-c:a','aac','-b:a','160k','-ar','48000','-ac','2',
    '-movflags','+faststart','-t','4.100','-fs',String(25*1024*1024),'-f','mp4','/work/output.mp4']);
   // A long edit gets a lower ceiling, so the file stays under what one stored asset may be; an edit without sound has no sound stream.
   const silent=renderArguments({cuts:[{id:'1',kind:'take',assetId:'A',inMs:0,outMs:30000,speed:1,lengthMs:30000,join:'cut',joinMs:0}],totalMs:170000,inputBytes:1},files,'/work/output.mp4');
+  // An MP3 track is opened as MP3 and has no picture to put a ceiling on.
+  expect(openOptions({path:'/work/x',format:'mp3'})).toEqual(['-protocol_whitelist','file','-f','mp3','-threads','1']);expect(['video/mp4','audio/mp4','audio/mpeg','image/png','image/jpeg','image/webp','text/plain'].map(workFormat)).toEqual(['mov','mov','mp3','png_pipe','jpeg_pipe',null,null]);
   expect(silent).toContain('-an');expect(silent[silent.indexOf('-maxrate')+1]).toBe('1048k');expect(silent).not.toContain('-c:a');
  });
 });
@@ -213,7 +242,7 @@ describe('a render',()=>{
   expect(calls).toHaveLength(1);
   const [call]=calls;
   expect(call!.file).toBe('/usr/bin/ffmpeg');expect(call!.options).toMatchObject({timeoutMs:600000,lowPriority:true});expect(call!.options.cwd!.startsWith(staging+'/maple-render-')).toBe(true);
-  expect(call!.args.slice(0,7)).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-threads','2']);expect(call!.args.at(-1)).toBe(join(call!.options.cwd!,'output.mp4'));
+  expect(call!.args.slice(0,8)).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-xerror','-filter_complex_threads','2']);expect(call!.args.filter(arg=>arg==='-i').length).toBe(call!.args.filter(arg=>arg==='-protocol_whitelist').length);expect(call!.args.at(-1)).toBe(join(call!.options.cwd!,'output.mp4'));
   // Three distinct files were copied in, named by position: nothing from the item's title or anyone's words.
   expect(call!.folder.sort()).toEqual(['source-0','source-1','source-2']);
   expect(call!.args.filter(arg=>arg.startsWith('/')).every(arg=>/\/maple-render-[a-f0-9]{24}\/(source-\d+|output\.mp4)$/.test(arg))).toBe(true);
@@ -394,7 +423,7 @@ describe('a sound track',()=>{
   // The render copies the track in under a name of its own and gives it to the tool as the sound.
   const queued=await queue(saved.edit.revision),{run,calls}=standIn();await processReelRender(queued._id,{run});
   expect((await renderOf(queued._id)).state).toBe('rendered');
-  expect(calls[0]!.folder.sort()).toEqual(['source-0','source-1']);expect(calls[0]!.args.join(' ')).toMatch(/-ss 1\.000 -t 2\.000 -i \S+\/source-1 /);expect(calls[0]!.args.join(' ')).not.toMatch(/summer|mp3/);
+  expect(calls[0]!.folder.sort()).toEqual(['source-0','source-1']);expect(calls[0]!.args.join(' ')).toMatch(/-ss 1\.000 -t 2\.000 -protocol_whitelist file -f mp3 -threads 1 -i \S+\/source-1 /);expect(calls[0]!.args.join(' ')).not.toMatch(/summer|\.mp3/);
  });
  it('is never a review attachment of a draft',async()=>{
   vi.stubEnv('CONTENT_WORKSPACE_ENABLED','true');
@@ -424,7 +453,7 @@ describe('the beat of a track',()=>{
   const found=await findReelTrackBeats(req,marketingProject,itemId,channel,{assetId:one.assetId},{run});
   expect(found.track.beats).toMatchObject({found:true,steady:true});expect(Math.abs((found.track.beats as {bpm:number}).bpm-120)).toBeLessThan(0.3);
   expect(seen).toHaveLength(1);expect(seen[0]!.options).toMatchObject({timeoutMs:60000,lowPriority:true});
-  expect(seen[0]!.args.slice(0,7)).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-threads','1']);expect(seen[0]!.args.slice(7,8)).toEqual(['-i']);expect(seen[0]!.args.slice(9,-1)).toEqual(['-vn','-ac','1','-ar','11025','-t','600','-f','s16le']);
+  expect(seen[0]!.args.slice(0,12)).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-xerror','-protocol_whitelist','file','-f','mp3','-threads','1']);expect(seen[0]!.args.slice(12,13)).toEqual(['-i']);expect(seen[0]!.args.slice(14,-1)).toEqual(['-vn','-ac','1','-ar','11025','-t','180','-threads','1','-f','s16le']);
   expect(seen[0]!.args.filter(arg=>arg.startsWith('/')).every(arg=>/\/maple-render-[a-f0-9]{24}\/(source-0|samples\.pcm)$/.test(arg))).toBe(true);
   expect(await leftovers()).toEqual([]);
   // A track with no beat in it says so, and so does a tool that could not read it; neither is called steady.
@@ -491,11 +520,14 @@ describe.skipIf(!local)('a real render with the ffmpeg on this machine',()=>{
    await make(['-f','lavfi','-i','testsrc2=size=720x1280:rate=24:duration=3','-c:v','libx264','-pix_fmt','yuv420p','one.mp4']);
    await make(['-f','lavfi','-i','smptebars=size=720x1280:rate=30:duration=3','-c:v','libx264','-pix_fmt','yuv420p','two.mp4']);
    await make(['-f','lavfi','-i','color=c=0x200906:size=1080x1920','-frames:v','1','card.png']);
+   await make(['-f','lavfi','-i','color=c=0x741A14:size=1080x1920','-frames:v','1','card.jpg']);
    const one=await take('scene-1',3,{audio:false,bytes:await readFile(join(scratch,'one.mp4'))}),two=await take('scene-2',3,{audio:false,bytes:await readFile(join(scratch,'two.mp4'))}),card=await put(await readFile(join(scratch,'card.png')),'image/png');
+   // A JPEG card too: each kind of image is opened by its own reader.
+   const photo=await put(await readFile(join(scratch,'card.jpg')),'image/jpeg');
    // Cut, cut, cut, then a dissolve into the card; and a dissolve in the middle with hard cuts on both sides of it.
    const shapes=[
     {cuts:[cut(1,{kind:'take',takeId:one.id},{outMs:1500}),cut(2,{kind:'take',takeId:two.id},{outMs:1500}),cut(3,{kind:'take',takeId:one.id},{inMs:1500,outMs:2500}),cut(4,{kind:'image',assetId:card},{outMs:2000,join:'dissolve',joinMs:400})],ms:5600},
-    {cuts:[cut(1,{kind:'take',takeId:one.id},{outMs:1500}),cut(2,{kind:'take',takeId:two.id},{outMs:1500,join:'dissolve',joinMs:400}),cut(3,{kind:'take',takeId:one.id},{inMs:1500,outMs:2500}),cut(4,{kind:'take',takeId:two.id},{inMs:1500,outMs:2500,join:'dissolve',joinMs:300}),cut(5,{kind:'image',assetId:card},{outMs:1500})],ms:5800}];
+    {cuts:[cut(1,{kind:'take',takeId:one.id},{outMs:1500}),cut(2,{kind:'take',takeId:two.id},{outMs:1500,join:'dissolve',joinMs:400}),cut(3,{kind:'take',takeId:one.id},{inMs:1500,outMs:2500}),cut(4,{kind:'take',takeId:two.id},{inMs:1500,outMs:2500,join:'dissolve',joinMs:300}),cut(5,{kind:'image',assetId:photo},{outMs:1500})],ms:5800}];
    let revision=0;
    for(const shape of shapes){
     const saved=await save({cuts:shape.cuts,sound:{kind:'none'}},revision);revision=saved.edit.revision;
