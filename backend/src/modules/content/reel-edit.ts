@@ -10,8 +10,8 @@ import {AppError} from '../../lib/AppError.js';
 import {logger} from '../../lib/logger.js';
 import {registerTick} from '../../lib/scheduler.js';
 import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
-import {db,withWrite,assets,items,quotaRoom,reserve as reserveQuota,settle as releaseQuota,unchargeArchived,settleArchived,rechargeArchived,pendingArchives} from './storage.js';
-import {upload,uploadsEnabled,saveAssetTo,assetBytes,validSignature,maxBytes,audioBytes,audioMimes,removeLocalAsset,claimForArchive,releaseArchiveClaim} from './assets.js';
+import {db,withWrite,assets,items,quotaRoom,reserve as reserveQuota,settle as releaseQuota,beginArchive,archiveNotes,unchargeArchive,abortArchive,endArchive} from './storage.js';
+import {upload,uploadsEnabled,saveAssetTo,assetBytes,validSignature,maxBytes,audioBytes,audioMimes,removeLocalAsset,remoteVideo,claimForArchive,releaseArchiveClaim} from './assets.js';
 import {imageDimensions} from './studio-provider.js';
 import {readAudio,AudioError} from './audio-lite.js';
 import {estimateBeats,type BeatEstimate} from './beat-lite.js';
@@ -64,8 +64,7 @@ type Resolved={cuts:{id:string;kind:'take'|'image';assetId:string;inMs:number;ou
 /** A sound track of an item: an MP3 or M4A the person uploaded, with its name and length, who said they may use it, and its beat when that was found. */
 type Track={_id:string;projectId:string;itemId:string;mime:string;size:number;name:string;durationMs:number;approximate:boolean;uploadedBy:string;uploadedAt:string;rights?:{by:string;at:string};beats?:(BeatEstimate&{at:string})|{error:string;at:string}};
 type Render={_id:string;projectId:string;itemId:string;channel:Channel;actor:string;editRevision:number;editHash:string;plan:Resolved;state:'queued'|'running'|'rendered'|'failed';assetId?:string;video?:{durationMs:number;width:number;height:number;audio:boolean};size?:number;error?:string;createdAt:string;startedAt?:string;finishedAt?:string;/** Set on an older finished video whose file could not be taken away: it waits, visibly, with its size. */removal?:{waiting:true;size:number;reason:'remote'|'failed';since:string};
- /** Set on a dropped render whose file is kept in remote storage for recovery only: not offered, not served, and not counted in the quota. */archived?:{at:string;size:number};
- /** Set while a dropped render is being archived, so the work is found and finished if it is interrupted. */archiving?:{at:string}};
+ /** Set on a dropped render whose file is kept in remote storage for recovery only: not offered, not served, and not counted in the quota. */archived?:{at:string;size:number}};
 const edits=()=>db().collection<EditDoc>('content_reel_edits');
 const renders=()=>db().collection<Render>('content_reel_renders');
 const tracks=()=>db().collection<Track>('content_reel_tracks');
@@ -440,8 +439,6 @@ export async function queueReelRender(req:PolicyRequest,projectId:string,itemId:
   await renders().createIndex({itemId:1,channel:1},{name:'reel_active_render',unique:true,partialFilterExpression:{state:{$in:['queued','running']}}});
   await renders().createIndex({projectId:1,itemId:1,channel:1,createdAt:-1},{name:'reel_renders_by_reel'});
   await renders().createIndex({state:1,createdAt:1},{name:'reel_renders_by_state'});
-  // The few renders part-way through being archived are looked for at every tick.
-  await renders().createIndex({archiving:1},{name:'reel_renders_archiving',sparse:true});
   // One render at a time for the whole server, whatever process claims it: only one row can be running.
   await renders().createIndex({state:1},{name:'reel_one_render_running',unique:true,partialFilterExpression:{state:'running'}});
   await expireRenders(new Date(),{itemId,channel});
@@ -576,7 +573,7 @@ async function pruneRenders(projectId:string,itemId:string,channel:Channel){
   if(!render.assetId){await renders().deleteOne({_id:render._id,state:'rendered'});continue;}
   // Kept: attached to a draft, a version or a publication; or named by an edit, a take or another render.
   if(await renderKept(render)){if(render.removal)await renders().updateOne({_id:render._id},{$unset:{removal:''}});continue;}
-  let outcome:'archived'|'kept'|'held'|'removed'|'remote'|'missing'|'failed';
+  let outcome:'archived'|'kept'|'removed'|'remote'|'missing'|'failed';
   try{
    const archive=await archiveRender(render);
    outcome=archive==='local'?(await removeLocalAsset(projectId,itemId,render.assetId)).outcome:archive;
@@ -596,45 +593,56 @@ async function renderKept(render:Render){
 /**
  * Archives one dropped render whose file is held in remote storage only. Callers hold the write gate.
  *
- * In order: the render is marked as being archived; the file is claimed, which from that moment stops it being served or
- * attached; the item is read once more, and if the file is in use after all the claim is given up; the file's bytes come
- * off the quota in one write that also notes the step; the render is marked archived; the note is removed. Every step
- * can be repeated, so work that stops part-way is finished by `finishArchives` at the next tick. The backup tooling knows
- * each of these steps (`archivedUncharged` in operations/content/source-recovery.mjs): the bytes are counted until the
- * write that takes them off and not after it, so a backup taken between any two steps still adds up exactly.
- *
- * A save that attaches a file holds it first (`holdForAttach`), and a held file is not claimed. Together with the second
- * look at the item, that leaves no order of events in which an archived file ends up on a draft.
+ * It begins by writing a note on the quota, and from there `driveArchive` does the rest. "local" and "missing" are a file
+ * this does not apply to, and nothing was written for it.
  */
-async function archiveRender(render:Render):Promise<'archived'|'kept'|'held'|'local'|'missing'>{
- const assetId=render.assetId!,mine={_id:render._id,state:'rendered' as const};
- await renders().updateOne(mine,{$set:{archiving:{at:render.archiving?.at??now()}}});
- const claim=await claimForArchive(render.projectId,render.itemId,assetId,render._id);
- if(claim.outcome!=='claimed'){await rechargeArchived(assetId);await renders().updateOne(mine,{$unset:{archiving:''}});return claim.outcome;}
- if(await renderKept(render)){
-  await rechargeArchived(assetId);await releaseArchiveClaim(assetId,render._id);await renders().updateOne(mine,{$unset:{archiving:''}});
-  return 'kept';
- }
- await unchargeArchived(assetId,claim.size);
- await renders().updateOne(mine,{$set:{archived:{at:now(),size:claim.size}},$unset:{archiving:'',removal:''}});
- await settleArchived(assetId);
- return 'archived';
+async function archiveRender(render:Render):Promise<'archived'|'kept'|'local'|'missing'>{
+ const assetId=render.assetId!,where=await remoteVideo(render.projectId,render.itemId,assetId);
+ if(where.outcome!=='remote')return where.outcome;
+ await beginArchive(assetId,render._id,where.size);
+ return driveArchive(assetId);
 }
 /**
- * Finishes archiving that was interrupted: every render still marked as being archived is taken through `archiveRender`
- * again, and a quota note left without such a render is settled when its render is archived and undone when it is not.
- * Callers hold the write gate.
+ * Takes the archiving of one file as far as it will go, from wherever its note on the quota stands. Any worker may do
+ * this at any time, and several may at once: each step is either one conditional write on the note or a write that is
+ * the same when repeated, so the outcome is one of two and the same for all of them.
+ *
+ * claimed: the file is marked, which from that moment stops it being served or attached; the item is then read, and if
+ * the file is in use, or a save has just taken hold of it, the archiving is given up. Otherwise the bytes come off the
+ * quota in the write that moves the note on. uncharged: the render is marked archived, and the note is removed.
+ * aborting: the mark is taken off the file again, and the note is removed.
+ *
+ * A note found for a render that is archived already was begun by a worker that was held up: it is removed, and nothing
+ * is taken off the quota a second time. The render is always read after the note, and a render is marked archived before
+ * its note is removed, so such a note is always recognised.
+ *
+ * A save that attaches a file holds it first (`holdForAttach`), and a held file is not marked. Once a file is marked no
+ * new save can name it, so the look at the item after marking is final.
  */
+async function driveArchive(assetId:string):Promise<'archived'|'kept'>{
+ for(let turn=0;turn<8;turn++){
+  const note=(await archiveNotes())[assetId];
+  if(!note)break;
+  const render=await renders().findOne({_id:note.renderId});
+  if(note.phase==='claimed'){
+   if(render?.archived){await endArchive(assetId,note);continue;}
+   const live=!!render&&render.state==='rendered'&&render.assetId===assetId;
+   const claim=live?await claimForArchive(render.projectId,render.itemId,assetId,render._id):null;
+   if(claim?.outcome!=='claimed'||claim.size!==note.size||await renderKept(render!))await abortArchive(assetId,note);
+   else await unchargeArchive(assetId,note);
+  }else if(note.phase==='uncharged'){
+   await renders().updateOne({_id:note.renderId,state:'rendered',archived:{$exists:false}},{$set:{archived:{at:now(),size:note.size}},$unset:{removal:''}});
+   await endArchive(assetId,note);
+  }else{
+   await releaseArchiveClaim(assetId,note.renderId);
+   await endArchive(assetId,note);
+  }
+ }
+ return (await renders().findOne({assetId,state:'rendered'},{projection:{archived:1}}))?.archived?'archived':'kept';
+}
+/** Finishes any archiving that was interrupted, from the notes on the quota. Callers hold the write gate. */
 export async function finishArchives(){
- for await(const render of renders().find({archiving:{$exists:true}})){
-  if(render.state==='rendered'&&render.assetId&&!render.archived)await archiveRender(render);
-  else await renders().updateOne({_id:render._id},{$unset:{archiving:''}});
- }
- for(const assetId of Object.keys(await pendingArchives())){
-  const render=await renders().findOne({assetId,state:'rendered'});
-  if(render?.archived)await settleArchived(assetId);
-  else{await rechargeArchived(assetId);if(render)await releaseArchiveClaim(assetId,render._id);}
- }
+ for(const assetId of Object.keys(await archiveNotes()))await driveArchive(assetId).catch(error=>{logger.warn({asset:assetId,err:error},'reel render: archiving could not be finished');});
 }
 /** Whether anything but its own render names a finished video: a saved edit, a take, or another render. */
 async function namedElsewhere(projectId:string,itemId:string,renderId:string,assetId:string){

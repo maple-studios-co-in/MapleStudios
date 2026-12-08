@@ -442,7 +442,7 @@ export async function verify(
   if(manifest.schema < 12)for(const name of reelEditCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate reel edit records");
   if(manifest.schema < 12)for(const name of productCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate product library records");
   // Schema 13 adds no collection. It is the first whose tooling knows that an archived render's video is stored and not counted.
-  if(manifest.schema < 13 && ((await db.collection("content_assets").countDocuments({archivedRender:{$exists:true}})) || (await db.collection("content_reel_renders").countDocuments({$or:[{archived:{$exists:true}},{archiving:{$exists:true}}]}))))throw Error("Legacy backup does not authenticate archived renders");
+  if(manifest.schema < 13 && ((await db.collection("content_assets").countDocuments({archivedRender:{$exists:true}})) || (await db.collection("content_reel_renders").countDocuments({archived:{$exists:true}})) || Object.keys((await db.collection("content_control").findOne({_id:"quota"}))?.archiving ?? {}).length))throw Error("Legacy backup does not authenticate archived renders");
   const result = await inspect(db, {
     ...options,
     remoteVerification: "metadata",
@@ -743,10 +743,6 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
   // A video stays archived only when its render is archived for exactly its size, it is held in remote storage, and
   // nothing else names it. The live application archives a dropped render again when the next one is stored.
   const renders = db.collection("content_reel_renders");
-  for await (const render of renders.find({ archiving: { $exists: true } })) {
-    if (ObjectId.isValid(render.assetId)) await assets.updateOne({ _id: new ObjectId(render.assetId), "archivedRender.renderId": render._id }, { $unset: { archivedRender: "" } });
-    await renders.updateOne({ _id: render._id }, { $unset: { archiving: "" } });
-  }
   for await (const asset of assets.find({ archivedRender: { $exists: true } })) {
     const render = await renders.findOne({ _id: asset.archivedRender?.renderId, projectId: asset.projectId, itemId: asset.itemId, state: "rendered", assetId: String(asset._id), "archived.size": asset.size });
     if (!render || asset.storage !== "r2" || asset.mime !== "video/mp4" || (await archivedInUse(db, asset))) {

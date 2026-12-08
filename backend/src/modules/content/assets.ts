@@ -332,12 +332,21 @@ export async function holdForAttach(projectId: string, itemId: string, assetIds:
   return held.matchedCount === ids.length;
 }
 /**
+ * Whether a file of an item is a video held in remote storage only, which is the one kind that can be archived, and its
+ * size. "local" is a file whose bytes are (also) in Maple's own database. Changes nothing.
+ */
+export async function remoteVideo(projectId: string, itemId: string, assetId: string): Promise<{ outcome: "remote"; size: number } | { outcome: "local" | "missing" }> {
+  const asset = await assets().findOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), projectId, itemId });
+  if (!asset) return { outcome: "missing" };
+  return asset.storage === "r2" && asset.r2Recovery && asset.mime === "video/mp4" ? { outcome: "remote", size: asset.size } : { outcome: "local" };
+}
+/**
  * Marks the finished video of a dropped render as archived, when its bytes are held in remote storage only. The mark is
- * the claim: from here the file is not served and cannot be attached. Callers hold the write gate, and look once more
- * after the claim to see that nothing names the file.
+ * the claim: from here the file is not served and cannot be attached. Callers hold the write gate, and look at the item
+ * after the claim to see that nothing names the file. Marking a file that is already marked for the same render is the
+ * same claim again.
  *
- * "local" is a file whose bytes are (also) in Maple's own database: that one is not archived. "held" is a file a save
- * put on a draft a moment ago, or is about to.
+ * "held" is a file a save put on a draft a moment ago, or is about to, or one that is marked for another render.
  */
 export async function claimForArchive(projectId: string, itemId: string, assetId: string, renderId: string): Promise<{ outcome: "claimed"; size: number } | { outcome: "local" | "missing" | "held" }> {
   const _id = new mongoose.mongo.ObjectId(id.parse(assetId));
@@ -350,7 +359,10 @@ export async function claimForArchive(projectId: string, itemId: string, assetId
     { _id, projectId, itemId, storage: "r2", archivedRender: { $exists: false }, $or: [{ attachHeldAt: { $exists: false } }, { attachHeldAt: { $lt: fresh } }] },
     { $set: { archivedRender: { renderId, at: new Date() } } },
   );
-  return claimed.modifiedCount ? { outcome: "claimed", size: asset.size } : { outcome: "held" };
+  if (claimed.modifiedCount) return { outcome: "claimed", size: asset.size };
+  // Not marked by this write: marked for this render by another worker in the same moment, or held.
+  const now = await assets().findOne({ _id, projectId, itemId });
+  return now?.archivedRender?.renderId === renderId ? { outcome: "claimed", size: now.size } : { outcome: "held" };
 }
 /** Takes the archived mark off again: the file is an ordinary stored file of its item, counted in the quota as before. */
 export async function releaseArchiveClaim(assetId: string, renderId: string) {

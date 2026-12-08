@@ -414,32 +414,43 @@ describe('a render',()=>{
   expect(await renderOf(made[5]!)).toBeNull();expect(await file(5)).toBeNull();
   expect((await quota()).bytes).toBe(await sizes({archivedRender:{$exists:false}}));expect(await assets().countDocuments({itemId,archivedRender:{$exists:true},storage:{$ne:'r2'}})).toBe(0);
  });
- it('finishes archiving that was interrupted at any step, once, and undoes it for a video that turned out to be in use',async()=>{
+ it('finishes archiving that was interrupted at any step, takes the bytes off once whoever finishes it, and undoes it for a video found in use',async()=>{
   const {revision}=await ready(),{made,files,oid,quota,sizes,render,file}=remoteRenders(revision);
-  for(let n=0;n<3;n++)await render();
-  const renders=db().collection('content_reel_renders'),control=db().collection<{_id:string}>('content_control'),total=await sizes(),size=async(n:number)=>(await renderOf(made[n]!)).size as number,at=new Date().toISOString();
+  for(let n=0;n<4;n++)await render();
+  // The fourth render archived the first. The other three are set up as archiving that stopped part-way.
+  const control=db().collection<{_id:string}>('content_control'),total=await sizes(),size=async(n:number)=>(await renderOf(made[n]!)).size as number;
   const mark=(n:number)=>assets().updateOne({_id:oid(files[n]!)},{$set:{archivedRender:{renderId:made[n]!,at:new Date()}}});
-  // Stopped after the video was claimed: nothing is off the quota yet.
-  await renders.updateOne({_id:made[0] as never},{$set:{archiving:{at}}});await mark(0);
-  // Stopped after the bytes came off the quota, with the note of it.
-  await renders.updateOne({_id:made[1] as never},{$set:{archiving:{at}}});await mark(1);await control.updateOne({_id:'quota'},{$inc:{bytes:-await size(1)},$set:{['archiving.'+files[1]]:await size(1)}});
-  // Stopped after the render was marked archived: only the note is left.
-  await renders.updateOne({_id:made[2] as never},{$set:{archived:{at,size:await size(2)}}});await mark(2);await control.updateOne({_id:'quota'},{$inc:{bytes:-await size(2)},$set:{['archiving.'+files[2]]:await size(2)}});
-  await recoverReelRenders();
-  for(const n of [0,1,2]){expect(await renderOf(made[n]!)).toMatchObject({state:'rendered',archived:{size:await size(n)}});expect(await renderOf(made[n]!)).not.toHaveProperty('archiving');expect(await file(n)).toMatchObject({archivedRender:{renderId:made[n]}});}
-  expect(await quota()).toMatchObject({bytes:total-await size(0)-await size(1)-await size(2)});expect((await quota()).archiving).toEqual({});
+  const note=async(n:number,phase:string)=>control.updateOne({_id:'quota'},{$set:{['archiving.'+files[n]]:{phase,n:randomUUID(),size:await size(n),renderId:made[n]}}});
+  // Stopped after the note was written: the video is not marked yet, and nothing is off the quota.
+  await note(1,'claimed');
+  // Stopped after the video was marked.
+  await note(2,'claimed');await mark(2);
+  // Stopped after the bytes came off the quota.
+  await note(3,'uncharged');await mark(3);await control.updateOne({_id:'quota'},{$inc:{bytes:-await size(3)}});
+  // Several workers find the unfinished work in the same moment. The bytes of each video come off exactly once.
+  await Promise.all([recoverReelRenders(),recoverReelRenders(),recoverReelRenders(),recoverReelRenders()]);
+  for(const n of [0,1,2,3]){expect(await renderOf(made[n]!)).toMatchObject({state:'rendered',archived:{size:await size(n)}});expect(await file(n)).toMatchObject({archivedRender:{renderId:made[n]}});}
+  expect((await quota()).bytes).toBe(total-await size(0)-await size(1)-await size(2)-await size(3));expect((await quota()).bytes).toBe(await sizes({archivedRender:{$exists:false}}));expect((await quota()).archiving).toEqual({});
   // A second look changes nothing.
   const settled=await quota();await recoverReelRenders();expect(await quota()).toEqual(settled);
-  // A video that was claimed and then found on a draft is given back: counted, unmarked, its render as it was.
-  await render();const fourth=await renderOf(made[3]!);
-  await renders.updateOne({_id:made[3] as never},{$set:{archiving:{at}}});await mark(3);
-  await items().updateOne({_id:oid(itemId)},{$set:{'variants.0.assets':[{id:files[3],mime:'video/mp4',size:fourth.size}]}});
-  const charged=(await quota()).bytes;await recoverReelRenders();
-  expect(await renderOf(made[3]!)).toEqual(fourth);expect(await file(3)).not.toHaveProperty('archivedRender');expect((await quota()).bytes).toBe(charged);
-  // A note left with no render to explain it is undone: the bytes go back on the quota.
-  await control.updateOne({_id:'quota'},{$inc:{bytes:-fourth.size},$set:{['archiving.'+files[3]]:fourth.size}});
-  await recoverReelRenders();
-  expect((await quota()).bytes).toBe(charged);expect((await quota()).archiving).toEqual({});expect(charged).toBe(await sizes({archivedRender:{$exists:false}}));
+  // Stopped after the render was marked archived: only the note is left, and it goes.
+  await note(3,'uncharged');await recoverReelRenders();expect(await quota()).toEqual(settled);
+  // A worker that was held up begins again for a render that is archived already. Nothing comes off a second time.
+  await note(2,'claimed');
+  await Promise.all([recoverReelRenders(),recoverReelRenders()]);
+  expect(await quota()).toEqual(settled);expect(await file(2)).toMatchObject({archivedRender:{renderId:made[2]}});
+  // A video that was marked and then found on a draft is given back: counted, unmarked, its render as it was.
+  await render();const fifth=await renderOf(made[4]!);
+  await note(4,'claimed');await mark(4);
+  await items().updateOne({_id:oid(itemId)},{$set:{'variants.0.assets':[{id:files[4],mime:'video/mp4',size:fifth.size}]}});
+  const charged=(await quota()).bytes;await Promise.all([recoverReelRenders(),recoverReelRenders()]);
+  expect(await renderOf(made[4]!)).toEqual(fifth);expect(await file(4)).not.toHaveProperty('archivedRender');expect((await quota()).bytes).toBe(charged);expect((await quota()).archiving).toEqual({});
+  // Stopped while giving one up: the mark comes off, and the bytes were never taken.
+  await note(4,'aborting');await mark(4);await recoverReelRenders();
+  expect(await file(4)).not.toHaveProperty('archivedRender');expect((await quota()).bytes).toBe(charged);expect((await quota()).archiving).toEqual({});expect(charged).toBe(await sizes({archivedRender:{$exists:false}}));
+  // A note for a render that is gone is given up too.
+  await control.updateOne({_id:'quota'},{$set:{['archiving.'+files[4]]:{phase:'claimed',n:randomUUID(),size:fifth.size,renderId:'reel-render:gone'}}});await recoverReelRenders();
+  expect((await quota()).bytes).toBe(charged);expect((await quota()).archiving).toEqual({});expect(await file(4)).not.toHaveProperty('archivedRender');
  });
  it('falls back to a hard cut when the build has no dissolve filter, and says so by what it renders',async()=>{
   assumeVideoTools({...tools,dissolve:false} as VideoTools);
