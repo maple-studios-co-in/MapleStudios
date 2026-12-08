@@ -664,3 +664,15 @@ Built on 8 December 2026. The full description is in `docs/platform/reel-workflo
 - **Sound tracks.** `content_reel_tracks`, `_id` the asset's ID: `{ name, mime (audio/mpeg or audio/mp4), size, durationMs, approximate, uploadedBy, rights?: { by, at }, beats? }`. A track is the sound of an edit only once `rights` is recorded. `beats` is `{ bpm, offsetMs, confidence, steady }` or `{ error }`; snap only when `steady`, and only when a person asks.
 - **Checked sources.** The render refuses any file it has not itself read on its working copy: `imageProblem` for images (type by bytes, at most 1080×1920), `readMp4Tracks` for video, `readAudio` for tracks.
 
+## 15. Templates and the product library
+
+Built on 8 December 2026. The full description is in `docs/platform/reel-workflow.md` under "Templates and the product library". What another part of Maple needs to rely on:
+
+- **No provider, no money.** Starting from a template and everything about the library send nothing and spend nothing.
+- **A product.** `content_products`, `_id` a 24-hex string: `{ projectId, name, revision, photos: [{ assetId, mime, size }] (at most 6), logo?, clips: [{ id, assetId, shot: "product" | "scenery" | "other", label, key?, seconds, video }] (at most 40) }`. Its files are assets with `itemId` the product's ID. They are served only by `GET …/products/:productId/files/:assetId`, not by the item asset route.
+- **Copies only.** A file enters the library by `copyAsset` from a creative and leaves it by `copyAsset` into one. A generation or a render never reads the library.
+- **A template.** `reelTemplates` in `reel-templates.ts`: `{ id, version, name, look, presenter, sound, slots, shots, cuts }`. `fillTemplate` is pure and returns the storyboard, the clip plan and the cuts for one set of blanks. Scene IDs are `t-<shot key>`.
+- **The recipe.** `reels.<channel>.template` on the item: `{ id, name, version, productId, productName, characterId?, setting, wording, productAssetIds, shots, reuse, cuts, sound, talkingSceneId? }`. The reel wire carries a short form of it as `reel.template`; the clips wire carries `suggested` (the presenter and photos to start with) and `library` (the product and the shots worth keeping); the edit wire carries the whole recipe as `template`.
+- **A library clip's key** is `<templateId>:<shot key>`. Starting a template fills each reusable shot with the newest clip of the product that has that key, as a take with `provider: "library"`.
+- **The editor does not need to change.** The storyboard a template writes is an ordinary storyboard, saved through `saveReel`.
+

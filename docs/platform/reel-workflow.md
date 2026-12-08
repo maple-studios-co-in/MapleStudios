@@ -366,7 +366,7 @@ A second test the same day (a talking take in two steps) was refused by Google o
 ### Not in this pass
 
 - A second provider. Cancelling a request in flight. Extending a take in a later run. More than one run per reel at a time. Saved, editable caps.
-- First-and-last-frame transitions, the edit, music and text overlays, templates and the product library (parts C, D and E).
+- First-and-last-frame transitions. (The edit, music and text overlays, and templates and the product library, were built afterwards and are described below.)
 - An automatic check for another maker's logo. A cheap one would send one frame of each take to a small vision model on the same key and flag any lettering or mark that is not in the product images; it needs a frame, which needs a video tool on the server, so it belongs with assembly.
 
 ### What needs a Terms and privacy update (written down, not applied)
@@ -483,4 +483,135 @@ Raising it would take:
 - The same limit raised in the render (`editLimits.outputBytes`, which also sets the bitrate ceiling and the tool's own file-size stop) and in the quota hold it takes while it runs.
 - A check that private storage, the encrypted recovery copy and the backup tooling handle the larger file: each already handles 250 MiB MP4s from uploads, so this is a check and not new work.
 - More free disk under the staging path while a render runs, and a look at render time on the shared server, since a higher bitrate at the same preset costs little more time but a longer edit costs more.
-- Templates and the product library (parts D and E).
+
+## Templates and the product library
+
+Built on 8 December 2026, on top of the clips and the edit. A template is how a person who has a product and a few words gets from nothing to a storyboard, a clip plan and an edit without writing a shot list. The product library is what makes the second video for a product cost less than the first.
+
+Nothing in this part sends anything to a provider or spends anything. Starting from a template fills in a reel; the clips it plans are estimated, confirmed and generated under Clips exactly as any clips are, with the person's own video connection.
+
+### The product library
+
+A project keeps its products in `content_products`: for each a name, up to 6 photos, one logo, and up to 40 clips kept from earlier videos.
+
+- **A product's files are its own.** They are ordinary private assets filed under the product's ID, the way a character's images are filed under the character. Quota, storage and backups treat them like any other file.
+- **Nothing is uploaded to the library directly.** A photo or a logo is uploaded to a creative as any image is, then kept in the library by a copy made on the server, after the same checks a product image passes anywhere else (a PNG, JPEG or WebP of 4 MiB or less, 64 to 4096 pixels a side, one the person can open). On the screen this is one button: "Add a photo".
+- **A clip is kept by a person, from a take.** Under Clips, a silent take of a template shot that can be reused has "Keep for this product". That copies the take's MP4 into the library with the shot it was made for. A person presses it, so a person has looked at every clip in the library. A talking take is never kept: it is made for one script.
+- **Using the library is a copy too.** When a template is started, the product's photos (at most three, the number that travels with a clip) are copied into the creative, and each reusable clip is copied in and recorded as a take. A generation or a render only ever reads the creative's own files.
+- **Taking something out** removes it from the product's list. The file is reclaimed by the offline cleanup, like any file nothing names.
+- **The name is never sent to a model.** It is drawn by Maple as text on the end card. A video model given a name tries to write it, badly.
+
+Every change is guarded by the product's revision, so two people cannot overwrite each other.
+
+### What a template is
+
+A template is a shot list in code (`reel-templates.ts`), with two parts:
+
+- **The shots**: what each clip shows, how long it is, what moves, whether it is a product-only shot, a scenery shot, hands, the presenter, a talking take or a card, and whether a clip from the product's library can stand in for it.
+- **The cuts**: which shot each cut is from, from where to where, at what speed, which line of text is laid over it and where, and how it joins the cut before.
+
+Two or three cuts come from one take, because a second of generated video costs the same whether one cut or three use it.
+
+The blanks a person fills are the product (from the library), the presenter (an approved character, or none where the template allows it), the setting, and a few lines of wording. Each line says on the screen who will read it: drawn by Maple as text, spoken by the presenter, or part of what the clip is asked to show. The setting and every line that reaches a model are checked for a real person's name or likeness, as all clip wording is. Lines Maple draws are not sent to a model.
+
+### The two built in
+
+| | Product ad, fast cuts to music | Presenter talks about the product |
+| --- | --- | --- |
+| Finished video | about 22 s in 15 cuts | about 27 s in 8 cuts |
+| Generated | 8 silent clips, 31 s | 1 talking take of 25 s (15 s, then 10 s continuing it) and 3 silent clips, 38 s in all |
+| Expected cost at the published rate | about $2.15 | about $2.77, which includes the first step's video charged as input to the second step of the talking take |
+| Presenter | optional: without one, the shot is hands holding the product | required |
+| Sound | the person's own track, added in the edit; cuts can be snapped to its beat | the presenter's own voice, running under the cutaways |
+| Shots a library clip can stand in for | the four black-studio product shots and the empty place | the product standing in the place |
+| Text | an opening line, three points, a closing line, and the name on an end card | the name on an end card |
+
+Both are version 1. The figures are worked out from the shot list and the provider's rate, and shown per template before one is chosen; the estimate under Clips is the one that counts.
+
+### The wording that fixed the first videos
+
+The first videos were made by hand on 8 December 2026 and went wrong in the same few ways more than once. The words that fixed each are constants in `reel-templates.ts` and are in every shot they apply to:
+
+- **People appeared in "black studio" product shots.** The background is now described as a void and people are ruled out by name: "a seamless pure black background, an empty black void with nothing behind the subject: no people, no figures, no silhouettes, no room, no windows".
+- **A second, invented product appeared beside the real one.** "Only one product in the frame: the product from the product reference pictures."
+- **The back of a phone was drawn on its screen side.** A model invents a side it was not shown, so: "Show only the sides of the product that its reference pictures show, and do not invent what any other side is. If the product has a screen, the screen shows a soft abstract glow and nothing readable."
+- **Another maker's logo appeared on a generated object.** The clip rules already forbid it; the look of both templates repeats it: "No other maker's logo, name or lettering on anything in the frame."
+- **Text had nowhere to go.** Each shot that carries text says which part of the frame to keep clean, "because text is laid over it later". Maple draws the text; the model is never asked to.
+- **Hands grew faces and bodies.** "Hands only: no face and no body in the frame."
+
+A test holds every shot of both templates to these lines, and checks that none of the wording reads as a real person to Maple's own check.
+
+### Starting a reel from a template
+
+`POST …/reel/:channel/template` with the template, the product, the presenter if any, the setting, the wording, the creative's revision and `confirmed: true`.
+
+1. The request is checked: the person may change the creative and add files to it, the revision is the one they saw, the product has at least one photo, the presenter is an approved character of the project, and the blanks are filled and within their lengths.
+2. The product's photos are copied into the creative.
+3. The storyboard is saved through the ordinary storyboard save, so the earlier one stays in the saved versions and an approved draft goes back to review as it would for any change.
+4. The clip plan (how each scene becomes a clip, and the look they share) and the recipe are saved on the reel. The recipe is the cut list with the blanks filled in, the product, the presenter and the copied photos; it is `reels.<channel>.template`.
+5. Each shot the product's library holds a clip for is filled: the clip is copied into the creative and recorded as a take of that scene, marked as coming from the library, with no provider and no cost.
+
+It answers with the reel as any write to it does, and with what it did: how many shots came from the library and how many clips and seconds are left to generate.
+
+It replaces the storyboard and the clip plan, which is why the screen asks first when the reel already has a storyboard. Takes already made stay stored; those of scenes that no longer exist are simply no longer shown.
+
+The steps are separate writes. If one fails part-way (a conflict with someone else's save, say), the reel may have the template's storyboard without its plan; starting from the template again puts it right, and a copied photo nothing names is reclaimed by the cleanup.
+
+### After that
+
+- **Clips.** The screen opens with the template's presenter and the product's photos already chosen; both can be changed before the cost is confirmed. "Generate clips with AI" covers every scene without a current take, so shots filled from the library are not generated or paid for again.
+- **The edit.** "Build the edit from the template" makes the cuts from the recipe and the takes chosen so far. The lines of text and the end card are drawn by Maple's renderer in the browser and uploaded as images, as all text in an edit is. A shot with no chosen take is left out and named. A take that came out shorter than a cut needs is used as far as it goes.
+- **Lips and voice.** In the talking template the talking take's sound runs under the whole video. Its cuts therefore start where the video has got to, whatever was left out before them, so the presenter's lips stay with the voice.
+- **Sound.** The fast-cuts template takes the first track of the item that someone has said they may use, or says to add one.
+
+Everything a template made can be changed afterwards with the ordinary storyboard, plan and edit screens.
+
+### Who may do what
+
+| Action | Needs |
+| --- | --- |
+| See the library and the templates | `content.read` in the project |
+| Add, rename or change a product; keep a photo, a logo or a clip; take one out | `content.update` in the project, and to be able to open the creative the file comes from |
+| Start a reel from a template | `content.update` and `content.upload` on the creative, `content.read` in the project; an approved character where a presenter is chosen |
+
+No generation right is needed for any of it, because nothing is generated. Generating the clips afterwards needs what generating clips always needs.
+
+### Routes
+
+All under `/api/v1/content/projects/:projectId` and in the route manifest.
+
+| Route | Does |
+| --- | --- |
+| `GET /products` | The library, its limits, and whether the caller may change it |
+| `POST /products` | Adds a product |
+| `PATCH /products/:productId` | Renames it |
+| `POST /products/:productId/images` | Keeps an image of a creative as a photo or the logo |
+| `POST /products/:productId/clips` | Keeps a stored take as a clip |
+| `POST /products/:productId/remove` | Takes a photo, the logo or a clip out |
+| `GET /products/:productId/files/:assetId` | Serves one of the product's files |
+| `GET /reel-templates` | The templates, with what each generates and is expected to cost |
+| `POST /items/:itemId/reel/:channel/template` | Starts a reel from a template |
+
+### Backup and recovery
+
+Backup manifests of version 12 now also authenticate `content_products`. Version 12 has not left this branch, so no backup exists that this changes. A product's files are accepted with the product as their parent, as a character's are. Each file a product names must be filed under the product: a photo or logo as an image, a clip as an MP4. The offline cleanup keeps every file the library names and the photos a template copied into a creative for as long as the reel names them.
+
+### Verified
+
+- Backend tests (16 in `reel-templates.test.ts`, 4 in `product-library-recovery.test.ts`): the library's limits, copies, access and file route; both templates' shape, cost and wording; the blanks and their refusals; starting a reel, with and without a presenter and with library clips; that the ordinary estimate accepts the result unchanged and leaves out shots filled from the library; the route; backup, verification and cleanup.
+- Frontend tests (7 in `reel-template.test.mjs`): the cost lines, the checks on the blanks, the request, and the edit built from a recipe, including the talking take staying in step with its voice when a cutaway is missing.
+- Nothing was sent to a provider by any of it.
+
+### Not verified
+
+- **No video has been made from a template.** The shot wording is carried from the videos made by hand, but the two templates as written have not been generated. A first paid run of the fast-cuts template is about $2.15 on a person's own key.
+- **No screen has been opened in a browser**: the template panel, the library, "Keep for this product" and "Build the edit from the template" are checked by type-check, lint and their pure rules only.
+- Whether a product-only clip made for one video looks right in the next, since the look is the same but the light is whatever the model chose.
+
+### Not in this pass
+
+- **Templates a person can edit, in settings.** Both templates are in code. The shape is ready for stored templates: a template is data, and the recipe saved on a reel is already a copy of it with the blanks filled.
+- **The logo in the end card.** The library keeps a logo; the end card is text only. Drawing the logo needs the card renderer to place an image.
+- **Keeping a take for a product from a reel that was not started from a template**, and choosing which library clip fills a shot when several were kept (the newest is used).
+- **Choosing which three photos travel with the clips** when a product has more; the first three are copied.
+- **Removing a product.** Its files can be taken out one by one.

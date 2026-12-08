@@ -12,7 +12,9 @@ export type ClipRun={id:string;state:'queued'|'running'|'generated'|'failed'|'un
 export type ClipRate={perSecondUsd:number;outputPerMillionUsd:number;inputPerMillionUsd:number;outputTokensPerSecond:number;readOn:string;source:string};
 export type ClipProvider={id:string;name:string;model:string;account:string;limitsNote?:string};
 export type ClipsView={storyboardRevision:number|null;revision:number;provider:ClipProvider;rate:ClipRate;caps:{requests:number;seconds:number};limits:{minSeconds:number;maxSeconds:number;images:number;exactFirstFrame:boolean};connection:{connected:boolean;tested?:boolean};
- plan:{look:string;resolution?:string;resolutions?:string[];saved:ClipPlan[]};scenes:ClipScene[];runs:ClipRun[];productCandidates?:{assetId:string;mime:string;size:number}[];capabilities:{generate:boolean;reason?:string;plan:boolean;choose:boolean}};
+ plan:{look:string;resolution?:string;resolutions?:string[];saved:ClipPlan[]};scenes:ClipScene[];runs:ClipRun[];productCandidates?:{assetId:string;mime:string;size:number}[];
+ /** What the template the reel was started from chose, and which of its shots can be kept for the product's next video. */
+ suggested?:{characterId?:string;productAssetIds:string[]};library?:{templateId:string;productId:string;productName:string;shots:{sceneId:string;shot:'product'|'scenery';label:string}[]};capabilities:{generate:boolean;reason?:string;plan:boolean;choose:boolean}};
 export type ClipsEstimate={provider:ClipProvider;connection:{connected:boolean;tested?:boolean};clips:{sceneId:string;position:number;kind:'silent'|'talking';seconds:number;requests:{step:number;seconds:number;images:number;estimateMicros:number;transcriptMicros?:number}[];takes:number;still?:{assetId:string;approved:boolean}}[];
  images:{character:number;product:number;most:number};video:{resolution:string;aspect:string};totals:{requests:number;seconds:number;clipsMicros:number;transcriptMicros:number;estimateMicros:number};rate:ClipRate;caps:{requests:number;seconds:number};useStills:boolean;unreviewedStills?:boolean;transcript:boolean;
  character?:{id:string;name:string;revision:number};productAssetIds?:string[];notices:{noStill?:number[];unreviewedStill?:number[];stillNotApproved?:number[];stillLeftOut?:number[];exactFirstFrame:boolean};storyboardRevision:number;contextToken:string};
@@ -53,6 +55,7 @@ export function speechLine(take:Pick<ClipTake,'speech'>):string{
 export function takeMarks(take:ClipTake,chosenTakeId?:string):string[]{
  const marks:string[]=[];
  if(take.id===chosenTakeId)marks.push('Chosen');
+ if(take.provider==='library')marks.push('From the product library: not generated again');
  if(take.outdated)marks.push('Outdated: the scene, its plan or its still changed after this take was made');
  if(!take.checks.shape)marks.push(`Not 9:16: this clip is ${take.width}×${take.height}`);
  if(!take.checks.length)marks.push(`Its length is ${(take.durationMs/1000).toFixed(1)} s, not the ${take.seconds} s that were asked for`);

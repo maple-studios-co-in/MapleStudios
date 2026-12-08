@@ -519,6 +519,9 @@ export async function reelClipsWire(req:PolicyRequest,projectId:string,itemId:st
    return {sceneId:scene.id,position:index+1,plan,...(still?{still}:{}),takes:list.filter(take=>files.has(take.assetId)).map(take=>takeWire(take,files.get(take.assetId),{hash,stills:own},costs||take.createdBy===viewer)),...(choice&&list.some(take=>take._id.toHexString()===choice.takeId)?{chosenTakeId:choice.takeId}:{})};}),
   runs:recent.map(run=>({...runWire(run,costs||run.actor===viewer),mine:run.actor===viewer})),
   ...(generate?{productCandidates:await productCandidates(projectId,itemId)}:{}),
+  // What the template the reel was started from chose, and which of its shots are worth keeping for the product's next video.
+  ...(reel?.template?{suggested:{...(reel.template.characterId?{characterId:reel.template.characterId}:{}),productAssetIds:reel.template.productAssetIds},
+   library:{templateId:reel.template.id,productId:reel.template.productId,productName:reel.template.productName,shots:reel.template.reuse??[]}}:{}),
   capabilities:{generate,...(reason?{reason}:{}),plan:edit,choose:edit}};
 }
 /** The item's own uploaded images of a type and size a reference may be. Stills and strips generated here are left out. Metadata only. */
@@ -624,4 +627,22 @@ export async function takesForEdit(projectId:string,itemId:string,channel:Channe
  const rows=await records().find({kind:{$in:['take','choice']},projectId,itemId,channel}).sort({_id:1}).limit(4000).toArray();
  const chosen=new Map((rows.filter(row=>row.kind==='choice') as Choice[]).map(choice=>[choice.sceneId,choice.takeId]));
  return (rows.filter(row=>row.kind==='take') as Take[]).map(take=>({id:take._id.toHexString(),sceneId:take.sceneId,assetId:take.assetId,kind:take.clipKind,step:take.step,seconds:take.totalSeconds,durationMs:take.video.durationMs,width:take.video.width,height:take.video.height,audio:take.video.audio,createdAt:take.createdAt,chosen:chosen.get(take.sceneId)===take._id.toHexString()}));
+}
+/** One stored take of a reel, as the product library reads it before keeping a copy. */
+export async function takeForLibrary(projectId:string,itemId:string,channel:Channel,takeId:string){
+ const take=await records().findOne({kind:'take',_id:new mongoose.mongo.ObjectId(id.parse(takeId)),projectId,itemId,channel}) as Take|null;
+ return take?{id:take._id.toHexString(),sceneId:take.sceneId,assetId:take.assetId,seconds:take.totalSeconds,video:take.video,kind:take.clipKind}:null;
+}
+/**
+ * Makes a clip from the product library a take of a scene. The clip's file has already been copied into the item; this
+ * records it as a take made from the scene and plan as they are saved now, so the scene has a take and nothing is
+ * generated or paid for again. It is marked as coming from the library, with no provider and no cost.
+ */
+export async function addLibraryTake(projectId:string,itemId:string,channel:Channel,reel:{revision:number;scenes:ReelScene[];clipPlan?:ReelClipPlan},sceneId:string,clip:{assetId:string;seconds:number;video:Take['video'];productId:string;clipId:string},actor:string){
+ const scene=reel.scenes.find(one=>one.id===sceneId);if(!scene)throw AppError.badRequest('Choose a scene from the saved storyboard.');
+ await ensureIndexes();
+ const row:Take={_id:new mongoose.mongo.ObjectId(),kind:'take',projectId,itemId,channel,sceneId,assetId:clip.assetId,storyboardRevision:reel.revision,clipHash:clipHash(scene,clipPlanFor(scene,reel.clipPlan),reel.clipPlan?.look),runId:'library:'+clip.productId,requestId:clip.clipId+':'+randomUUID(),
+  provider:'library',model:'',clipKind:'silent',seconds:clip.seconds,totalSeconds:clip.seconds,step:0,video:clip.video,checks:{shape:clip.video.width*16===clip.video.height*9,length:true},references:{product:[]},createdBy:actor,createdAt:now()};
+ await records().insertOne(row);
+ return row._id.toHexString();
 }

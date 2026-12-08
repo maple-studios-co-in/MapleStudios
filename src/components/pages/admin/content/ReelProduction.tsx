@@ -61,7 +61,7 @@ export function ReelProduction({reel,viewerId,capabilities,projectId,path,locked
   <ReelStills projectId={projectId} path={path} storyboardRevision={reel.storyboardRevision} locked={locked} blocked={dirty} uploadsEnabled={uploadsEnabled}
    onSendStrip={assetId=>write(()=>contentApi<ReelWire>(path+'/stills','POST',{revision:reel.revision,assetId}),'Stills sent for review.')}/>
 
-  <ReelClips projectId={projectId} path={path} storyboardRevision={reel.storyboardRevision} revision={reel.revision} locked={locked} blocked={dirty} uploadsEnabled={uploadsEnabled}
+  <ReelClips projectId={projectId} itemId={reel.itemId} channel={reel.channel} path={path} storyboardRevision={reel.storyboardRevision} revision={reel.revision} locked={locked} blocked={dirty} uploadsEnabled={uploadsEnabled}
    onSavePlan={plan=>write(()=>contentApi<ReelWire>(path+'/clips/plan','PUT',{revision:reel.revision,plan}),'Clip plan saved.')}/>
 
   <ReelEdit projectId={projectId} itemId={reel.itemId} path={path} revision={reel.revision} locked={locked} blocked={dirty} uploadsEnabled={uploadsEnabled} stillsApproved={reel.finalMp4.stillsApproved}

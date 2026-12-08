@@ -187,6 +187,40 @@ export async function reelEditReferenced(db,asset){
  if(await db.collection('content_reel_tracks').findOne({...scope,_id:assetId},{projection:{_id:1}}))return true;
  return !!await db.collection('content_reel_edits').findOne({...scope,$or:[{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId},{'sound.assetId':assetId}]},{projection:{_id:1}});
 }
+/** The product library of a project: each product's name, its photos, its logo and the clips kept of it. */
+export const productCollections=['content_products'];
+/**
+ * A product belongs to a project and names its files by ID. Every file it names must be filed under the product itself, in
+ * the same project: a photo or the logo as an image, a clip as an MP4. A product's files have no creative as their parent.
+ */
+export async function verifyProducts(db){
+ const assets=db.collection('content_assets'),images=['image/png','image/jpeg','image/webp'];
+ const filed=async(product,assetId,mimes)=>validId(assetId)&&!!await assets.findOne({_id:new ObjectId(assetId),projectId:product.projectId,itemId:product._id,mime:{$in:mimes}},{projection:{_id:1}});
+ for await(const product of db.collection('content_products').find()){
+  if(!validId(product._id)||!validId(product.projectId)||typeof product.name!=='string'||!product.name||product.name.length>80||!Number.isSafeInteger(product.revision)||product.revision<1||!Array.isArray(product.photos)||product.photos.length>6||!Array.isArray(product.clips)||product.clips.length>40)throw Error('Invalid product identity');
+  for(const image of [...product.photos,...(product.logo===undefined?[]:[product.logo])])if(!await filed(product,image?.assetId,images))throw Error('Invalid product image');
+  for(const clip of product.clips){
+   if(typeof clip?.id!=='string'||!clip.id||!['product','scenery','other'].includes(clip.shot)||typeof clip.label!=='string'||!clip.label||clip.label.length>80||!Number.isSafeInteger(clip.seconds)||clip.seconds<1||(clip.key!==undefined&&!/^[a-z0-9-]{1,60}:[a-z0-9-]{1,60}$/.test(clip.key)))throw Error('Invalid product clip');
+   if(!await filed(product,clip.assetId,['video/mp4']))throw Error('Invalid product clip video');
+  }
+ }
+}
+/** The product an asset is filed under, in the same project, or null. Such an asset has no creative as its parent. */
+export async function productAssetParent(db,asset){
+ if(!validId(asset.itemId))return null;
+ return db.collection('content_products').findOne({_id:asset.itemId,projectId:asset.projectId},{projection:{_id:1}});
+}
+/** Whether a product still names an asset as a photo, its logo or a clip. One taken out of the library is reclaimed like any file nothing names. */
+export async function productAssetReferenced(db,asset){
+ if(!validId(asset.itemId))return false;
+ const assetId=String(asset._id);
+ return !!await db.collection('content_products').findOne({_id:asset.itemId,projectId:asset.projectId,$or:[{'photos.assetId':assetId},{'logo.assetId':assetId},{'clips.assetId':assetId}]},{projection:{_id:1}});
+}
+/** Whether the template a reel was started from names an image of its creative: the product's photos copied in for its clips. */
+export function reelTemplateReferenced(item,asset){
+ const assetId=String(asset._id);
+ return !!item&&Object.values(item.reels??{}).some(reel=>Array.isArray(reel?.template?.productAssetIds)&&reel.template.productAssetIds.includes(assetId));
+}
 export async function validateSource(db,source){
  if(!validId(source._id)||!validId(source.projectId)||!validId(source.actorId)||source.referenceOnly!==true||!['document','url','visual'].includes(source.kind))throw Error('Invalid source import identity');
  if(!await db.collection('businessprojects').findOne({_id:new ObjectId(source.projectId)},{projection:{_id:1}}))throw Error('Missing parent project for source import');

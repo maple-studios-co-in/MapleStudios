@@ -2,12 +2,13 @@
 
 import {useCallback,useEffect,useId,useRef,useState} from 'react';
 import Image from 'next/image';
-import {Check,Clapperboard,Play,RefreshCw,Search} from 'lucide-react';
+import {Check,Clapperboard,Package,Play,RefreshCw,Search} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {contentApi,readAsset} from './api';
 import {message} from '../business/api';
+import {libraryKey,type Product} from './reel-template';
 import {VideoConnectionCard} from '../settings/VideoConnection';
 import {activeClipRun,clipConfirmLabel,clipEstimateLines,clipEstimateQuery,clipMoney,clipProductLimit,clipRunBody,clipRunLine,clipsSummary,openRequests,planBody,planDraft,planEntry,planLine,planProblem,speechLine,takeMarks,
  type ClipKind,type ClipPlan,type ClipScene,type ClipTake,type ClipsEstimate,type ClipsView,type PlanDraft} from './reel-clips';
@@ -17,7 +18,7 @@ import {activeClipRun,clipConfirmLabel,clipEstimateLines,clipEstimateQuery,clipM
  * a talking take, or no clip), its takes, and the take a person chose. The cost is shown before anything is sent, and it is
  * the person's own money: Maple holds none of it.
  */
-type Props={projectId:string;path:string;storyboardRevision:number|null;revision:number;locked:boolean;blocked:boolean;uploadsEnabled:boolean;onSavePlan:(plan:{look?:string;scenes:ClipPlan[]})=>Promise<boolean>};
+type Props={projectId:string;itemId:string;channel:string;path:string;storyboardRevision:number|null;revision:number;locked:boolean;blocked:boolean;uploadsEnabled:boolean;onSavePlan:(plan:{look?:string;scenes:ClipPlan[]})=>Promise<boolean>};
 type CharacterOption={id:string;name:string};
 const block='space-y-3 rounded-lg border p-3';
 
@@ -48,13 +49,13 @@ function Take({projectId,take,label}:{projectId:string;take:ClipTake;label:strin
  </button>;
 }
 
-export function ReelClips({projectId,path,storyboardRevision,revision,locked,blocked,uploadsEnabled,onSavePlan}:Props){
+export function ReelClips({projectId,itemId,channel,path,storyboardRevision,revision,locked,blocked,uploadsEnabled,onSavePlan}:Props){
  const base=path+'/clips',field=useId();
  const [view,setView]=useState<ClipsView|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  // The cost check: which scenes it is for (none named means every scene without a current take), and what it found.
  const [panel,setPanel]=useState<{sceneIds?:string[]}|null>(null),[estimate,setEstimate]=useState<ClipsEstimate|null>(null),[checking,setChecking]=useState(false),[refusal,setRefusal]=useState('');
  const [characterId,setCharacterId]=useState(''),[products,setProducts]=useState<string[]>([]),[useStills,setUseStills]=useState(true),[unreviewed,setUnreviewed]=useState(false),[transcript,setTranscript]=useState(true);
- const [characters,setCharacters]=useState<CharacterOption[]|null>(null),[busy,setBusy]=useState(false);
+ const [characters,setCharacters]=useState<CharacterOption[]|null>(null),[busy,setBusy]=useState(false),[kept,setKept]=useState<string[]>([]);
  // The ID of the request a cost check will confirm, made when the check arrives: a second click is the same request, not a second run.
  const [eventId,setEventId]=useState('');
  // Product thumbnails are private files of up to 4 MiB each: they are fetched when the options are opened, not before.
@@ -64,6 +65,9 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
  const sequence=useRef(0);
  const load=useCallback(async()=>{try{setView(await contentApi<ClipsView>(base));setError('');}catch(e){setError(message(e));}},[base]);
  useEffect(()=>{void load();},[load,storyboardRevision,revision]);
+ // A reel started from a template begins with the template's presenter and the product's photos chosen. They can be changed before the cost is confirmed.
+ const suggestion=view?.suggested?JSON.stringify(view.suggested):'',offered=useRef('');
+ useEffect(()=>{if(!view?.suggested||offered.current===suggestion)return;offered.current=suggestion;const usable=new Set((view.productCandidates??[]).map(image=>image.assetId));setCharacterId(view.suggested.characterId??'');setProducts(view.suggested.productAssetIds.filter(id=>usable.has(id)).slice(0,clipProductLimit));},[view,suggestion]);
  const running=view?activeClipRun(view):undefined;
  // While a run is working the takes arrive one by one; look again every few seconds.
  useEffect(()=>{if(!running)return;const timer=window.setInterval(()=>{void load();},5000);return()=>window.clearInterval(timer);},[running,load]);
@@ -85,6 +89,13 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
   catch(e){setRefusal(message(e));}
   finally{setBusy(false);}
  }
+ /** Keeps a take in the product's library, by a copy on the server, under the template shot it was made for. */
+ const keepInLibrary=(scene:ClipScene,take:ClipTake,shot:{shot:'product'|'scenery';label:string})=>act(async()=>{
+  const library=view!.library!,held=await contentApi<{products:Product[]}>(`/projects/${projectId}/products`),product=held.products.find(one=>one.id===library.productId);
+  if(!product)throw Error('This product is no longer in the project’s library.');
+  await contentApi(`/projects/${projectId}/products/${product.id}/clips`,'POST',{revision:product.revision,itemId,channel,takeId:take.id,shot:shot.shot,label:shot.label,key:libraryKey(library.templateId,scene.sceneId)});
+  setKept(current=>[...current,take.id]);setNotice(`Kept in the library of ${library.productName}. The next video for it from this template uses this clip instead of generating one.`);
+ });
  async function savePlan(entry:ClipPlan|null){
   if(!view)return;setBusy(true);setError('');
   try{if(await onSavePlan(planBody(view,entry,look??view.plan.look))){setDraft(null);setLook(null);await load();}}
@@ -136,6 +147,7 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
    <p className="text-xs text-muted-foreground">Sent with every clip so the shots look like one film. Changing it marks every take as outdated.</p>
    <Button type="button" size="sm" variant="outline" disabled={!mayPlan||busy||look===null||look.trim()===view.plan.look} onClick={()=>void savePlan(null)}>Save the look</Button>
   </div></details>}
+  {view.library&&view.library.shots.length>0&&<p className="text-xs text-muted-foreground">This reel was started from a template for {view.library.productName}. Its product-only and scenery takes can be kept in that product&apos;s library once you have looked at them, so its next video does not pay for them again.</p>}
   {view.scenes.length>0&&<ol className="space-y-3">{view.scenes.map(scene=><li key={scene.sceneId} className="space-y-2 rounded-md border p-2">
    <div className="flex flex-wrap items-center justify-between gap-2">
     <p className="text-sm font-medium">Scene {scene.position} <span className="font-normal text-muted-foreground">· {planLine(scene.plan)}{scene.plan.kind==='none'?'':scene.still?scene.still.approved?' · opens on its approved still':' · its still is not approved, so it is not sent unless you choose to':' · no still'}</span></p>
@@ -145,7 +157,7 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
     </div>
    </div>
    {editor(scene)}
-   {scene.takes.length>0&&<ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">{scene.takes.map((take,n)=>{const marks=takeMarks(take,scene.chosenTakeId),said=speechLine(take),label=`Take ${scene.takes.length-n} of scene ${scene.position}`;return <li key={take.id} className="space-y-1">
+   {scene.takes.length>0&&<ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">{scene.takes.map((take,n)=>{const marks=takeMarks(take,scene.chosenTakeId),said=speechLine(take),label=`Take ${scene.takes.length-n} of scene ${scene.position}`,reusable=view.library?.shots.find(shot=>shot.sceneId===scene.sceneId);return <li key={take.id} className="space-y-1">
     <Take projectId={projectId} take={take} label={label}/>
     <p className="text-xs font-medium">Take {scene.takes.length-n} · {take.seconds} s{take.costMicros!==undefined?` · about ${clipMoney(take.costMicros)}`:''}</p>
     {marks.map(mark=><p key={mark} className={`text-xs ${mark==='Chosen'?'font-medium text-foreground':'text-amber-700 dark:text-amber-300'}`}>{mark}</p>)}
@@ -154,6 +166,9 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
     {view.capabilities.choose&&(take.id===scene.chosenTakeId
      ?<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={busy||locked} aria-label={`Clear the chosen take of scene ${scene.position}`} onClick={()=>void act(async()=>{await contentApi(`${base}/choose`,'POST',{sceneId:scene.sceneId,takeId:null});await load();})}>Clear the choice</Button>
      :<Button type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" disabled={busy||locked} aria-label={`Use ${label.toLowerCase()}`} onClick={()=>void act(async()=>{await contentApi(`${base}/choose`,'POST',{sceneId:scene.sceneId,takeId:take.id});await load();})}><Check className="size-3.5"/>Use this take</Button>)}
+    {reusable&&view.capabilities.plan&&take.kind==='silent'&&!take.outdated&&take.provider!=='library'&&(kept.includes(take.id)
+     ?<p className="text-xs text-muted-foreground">Kept for {view.library!.productName}</p>
+     :<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={busy||locked||!uploadsEnabled} aria-label={`Keep ${label.toLowerCase()} for ${view.library!.productName}`} onClick={()=>void keepInLibrary(scene,take,reusable)}><Package className="size-3.5"/>Keep for this product</Button>)}
    </li>;})}</ul>}
   </li>)}</ol>}
   {view.capabilities.generate?<div className="flex flex-wrap items-center gap-2">

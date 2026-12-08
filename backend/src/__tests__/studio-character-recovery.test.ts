@@ -130,7 +130,7 @@ it('keeps the offline fence and the sheets untouched when verification fails fir
  const gate=await database().collection('content_control').findOne({_id:'gate' as never});expect(gate?.lastBackup).toBe('in_progress');expect(gate?.pauseUntil.getUTCFullYear()).toBe(9999);
 });
 it('does not accept character records under a manifest that cannot authenticate them',async()=>{
- const manifest=await snapshot();manifest.schema=8;for(const name of studioCharacterCollections)delete manifest.evidence[name];for(const name of ['content_reel_stills','content_reel_still_runs','content_reel_clips','content_reel_clip_runs','content_reel_edits','content_reel_renders','content_reel_tracks'])delete manifest.evidence[name];
+ const manifest=await snapshot();manifest.schema=8;for(const name of studioCharacterCollections)delete manifest.evidence[name];for(const name of ['content_reel_stills','content_reel_still_runs','content_reel_clips','content_reel_clip_runs','content_reel_edits','content_reel_renders','content_reel_tracks','content_products'])delete manifest.evidence[name];
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});
  for(const name of studioCharacterCollections){
   await database().collection(name).insertOne({_id:'untrusted' as never});

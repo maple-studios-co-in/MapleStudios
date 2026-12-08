@@ -1,6 +1,6 @@
 import { verifyClientHandoffs } from './client-handoff-recovery.mjs';
 import { verifyProposalParents } from './proposal-recovery.mjs';
-import {studioCollections,studioStyleCollections,studioCharacterCollections,reelStillCollections,reelClipCollections,reelEditCollections,verifyStudioStyles,verifyStudioCharacters,verifyReelStills,verifyReelClips,verifyReelEdits,reelStillReferenced,reelClipReferenced,reelEditReferenced,sourceExtractionBytes,sourceAssetParent,characterAssetParent,characterAssetReferenced,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
+import {studioCollections,studioStyleCollections,studioCharacterCollections,reelStillCollections,reelClipCollections,reelEditCollections,productCollections,verifyProducts,productAssetParent,productAssetReferenced,reelTemplateReferenced,verifyStudioStyles,verifyStudioCharacters,verifyReelStills,verifyReelClips,verifyReelEdits,reelStillReferenced,reelClipReferenced,reelEditReferenced,sourceExtractionBytes,sourceAssetParent,characterAssetParent,characterAssetReferenced,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
 // Run with the repository's installed backend dependencies.
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -40,6 +40,7 @@ async function verifyReferences(db) {
   await verifyReelStills(db);
   await verifyReelClips(db);
   await verifyReelEdits(db);
+  await verifyProducts(db);
   await verifyStudioReferences(db);
   for await (const item of db.collection("content_items").find()) {
     if (
@@ -165,7 +166,7 @@ export async function inspect(db, options = {}) {
           .findOne(
             { _id: new ObjectId(asset.itemId), projectId: asset.projectId },
             { projection: { _id: 1 } },
-          )) && !(await sourceAssetParent(db,asset)) && !(await characterAssetParent(db,asset))
+          )) && !(await sourceAssetParent(db,asset)) && !(await characterAssetParent(db,asset)) && !(await productAssetParent(db,asset))
       )
         throw Error(
           "Missing parent item or conflicting project for asset " + asset._id,
@@ -324,7 +325,7 @@ async function inventory(
     ...(characterEvidence ? studioCharacterCollections : []),
     ...(reelStillEvidence ? reelStillCollections : []),
     ...(reelClipEvidence ? reelClipCollections : []),
-    ...(reelEditEvidence ? reelEditCollections : []),
+    ...(reelEditEvidence ? [...reelEditCollections, ...productCollections] : []),
     ...(publishingEvidence ? ["content_publishing_jobs", "content_publish_destinations"] : []),
     ...(uploadEvidence
       ? ["content_upload_sessions", "content_upload_chunks"]
@@ -405,6 +406,7 @@ export async function verify(
   if(manifest.schema < 10)for(const name of reelStillCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate reel still records");
   if(manifest.schema < 11)for(const name of reelClipCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate reel clip records");
   if(manifest.schema < 12)for(const name of reelEditCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate reel edit records");
+  if(manifest.schema < 12)for(const name of productCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate product library records");
   const result = await inspect(db, {
     ...options,
     remoteVerification: "metadata",
@@ -598,7 +600,7 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
     const item = await db
       .collection("content_items")
       .findOne({ _id: ObjectId.isValid(a.itemId)?new ObjectId(a.itemId):null });
-    if ((item && refs(item).some((r) => r.id === String(a._id))) || await sourceAssetParent(db,a) || await studioAssetReferenced(db,a,item) || await characterAssetReferenced(db,a) || await reelStillReferenced(db,a) || await reelClipReferenced(db,a) || await reelEditReferenced(db,a)) continue;
+    if ((item && refs(item).some((r) => r.id === String(a._id))) || await sourceAssetParent(db,a) || await studioAssetReferenced(db,a,item) || await characterAssetReferenced(db,a) || await reelStillReferenced(db,a) || await reelClipReferenced(db,a) || await reelEditReferenced(db,a) || await productAssetReferenced(db,a) || reelTemplateReferenced(item,a)) continue;
     await assets.deleteOne({ _id: a._id });
     removed++;
   }

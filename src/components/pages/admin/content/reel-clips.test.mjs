@@ -39,6 +39,7 @@ test('a plan and a take are described in a few words', () => {
   assert.equal(planLine({ sceneId: 's', kind: 'none' }), 'No clip: drawn by Maple in the edit');
   assert.equal(planLine({ sceneId: 's', kind: 'talking', steps: [{ seconds: 15, lines: ['a'] }, { seconds: 10, lines: ['b'] }] }), 'Talking, 25 s in 2 steps (15 + 10)');
   assert.deepEqual(takeMarks(take(), 't1'), ['Chosen']);
+  assert.deepEqual(takeMarks(take({ provider: 'library' }), 't1'), ['Chosen', 'From the product library: not generated again']);
   assert.deepEqual(takeMarks(take({ outdated: true, checks: { shape: false, length: false }, width: 1280, height: 720, durationMs: 9000 })), ['Outdated: the scene, its plan or its still changed after this take was made', 'Not 9:16: this clip is 1280×720', 'Its length is 9.0 s, not the 4 s that were asked for']);
   assert.deepEqual(takeMarks(take({ kind: 'talking', step: 1, seconds: 25 })), ['Continues an earlier take to 25 s']);
 });

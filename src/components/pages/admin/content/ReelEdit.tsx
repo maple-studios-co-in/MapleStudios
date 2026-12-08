@@ -1,7 +1,7 @@
 "use client";
 
 import {useCallback,useEffect,useId,useRef,useState} from 'react';
-import {ArrowDown,ArrowUp,Clapperboard,Film,Music,Play,Save,Trash2,Type} from 'lucide-react';
+import {ArrowDown,ArrowUp,Clapperboard,Film,LayoutTemplate,Music,Play,Save,Trash2,Type} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {contentApi,readAsset,uploadAsset} from './api';
@@ -10,6 +10,7 @@ import {sessionFetch} from '@/lib/admin/session-client';
 import {requireTeamSuccess} from '../team/api';
 import {activeRender,beatLine,cutMs,drawCard,drawOverlay,editBody,editFromChosen,editMs,editProblems,editSpeeds,missingLine,overlayPlaces,readyRender,renderLine,snapToBeat,sourceLine,trackLine,trackMime,trackProblem,
  type EditCut,type EditRender,type EditSound,type EditTrack,type EditView,type OverlayPlace} from './reel-edit';
+import {editFromRecipe,recipeNotice} from './reel-template';
 
 /**
  * Putting the reel together: the chosen takes in order as cuts, each with its in and out points, speed, text and join,
@@ -65,6 +66,22 @@ export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsE
  }
  const addText=(index:number)=>act(async()=>{const words=(text[list[index]!.id]??'').trim();if(!words)throw Error('Type the text first.');const assetId=await image(ctx=>{drawOverlay(ctx,words,place);},'overlay.png');patch(index,{overlay:{assetId,fadeMs:Math.min(300,Math.floor(cutMs(list[index]!)/2))}});setText(current=>({...current,[list[index]!.id]:''}));});
  const addCard=()=>act(async()=>{const words=card.trim();if(!words)throw Error('Type the card’s text first.');const assetId=await image(ctx=>{drawCard(ctx,words);},'card.png');change([...list,{id:crypto.randomUUID(),source:{kind:'image',assetId},inMs:0,outMs:Math.round(cardSeconds*1000),speed:1,join:'cut'}]);setCard('');});
+ /**
+  * Builds the edit from the template's cut list and the takes chosen so far. The words are drawn here by Maple and
+  * uploaded as images, one for each cut with text and one for each card; nothing is sent to any provider.
+  */
+ const fromTemplate=()=>act(async()=>{
+  const built=editFromRecipe(view.template!,view.takes,()=>crypto.randomUUID(),view.limits,dissolve);
+  if(!built.items.some(item=>item.kind==='take'))throw Error('Choose a take for the template’s shots under Clips first.');
+  const next:EditCut[]=[];
+  for(const item of built.items){
+   if(item.kind==='card'){const assetId=await image(ctx=>{drawCard(ctx,item.text);},'card.png');next.push({id:item.id,source:{kind:'image',assetId},inMs:0,outMs:item.ms,speed:1,join:item.join,...(item.joinMs?{joinMs:item.joinMs}:{})});}
+   else if(item.text){const words=item.text,where=item.place??'lower',assetId=await image(ctx=>{drawOverlay(ctx,words,where);},'overlay.png');next.push({...item.cut,overlay:{assetId,fadeMs:Math.min(300,Math.floor(cutMs(item.cut)/2))}});}
+   else next.push(item.cut);
+  }
+  const track=built.wantsTrack?(view.tracks??[]).find(one=>one.rights.confirmed):undefined;
+  setCuts(next);setSound(track?{kind:'asset',assetId:track.assetId,startMs:0}:built.sound);setDirty(true);setNotice(recipeNotice(built,!!track));
+ });
  const save=()=>act(async()=>{const saved=await contentApi<{edit:NonNullable<EditView['edit']>}>(base,'PUT',{revision:view.edit?.revision??0,edit:editBody(list,sound)});setDirty(false);setNotice('Edit saved.');setView({...view,edit:saved.edit});});
  const render=()=>act(async()=>{await contentApi(`${base}/renders`,'POST',{eventId:crypto.randomUUID(),revision:view.edit!.revision});setNotice('The video is being put together. It appears here when it is ready.');await load();});
  const talking=view.takes.filter(take=>take.audio),tracks=view.tracks??[],usable=tracks.filter(track=>track.rights.confirmed);
@@ -93,7 +110,9 @@ export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsE
   {!view.tools.available&&<p role="status" className="rounded-md border border-amber-300 p-2 text-sm text-amber-700 dark:text-amber-300">{view.tools.reason} You can still make and save the edit.</p>}
   {view.tools.available&&!view.tools.dissolve&&<p className="text-xs text-muted-foreground">The video tool on this server has no dissolve, so every join is a hard cut.</p>}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
-  {may&&<div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant={cuts?'outline':'default'} disabled={busy} onClick={()=>{if(cuts&&!window.confirm('Replace the cuts with a new edit from the chosen takes?'))return;start();}}><Film className="size-4"/>{cuts?'Start again from the chosen takes':'Start an edit from the chosen takes'}</Button></div>}
+  {may&&<div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant={cuts?'outline':'default'} disabled={busy} onClick={()=>{if(cuts&&!window.confirm('Replace the cuts with a new edit from the chosen takes?'))return;start();}}><Film className="size-4"/>{cuts?'Start again from the chosen takes':'Start an edit from the chosen takes'}</Button>
+   {view.template&&<Button type="button" size="sm" variant={cuts?'outline':'default'} disabled={busy||!uploadsEnabled} onClick={()=>{if(cuts&&!window.confirm('Replace the cuts with the template’s edit?'))return;void fromTemplate();}}><LayoutTemplate className="size-4"/>Build the edit from the template</Button>}</div>}
+  {may&&view.template&&<p className="text-xs text-muted-foreground">This reel was started from “{view.template.name}”. Its cut list uses each chosen take two or three times, lays its lines of text over the cuts, and ends on a card with the name, all drawn by Maple.</p>}
   {cuts&&<>
    <ol className="space-y-2">{list.map((cut,index)=>{const n=index+1,isImage=cut.source.kind==='image';return <li key={cut.id} className="space-y-2 rounded-md border p-2">
     <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Cut {n} <span className="font-normal text-muted-foreground">· {sourceLine(cut,view.takes)} · {seconds(cutMs(cut))} s on screen{cut.overlay?' · has text':''}</span></p>

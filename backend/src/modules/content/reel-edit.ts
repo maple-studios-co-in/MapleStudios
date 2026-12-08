@@ -207,6 +207,8 @@ export async function reelEditWire(req:PolicyRequest,projectId:string,itemId:str
  return {revision:item.revision,storyboardRevision:reel?.revision??null,tools:toolsWire(tools),limits:{cuts:editLimits.cuts,totalSeconds:editLimits.totalMs/1000,cutMinSeconds:editLimits.cutMinMs/1000,cutMaxSeconds:editLimits.cutMaxMs/1000,width:editLimits.width,height:editLimits.height,fps:editLimits.fps,outputBytes:editLimits.outputBytes},
   edit:saved?{revision:saved.revision,cuts:saved.cuts,sound:saved.sound,updatedAt:saved.updatedAt}:null,
   takes:takes.filter(take=>files.has(take.assetId)).map(take=>({id:take.id,sceneId:take.sceneId,position:positions.get(take.sceneId)??null,kind:take.kind,seconds:take.seconds,durationMs:take.durationMs,audio:take.audio,chosen:take.chosen,assetId:take.assetId,mime:'video/mp4',size:files.get(take.assetId)!.size})),
+  // The template this reel was started from, with its cut list: the edit is built from it once the takes exist.
+  template:reel?.template??null,
   images,tracks:(await tracks().find({projectId,itemId}).sort({uploadedAt:1}).limit(40).toArray()).map(track=>trackWire(track,req.admin!.id)),renders:latest.map(renderWire),
   capabilities:{edit,render:edit&&uploads&&uploadsEnabled()}};
 }

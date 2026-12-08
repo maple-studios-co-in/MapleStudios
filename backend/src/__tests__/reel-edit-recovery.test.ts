@@ -110,7 +110,7 @@ it('closes waiting and running renders on restore, to be made again, and keeps f
  await expect(inspect(database())).resolves.toMatchObject({count:4});
 });
 it('does not accept edit records under a manifest that cannot authenticate them',async()=>{
- const manifest=await snapshot();manifest.schema=11;for(const name of reelEditCollections)delete manifest.evidence[name];
+ const manifest=await snapshot();manifest.schema=11;for(const name of [...reelEditCollections,'content_products'])delete manifest.evidence[name];
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});
  for(const name of reelEditCollections){
   await database().collection(name).insertOne({_id:'untrusted' as never});

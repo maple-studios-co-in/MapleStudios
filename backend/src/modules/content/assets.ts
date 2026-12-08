@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { finished, pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
 import { rm } from "node:fs/promises";
-import type { Readable } from "node:stream";
+import { Readable } from "node:stream";
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { AppError } from "../../lib/AppError.js";
@@ -295,4 +295,17 @@ export async function saveAssetTo(projectId: string, itemId: string, assetId: st
     await rm(path, { force: true }).catch(() => {});
     throw error;
   } finally { opened.close(); }
+}
+/**
+ * Copies one stored file to another parent in the same project: a new private asset with the same bytes and type.
+ * Used where a file must belong to two things at once, such as an item's image kept in a product's library. Callers must
+ * already have authorized reading the source and writing the target. Returns null when the source is missing, is not one
+ * of the given types, or is larger than the limit.
+ */
+export async function copyAsset(projectId: string, fromItemId: string, assetId: string, toItemId: string, mimes: string[], limit: number, recheck: () => Promise<void>, options: { readAsMp4?: boolean } = {}): Promise<Asset | null> {
+  const held = await assetBytes(projectId, fromItemId, assetId, limit, mimes);
+  if (!held) return null;
+  const body = Readable.from([held.bytes]) as unknown as Request;
+  body.get = ((name: string) => name === "content-type" ? held.mime : name === "content-length" ? String(held.bytes.length) : undefined) as Request["get"];
+  return upload(body, projectId, toItemId, recheck, options);
 }
