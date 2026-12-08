@@ -554,7 +554,6 @@ describe.skipIf(!local)('a real render with the ffmpeg on this machine',()=>{
    await processReelRender(queued._id);
    const done=await renderOf(queued._id);
    expect(done.state,done.error).toBe('rendered');expect(done.video).toMatchObject({width:1080,height:1920});expect(Math.abs(done.video.durationMs-planned)).toBeLessThanOrEqual(250);
-   console.log(`real takes: ${names.length} takes of ${real.map(one=>one.ms).join(', ')} ms; planned ${planned} ms, rendered ${done.video.durationMs} ms, ${done.size} bytes`);
    if(process.env.REEL_EDIT_KEEP){const chunks:Buffer[]=[];for await(const part of new mongoose.mongo.GridFSBucket(db(),{bucketName:'content_media'}).openDownloadStream(new mongoose.mongo.ObjectId(done.assetId)))chunks.push(part as Buffer);await writeFile(process.env.REEL_EDIT_KEEP,Buffer.concat(chunks));}
   }finally{await rm(scratch,{recursive:true,force:true});}
  },180000);

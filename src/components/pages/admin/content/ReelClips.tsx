@@ -10,7 +10,7 @@ import {contentApi,readAsset} from './api';
 import {message} from '../business/api';
 import {libraryKey,type Product} from './reel-template';
 import {VideoConnectionCard} from '../settings/VideoConnection';
-import {activeClipRun,clipConfirmLabel,clipEstimateLines,clipEstimateQuery,clipMoney,clipProductLimit,clipRunBody,clipRunLine,clipsSummary,openRequests,planBody,planDraft,planEntry,planLine,planProblem,speechLine,takeMarks,
+import {activeClipRun,clipConfirmLabel,clipEstimateLines,clipEstimateQuery,clipMoney,clipProductLimit,clipRunBody,clipRunLine,clipsSummary,fromLibrary,libraryLine,openRequests,planBody,planDraft,planEntry,planLine,planProblem,speechLine,takeLine,takeMarks,
  type ClipKind,type ClipPlan,type ClipScene,type ClipTake,type ClipsEstimate,type ClipsView,type PlanDraft} from './reel-clips';
 
 /**
@@ -153,20 +153,21 @@ export function ReelClips({projectId,itemId,channel,path,storyboardRevision,revi
     <p className="text-sm font-medium">Scene {scene.position} <span className="font-normal text-muted-foreground">· {planLine(scene.plan)}{scene.plan.kind==='none'?'':scene.still?scene.still.approved?' · opens on its approved still':' · its still is not approved, so it is not sent unless you choose to':' · no still'}</span></p>
     <div className="flex flex-wrap gap-2">
      {view.capabilities.plan&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayPlan||busy} aria-label={`Change the clip plan of scene ${scene.position}`} onClick={()=>setDraft(draft?.sceneId===scene.sceneId?null:planDraft(scene.plan,view.limits))}>Change the plan</Button>}
-     {view.capabilities.generate&&scene.plan.kind!=='none'&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayGenerate||!view.connection.connected} aria-label={scene.takes.length?`Generate another take of scene ${scene.position}`:`Generate a take of scene ${scene.position}`} onClick={()=>open({sceneIds:[scene.sceneId]})}><RefreshCw className="size-3.5"/>{scene.takes.length?'Generate another take':'Generate a take'}</Button>}
+     {view.capabilities.generate&&scene.plan.kind!=='none'&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayGenerate||!view.connection.connected} aria-label={scene.takes.length?`Generate another take of scene ${scene.position}`:`Generate a take of scene ${scene.position}`} onClick={()=>open({sceneIds:[scene.sceneId]})}><RefreshCw className="size-3.5"/>{!scene.takes.length?'Generate a take':scene.takes.every(fromLibrary)?'Generate a fresh take':'Generate another take'}</Button>}
     </div>
    </div>
    {editor(scene)}
+   {view.library&&libraryLine(scene,view.library.productName)&&<p className="rounded-md border border-dashed p-2 text-xs text-muted-foreground">{libraryLine(scene,view.library.productName)}</p>}
    {scene.takes.length>0&&<ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">{scene.takes.map((take,n)=>{const marks=takeMarks(take,scene.chosenTakeId),said=speechLine(take),label=`Take ${scene.takes.length-n} of scene ${scene.position}`,reusable=view.library?.shots.find(shot=>shot.sceneId===scene.sceneId);return <li key={take.id} className="space-y-1">
     <Take projectId={projectId} take={take} label={label}/>
-    <p className="text-xs font-medium">Take {scene.takes.length-n} · {take.seconds} s{take.costMicros!==undefined?` · about ${clipMoney(take.costMicros)}`:''}</p>
+    <p className="text-xs font-medium">{takeLine(take,scene.takes.length-n)}</p>
     {marks.map(mark=><p key={mark} className={`text-xs ${mark==='Chosen'?'font-medium text-foreground':'text-amber-700 dark:text-amber-300'}`}>{mark}</p>)}
     {take.speech&&<details className="text-xs"><summary className="cursor-pointer">Script and transcript</summary><div className="mt-1 space-y-1"><p className="font-medium">Script</p>{take.speech.lines.map((line,i)=><p key={i}>{line}</p>)}{take.speech.transcript&&'text'in take.speech.transcript&&<><p className="font-medium">Heard</p><p>{take.speech.transcript.text||'Nothing.'}</p></>}</div></details>}
     {said&&<p className={`text-xs ${take.speech?.transcript&&'match'in take.speech.transcript&&take.speech.transcript.match?'text-muted-foreground':'text-amber-700 dark:text-amber-300'}`}>{said}</p>}
     {view.capabilities.choose&&(take.id===scene.chosenTakeId
      ?<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={busy||locked} aria-label={`Clear the chosen take of scene ${scene.position}`} onClick={()=>void act(async()=>{await contentApi(`${base}/choose`,'POST',{sceneId:scene.sceneId,takeId:null});await load();})}>Clear the choice</Button>
      :<Button type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" disabled={busy||locked} aria-label={`Use ${label.toLowerCase()}`} onClick={()=>void act(async()=>{await contentApi(`${base}/choose`,'POST',{sceneId:scene.sceneId,takeId:take.id});await load();})}><Check className="size-3.5"/>Use this take</Button>)}
-    {reusable&&view.capabilities.plan&&take.kind==='silent'&&!take.outdated&&take.provider!=='library'&&(kept.includes(take.id)
+    {reusable&&view.capabilities.plan&&take.kind==='silent'&&!take.outdated&&!fromLibrary(take)&&(kept.includes(take.id)
      ?<p className="text-xs text-muted-foreground">Kept for {view.library!.productName}</p>
      :<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={busy||locked||!uploadsEnabled} aria-label={`Keep ${label.toLowerCase()} for ${view.library!.productName}`} onClick={()=>void keepInLibrary(scene,take,reusable)}><Package className="size-3.5"/>Keep for this product</Button>)}
    </li>;})}</ul>}

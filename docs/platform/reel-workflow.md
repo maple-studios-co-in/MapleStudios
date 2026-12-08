@@ -383,12 +383,13 @@ Built on 8 December 2026. This is the first pass of assembly: a saved edit and a
 
 ### What the release server needs
 
-- **ffmpeg, installed by the owner.** On 8 December 2026 the release server (Ubuntu 24.04) had no ffmpeg and no ffprobe. Ubuntu's own package, `ffmpeg 7:6.1.1-3ubuntu5` from universe, is the one this is designed for. Maple installs nothing.
+- **ffmpeg, installed by the owner.** The owner installed Ubuntu's own package on the release server (Ubuntu 24.04) on 8 December 2026: `/usr/bin/ffmpeg`, version `6.1.1-3ubuntu5`. As read there that day it has the `libx264` and `aac` encoders, the `h264`, `aac`, `mp3`, `png` and `mjpeg` decoders, and every filter in the list below, with `xfade`. Maple installs nothing.
 - Maple looks for the tool at `CONTENT_FFMPEG_PATH` when that is an absolute path, then at `/usr/bin/ffmpeg`, `/usr/local/bin/ffmpeg` and `/opt/homebrew/bin/ffmpeg`. It is never looked up through `PATH` and never run through a shell. ffprobe is not needed: Maple reads MP4 headers itself.
-- At the first question after start-up Maple asks the tool for its version, encoders and filters, once, and keeps the answer until the process restarts.
-- **It must have** the `libx264` and `aac` encoders and these filters: `trim`, `setpts`, `scale`, `crop`, `setsar`, `fps`, `format`, `overlay`, `fade`, `concat`, `atrim`, `asetpts`, `aresample`, `afade`. **It may have** `xfade`; without it every dissolve is rendered as a hard cut and the screen says so.
+- At the first question after start-up Maple asks the tool for its version, encoders, filters and readers, once, and keeps the answer until the process restarts. A tool that did not answer is not an answer: it is asked again after a minute.
+- **It must have** the `libx264` and `aac` encoders and these filters: `trim`, `setpts`, `scale`, `crop`, `setsar`, `fps`, `format`, `overlay`, `fade`, `concat`, `atrim`, `asetpts`, `aresample`, `afade`. **It must have** the readers `mov` (for MP4 and M4A), `mp3`, `png_pipe` and `jpeg_pipe`, because every input is opened by the reader for its kind and never by guessing. **It may have** `xfade`; without it every dissolve is rendered as a hard cut and the screen says so.
 - If the tool is missing, or lacks something in the first list, the edit screen and the render route say so in plain words, naming what is missing. The edit can still be made and saved, and nothing else in Maple changes.
-- Nothing about Ubuntu's build is confirmed until it is installed; the capability check will say exactly what it has. `drawtext`, `zscale`, `tonemap` and `loudnorm` are not used.
+- The four readers were not among what was read on the server; they are part of every ordinary build, and the capability check will say plainly if one is missing. `drawtext`, `zscale`, `tonemap` and `loudnorm` are not used.
+- The server had 12 GB of free disk. A render's working folder holds a copy of each source (at most 25 MiB each) and the result (at most 25 MiB), is removed when the render ends, and a folder left by a stopped process is swept every ten minutes.
 
 ### The edit
 
@@ -461,8 +462,8 @@ Backup manifests are now version 12 and authenticate `content_reel_edits`, `cont
 
 ### Not verified
 
-- **Nothing has run against ffmpeg 6.1.1**, the version the release server will have. The real render used 9.0.1. The filters and options used are long-standing ones, but that was not checked against the 6.1 documentation or a 6.1 build; the capability check on that server will say what the build has, and a first render there is the real test.
-- No render has been made from real generated takes, only from test patterns.
+- **Nothing has run against ffmpeg 6.1.1**, the version on the release server. The real renders used 9.0.1. Every option and filter used was then read in the 6.1 sources (see the review section below), except the stop-on-error flag and that naming the MP4 reader by one of its names selects it, which are long-standing. A first render on the server is still the real test.
+- A render has been made from the three real generated takes (25.8 seconds, as planned), but not yet from a whole real video's worth.
 - The edit screen has not been opened in a browser, so the canvas drawing of overlays and cards has been checked against a stand-in canvas only.
 - How long a render takes on the shared server, and what it does to the other services there, is not measured. It is limited to two threads and low priority.
 
@@ -473,6 +474,35 @@ Backup manifests are now version 12 and authenticate `content_reel_edits`, `cont
 - **Whip-blur and speed ramps** (optional filters, to go behind the capability check), each cut's own sound mixed across cuts, and loudness levelling.
 - **A generated transition between two shots** in the provider's first-and-last-frame mode. It needs a frame cut from a take and a paid request.
 - **An output larger than 25 MiB.** See below.
+
+### Changes after an independent review of the clips and the edit (8 December 2026)
+
+An independent review of the clips, the edit and the music found two blockers and eight things to fix. All are fixed, each in a commit of its own.
+
+**A backup taken while a request or a render is out now verifies.** Room in the storage quota is held for a clip while its request is out, and for a render while it runs. The backup's inspection accepted only resumable uploads as a reason for held room, so a nightly backup taken at such a moment would have failed verification on restore. Inspection now accepts room held for a still or a clip whose request was sent, or for a running render, but only against the record that explains it and only for exactly its amount. A render's ticket is made from the render's ID, the same way in the application and in the backup tooling, and is given back when a render whose worker stopped is closed. A clip request is claimed before room is set aside for it.
+
+**A dissolve after a hard cut renders.** A concatenation answers in a timebase of its own, and the cross-fade filter refuses two inputs whose timebases differ. Cut, cut, dissolve into an end card, the ordinary shape of an ad, failed. The joined picture is now put back on the reel's frame rate after every concatenation and after every overlay. A real render covers hard cuts followed by a dissolve, and a dissolve with hard cuts on both sides; that test failed before the change.
+
+**What the video tool is given.**
+- Every input is opened from a local file only (`-protocol_whitelist file`), by the one reader for the kind of file Maple has already read it to be (`-f mov`, `mp3`, `png_pipe` or `jpeg_pipe`).
+- Cards and overlays are PNG or JPEG only. A WebP's header and its picture can disagree about its size.
+- Each input has a ceiling on the pixels of a frame (`-max_pixels`): the reel's frame for an image, 4096 by 4096 for a take, each with 64 pixels a side for the padding a decoder adds. Found on a real run: at exactly 1080 by 1920 the tool refuses its own frame, because it holds it as 1088 by 1920.
+- The tool stops at the first error (`-xerror`). Found on a real run: an image it could not decode was retried under the loop for as long as the render was allowed to run.
+- The filter graph and the encoder have two threads each and each input's decoder one. The thread count used to sit before the first input, where it limited only that input's decoder.
+- The child process is told nothing of the server's own environment.
+- A source is copied into the working folder up to 25 MiB, the most Maple's own server path stores for one file.
+
+**Checked against ffmpeg 6.1.** Read in the 6.1 sources: `-filter_complex_threads`; `threads` and `max_pixels` as decoding and encoding options; `protocol_whitelist` as an input option; the `mov` and `mp3` readers' names; the `png_pipe` and `jpeg_pipe` readers, their `loop` and `framerate` options and the code that loops a single image; `xfade`'s `transition`, `duration` and `offset` and its refusal of inputs whose timebases differ; that `concat` answers in a timebase of 1/1000000; that `fps` sets the timebase to the frame rate; and the other filters and output options used. Not read there: `-xerror`, and that `-f mov` selects the reader whose list of names includes it. Nothing has run on a 6.1 build.
+
+**What a reader sees.** Someone who did not make a take and may not see generation costs sees the words a transcript heard and how they differ from the script, one fixed sentence when the check failed, and nothing of the tokens it used or of whether a request was charged. Why a check failed can quote the provider and say how the person's balance stands; that is for the person whose key it was.
+
+**The rest.**
+- "Attach it as the final MP4" needs the same tick as uploading one when the stills are not approved.
+- One beat is looked for at a time in a process, from the first three minutes of a track; a second request while one runs is refused and can be made again. The estimate itself took 47 ms for three minutes of sound when measured here.
+- A reel keeps its three newest finished videos and any that is attached to a channel draft, an approved version or a publication. When a new one is stored the records of older ones are dropped, and their files are then taken away by the storage cleanup. Nothing is deleted from storage at render time: Maple has no code path that deletes a stored file outside that cleanup, and files in R2-primary storage have retention rules of their own. Deleting the bytes at once would be a new capability and is left as a decision.
+- The images of an edit are read before the write gate is entered. A cut asked for a little past the end of its take is held to the take. A request's ID is written down as soon as the provider gives one. An answer with no video that does not say the request completed is of unknown outcome, not blocked. The limits note says only what was observed. The staging path is made absolute.
+
+**Left open.** A limit on the memory of the video tool's process. It needs the tool's real use measured on the server's build first: too low a limit fails honest renders. The pixel ceilings, the size caps and the forced readers bound what it is given.
 
 ### The 25 MiB ceiling, and what raising it would take
 
@@ -500,6 +530,7 @@ A project keeps its products in `content_products`: for each a name, up to 6 pho
 - **Using the library is a copy too.** When a template is started, the product's photos (at most three, the number that travels with a clip) are copied into the creative, and each reusable clip is copied in and recorded as a take. A generation or a render only ever reads the creative's own files.
 - **Taking something out** removes it from the product's list. The file is reclaimed by the offline cleanup, like any file nothing names.
 - **The name is never sent to a model.** It is drawn by Maple as text on the end card. A video model given a name tries to write it, badly.
+- **The logo is placed, never generated.** When a template is started the product's logo is copied into the creative, and the edit screen sets that stored picture above the name on the end card, at its own proportions.
 
 Every change is guarded by the product's revision, so two people cannot overwrite each other.
 
@@ -546,9 +577,9 @@ A test holds every shot of both templates to these lines, and checks that none o
 `POST …/reel/:channel/template` with the template, the product, the presenter if any, the setting, the wording, the creative's revision and `confirmed: true`.
 
 1. The request is checked: the person may change the creative and add files to it, the revision is the one they saw, the product has at least one photo, the presenter is an approved character of the project, and the blanks are filled and within their lengths.
-2. The product's photos are copied into the creative.
+2. The product's photos are copied into the creative, and its logo when it has one.
 3. The storyboard is saved through the ordinary storyboard save, so the earlier one stays in the saved versions and an approved draft goes back to review as it would for any change.
-4. The clip plan (how each scene becomes a clip, and the look they share) and the recipe are saved on the reel. The recipe is the cut list with the blanks filled in, the product, the presenter and the copied photos; it is `reels.<channel>.template`.
+4. The clip plan (how each scene becomes a clip, and the look they share) and the recipe are saved on the reel. The recipe is the cut list with the blanks filled in, the product, the presenter, the copied photos and the copied logo; it is `reels.<channel>.template`.
 5. Each shot the product's library holds a clip for is filled: the clip is copied into the creative and recorded as a take of that scene, marked as coming from the library, with no provider and no cost.
 
 It answers with the reel as any write to it does, and with what it did: how many shots came from the library and how many clips and seconds are left to generate.
@@ -560,7 +591,8 @@ The steps are separate writes. If one fails part-way (a conflict with someone el
 ### After that
 
 - **Clips.** The screen opens with the template's presenter and the product's photos already chosen; both can be changed before the cost is confirmed. "Generate clips with AI" covers every scene without a current take, so shots filled from the library are not generated or paid for again.
-- **The edit.** "Build the edit from the template" makes the cuts from the recipe and the takes chosen so far. The lines of text and the end card are drawn by Maple's renderer in the browser and uploaded as images, as all text in an edit is. A shot with no chosen take is left out and named. A take that came out shorter than a cut needs is used as far as it goes.
+- **A shot filled from the library says so.** Its take reads "from the product library, no cost this time", and the scene says that nothing was generated or charged for it this time. "Generate a fresh take" makes a new one for that scene, with its cost shown first like any clip; the library take stays as a take beside it.
+- **The edit.** "Build the edit from the template" makes the cuts from the recipe and the takes chosen so far. The lines of text and the end card are drawn by Maple's renderer in the browser and uploaded as images, as all text in an edit is. The end card carries the product's logo above its name when the library has one; if the logo cannot be read, the card is text only and the screen says so. A shot with no chosen take is left out and named. A take that came out shorter than a cut needs is used as far as it goes.
 - **Lips and voice.** In the talking template the talking take's sound runs under the whole video. Its cuts therefore start where the video has got to, whatever was left out before them, so the presenter's lips stay with the voice.
 - **Sound.** The fast-cuts template takes the first track of the item that someone has said they may use, or says to add one.
 
@@ -598,20 +630,32 @@ Backup manifests of version 12 now also authenticate `content_products`. Version
 
 ### Verified
 
-- Backend tests (16 in `reel-templates.test.ts`, 4 in `product-library-recovery.test.ts`): the library's limits, copies, access and file route; both templates' shape, cost and wording; the blanks and their refusals; starting a reel, with and without a presenter and with library clips; that the ordinary estimate accepts the result unchanged and leaves out shots filled from the library; the route; backup, verification and cleanup.
+- Backend tests (17 in `reel-templates.test.ts`, 4 in `product-library-recovery.test.ts`): the library's limits, copies, access and file route; both templates' shape, cost and wording; the blanks and their refusals; starting a reel, with and without a presenter and with library clips; that the ordinary estimate accepts the result unchanged and leaves out shots filled from the library; the route; backup, verification and cleanup.
 - Frontend tests (7 in `reel-template.test.mjs`): the cost lines, the checks on the blanks, the request, and the edit built from a recipe, including the talking take staying in step with its voice when a cutaway is missing.
 - Nothing was sent to a provider by any of it.
 
 ### Not verified
 
 - **No video has been made from a template.** The shot wording is carried from the videos made by hand, but the two templates as written have not been generated. A first paid run of the fast-cuts template is about $2.15 on a person's own key.
-- **No screen has been opened in a browser**: the template panel, the library, "Keep for this product" and "Build the edit from the template" are checked by type-check, lint and their pure rules only.
+- **No screen has been opened in a browser**: the template panel, the library, "Keep for this product", "Build the edit from the template" and the logo on the end card are checked by type-check, lint and their pure rules only. The logo's placement is tested against a stand-in canvas, not seen.
 - Whether a product-only clip made for one video looks right in the next, since the look is the same but the light is whatever the model chose.
 
 ### Not in this pass
 
 - **Templates a person can edit, in settings.** Both templates are in code. The shape is ready for stored templates: a template is data, and the recipe saved on a reel is already a copy of it with the blanks filled.
-- **The logo in the end card.** The library keeps a logo; the end card is text only. Drawing the logo needs the card renderer to place an image.
 - **Keeping a take for a product from a reel that was not started from a template**, and choosing which library clip fills a shot when several were kept (the newest is used).
 - **Choosing which three photos travel with the clips** when a product has more; the first three are copied.
 - **Removing a product.** Its files can be taken out one by one.
+- **Placing the logo anywhere but the end card**, and choosing where on the card it sits.
+
+### A longer variant, as a follow-up
+
+The built-in product ad is about 22 seconds because that is the cheap default. A longer one, about 45 seconds in about 30 cuts like the video first made by hand, is a second template and not a setting of this one:
+
+- **The hand-made one** was 47 seconds in 32 shots with one clip to a cut. It cost about $7 clean and $9.54 with the exploration, on Gemini Omni Flash at the rate above.
+- **As a template with two cuts to a take** it needs about 15 clips of 4 seconds: about 60 seconds generated, about $4.20 at the published rate before any retake. A talking take in it adds its own seconds and the input charge of its later steps.
+- **It does not fit one run.** A run is capped at 12 requests and 90 seconds, so it takes two runs at least.
+- **It can exceed Google's daily limit on a new key.** The first paid tier refused a request at 40 requests a day on 8 December 2026. Fifteen clips with one retake each are 30 requests; with two each, 45. At one clip to a cut, as the hand-made video was, 32 clips with any retakes are over 40. So on a new key a long ad can take two days, and the template should say so before it is started.
+- **The library matters more.** Product-only and scenery shots are about half of such an ad; kept in the library, the second long ad for a product generates about half as much.
+
+Nothing of this is built.

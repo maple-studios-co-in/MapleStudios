@@ -78,6 +78,19 @@ test('text is drawn by Maple onto a clear frame, inside the margins, and refused
   assert.throws(() => drawOverlay(ctx, 'word '.repeat(400), 'lower'), /does not fit/);
   calls.length = 0; const card = drawCard(ctx, 'Sun protection you will want to wear');
   assert.deepEqual(calls[0], ['rect', 0, 0, 1080, 1920]); assert.ok(card.lines >= 1); assert.ok(calls.filter(c => c[0] === 'text').every(c => c[2] === 96));
+  assert.equal('logo' in card, false);
+  // With a logo, the stored picture is set above the text at its own proportions, inside its box, and the two are centred together.
+  const drawing = { ...ctx, measureText: ctx.measureText, drawImage: (...a) => calls.push(['image', ...a]) }, picture = { name: 'the stored logo' };
+  calls.length = 0; const branded = drawCard(drawing, 'Hybrid Sunscreen', undefined, { image: picture, width: 1200, height: 400 });
+  const placed = calls.find(c => c[0] === 'image');
+  assert.deepEqual(placed, ['image', picture, 96, branded.logo.y, 480, 160]); assert.deepEqual(branded.logo, { x: 96, y: branded.logo.y, width: 480, height: 160 });
+  assert.equal(branded.top, branded.logo.y + 160 + 56); assert.ok(calls.filter(c => c[0] === 'text').every(c => c[3] >= branded.top));
+  const block = branded.lines * branded.fontSize * 1.2; assert.ok(Math.abs((branded.logo.y + (160 + 56 + block) / 2) - 960) <= 1, 'logo and text are centred together');
+  // A tall logo is held to the height of its box; a small one is enlarged at most one and a half times.
+  assert.deepEqual(drawCard(drawing, 'x', undefined, { image: picture, width: 300, height: 900 }).logo, { x: 96, y: drawCard(drawing, 'x', undefined, { image: picture, width: 300, height: 900 }).logo.y, width: 107, height: 320 });
+  const small = drawCard(drawing, 'x', undefined, { image: picture, width: 100, height: 50 }).logo; assert.equal(small.width, 150); assert.equal(small.height, 75);
+  // A canvas that cannot place a picture, or a logo with no size, leaves a text card.
+  assert.equal('logo' in drawCard(ctx, 'x', undefined, { image: picture, width: 100, height: 50 }), false); assert.equal('logo' in drawCard(drawing, 'x', undefined, { image: picture, width: 0, height: 50 }), false);
 });
 
 test('a sound track is an MP3 or M4A of up to 20 MiB, and is shown only as a named file with its length', () => {

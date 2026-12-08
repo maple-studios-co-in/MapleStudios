@@ -242,10 +242,10 @@ export async function productAssetReferenced(db,asset){
  const assetId=String(asset._id);
  return !!await db.collection('content_products').findOne({_id:asset.itemId,projectId:asset.projectId,$or:[{'photos.assetId':assetId},{'logo.assetId':assetId},{'clips.assetId':assetId}]},{projection:{_id:1}});
 }
-/** Whether the template a reel was started from names an image of its creative: the product's photos copied in for its clips. */
+/** Whether the template a reel was started from names an image of its creative: the product's photos copied in for its clips, or its logo for the end card. */
 export function reelTemplateReferenced(item,asset){
  const assetId=String(asset._id);
- return !!item&&Object.values(item.reels??{}).some(reel=>Array.isArray(reel?.template?.productAssetIds)&&reel.template.productAssetIds.includes(assetId));
+ return !!item&&Object.values(item.reels??{}).some(reel=>(Array.isArray(reel?.template?.productAssetIds)&&reel.template.productAssetIds.includes(assetId))||reel?.template?.logo?.assetId===assetId);
 }
 export async function validateSource(db,source){
  if(!validId(source._id)||!validId(source.projectId)||!validId(source.actorId)||source.referenceOnly!==true||!['document','url','visual'].includes(source.kind))throw Error('Invalid source import identity');

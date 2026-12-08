@@ -9,7 +9,7 @@ import {message} from '../business/api';
 import {sessionFetch} from '@/lib/admin/session-client';
 import {requireTeamSuccess} from '../team/api';
 import {activeRender,beatLine,cutMs,drawCard,drawOverlay,editBody,editFromChosen,editMs,editProblems,editSpeeds,missingLine,overlayPlaces,readyRender,renderLine,snapToBeat,sourceLine,trackLine,trackMime,trackProblem,
- type EditCut,type EditRender,type EditSound,type EditTrack,type EditView,type OverlayPlace} from './reel-edit';
+ type CardLogo,type EditCut,type EditRender,type EditSound,type EditTrack,type EditView,type OverlayPlace} from './reel-edit';
 import {editFromRecipe,recipeNotice} from './reel-template';
 
 /**
@@ -75,14 +75,20 @@ export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsE
  const fromTemplate=()=>act(async()=>{
   const built=editFromRecipe(view.template!,view.takes,()=>crypto.randomUUID(),view.limits,dissolve);
   if(!built.items.some(item=>item.kind==='take'))throw Error('Choose a take for the template’s shots under Clips first.');
+  // The product's logo is a file of this item, copied in from the library when the template was started. It is read once and set on the card as it is.
+  let logo:CardLogo|undefined,logoState:'drawn'|'unread'|undefined;
+  if(view.template!.logo&&built.items.some(item=>item.kind==='card')){
+   try{const stored=view.template!.logo,bitmap=await createImageBitmap(await readAsset(projectId,{id:stored.assetId,mime:stored.mime,size:stored.size},new AbortController().signal));logo={image:bitmap,width:bitmap.width,height:bitmap.height};logoState='drawn';}
+   catch{logoState='unread';}
+  }
   const next:EditCut[]=[];
   for(const item of built.items){
-   if(item.kind==='card'){const assetId=await image(ctx=>{drawCard(ctx,item.text);},'card.png');next.push({id:item.id,source:{kind:'image',assetId},inMs:0,outMs:item.ms,speed:1,join:item.join,...(item.joinMs?{joinMs:item.joinMs}:{})});}
+   if(item.kind==='card'){const assetId=await image(ctx=>{drawCard(ctx,item.text,undefined,logo);},'card.png');next.push({id:item.id,source:{kind:'image',assetId},inMs:0,outMs:item.ms,speed:1,join:item.join,...(item.joinMs?{joinMs:item.joinMs}:{})});}
    else if(item.text){const words=item.text,where=item.place??'lower',assetId=await image(ctx=>{drawOverlay(ctx,words,where);},'overlay.png');next.push({...item.cut,overlay:{assetId,fadeMs:Math.min(300,Math.floor(cutMs(item.cut)/2))}});}
    else next.push(item.cut);
   }
   const track=built.wantsTrack?(view.tracks??[]).find(one=>one.rights.confirmed):undefined;
-  setCuts(next);setSound(track?{kind:'asset',assetId:track.assetId,startMs:0}:built.sound);setDirty(true);setNotice(recipeNotice(built,!!track));
+  setCuts(next);setSound(track?{kind:'asset',assetId:track.assetId,startMs:0}:built.sound);setDirty(true);setNotice(recipeNotice(built,!!track,logoState));
  });
  const save=()=>act(async()=>{const saved=await contentApi<{edit:NonNullable<EditView['edit']>}>(base,'PUT',{revision:view.edit?.revision??0,edit:editBody(list,sound)});setDirty(false);setNotice('Edit saved.');setView({...view,edit:saved.edit});});
  const render=()=>act(async()=>{await contentApi(`${base}/renders`,'POST',{eventId:crypto.randomUUID(),revision:view.edit!.revision});setNotice('The video is being put together. It appears here when it is ready.');await load();});

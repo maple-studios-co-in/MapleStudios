@@ -7,7 +7,7 @@ import {readReel,saveReel,saveReelTemplate,type ReelRecipe} from './reel.js';
 import {reelScenesSchema,reelClipPlanSchema,type ReelScene,type ReelClipPlan} from './reel-schema.js';
 import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
 import {addLibraryTake} from './reel-clips.js';
-import {productOf,copyProductPhotos,copyProductClip} from './product-library.js';
+import {productOf,copyProductPhotos,copyProductClip,copyProductLogo} from './product-library.js';
 import {geminiOmniFlash} from './video-provider.js';
 import {uploadsEnabled} from './assets.js';
 /**
@@ -159,9 +159,9 @@ export async function applyReelTemplate(req:PolicyRequest,projectId:string,itemI
  const character=input.characterId?await resolveRunCharacter(req,projectId,input.characterId):undefined;
  const filled=fillTemplate(template,{setting:input.setting,wording:input.wording,presenter:!!character});
  const recheck=async()=>{await readReel(req,projectId,itemId,channel,'update');};
- const productAssetIds=await copyProductPhotos(projectId,product,itemId,recheck);
+ const productAssetIds=await copyProductPhotos(projectId,product,itemId,recheck),logo=await copyProductLogo(projectId,product,itemId,recheck);
  const saved=await saveReel(req,projectId,itemId,channel,input.revision,{scenes:filled.scenes});
- const recipe:ReelRecipe={id:template.id,name:template.name,version:template.version,productId:product._id,productName:product.name,...(character?{characterId:character.id}:{}),setting:filled.setting,wording:filled.wording,productAssetIds,shots:template.shots.map(shot=>({sceneId:sceneId(shot.key),label:shot.label})),reuse:template.shots.filter(shot=>shot.reuse).map(shot=>({sceneId:sceneId(shot.key),shot:shot.reuse!,label:shot.label})),cuts:filled.cuts,sound:filled.sound,...(filled.talkingSceneId?{talkingSceneId:filled.talkingSceneId}:{}),appliedBy:req.admin!.id,appliedAt:new Date().toISOString()};
+ const recipe:ReelRecipe={id:template.id,name:template.name,version:template.version,productId:product._id,productName:product.name,...(character?{characterId:character.id}:{}),setting:filled.setting,wording:filled.wording,productAssetIds,...(logo?{logo}:{}),shots:template.shots.map(shot=>({sceneId:sceneId(shot.key),label:shot.label})),reuse:template.shots.filter(shot=>shot.reuse).map(shot=>({sceneId:sceneId(shot.key),shot:shot.reuse!,label:shot.label})),cuts:filled.cuts,sound:filled.sound,...(filled.talkingSceneId?{talkingSceneId:filled.talkingSceneId}:{}),appliedBy:req.admin!.id,appliedAt:new Date().toISOString()};
  const wire=await saveReelTemplate(req,projectId,itemId,channel,saved.reel.revision,filled.plan,recipe);
  // Shots the library already holds a clip for are filled from it: the newest clip kept for this template's shot.
  const reel=(await readReel(req,projectId,itemId,channel)).reels![channel]!,reused:string[]=[];

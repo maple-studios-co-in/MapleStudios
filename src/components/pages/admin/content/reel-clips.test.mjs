@@ -6,7 +6,7 @@ import ts from 'typescript';
 const code = ts.transpileModule(readFileSync(new URL('./reel-clips.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const loaded = { exports: {} };
 new Function('module', 'exports', 'require', code)(loaded, loaded.exports, () => { throw Error('Unexpected runtime import'); });
-const { clipMoney, clipsSummary, planLine, speechLine, takeMarks, activeClipRun, clipRunLine, openRequests, clipEstimateLines, clipConfirmLabel, clipEstimateQuery, clipRunBody, planDraft, planProblem, planEntry, planBody, entryState } = loaded.exports;
+const { clipMoney, clipsSummary, planLine, speechLine, takeMarks, takeLine, libraryLine, activeClipRun, clipRunLine, openRequests, clipEstimateLines, clipConfirmLabel, clipEstimateQuery, clipRunBody, planDraft, planProblem, planEntry, planBody, entryState } = loaded.exports;
 
 const limits = { minSeconds: 3, maxSeconds: 15 };
 const take = (over = {}) => ({ id: 't1', assetId: 'a'.repeat(24), mime: 'video/mp4', size: 2000000, kind: 'silent', seconds: 4, step: 0, durationMs: 4032, width: 720, height: 1280, audio: true, checks: { shape: true, length: true }, createdAt: '2026-12-08T00:00:00.000Z', storyboardRevision: 1, outdated: false, madeWith: { productAssetIds: [] }, provider: 'gemini-omni-flash', ...over });
@@ -39,7 +39,12 @@ test('a plan and a take are described in a few words', () => {
   assert.equal(planLine({ sceneId: 's', kind: 'none' }), 'No clip: drawn by Maple in the edit');
   assert.equal(planLine({ sceneId: 's', kind: 'talking', steps: [{ seconds: 15, lines: ['a'] }, { seconds: 10, lines: ['b'] }] }), 'Talking, 25 s in 2 steps (15 + 10)');
   assert.deepEqual(takeMarks(take(), 't1'), ['Chosen']);
-  assert.deepEqual(takeMarks(take({ provider: 'library' }), 't1'), ['Chosen', 'From the product library: not generated again']);
+  // A take from the product's library says where it came from and that it cost nothing this time; any other says what it cost, when that is known.
+  assert.equal(takeLine(take({ provider: 'library', costMicros: undefined }), 1), 'Take 1 · 4 s · from the product library, no cost this time');
+  assert.equal(takeLine(take({ costMicros: 278766 }), 2), 'Take 2 · 4 s · about $0.28'); assert.equal(takeLine(take(), 3), 'Take 3 · 4 s');
+  assert.match(libraryLine({ takes: [take({ provider: 'library' })] }, 'Hybrid sunscreen'), /^This shot was filled from the library of Hybrid sunscreen: nothing was generated or charged for it this time\. Generate a fresh take if you want a new one; its cost is shown first, like any clip\.$/);
+  // Once the scene has a take of its own, or its library take is outdated, there is nothing to say.
+  assert.equal(libraryLine({ takes: [take({ provider: 'library' }), take({ id: 't2' })] }, 'x'), ''); assert.equal(libraryLine({ takes: [take({ provider: 'library', outdated: true })] }, 'x'), ''); assert.equal(libraryLine({ takes: [] }, 'x'), '');
   assert.deepEqual(takeMarks(take({ outdated: true, checks: { shape: false, length: false }, width: 1280, height: 720, durationMs: 9000 })), ['Outdated: the scene, its plan or its still changed after this take was made', 'Not 9:16: this clip is 1280×720', 'Its length is 9.0 s, not the 4 s that were asked for']);
   assert.deepEqual(takeMarks(take({ kind: 'talking', step: 1, seconds: 25 })), ['Continues an earlier take to 25 s']);
 });

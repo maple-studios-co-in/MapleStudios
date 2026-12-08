@@ -72,6 +72,7 @@ test('the template\'s cut list becomes an edit of the chosen takes: two cuts fro
   assert.equal(built.lengthMs, 1600 + 1500 + 1400 + 1000 + 1600);
   assert.equal(recipeNotice(built, false), 'An edit from the template: 5 cuts, 3 with text drawn by Maple. Add your sound track below, tick that you may use it, and choose it as the sound. Check it, then save it.');
   assert.match(recipeNotice(built, true), /The sound is your track\. Snap the cuts to its beat if it has a steady one\./);
+  assert.match(recipeNotice(built, true, 'drawn'), /The end card carries the product’s logo\./); assert.match(recipeNotice(built, true, 'unread'), /logo could not be read, so the end card is text only\./);
 });
 
 test('a shot with no chosen take is left out and named, a short take is used as far as it goes, and a server without dissolves cuts hard', () => {

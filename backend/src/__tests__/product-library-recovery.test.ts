@@ -76,16 +76,16 @@ it('holds a product to its shape, and every file it names to being its own file 
  }
  await expect(verifyProducts(database())).resolves.toBeUndefined();
 });
-it('never reclaims a file the library names, reclaims one taken out of it, and keeps the photos a template copied into a reel',async()=>{
- const {photo,logo,clip}=await seed(),removed=await file('image/png',8),copied=await file('image/png',5,itemId),stray=await file('image/png',6,itemId);
- await database().collection('content_items').updateOne({},{$set:{reels:{instagram:{revision:2,scenes:[],template:{id:'product-ad-fast-cuts',productId,productAssetIds:[copied.id]}}}}});
+it('never reclaims a file the library names, reclaims one taken out of it, and keeps the photos and the logo a template copied into a reel',async()=>{
+ const {photo,logo,clip}=await seed(),removed=await file('image/png',8),copied=await file('image/png',5,itemId),mark=await file('image/png',4,itemId),stray=await file('image/png',6,itemId);
+ await database().collection('content_items').updateOne({},{$set:{reels:{instagram:{revision:2,scenes:[],template:{id:'product-ad-fast-cuts',productId,productAssetIds:[copied.id],logo:{assetId:mark.id,mime:'image/png',size:mark.size}}}}}});
  const item=(await database().collection('content_items').findOne({}))!;
- expect(reelTemplateReferenced(item,{_id:copied.id})).toBe(true);expect(reelTemplateReferenced(item,{_id:stray.id})).toBe(false);expect(reelTemplateReferenced(null,{_id:copied.id})).toBe(false);
+ expect(reelTemplateReferenced(item,{_id:copied.id})).toBe(true);expect(reelTemplateReferenced(item,{_id:mark.id})).toBe(true);expect(reelTemplateReferenced(item,{_id:stray.id})).toBe(false);expect(reelTemplateReferenced(null,{_id:copied.id})).toBe(false);
  // Four removals: the record and the stored file of the photo taken out of the library, and of the creative's stray image.
  expect((await reconcileOffline(database())).removed).toBe(4);
  const kept=(await database().collection('content_assets').find().toArray()).map(asset=>String(asset._id)).sort();
- expect(kept).toEqual([photo.id,logo.id,clip.id,copied.id].sort());expect(kept).not.toContain(removed.id);expect(kept).not.toContain(stray.id);
- await expect(inspect(database())).resolves.toMatchObject({count:4});
+ expect(kept).toEqual([photo.id,logo.id,clip.id,copied.id,mark.id].sort());expect(kept).not.toContain(removed.id);expect(kept).not.toContain(stray.id);
+ await expect(inspect(database())).resolves.toMatchObject({count:5});
 });
 it('does not accept a product library under a manifest that cannot authenticate it',async()=>{
  const manifest=await snapshot();manifest.schema=11;for(const name of [...productCollections,'content_reel_edits','content_reel_renders','content_reel_tracks'])delete manifest.evidence[name];

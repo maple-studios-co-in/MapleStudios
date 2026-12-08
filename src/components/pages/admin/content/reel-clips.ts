@@ -51,11 +51,24 @@ export function speechLine(take:Pick<ClipTake,'speech'>):string{
  const quoted=(words:string[])=>words.map(word=>`“${word}”`).join(', ');
  return 'The transcript differs from the script. '+[transcript.repeated.length?`Said twice: ${quoted(transcript.repeated)}.`:'',transcript.missing.length?`Not heard: ${quoted(transcript.missing)}.`:'',transcript.extra.length?`Not in the script: ${quoted(transcript.extra)}.`:''].filter(Boolean).join(' ');
 }
+/** Whether a take was copied in from the product's library when a template was started: it was not generated for this reel. */
+export const fromLibrary=(take:Pick<ClipTake,'provider'>)=>take.provider==='library';
+/** One take in a line: its number, its length, and what it cost this time. A take from the product's library cost nothing this time, and says so. */
+export function takeLine(take:Pick<ClipTake,'seconds'|'costMicros'|'provider'>,number:number):string{
+ return `Take ${number} · ${take.seconds} s${fromLibrary(take)?' · from the product library, no cost this time':take.costMicros!==undefined?` · about ${clipMoney(take.costMicros)}`:''}`;
+}
+/**
+ * What to say about a scene whose only current takes came from the product's library: nothing was generated or charged
+ * for it this time, and a fresh one can be made, costed like any clip. Nothing when the scene has a take of its own.
+ */
+export function libraryLine(scene:Pick<ClipScene,'takes'>,productName:string):string{
+ const current=scene.takes.filter(take=>!take.outdated);
+ return current.length&&current.every(fromLibrary)?`This shot was filled from the library of ${productName}: nothing was generated or charged for it this time. Generate a fresh take if you want a new one; its cost is shown first, like any clip.`:'';
+}
 /** The marks shown on one take. */
 export function takeMarks(take:ClipTake,chosenTakeId?:string):string[]{
  const marks:string[]=[];
  if(take.id===chosenTakeId)marks.push('Chosen');
- if(take.provider==='library')marks.push('From the product library: not generated again');
  if(take.outdated)marks.push('Outdated: the scene, its plan or its still changed after this take was made');
  if(!take.checks.shape)marks.push(`Not 9:16: this clip is ${take.width}×${take.height}`);
  if(!take.checks.length)marks.push(`Its length is ${(take.durationMs/1000).toFixed(1)} s, not the ${take.seconds} s that were asked for`);

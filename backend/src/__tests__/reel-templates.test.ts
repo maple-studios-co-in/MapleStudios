@@ -223,10 +223,25 @@ describe('starting a reel from a template',()=>{
   expect(reel.template).toMatchObject({id:'product-ad-fast-cuts',version:1,productId:made.id,productName:'Hybrid sunscreen',setting:'A bright terrace with green plants in late-morning sun',wording:adWording,productAssetIds:result.applied.productAssetIds,sound:'track',appliedBy:owner});expect(reel.template!.cuts).toHaveLength(15);expect(reel.template).not.toHaveProperty('characterId');
   expect((await stored()).revision).toBe(before+2);expect((await stored()).history.at(-1)).toMatchObject({action:'reel_template_apply',channel,actor:owner,reason:'Started from the template “Product ad, fast cuts to music”'});
   expect(fetchMock).not.toHaveBeenCalled();expect(await db().collection('content_reel_clip_runs').countDocuments()).toBe(0);expect(await db().collection('content_ai_calls').countDocuments()).toBe(0);
+  // This product has no logo, so the recipe names none.
+  expect(reel.template).not.toHaveProperty('logo');
   // The clips screen is told what the template chose, and the edit screen gets the recipe.
   const clips=await reelClipsWire(req,marketingProject,itemId,channel);expect(clips.suggested).toEqual({productAssetIds:result.applied.productAssetIds});
   expect(clips.library).toEqual({templateId:'product-ad-fast-cuts',productId:made.id,productName:'Hybrid sunscreen',shots:[['t-reveal','product'],['t-detail','product'],['t-turn','product'],['t-place','scenery'],['t-hero','product']].map(([sceneId,shot])=>({sceneId,shot,label:expect.any(String)}))});
   expect((await reelEditWire(req,marketingProject,itemId,channel)).template).toMatchObject({id:'product-ad-fast-cuts',cuts:expect.any(Array)});
+ });
+ it('copies the product\'s logo into the item for the end card, as a file of the item the edit screen can read',async()=>{
+  let made=await product();
+  made=(await addProductImage(req,marketingProject,made.id,{revision:made.revision,itemId,assetId:await put(picture(7,160,96)),as:'logo'})).product;
+  await apply({templateId:'product-ad-fast-cuts',productId:made.id,wording:adWording});
+  const recipe=(await reelEditWire(req,marketingProject,itemId,channel)).template!;
+  expect(recipe.logo).toEqual({assetId:expect.stringMatching(/^[a-f0-9]{24}$/),mime:'image/png',size:made.logo!.size});expect(recipe.logo!.assetId).not.toBe(made.logo!.assetId);
+  // It is the item's own file, served by the item's ordinary asset route to someone who can read the item.
+  expect(await assets().findOne({_id:new mongoose.mongo.ObjectId(recipe.logo!.assetId)})).toMatchObject({itemId,projectId:marketingProject,mime:'image/png'});
+  const token=signAccessToken({sub:owner,email:'owner@test.com',role:'owner',ver:0});
+  expect((await request(createApp()).get(`/api/v1/content/projects/${marketingProject}/assets/${recipe.logo!.assetId}`).auth(token,{type:'bearer'})).status).toBe(200);
+  // The end card's words are in the recipe; the logo is never part of what a model is asked for.
+  expect(recipe.cuts.at(-1)).toMatchObject({kind:'card',text:'Hybrid Sunscreen'});expect(fetchMock).not.toHaveBeenCalled();
  });
  it('leaves a reel that the ordinary estimate accepts as it is: eight clips, the product\'s photos with each, and the wording in what is sent',async()=>{
   const made=await product('Hybrid sunscreen',2),result=await apply({templateId:'product-ad-fast-cuts',productId:made.id,wording:adWording});

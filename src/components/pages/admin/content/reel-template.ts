@@ -12,7 +12,7 @@ export type AppliedTemplate={id:string;name:string;productId:string;productName:
 /** What the server says a template did to a reel. */
 export type TemplateResult={template:{id:string;name:string};scenes:number;productAssetIds:string[];reused:string[];toGenerate:{shots:number;seconds:number};mayGenerate:boolean};
 /** The cut list a template left on the reel: which shot each cut is from, where, and what is drawn over it. */
-export type Recipe={id:string;name:string;productName:string;shots?:{sceneId:string;label:string}[];cuts:{sceneId:string;kind:'take'|'card';fromMs:number;toMs:number;speed:number;text?:string;place?:OverlayPlace;join:'cut'|'dissolve';joinMs?:number}[];sound:'track'|'talking'|'none';talkingSceneId?:string};
+export type Recipe={id:string;name:string;productName:string;logo?:{assetId:string;mime:string;size:number};shots?:{sceneId:string;label:string}[];cuts:{sceneId:string;kind:'take'|'card';fromMs:number;toMs:number;speed:number;text?:string;place?:OverlayPlace;join:'cut'|'dissolve';joinMs?:number}[];sound:'track'|'talking'|'none';talkingSceneId?:string};
 const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`;
 const money=(micros:number)=>micros<=0?'$0.00':micros<10000?'under $0.01':'$'+(micros/1000000).toFixed(2);
 const quoted=(labels:string[])=>labels.map(label=>`“${label}”`).join(labels.length===2?' and ':', ');
@@ -101,10 +101,11 @@ export function editFromRecipe(recipe:Recipe,takes:EditTake[],newId:()=>string,l
  return {items,missing:missing.map(label),sound,wantsTrack:recipe.sound==='track',voiceMissing:recipe.sound==='talking'&&!voice,lengthMs:at};
 }
 /** What building the edit from the template did and left out, in words. */
-export function recipeNotice(built:Pick<ReturnType<typeof editFromRecipe>,'items'|'missing'|'wantsTrack'|'voiceMissing'>,hasTrack:boolean):string{
+export function recipeNotice(built:Pick<ReturnType<typeof editFromRecipe>,'items'|'missing'|'wantsTrack'|'voiceMissing'>,hasTrack:boolean,logo?:'drawn'|'unread'):string{
  const texts=built.items.filter(item=>item.kind==='card'||item.text).length;
  return [`An edit from the template: ${plural(built.items.length,'cut')}${texts?`, ${texts} with text drawn by Maple`:''}.`,
   built.missing.length?`Left out, because no take is chosen for ${built.missing.length===1?'it':'them'}: ${quoted(built.missing)}.`:'',
+  logo==='drawn'?'The end card carries the product’s logo.':logo==='unread'?'The product’s logo could not be read, so the end card is text only.':'',
   built.voiceMissing?'Choose the talking take first: its voice is the sound of this video.':'',
   built.wantsTrack?(hasTrack?'The sound is your track. Snap the cuts to its beat if it has a steady one.':'Add your sound track below, tick that you may use it, and choose it as the sound.'):'',
   'Check it, then save it.'].filter(Boolean).join(' ');

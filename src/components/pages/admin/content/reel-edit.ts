@@ -70,7 +70,9 @@ export const activeRender=(view:Pick<EditView,'renders'>)=>view.renders.find(ren
 export const readyRender=(view:Pick<EditView,'renders'|'edit'>)=>view.renders.find(render=>render.state==='rendered'&&render.assetId&&render.editRevision===view.edit?.revision);
 export function missingLine(missing:number[]):string{return missing.length?`${missing.length===1?'Scene':'Scenes'} ${list(missing)} ${missing.length===1?'has':'have'} no chosen take and ${missing.length===1?'is':'are'} left out.`:'';}
 // ---- Text is drawn here, by Maple, and sent to the server as an image. The server never draws text.
-type Draw=Pick<CanvasRenderingContext2D,'clearRect'|'fillRect'|'fillText'|'measureText'|'font'|'fillStyle'|'textBaseline'|'textAlign'>;
+type Draw=Pick<CanvasRenderingContext2D,'clearRect'|'fillRect'|'fillText'|'measureText'|'font'|'fillStyle'|'textBaseline'|'textAlign'>&{drawImage?:(image:CanvasImageSource,x:number,y:number,width:number,height:number)=>void};
+/** A logo to set above a card's text: the picture and its own size in pixels. */
+export type CardLogo={image:CanvasImageSource;width:number;height:number};
 export const overlayPlaces=[{id:'lower',label:'Lower third'},{id:'upper',label:'Upper third'},{id:'centre',label:'Centre'}] as const;
 export type OverlayPlace=typeof overlayPlaces[number]['id'];
 /**
@@ -87,15 +89,22 @@ export function drawOverlay(ctx:Draw,text:string,place:OverlayPlace,size={width:
  fit.lines.forEach((line,index)=>ctx.fillText(line,margin+24,top+index*fit.fontSize*1.2));
  return {lines:fit.lines.length,fontSize:fit.fontSize,top};
 }
-/** Draws a text card: a full frame in Maple's dark ground with the text set large in the middle. Throws when the text does not fit. */
-export function drawCard(ctx:Draw,text:string,size={width:1080,height:1920}){
+/**
+ * Draws a text card: a full frame in Maple's dark ground with the text set large in the middle. Throws when the text does
+ * not fit. With a logo, the stored picture is set above the text at its own proportions, inside a box of 480 by 320 and
+ * never enlarged past one and a half times its size; logo and text are centred together. The logo is the file a person
+ * put in the product's library, placed as it is: it is never generated and never redrawn.
+ */
+export function drawCard(ctx:Draw,text:string,size={width:1080,height:1920},logo?:CardLogo){
  const margin=96,width=size.width-margin*2;
  ctx.fillStyle='#200906';ctx.fillRect(0,0,size.width,size.height);
  const fit=fitReelText(text.trim(),(value,fontSize)=>{ctx.font=`700 ${fontSize}px sans-serif`;return ctx.measureText(value).width;},width,Math.round(size.height*0.5));
- const block=fit.lines.length*fit.fontSize*1.2,top=Math.round((size.height-block)/2);
+ const placed=logo&&ctx.drawImage&&logo.width>0&&logo.height>0?(()=>{const scale=Math.min(480/logo.width,320/logo.height,1.5);return {width:Math.round(logo.width*scale),height:Math.round(logo.height*scale)};})():undefined,gap=placed?56:0;
+ const block=fit.lines.length*fit.fontSize*1.2,start=Math.round((size.height-block-gap-(placed?.height??0))/2),top=start+(placed?.height??0)+gap;
+ if(placed)ctx.drawImage!(logo!.image,margin,start,placed.width,placed.height);
  ctx.fillStyle='#FFF3D3';ctx.textBaseline='top';ctx.textAlign='left';ctx.font=`700 ${fit.fontSize}px sans-serif`;
  fit.lines.forEach((line,index)=>ctx.fillText(line,margin,top+index*fit.fontSize*1.2));
- return {lines:fit.lines.length,fontSize:fit.fontSize,top};
+ return {lines:fit.lines.length,fontSize:fit.fontSize,top,...(placed?{logo:{x:margin,y:start,...placed}}:{})};
 }
 // ---- Sound tracks.
 export const trackBytes=20*1024*1024;

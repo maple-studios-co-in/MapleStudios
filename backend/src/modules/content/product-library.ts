@@ -155,5 +155,11 @@ export async function copyProductPhotos(projectId:string,product:Product,itemId:
  }
  return copied;
 }
+/** Copies a product's logo into an item, so the edit screen can draw it on the end card from the item's own file. Null when there is none. */
+export async function copyProductLogo(projectId:string,product:Product,itemId:string,recheck:()=>Promise<void>){
+ if(!product.logo)return null;
+ const copy=await copyAsset(projectId,product._id,product.logo.assetId,itemId,imageMimes,referenceImageBounds.bytes,recheck);
+ return copy?{assetId:copy.id,mime:copy.mime,size:copy.size}:null;
+}
 /** Copies one library clip into an item. Returns the item's new asset, or null when the clip's file is gone. */
 export const copyProductClip=(projectId:string,product:Product,clip:LibraryClip,itemId:string,recheck:()=>Promise<void>)=>copyAsset(projectId,product._id,clip.assetId,itemId,['video/mp4'],maxBytes,recheck,{readAsMp4:true});
