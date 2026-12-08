@@ -9,7 +9,8 @@ import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
 import {addLibraryTake} from './reel-clips.js';
 import {productOf,copyProductPhotos,copyProductClip,copyProductLogo} from './product-library.js';
 import {geminiOmniFlash,videoClipsEnabled,videoClipsOff} from './video-provider.js';
-import {uploadsEnabled} from './assets.js';
+import {uploadsEnabled,removeLocalAsset} from './assets.js';
+import {db,withWrite} from './storage.js';
 /**
  * Templates for a reel: a shot list a person fills a few blanks in.
  *
@@ -30,6 +31,7 @@ import {uploadsEnabled} from './assets.js';
  * The wording of the shots carries what the first videos made by hand taught: see the constants below.
  */
 type Channel=z.infer<typeof channelSchema>;
+const restoreBlocked=async()=>(await db().collection<{_id:string;lastBackup?:string}>('content_control').findOne({_id:'gate'}))?.lastBackup==='in_progress';
 // ---- What went wrong in the first videos made by hand, and the words that fixed it.
 /** People appeared in "black studio" product shots until the background was described as a void and people were ruled out by name. */
 const VOID='Product photography on a seamless pure black background, an empty black void with nothing behind the subject: no people, no figures, no silhouettes, no room, no windows.';
@@ -160,20 +162,36 @@ export async function applyReelTemplate(req:PolicyRequest,projectId:string,itemI
  // A presenter is an approved character of this project, and only that: no photo becomes a presenter here.
  const character=input.characterId?await resolveRunCharacter(req,projectId,input.characterId):undefined;
  const filled=fillTemplate(template,{setting:input.setting,wording:input.wording,presenter:!!character});
- const recheck=async()=>{await readReel(req,projectId,itemId,channel,'update');};
- const productAssetIds=await copyProductPhotos(projectId,product,itemId,recheck),logo=await copyProductLogo(projectId,product,itemId,recheck);
- const saved=await saveReel(req,projectId,itemId,channel,input.revision,{scenes:filled.scenes});
- const recipe:ReelRecipe={id:template.id,name:template.name,version:template.version,productId:product._id,productName:product.name,...(character?{characterId:character.id}:{}),setting:filled.setting,wording:filled.wording,productAssetIds,...(logo?{logo}:{}),shots:template.shots.map(shot=>({sceneId:sceneId(shot.key),label:shot.label})),reuse:template.shots.filter(shot=>shot.reuse).map(shot=>({sceneId:sceneId(shot.key),shot:shot.reuse!,label:shot.label})),cuts:filled.cuts,sound:filled.sound,...(filled.talkingSceneId?{talkingSceneId:filled.talkingSceneId}:{}),appliedBy:req.admin!.id,appliedAt:new Date().toISOString()};
- const wire=await saveReelTemplate(req,projectId,itemId,channel,saved.reel.revision,filled.plan,recipe);
- // Shots the library already holds a clip for are filled from it: the newest clip kept for this template's shot.
- const reel=(await readReel(req,projectId,itemId,channel)).reels![channel]!,reused:string[]=[];
- for(const shot of template.shots.filter(one=>one.reuse)){
-  const clip=[...product.clips].reverse().find(one=>one.key===libraryKey(template,shot));if(!clip)continue;
-  const copy=await copyProductClip(projectId,product,clip,itemId,recheck);if(!copy)continue;
-  await addLibraryTake(projectId,itemId,channel,reel,sceneId(shot.key),{assetId:copy.id,seconds:clip.seconds,video:clip.video,productId:product._id,clipId:clip.id},req.admin!.id);
-  reused.push(shot.key);
- }
- const cost=templateCost(template),saving=template.shots.filter(shot=>reused.includes(shot.key)).reduce((sum,shot)=>sum+shot.seconds,0);
- // The reel as any write to it answers, and beside it what the template did.
- return {...wire,applied:{template:{id:template.id,name:template.name},scenes:filled.scenes.length,productAssetIds,reused,toGenerate:{shots:template.shots.filter(shot=>shot.kind!=='card'&&!reused.includes(shot.key)).length,seconds:cost.seconds-saving},mayGenerate:await can(req,'generation','run',{projectId})}};
+ // Everything that is written is written under the gate, so a backup never sees a copy half made, and nothing is copied
+ // while a backup or a restore has writes paused. The storyboard is saved first: a save that is refused copies nothing.
+ // A copy made for a step that then fails is taken away again, so a retry does not leave files behind on the quota.
+ return withWrite(async()=>{
+  if(await restoreBlocked())throw AppError.unavailable('Content writes are paused by a backup or restore. Start from the template again shortly.');
+  const recheck=async()=>{await readReel(req,projectId,itemId,channel,'update');},pending=new Set<string>();
+  try{
+   const saved=await saveReel(req,projectId,itemId,channel,input.revision,{scenes:filled.scenes});
+   const productAssetIds=await copyProductPhotos(projectId,product,itemId,recheck,3,copy=>pending.add(copy)),logo=await copyProductLogo(projectId,product,itemId,recheck);
+   if(logo)pending.add(logo.assetId);
+   const recipe:ReelRecipe={id:template.id,name:template.name,version:template.version,productId:product._id,productName:product.name,...(character?{characterId:character.id}:{}),setting:filled.setting,wording:filled.wording,productAssetIds,...(logo?{logo}:{}),shots:template.shots.map(shot=>({sceneId:sceneId(shot.key),label:shot.label})),reuse:template.shots.filter(shot=>shot.reuse).map(shot=>({sceneId:sceneId(shot.key),shot:shot.reuse!,label:shot.label})),cuts:filled.cuts,sound:filled.sound,...(filled.talkingSceneId?{talkingSceneId:filled.talkingSceneId}:{}),appliedBy:req.admin!.id,appliedAt:new Date().toISOString()};
+   const wire=await saveReelTemplate(req,projectId,itemId,channel,saved.reel.revision,filled.plan,recipe);
+   // The recipe names the photos and the logo now: they are the reel's.
+   pending.clear();
+   // Shots the library already holds a clip for are filled from it: the newest clip kept for this template's shot.
+   const reel=(await readReel(req,projectId,itemId,channel)).reels![channel]!,reused:string[]=[];
+   for(const shot of template.shots.filter(one=>one.reuse)){
+    const clip=[...product.clips].reverse().find(one=>one.key===libraryKey(template,shot));if(!clip)continue;
+    const copy=await copyProductClip(projectId,product,clip,itemId,recheck);if(!copy)continue;
+    pending.add(copy.id);
+    await addLibraryTake(projectId,itemId,channel,reel,sceneId(shot.key),{assetId:copy.id,seconds:clip.seconds,video:clip.video,productId:product._id,clipId:clip.id},req.admin!.id);
+    pending.delete(copy.id);
+    reused.push(shot.key);
+   }
+   const cost=templateCost(template),saving=template.shots.filter(shot=>reused.includes(shot.key)).reduce((sum,shot)=>sum+shot.seconds,0);
+   // The reel as any write to it answers, and beside it what the template did.
+   return {...wire,applied:{template:{id:template.id,name:template.name},scenes:filled.scenes.length,productAssetIds,reused,toGenerate:{shots:template.shots.filter(shot=>shot.kind!=='card'&&!reused.includes(shot.key)).length,seconds:cost.seconds-saving},mayGenerate:await can(req,'generation','run',{projectId})}};
+  }catch(error){
+   for(const assetId of pending)await removeLocalAsset(projectId,itemId,assetId).catch(()=>{});
+   throw error;
+  }
+ });
 }

@@ -297,6 +297,27 @@ export async function saveAssetTo(projectId: string, itemId: string, assetId: st
   } finally { opened.close(); }
 }
 /**
+ * Takes one stored file away for good: its record, its bytes and its share of the storage quota. For a file Maple made
+ * itself and no longer has any use for, such as a copy made for a save that was then refused, or an older render.
+ * Callers hold the write gate and have made sure nothing names the file.
+ *
+ * Only a file whose bytes are in Maple's own database is taken away. A file with a copy in remote storage is left
+ * exactly as it is and reported as "remote": a remote original and its encrypted recovery copy are kept for as long as
+ * any retained backup names them (docs/platform/r2-private-storage.md), which this code cannot know.
+ */
+export async function removeLocalAsset(projectId: string, itemId: string, assetId: string): Promise<{ outcome: "removed"; size: number } | { outcome: "remote" | "missing" }> {
+  const _id = new mongoose.mongo.ObjectId(id.parse(assetId));
+  const asset = await assets().findOne({ _id, projectId, itemId }) as { size: number; r2?: unknown; r2Recovery?: unknown; storage?: string } | null;
+  if (!asset) return { outcome: "missing" };
+  if (asset.r2 || asset.r2Recovery || asset.storage === "r2") return { outcome: "remote" };
+  // The record goes first, so the file can no longer be served or named while its bytes are being taken away.
+  if (!(await assets().deleteOne({ _id, projectId, itemId })).deletedCount) return { outcome: "missing" };
+  await db().collection("content_media.chunks").deleteMany({ files_id: _id });
+  await db().collection("content_media.files").deleteOne({ _id });
+  await db().collection<{ _id: string; bytes: number }>("content_control").updateOne({ _id: "quota" }, { $inc: { bytes: -asset.size } });
+  return { outcome: "removed", size: asset.size };
+}
+/**
  * Copies one stored file to another parent in the same project: a new private asset with the same bytes and type.
  * Used where a file must belong to two things at once, such as an item's image kept in a product's library. Callers must
  * already have authorized reading the source and writing the target. Returns null when the source is missing, is not one

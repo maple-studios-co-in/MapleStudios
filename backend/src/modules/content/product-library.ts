@@ -147,11 +147,12 @@ export const productOf=(projectId:string,productId:string)=>required(projectId,p
  * Copies a product's photos into an item, so they are the item's own images and can travel with its stills and clips
  * under the rules those already have. At most three, in the library's order. Returns the item's new asset IDs.
  */
-export async function copyProductPhotos(projectId:string,product:Product,itemId:string,recheck:()=>Promise<void>,most=3){
+export async function copyProductPhotos(projectId:string,product:Product,itemId:string,recheck:()=>Promise<void>,most=3,made:(assetId:string)=>void=()=>{}){
  const copied:string[]=[];
  for(const photo of product.photos.slice(0,most)){
   const copy=await copyAsset(projectId,product._id,photo.assetId,itemId,imageMimes,referenceImageBounds.bytes,recheck);
-  if(copy)copied.push(copy.id);
+  // Each copy is told as it is made, so a caller whose next step fails knows what to take away again.
+  if(copy){copied.push(copy.id);made(copy.id);}
  }
  return copied;
 }

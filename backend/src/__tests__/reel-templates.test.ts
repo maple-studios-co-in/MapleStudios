@@ -286,6 +286,31 @@ describe('starting a reel from a template',()=>{
   expect(quote.clips.map(c=>c.sceneId)).toEqual(['t-detail','t-turn','t-pickup','t-use','t-person','t-hero']);expect(quote.totals).toMatchObject({requests:6,seconds:24});
   expect(fetchMock).not.toHaveBeenCalled();
  });
+ it('writes nothing while a backup or restore has writes paused, and takes its copies away again when a later step fails',async()=>{
+  const made=await product('Hybrid sunscreen',2),images=()=>assets().countDocuments({itemId,mime:'image/png'}),quota=async()=>(await db().collection<{_id:string;bytes:number;reservations?:Record<string,number>}>('content_control').findOne({_id:'quota'}))!;
+  const before={images:await images(),bytes:(await quota()).bytes,revision:(await stored()).revision};
+  // A backup is under way: nothing is copied and the reel is as it was.
+  await db().collection('content_control').updateOne({_id:'gate' as never},{$set:{lastBackup:'in_progress'}},{upsert:true});
+  await expect(apply({templateId:'product-ad-fast-cuts',productId:made.id,wording:adWording})).rejects.toMatchObject({statusCode:503,message:expect.stringMatching(/paused by a backup or restore/)});
+  expect(await images()).toBe(before.images);expect((await stored()).revision).toBe(before.revision);
+  // Writes are paused outright: the same.
+  await db().collection('content_control').updateOne({_id:'gate' as never},{$set:{lastBackup:'reconciled',pauseUntil:new Date(Date.now()+60000)}});
+  await expect(apply({templateId:'product-ad-fast-cuts',productId:made.id,wording:adWording})).rejects.toMatchObject({statusCode:503});
+  expect(await images()).toBe(before.images);expect((await quota()).bytes).toBe(before.bytes);
+  await db().collection('content_control').updateOne({_id:'gate' as never},{$set:{pauseUntil:new Date(0)}});
+  // The storage has room for the first photo's copy and not the second's. The first copy is taken away again: no file is left
+  // behind on the quota, and nothing is held.
+  const size=(await assets().findOne({itemId:made.id,mime:'image/png'}))!.size;
+  vi.stubEnv('CONTENT_QUOTA_BYTES',String(before.bytes+size+8));
+  await expect(apply({templateId:'product-ad-fast-cuts',productId:made.id,wording:adWording})).rejects.toMatchObject({statusCode:413});
+  expect(await images()).toBe(before.images);expect(await quota()).toMatchObject({bytes:before.bytes});expect((await quota()).reservations??{}).toEqual({});
+  expect((await readReel(req,marketingProject,itemId,channel)).reels![channel]!.template).toBeUndefined();
+  expect(await db().collection('content_media.files').countDocuments()).toBe(await assets().countDocuments());
+  // With room again it goes through, and the gate is left with nobody in it.
+  vi.unstubAllEnvs();vi.stubEnv('OPENAI_API_KEY','unit-test');
+  const done=await apply({templateId:'product-ad-fast-cuts',productId:made.id,wording:adWording});expect(done.applied.productAssetIds).toHaveLength(2);
+  expect((await db().collection<{_id:string;active:string[]}>('content_control').findOne({_id:'gate'}))!.active).toEqual([]);
+ });
  it('needs a confirmation, the revision the person saw, a product with a photo, and a template there is',async()=>{
   const made=await product(),bare=(await createProduct(req,marketingProject,{name:'No photos yet'})).product,revision=(await stored()).revision;
   const base={revision,templateId:'product-ad-fast-cuts',productId:made.id,setting:'A terrace',wording:adWording};
