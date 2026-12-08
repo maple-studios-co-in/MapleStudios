@@ -6,11 +6,12 @@ import {readStudio,accessContext,type StudioItem} from './studio.js';
 import {assets,items,withWrite} from './storage.js';
 import {editVariant,type channel,type Variant} from './workflow.js';
 import type {z} from 'zod';
-import {reelScenesSchema,reelBeatsSchema,reelAssetsSchema,reelCuesSchema,reelStyleNotesSchema,checkBeats,parseCueCsv,sortCues,reelCredits,reelFlags,type ReelScene,type ReelBeat,type ReelAsset,type ReelCue,type StillsStatus} from './reel-schema.js';
+import {reelScenesSchema,reelBeatsSchema,reelAssetsSchema,reelCuesSchema,reelStyleNotesSchema,reelClipPlanSchema,checkBeats,parseCueCsv,sortCues,reelCredits,reelFlags,type ReelScene,type ReelBeat,type ReelAsset,type ReelCue,type ReelClipPlan,type StillsStatus} from './reel-schema.js';
 import {invalidateContentJobs} from './publishing.js';
 import {syncProductionTask} from './production.js';
 import {invalidateItemExamples} from './learning.js';
 import {withEditorialMutation} from './references.js';
+import {videoClipsEnabled} from './video-provider.js';
 type Channel=z.infer<typeof channel>;
 type ReelVersion={revision:number;scenes:ReelScene[];beats?:ReelBeat[];sourceScriptHash:string;updatedAt:string;updatedBy:string};
 /** One review of a stills strip. Rounds are appended and never rewritten after a decision. */
@@ -18,7 +19,14 @@ type StillsRound={round:number;storyboardRevision:number;assetId:string;status:'
 type StillsOverride={storyboardRevision:number;assetId:string;stills:Exclude<StillsStatus,'approved'>;by:string;at:string};
 // The storyboard (scenes and beats) is versioned. The production record beside it is not, so
 // importing a cue sheet or correcting a credit after the stills review does not reopen that review.
-type Reel=ReelVersion & {versions:ReelVersion[];assets?:ReelAsset[];cues?:ReelCue[];styleNotes?:string;stills?:StillsRound[];overrides?:StillsOverride[]};
+/**
+ * The template a reel was started from, with the blanks as they were filled and the cut list the edit is built from once
+ * takes exist. It holds words a person wrote and IDs; the edit itself is built later and holds only IDs and numbers.
+ */
+export type ReelRecipe={id:string;name:string;version:number;productId:string;productName:string;characterId?:string;setting:string;wording:Record<string,string>;productAssetIds:string[];/** The product's logo as a file of the item, drawn on the end card by Maple's renderer. */logo?:{assetId:string;mime:string;size:number};
+ shots:{sceneId:string;label:string}[];reuse:{sceneId:string;shot:'product'|'scenery';label:string;/** The name a kept clip of this shot is filed under in the product's library. */key?:string}[];
+ cuts:{sceneId:string;kind:'take'|'card';fromMs:number;toMs:number;speed:number;text?:string;place?:'lower'|'upper'|'centre';join:'cut'|'dissolve';joinMs?:number}[];sound:'track'|'talking'|'none';talkingSceneId?:string;appliedBy:string;appliedAt:string};
+type Reel=ReelVersion & {versions:ReelVersion[];assets?:ReelAsset[];cues?:ReelCue[];styleNotes?:string;clipPlan?:ReelClipPlan;template?:ReelRecipe;stills?:StillsRound[];overrides?:StillsOverride[]};
 type ReelItem=StudioItem & {reels?:Partial<Record<Channel,Reel>>};
 const reelItems=()=>items() as unknown as mongoose.mongo.Collection<ReelItem>;
 const scriptHash=(script:string)=>createHash('sha256').update(script).digest('hex');
@@ -37,8 +45,12 @@ export async function reelWire(req:PolicyRequest,item:ReelItem,channel:Channel){
  return {reel:{schemaVersion:1,itemId:item._id.toHexString(),channel,title:item.title,revision:item.revision,storyboardRevision:reel?.revision??null,scenes,beats:reel?.beats??[],versions:reel?.versions??[],sourceChanged:!!reel&&reel.sourceScriptHash!==scriptHash(variant.script),
   assets:registered,cues,styleNotes:reel?.styleNotes??'',credits:reelCredits(registered),flags:reelFlags({scenes,assets:registered,cues}),
   stills:{status,rounds,assets:strips.map(a=>({id:a._id.toHexString(),mime:a.mime,size:a.size}))},
-  finalMp4:{assetId:mp4?.id??null,stillsApproved:status==='approved',overrideRecorded:!!mp4&&(reel?.overrides??[]).some(o=>o.assetId===mp4.id),overrides:reel?.overrides??[]}},
+  finalMp4:{assetId:mp4?.id??null,stillsApproved:status==='approved',overrideRecorded:!!mp4&&(reel?.overrides??[]).some(o=>o.assetId===mp4.id),overrides:reel?.overrides??[]},
+  // The template the reel was last started from, with the blanks as they were filled, so the same ones can be offered again.
+  ...(reel?.template?{template:{id:reel.template.id,name:reel.template.name,productId:reel.template.productId,productName:reel.template.productName,...(reel.template.characterId?{characterId:reel.template.characterId}:{}),setting:reel.template.setting,wording:reel.template.wording,appliedAt:reel.template.appliedAt}}:{})},
   viewerId:req.admin!.id,
+  // What this server has switched on, so a screen can leave out what cannot be used here.
+  features:{videoClips:videoClipsEnabled()},
   capabilities:{edit:await can(req,'content','update',ctx),export:await can(req,'content','download',ctx),review:await can(req,'content','review',ctx),upload:await can(req,'content','upload',ctx)}};
 }
 type Wire=Awaited<ReturnType<typeof reelWire>>;
@@ -60,7 +72,7 @@ export async function saveReel(req:PolicyRequest,projectId:string,itemId:string,
  const versions=[...(old?.versions??[]),...(old?[{revision:old.revision,scenes:old.scenes,...(old.beats?{beats:old.beats}:{}),sourceScriptHash:old.sourceScriptHash,updatedAt:old.updatedAt,updatedBy:old.updatedBy}]:[])].slice(-10);
  const now=new Date().toISOString();
  // The production record and every stills round are carried over; a new storyboard revision makes the last round outdated.
- const carried=old?Object.fromEntries(Object.entries({assets:old.assets,cues:old.cues,styleNotes:old.styleNotes,stills:old.stills,overrides:old.overrides}).filter(([,value])=>value!=null)):{};
+ const carried=old?Object.fromEntries(Object.entries({assets:old.assets,cues:old.cues,styleNotes:old.styleNotes,clipPlan:old.clipPlan,template:old.template,stills:old.stills,overrides:old.overrides}).filter(([,value])=>value!=null)):{};
  item.reels={...item.reels,[channel]:{...carried,revision:expected+1,scenes:parsed,beats,sourceScriptHash:restored?.sourceScriptHash??scriptHash(item.variants.find(v=>v.channel===channel)!.script),updatedAt:now,updatedBy:req.admin!.id,versions}};
  // Storyboard edits invalidate review, but never replace an approved render or its publication history.
  editVariant(variant,{});
@@ -107,6 +119,24 @@ export async function saveReelRecord(req:PolicyRequest,projectId:string,itemId:s
   if(input.cues)reel.cues=sortCues(reelCuesSchema.parse(input.cues));
   if(input.styleNotes!==undefined)reel.styleNotes=reelStyleNotesSchema.parse(input.styleNotes);
   return {event:'reel_record_edit'};
+ });
+}
+/** Saves how each scene becomes a clip. It is part of the production record: the storyboard and its stills review are left alone. */
+export async function saveReelClipPlan(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,expected:number,value:unknown){
+ const plan=reelClipPlanSchema.parse(value);
+ return changeReel(req,projectId,itemId,channel,expected,'update',({reel})=>{
+  if(plan.scenes.some(row=>!reel.scenes.some(scene=>scene.id===row.sceneId)))throw AppError.badRequest('Plan clips for scenes in the saved storyboard.');
+  reel.clipPlan=plan;
+  return {event:'reel_clip_plan_edit'};
+ });
+}
+/** Saves the clip plan and the recipe a template made for this reel, in one change. The storyboard is saved before it, by the ordinary save. */
+export async function saveReelTemplate(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,expected:number,plan:unknown,recipe:ReelRecipe){
+ const parsed=reelClipPlanSchema.parse(plan);
+ return changeReel(req,projectId,itemId,channel,expected,'update',({reel})=>{
+  if(parsed.scenes.some(row=>!reel.scenes.some(scene=>scene.id===row.sceneId))||recipe.cuts.some(cut=>!reel.scenes.some(scene=>scene.id===cut.sceneId)))throw AppError.badRequest('The template names a scene that is not in the saved storyboard.');
+  reel.clipPlan=parsed;reel.template=recipe;
+  return {event:'reel_template_apply',reason:`Started from the template “${recipe.name}”`};
  });
 }
 export async function importReelCues(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,expected:number,csv:string){

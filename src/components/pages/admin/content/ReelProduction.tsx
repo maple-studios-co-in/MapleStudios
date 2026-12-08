@@ -8,6 +8,9 @@ import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {contentApi,readAsset,uploadAsset} from './api';
 import {message} from '../business/api';
+import {ReelStills} from './ReelStills';
+import {ReelClips} from './ReelClips';
+import {ReelEdit} from './ReelEdit';
 import {cleanRegister,cueSheetProblem,cuesByScene,registerProblems,seconds,stillsLabels,type Reel,type ReelWire,type RegisterAsset} from './reel-plan';
 
 /**
@@ -15,15 +18,17 @@ import {cleanRegister,cueSheetProblem,cuesByScene,registerProblems,seconds,still
  * the asset register with its credits, the sound cue sheet and the house-style notes.
  * `run` performs one server write and returns an error message, or null when it succeeded.
  */
-type Props={reel:Reel;viewerId:string;capabilities:ReelWire['capabilities'];projectId:string;path:string;locked:boolean;run:(work:()=>Promise<ReelWire>)=>Promise<string|null>;onDirty:(dirty:boolean)=>void};
+type Props={/** False where the server has not switched video generation on: a reel with no takes then has nothing to edit. */videoClips?:boolean;reel:Reel;viewerId:string;capabilities:ReelWire['capabilities'];projectId:string;path:string;locked:boolean;run:(work:()=>Promise<ReelWire>)=>Promise<string|null>;onDirty:(dirty:boolean)=>void};
 const block='space-y-3 rounded-lg border p-3';
 const when=(at:string)=>new Date(at).toLocaleString();
 
-export function ReelProduction({reel,viewerId,capabilities,projectId,path,locked,run,onDirty}:Props){
+export function ReelProduction({videoClips,reel,viewerId,capabilities,projectId,path,locked,run,onDirty}:Props){
  const [assets,setAssets]=useState<RegisterAsset[]>(reel.assets),[notes,setNotes]=useState(reel.styleNotes),[dirty,setDirty]=useState(false);
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[progress,setProgress]=useState<number|null>(null);
  const [uploadsEnabled,setUploadsEnabled]=useState(false),[review,setReview]=useState(''),[acknowledged,setAcknowledged]=useState(false);
  const [strip,setStrip]=useState<{round:number;url:string}|null>(null);
+ // Counts changes to the takes and the chosen takes, so the edit reads them again.
+ const [clipsVersion,setClipsVersion]=useState(0);
  const stripFile=useRef<HTMLInputElement>(null),finalFile=useRef<HTMLInputElement>(null),cueFile=useRef<HTMLInputElement>(null);
  const field=useId(),itemPath=`/projects/${projectId}/items/${reel.itemId}`;
  useEffect(()=>{let cancelled=false;void contentApi<{uploadsEnabled:boolean}>('/config').then(config=>{if(!cancelled)setUploadsEnabled(config.uploadsEnabled);}).catch(()=>{});return()=>{cancelled=true;};},[]);
@@ -55,11 +60,20 @@ export function ReelProduction({reel,viewerId,capabilities,projectId,path,locked
   {dirty&&<p className="text-xs text-amber-700 dark:text-amber-300">Unsaved asset register or style notes · Save them before other actions here.</p>}
   {!uploadsEnabled&&capabilities.upload&&<p className="text-xs text-muted-foreground">Private uploads are switched off in this environment, so stills and the final MP4 cannot be attached here.</p>}
 
+  <ReelStills projectId={projectId} path={path} storyboardRevision={reel.storyboardRevision} locked={locked} blocked={dirty} uploadsEnabled={uploadsEnabled}
+   onSendStrip={assetId=>write(()=>contentApi<ReelWire>(path+'/stills','POST',{revision:reel.revision,assetId}),'Stills sent for review.')}/>
+
+  <ReelClips projectId={projectId} itemId={reel.itemId} channel={reel.channel} onChanged={()=>setClipsVersion(version=>version+1)} path={path} storyboardRevision={reel.storyboardRevision} revision={reel.revision} locked={locked} blocked={dirty} uploadsEnabled={uploadsEnabled}
+   onSavePlan={plan=>write(()=>contentApi<ReelWire>(path+'/clips/plan','PUT',{revision:reel.revision,plan}),'Clip plan saved.')}/>
+
+  <ReelEdit projectId={projectId} itemId={reel.itemId} path={path} revision={reel.revision} refresh={clipsVersion} clipsOffered={videoClips!==false} locked={locked} blocked={dirty} uploadsEnabled={uploadsEnabled} stillsApproved={reel.finalMp4.stillsApproved}
+   onAttachFinal={assetId=>write(()=>contentApi<ReelWire>(path+'/final','POST',{revision:reel.revision,assetId,...(reel.finalMp4.stillsApproved?{}:{acknowledgeUnapprovedStills:true})}),reel.finalMp4.stillsApproved?'Final MP4 attached to the channel draft.':'Final MP4 attached to the channel draft. The stills override was recorded under your name.')}/>
+
   <div className={block}>
    <h4 className="text-sm font-semibold">Stills review</h4>
    <p className={`text-sm ${status==='approved'?'text-muted-foreground':'text-amber-700 dark:text-amber-300'}`}>{stillsLabels[status]}</p>
-   <p className="text-xs text-muted-foreground">Render stills at the seconds in question, tile them into one image, and send it here before any full render. Each round is kept.</p>
-   {status!=='requested'&&status!=='approved'&&capabilities.edit&&<><input ref={stripFile} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" aria-label="Stills strip image" onChange={pick(stripFile,sendStrip)}/><Button type="button" size="sm" variant="outline" disabled={!canUpload} onClick={()=>stripFile.current?.click()}><Send className="size-4"/>Upload a stills strip and request review</Button></>}
+   <p className="text-xs text-muted-foreground">Send the stills above for review, or upload a strip made outside Maple: render stills at the seconds in question and tile them into one image. Each round is kept.</p>
+   {status!=='requested'&&status!=='approved'&&capabilities.edit&&<><input ref={stripFile} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" aria-label="Stills strip image" onChange={pick(stripFile,sendStrip)}/><Button type="button" size="sm" variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal text-left" disabled={!canUpload} onClick={()=>stripFile.current?.click()}><Send className="size-4"/>Upload a stills strip and request review</Button></>}
    {waiting&&capabilities.review&&<div className="space-y-2">
     {latest.requestedBy===viewerId&&<p className="text-xs text-muted-foreground">You sent this strip. Only an organisation owner can decide their own strip, and must record a reason below.</p>}
     {latest.flags.length>0&&<details className="text-sm"><summary className="cursor-pointer text-amber-700 dark:text-amber-300">{latest.flags.length} open flag{latest.flags.length===1?'':'s'} when this strip was sent</summary><ul className="mt-1 list-disc pl-5 text-muted-foreground">{latest.flags.map(flag=><li key={flag}>{flag}</li>)}</ul></details>}

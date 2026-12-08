@@ -2,6 +2,10 @@ import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { beforeAll, afterAll, afterEach } from "vitest";
 
+// Generating video with a person's own provider account is off unless a server switches it on. The tests describe it
+// switched on; what a person sees with it off has tests of its own.
+process.env.CONTENT_VIDEO_CLIPS_ENABLED = "true";
+
 let mongo: MongoMemoryServer;
 
 beforeAll(async () => {

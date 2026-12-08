@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { finished, pipeline } from "node:stream/promises";
-import type { Readable } from "node:stream";
+import { createWriteStream } from "node:fs";
+import { rm } from "node:fs/promises";
+import { Readable } from "node:stream";
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { AppError } from "../../lib/AppError.js";
@@ -11,6 +13,9 @@ import { contentR2Store, mediaObjectKey, type StoredObject, type R2Store } from 
 import {protectMedia,r2Primary,recoveryObjectKey,type RecoveryObject} from "../../lib/r2-recovery.js";
 
 export const maxBytes = 25 * 1024 * 1024;
+/** A sound track for a reel's edit: MP3 or M4A only, told by what the file holds and never by its name, up to this size. */
+export const audioMimes = ["audio/mpeg", "audio/mp4"];
+export const audioBytes = 20 * 1024 * 1024;
 export const uploadsEnabled = () =>
   process.env.NODE_ENV !== "production" ||
   (process.env.CONTENT_PRIVATE_UPLOADS_ENABLED === "true" &&
@@ -22,8 +27,10 @@ const extensions: Record<string, string> = {
   "image/webp": "webp",
   "application/pdf": "pdf",
   "video/mp4": "mp4",
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a",
 };
-export function validSignature(mime: string, b: Buffer) {
+export function validSignature(mime: string, b: Buffer, readAsMp4 = false) {
   switch (mime) {
     case "image/jpeg":
       return b.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
@@ -41,7 +48,19 @@ export function validSignature(mime: string, b: Buffer) {
         b.length >= 16 &&
         b.readUInt32BE(0) >= 16 &&
         b.toString("ascii", 4, 8) === "ftyp" &&
-        /^(isom|iso[2-9]|mp4[12]|avc1|M4V )$/.test(b.toString("ascii", 8, 12))
+        // An upload from outside is held to the common MP4 brands. A file Maple has itself read as an MP4 with a
+        // video track (a generated clip) may carry any brand: refusing it here would lose something already paid for.
+        (readAsMp4 || /^(isom|iso[2-9]|mp4[12]|avc1|M4V )$/.test(b.toString("ascii", 8, 12)))
+      );
+    case "audio/mpeg":
+      // An ID3 tag, or an MPEG Layer III frame.
+      return b.toString("latin1", 0, 3) === "ID3" || (b.length >= 2 && b[0] === 0xff && (b[1]! & 0xe0) === 0xe0 && ((b[1]! >> 1) & 3) === 1);
+    case "audio/mp4":
+      return (
+        b.length >= 16 &&
+        b.readUInt32BE(0) >= 16 &&
+        b.toString("ascii", 4, 8) === "ftyp" &&
+        /^(M4A |M4B |mp4[12]|isom|iso[2-9])$/.test(b.toString("ascii", 8, 12))
       );
     default:
       return false;
@@ -52,6 +71,7 @@ export async function upload(
   projectId: string,
   itemId: string,
   recheck: () => Promise<void>,
+  options: { readAsMp4?: boolean } = {},
 ): Promise<Asset> {
   if (!uploadsEnabled())
     throw AppError.unavailable(
@@ -61,12 +81,13 @@ export async function upload(
   if (!Object.hasOwn(extensions, mime))
     throw new AppError(415, "FORMAT", "Unsupported review asset type.");
   const length = req.get("content-length");
-  const limit = length === undefined ? maxBytes : Number(length);
-  if (!Number.isSafeInteger(limit) || limit <= 0 || limit > maxBytes)
+  const cap = audioMimes.includes(mime) ? audioBytes : maxBytes;
+  const limit = length === undefined ? cap : Number(length);
+  if (!Number.isSafeInteger(limit) || limit <= 0 || limit > cap)
     throw new AppError(
       413,
       "SIZE",
-      "Asset must be between one byte and 25 MiB.",
+      audioMimes.includes(mime) ? "A sound track must be between one byte and 20 MiB." : "Asset must be between one byte and 25 MiB.",
     );
   let remoteStore: R2Store | null;
   try { remoteStore = contentR2Store(); } catch { throw AppError.unavailable("Private asset storage configuration is unavailable."); }
@@ -95,14 +116,14 @@ export async function upload(
         throw new AppError(413, "SIZE", "Upload exceeds its size limit.");
       if (head.length < 16)
         head = Buffer.concat([head, chunk.subarray(0, 16 - head.length)]);
-      if (head.length === 16 && !validSignature(mime, head))
+      if (head.length === 16 && !validSignature(mime, head, options.readAsMp4))
         throw AppError.badRequest(
           "File signature does not match its media type.",
         );
       hash.update(chunk);
       if (!out.write(chunk)) await once(out, "drain");
     }
-    if (!validSignature(mime, head) || (length !== undefined && size !== limit))
+    if (!validSignature(mime, head, options.readAsMp4) || (length !== undefined && size !== limit))
       throw AppError.badRequest("Incomplete or invalid asset.");
     out.end();
     await completion;
@@ -178,7 +199,8 @@ export async function download(
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
     "Content-Disposition":
-      (stored.mime === "application/pdf" ? "attachment" : "inline") +
+      // A PDF and a sound track are handed over as files to save, never opened in the page.
+      (stored.mime === "application/pdf" || audioMimes.includes(stored.mime) ? "attachment" : "inline") +
       '; filename="' +
       stored._id +
       "." +
@@ -221,8 +243,15 @@ async function openStored(stored: mongoose.mongo.WithId<StoredAsset>, projectId:
  * asset is missing, is not a still image, or is larger than the given limit.
  */
 export async function imageBytes(projectId: string, itemId: string, assetId: string, limit: number): Promise<{ mime: string; bytes: Buffer } | null> {
+  return assetBytes(projectId, itemId, assetId, limit, ["image/png", "image/jpeg", "image/webp"]);
+}
+/**
+ * Reads one stored file of an item into memory, when it is one of the given types and no larger than the limit.
+ * Callers must already have authorized reading the item. The bytes are checked against the stored size and hash.
+ */
+export async function assetBytes(projectId: string, itemId: string, assetId: string, limit: number, mimes: string[]): Promise<{ mime: string; bytes: Buffer } | null> {
   const stored = await assets().findOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), projectId, itemId });
-  if (!stored || !["image/png", "image/jpeg", "image/webp"].includes(stored.mime)) return null;
+  if (!stored || !mimes.includes(stored.mime)) return null;
   if (!Number.isSafeInteger(stored.size) || stored.size <= 0 || stored.size > Math.min(limit, maxBytes)) return null;
   const opened = await openStored(stored, projectId);
   try {
@@ -237,4 +266,67 @@ export async function imageBytes(projectId: string, itemId: string, assetId: str
     if (size !== stored.size || hash.digest("hex") !== stored.sha256) throw AppError.unavailable("Private asset failed its integrity check.");
     return { mime: stored.mime, bytes: Buffer.concat(chunks) };
   } finally { opened.close(); }
+}
+/**
+ * Copies one stored asset of an item to a file on disk, for server-side work that needs a file (putting a video together).
+ * Callers must already have authorized reading the item. The copy is checked against the stored size and hash; a file that
+ * fails the check is removed. Returns null when the asset is missing, is not one of the given types, or is larger than the limit.
+ */
+export async function saveAssetTo(projectId: string, itemId: string, assetId: string, path: string, limit: number, mimes: string[]): Promise<{ mime: string; size: number } | null> {
+  const stored = await assets().findOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), projectId, itemId });
+  if (!stored || !mimes.includes(stored.mime)) return null;
+  if (!Number.isSafeInteger(stored.size) || stored.size <= 0 || stored.size > limit) return null;
+  const opened = await openStored(stored, projectId);
+  try {
+    const hash = createHash("sha256"), out = createWriteStream(path, { flags: "wx", mode: 0o600 });
+    let size = 0;
+    await pipeline(opened.source, async function* (source: AsyncIterable<Buffer | string>) {
+      for await (const part of source) {
+        const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part);
+        size += chunk.length;
+        if (size > stored.size) throw AppError.unavailable("Private asset size is invalid.");
+        hash.update(chunk);
+        yield chunk;
+      }
+    }, out);
+    if (size !== stored.size || hash.digest("hex") !== stored.sha256) throw AppError.unavailable("Private asset failed its integrity check.");
+    return { mime: stored.mime, size: stored.size };
+  } catch (error) {
+    await rm(path, { force: true }).catch(() => {});
+    throw error;
+  } finally { opened.close(); }
+}
+/**
+ * Takes one stored file away for good: its record, its bytes and its share of the storage quota. For a file Maple made
+ * itself and no longer has any use for, such as a copy made for a save that was then refused, or an older render.
+ * Callers hold the write gate and have made sure nothing names the file.
+ *
+ * Only a file whose bytes are in Maple's own database is taken away. A file with a copy in remote storage is left
+ * exactly as it is and reported as "remote": a remote original and its encrypted recovery copy are kept for as long as
+ * any retained backup names them (docs/platform/r2-private-storage.md), which this code cannot know.
+ */
+export async function removeLocalAsset(projectId: string, itemId: string, assetId: string): Promise<{ outcome: "removed"; size: number } | { outcome: "remote" | "missing" }> {
+  const _id = new mongoose.mongo.ObjectId(id.parse(assetId));
+  const asset = await assets().findOne({ _id, projectId, itemId }) as { size: number; r2?: unknown; r2Recovery?: unknown; storage?: string } | null;
+  if (!asset) return { outcome: "missing" };
+  if (asset.r2 || asset.r2Recovery || asset.storage === "r2") return { outcome: "remote" };
+  // The record goes first, so the file can no longer be served or named while its bytes are being taken away.
+  if (!(await assets().deleteOne({ _id, projectId, itemId })).deletedCount) return { outcome: "missing" };
+  await db().collection("content_media.chunks").deleteMany({ files_id: _id });
+  await db().collection("content_media.files").deleteOne({ _id });
+  await db().collection<{ _id: string; bytes: number }>("content_control").updateOne({ _id: "quota" }, { $inc: { bytes: -asset.size } });
+  return { outcome: "removed", size: asset.size };
+}
+/**
+ * Copies one stored file to another parent in the same project: a new private asset with the same bytes and type.
+ * Used where a file must belong to two things at once, such as an item's image kept in a product's library. Callers must
+ * already have authorized reading the source and writing the target. Returns null when the source is missing, is not one
+ * of the given types, or is larger than the limit.
+ */
+export async function copyAsset(projectId: string, fromItemId: string, assetId: string, toItemId: string, mimes: string[], limit: number, recheck: () => Promise<void>, options: { readAsMp4?: boolean } = {}): Promise<Asset | null> {
+  const held = await assetBytes(projectId, fromItemId, assetId, limit, mimes);
+  if (!held) return null;
+  const body = Readable.from([held.bytes]) as unknown as Request;
+  body.get = ((name: string) => name === "content-type" ? held.mime : name === "content-length" ? String(held.bytes.length) : undefined) as Request["get"];
+  return upload(body, projectId, toItemId, recheck, options);
 }

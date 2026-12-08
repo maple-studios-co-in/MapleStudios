@@ -3,6 +3,8 @@ import {creativeConnectorRoutes} from './creative-connectors.routes.js';
 import {uploadCanvaExport,releaseCanvaExport} from './creative-connectors.js';
 import {uploadFigmaFrames} from './personal-figma.js';
 import {reelRoutes} from './reel.routes.js';
+import {videoRoutes} from './video.routes.js';
+import {productRoutes} from './product.routes.js';
 import { sourceImportRoutes } from "./source-import.routes.js";
 import { studioRoutes } from "./studio.routes.js";
 import { publishingRoutes } from "./publishing.routes.js";
@@ -44,7 +46,7 @@ import {
   submissionIssues,
   type Item,
 } from "./workflow.js";
-import { upload, download, uploadsEnabled } from "./assets.js";
+import { upload, download, uploadsEnabled, audioMimes } from "./assets.js";
 
 import { automationRoutes } from "./automation.routes.js";
 import {uploadSessionRoutes} from "./chunk-upload.routes.js";
@@ -62,6 +64,8 @@ contentRoutes.use(studioRoutes);
 contentRoutes.use(copywritingRoutes);
 contentRoutes.use(creativeConnectorRoutes);
 contentRoutes.use(reelRoutes);
+contentRoutes.use(videoRoutes);
+contentRoutes.use(productRoutes);
 contentRoutes.use(sourceImportRoutes);
 contentRoutes.use(publishingRoutes);
 contentRoutes.use(automationRoutes);
@@ -311,6 +315,9 @@ contentRoutes.put(variant, async (req, res) => {
         const a = selected?.find((a) => a._id.toHexString() === i);
         if (!a)
           throw AppError.badRequest("Choose assets uploaded to this item.");
+        // A sound track belongs to a reel's edit. It is never a review attachment of a draft.
+        if (audioMimes.includes(a.mime))
+          throw AppError.badRequest("A sound track is used in a reel's edit and cannot be attached to a draft.");
         return { id: i, size: a.size, sha256: a.sha256, mime: a.mime };
       });
       editVariant(v, { ...patch, ...(ordered ? { assets: ordered } : {}) });

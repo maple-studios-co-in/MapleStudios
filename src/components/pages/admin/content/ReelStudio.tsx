@@ -10,6 +10,7 @@ import {contentApi,type Channel,type Item} from './api';
 import {message} from '../business/api';
 import {drawReelPreview,mp4Mime,renderReelMp4} from './reel-renderer';
 import {ReelProduction} from './ReelProduction';
+import {ReelTemplate} from './ReelTemplate';
 import {claimStatuses,cleanScenes,planProblems,type Beat,type Claim,type ClaimStatus,type ReelWire,type Scene,type Shot} from './reel-plan';
 
 type Wire=ReelWire;
@@ -124,6 +125,8 @@ export function ReelStudio({item,projectId,channel,active,canEdit,otherDirty,onS
   {renderProgress!==null&&createPortal(<div role="dialog" aria-modal="true" aria-label="Rendering silent template MP4" className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"><div className="space-y-4 rounded-xl border bg-background p-6 shadow-xl"><p role="status" className="text-sm">Rendering {Math.round(renderProgress*100)}% · Keep this tab visible.</p><Button autoFocus type="button" variant="outline" onClick={()=>renderController.current?.abort()}>Cancel render</Button></div></div>,document.body)}
   <p className="text-xs text-muted-foreground">{mp4Supported?'MP4 export uses the fixed text-card template, with no audio or footage. Add on-screen text to every scene. Rendering takes the reel duration, up to 180 seconds and 100 MiB.':'This browser does not support MP4 recording. Use the production package and captions in your video editor.'}</p>
   <p className="text-xs text-muted-foreground">Saving the storyboard starts a fresh channel review when needed and makes an earlier stills approval outdated. The production package holds the saved beats, scenes, shots, claims that are not cut, the asset register, credits, sound cues and style notes in one file for the outside pipeline.</p>
-  {dataMatches&&data&&data.reel.storyboardRevision!==null&&<ReelProduction reel={data.reel} viewerId={data.viewerId} capabilities={{...data.capabilities,edit:data.capabilities.edit&&canEdit}} projectId={projectId} path={path} locked={busy||stale||otherDirty||dirty} run={runRecord} onDirty={setRecordDirty}/>}
+  {dataMatches&&data&&data.features?.videoClips&&(data.capabilities.edit||data.reel.template)&&<ReelTemplate projectId={projectId} itemId={item.id} path={path} revision={data.reel.revision} hasStoryboard={data.reel.storyboardRevision!==null} applied={data.reel.template}
+   canApply={data.capabilities.edit&&canEdit&&data.capabilities.upload} locked={busy||stale||otherDirty||dirty||recordDirty} run={runRecord}/>}
+  {dataMatches&&data&&data.reel.storyboardRevision!==null&&<ReelProduction reel={data.reel} viewerId={data.viewerId} capabilities={{...data.capabilities,edit:data.capabilities.edit&&canEdit}} projectId={projectId} path={path} locked={busy||stale||otherDirty||dirty} run={runRecord} onDirty={setRecordDirty} videoClips={data.features?.videoClips!==false}/>}
  </section>;
 }

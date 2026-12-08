@@ -248,7 +248,7 @@ it("writes a schema9 metadata-only snapshot without reading R2 and rejects metad
     },
   });
   const manifest = JSON.parse(await readFile(path + ".manifest.json", "utf8"));
-  expect(manifest.schema).toBe(9);
+  expect(manifest.schema).toBe(12);
   expect(manifest.evidence.r2_media_references.count).toBe(1);
   expect(store.get).not.toHaveBeenCalled();
   await db()
@@ -311,6 +311,7 @@ it("retains schema1 and2 verification for databases without R2-primary media", a
   delete manifest.evidence.content_studio_style_versions;
   delete manifest.evidence.sales_proposals;delete manifest.evidence.client_sales_handoffs;
   for(const name of ['content_studio_characters','content_studio_character_versions','content_studio_character_sheets'])delete manifest.evidence[name];
+  for(const name of ['content_reel_stills','content_reel_still_runs','content_reel_clips','content_reel_clip_runs','content_reel_edits','content_reel_renders','content_reel_tracks','content_products'])delete manifest.evidence[name];
   manifest.schema = 2;
   expect(await verify(db(), manifest, db().databaseName)).toEqual({
     count: 0,

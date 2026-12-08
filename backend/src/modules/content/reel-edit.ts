@@ -1,0 +1,624 @@
+import mongoose from 'mongoose';
+import {createHash,randomBytes} from 'node:crypto';
+import {mkdir,readdir,readFile,rm,stat,statfs} from 'node:fs/promises';
+import {createReadStream} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import type {Request} from 'express';
+import {z} from 'zod';
+import {AppError} from '../../lib/AppError.js';
+import {logger} from '../../lib/logger.js';
+import {registerTick} from '../../lib/scheduler.js';
+import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
+import {db,withWrite,assets,items,quotaRoom,reserve as reserveQuota,settle as releaseQuota} from './storage.js';
+import {upload,uploadsEnabled,saveAssetTo,assetBytes,validSignature,maxBytes,audioBytes,audioMimes,removeLocalAsset} from './assets.js';
+import {imageDimensions} from './studio-provider.js';
+import {readAudio,AudioError} from './audio-lite.js';
+import {estimateBeats,type BeatEstimate} from './beat-lite.js';
+import {id,type channel as channelSchema} from './workflow.js';
+import {accessContext} from './studio.js';
+import {readReel} from './reel.js';
+import {storePaid} from './reel-stills.js';
+import {takesForEdit} from './reel-clips.js';
+import {readMp4,readMp4Tracks,Mp4Error} from './mp4-lite.js';
+import {runProgram,videoTools,type Runner,type VideoTools} from './video-tools.js';
+/**
+ * Putting a reel together: a saved edit, and the render that turns it into one MP4 on the server.
+ *
+ * An edit is a list of cuts in order. Each cut takes its picture from a take of this reel, or from an image of this item
+ * held for a time (which is how a text card or an end card is made), between an in point and an out point, at a constant
+ * speed. A cut may carry one overlay image, faded in and out, and joins the cut before it with a hard cut or a dissolve.
+ * The sound is none, or one sound from a start point: that of a take of this reel, or a sound track added to this item
+ * whose use a person has vouched for.
+ *
+ * Text never reaches the server as text. The edit screen draws every overlay and card with Maple's own renderer and
+ * uploads the result as an image, so what is laid over the video is pixels a person has already seen.
+ *
+ * A render sends nothing to any provider and spends nothing. It runs the server's video tool as a child process with a
+ * list of arguments, one render at a time for the whole server, at low priority, within hard limits, in a working folder
+ * of its own that is removed afterwards. File names are made here, by position, so nothing a person typed reaches a
+ * path or the tool's filter graph. The scheduler does not wait for it, and the write gate is entered only to claim the
+ * render and to store its result.
+ */
+type Channel=z.infer<typeof channelSchema>;
+/** The hard limits of one edit and one render. */
+/** An overlay or a card is an image from a browser: it is held to the reel's frame and to this size before the video tool ever opens it. */
+export const editImageBytes=8*1024*1024;
+export const editLimits={cuts:60,totalMs:180000,cutMinMs:300,cutMaxMs:30000,inputBytes:400*1024*1024,wallMs:10*60000,outputBytes:maxBytes,width:1080,height:1920,fps:30,overlayFadeMs:2000,joinMinMs:100,joinMaxMs:2000,threads:2} as const;
+const key=z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+const cutSchema=z.object({
+ id:key,
+ source:z.discriminatedUnion('kind',[z.object({kind:z.literal('take'),takeId:id}).strict(),z.object({kind:z.literal('image'),assetId:id}).strict()]),
+ inMs:z.number().int().min(0).max(3600000),outMs:z.number().int().min(1).max(3600000),
+ speed:z.number().min(0.25).max(4),
+ overlay:z.object({assetId:id,fadeMs:z.number().int().min(0).max(editLimits.overlayFadeMs)}).strict().optional(),
+ join:z.enum(['cut','dissolve']),joinMs:z.number().int().min(editLimits.joinMinMs).max(editLimits.joinMaxMs).optional(),
+}).strict().refine(cut=>cut.outMs>cut.inMs,'A cut ends after it begins.');
+const soundSchema=z.discriminatedUnion('kind',[z.object({kind:z.literal('none')}).strict(),z.object({kind:z.literal('asset'),assetId:id,startMs:z.number().int().min(0).max(3600000)}).strict()]);
+export const reelEditSchema=z.object({cuts:z.array(cutSchema).min(1).max(editLimits.cuts).refine(cuts=>new Set(cuts.map(cut=>cut.id)).size===cuts.length,'Cut IDs must be unique.'),sound:soundSchema}).strict();
+export type ReelEdit=z.infer<typeof reelEditSchema>;
+type EditCut=ReelEdit['cuts'][number];
+type EditDoc={_id:string;projectId:string;itemId:string;channel:Channel;revision:number;cuts:EditCut[];sound:ReelEdit['sound'];updatedBy:string;updatedAt:string};
+/** One cut as the render reads it: where its picture is stored, and its length on screen. */
+type Resolved={cuts:{id:string;kind:'take'|'image';assetId:string;inMs:number;outMs:number;speed:number;lengthMs:number;overlay?:{assetId:string;fadeMs:number};join:'cut'|'dissolve';joinMs:number}[];sound?:{assetId:string;startMs:number;kind?:'take'|'track'};totalMs:number;inputBytes:number};
+/** A sound track of an item: an MP3 or M4A the person uploaded, with its name and length, who said they may use it, and its beat when that was found. */
+type Track={_id:string;projectId:string;itemId:string;mime:string;size:number;name:string;durationMs:number;approximate:boolean;uploadedBy:string;uploadedAt:string;rights?:{by:string;at:string};beats?:(BeatEstimate&{at:string})|{error:string;at:string}};
+type Render={_id:string;projectId:string;itemId:string;channel:Channel;actor:string;editRevision:number;editHash:string;plan:Resolved;state:'queued'|'running'|'rendered'|'failed';assetId?:string;video?:{durationMs:number;width:number;height:number;audio:boolean};size?:number;error?:string;createdAt:string;startedAt?:string;finishedAt?:string;/** Set on an older finished video whose file could not be taken away: it waits, visibly, with its size. */removal?:{waiting:true;size:number;reason:'remote'|'failed';since:string}};
+const edits=()=>db().collection<EditDoc>('content_reel_edits');
+const renders=()=>db().collection<Render>('content_reel_renders');
+const tracks=()=>db().collection<Track>('content_reel_tracks');
+const editKey=(itemId:string,channel:Channel)=>itemId+':'+channel;
+const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const restoreBlocked=async()=>(await db().collection<{_id:string;lastBackup?:string}>('content_control').findOne({_id:'gate'}))?.lastBackup==='in_progress';
+const now=()=>new Date().toISOString();
+/**
+ * The quota ticket of a render: made from the render's ID and nothing else, so the room it holds can be found again and
+ * given back when the render's worker stops, and so a backup taken while it runs can tell what the room is held for.
+ * The backup tooling makes the same name (`renderTicket` in operations/content/source-recovery.mjs).
+ */
+export const renderTicket=(renderId:string)=>'render-'+createHash('sha256').update(renderId).digest('hex').slice(0,32);
+/**
+ * A card is a PNG or a JPEG, and an overlay a PNG. No other kind of image is laid into a video: these two say their size
+ * in one place that their decoders also use, so what Maple reads is what the video tool will decode.
+ */
+const imageMimes=['image/png','image/jpeg'];
+/**
+ * Whether an image may be laid into a video: it is the type it claims to be by its own bytes, and no larger than the
+ * reel's frame. Returns why not, in words, or null. The same check is made when an edit is saved and again on the copy
+ * in the working folder, before the video tool is run.
+ */
+export function imageProblem(mime:string,bytes:Buffer):string|null{
+ if(!imageMimes.includes(mime)||!validSignature(mime,bytes.subarray(0,16)))return 'it is not the kind of image it claims to be';
+ const size=imageDimensions(mime,bytes);
+ if(!size||size.width<1||size.height<1)return 'its size cannot be read';
+ if(size.width>editLimits.width||size.height>editLimits.height)return `it is ${size.width}×${size.height}, larger than the reel's frame of ${editLimits.width}×${editLimits.height}`;
+ // The video tool reads an image file as a run of images. The file must therefore be one image and nothing more: a second
+ // picture after the one measured here could have any shape.
+ const end=imageEnd(mime,bytes);
+ if(end===null)return 'it is not a complete image';
+ if(end!==bytes.length)return 'it holds other data after the image';
+ return null;
+}
+/** Where an image ends in its file: after a PNG's closing chunk, or a JPEG's end marker. Null when it never ends properly. */
+export function imageEnd(mime:string,b:Buffer):number|null{
+ if(mime==='image/png'){
+  for(let i=8;i+12<=b.length;){
+   const length=b.readUInt32BE(i),type=b.toString('latin1',i+4,i+8),next=i+12+length;
+   if(next>b.length)return null;
+   if(type==='IEND')return next;
+   i=next;
+  }
+  return null;
+ }
+ if(mime==='image/jpeg'){
+  for(let i=2;i+1<b.length;){
+   if(b[i]!==0xff)return null;
+   const marker=b[i+1]!;
+   if(marker===0xd9)return i+2;
+   // A fill byte, a restart marker or the temporary marker stands alone; every other segment says how long it is.
+   if(marker===0xff){i++;continue;}
+   if((marker>=0xd0&&marker<=0xd7)||marker===0x01){i+=2;continue;}
+   if(i+4>b.length)return null;
+   i+=2+b.readUInt16BE(i+2);
+   // After the start of a scan comes picture data, up to the next marker that is not a stuffed zero or a restart.
+   if(marker===0xda)while(i+1<b.length&&!(b[i]===0xff&&b[i+1]!==0x00&&b[i+1]!==0xff&&!(b[i+1]!>=0xd0&&b[i+1]!<=0xd7)))i++;
+  }
+  return null;
+ }
+ return null;
+}
+/**
+ * Whether a picture is too far from the reel's shape to be a cut. A cut's picture is scaled until it covers the frame and
+ * then cropped, so a very wide or very tall picture is scaled to many times the frame before the crop: a valid 1080 by 4
+ * image would become about 518,400 by 1,920, more than a gigabyte for one frame. A picture is refused when covering the
+ * frame would make it more than four times the frame's area. That keeps an ordinary landscape photograph or clip usable
+ * (16:9 covers the frame at about three times its area) and holds one scaled frame to about eight million pixels. This,
+ * with the one-image rule and the pixel ceiling on what the tool decodes, is what bounds the memory a render can ask for.
+ */
+export const cutScaleLimit=4;
+export function shapeProblem(width:number,height:number):string|null{
+ const scale=Math.max(editLimits.width/width,editLimits.height/height);
+ return width*scale*height*scale>editLimits.width*editLimits.height*cutScaleLimit?`it is ${width}×${height}, too far from the reel's upright shape to fill the frame`:null;
+}
+/** Why an image cannot be a cut, or null: what holds for any image laid into a video, and that its shape can fill the frame. */
+export function cutImageProblem(mime:string,bytes:Buffer):string|null{
+ const wrong=imageProblem(mime,bytes);if(wrong)return wrong;
+ const size=imageDimensions(mime,bytes)!;
+ return shapeProblem(size.width,size.height);
+}
+/** How long a cut lasts on screen: its span of the source, at its speed. An image is held for its span. */
+export const cutLengthMs=(cut:Pick<EditCut,'inMs'|'outMs'|'speed'|'source'>)=>Math.round((cut.outMs-cut.inMs)/(cut.source.kind==='image'?1:cut.speed));
+/**
+ * Holds an edit to what is stored: every source is a take of this reel or an image of this item, every span lies inside its
+ * source, every overlay is a PNG of this item, and the whole fits the limits. Answers the edit as the render will read it.
+ */
+/**
+ * Reads every image an edit uses and says what, if anything, is wrong with each. A stored file never changes, so this is
+ * done before the write gate is entered and its answers are used inside it: up to 120 files are not read while every
+ * other write waits.
+ */
+async function checkImages(projectId:string,itemId:string,edit:Pick<ReelEdit,'cuts'>){
+ const wanted=[...new Set(edit.cuts.flatMap(cut=>[cut.source.kind==='image'?cut.source.assetId:undefined,cut.overlay?.assetId]).filter((value):value is string=>!!value))],checked=new Map<string,string|null>();
+ if(!wanted.length)return checked;
+ const rows=new Map((await assets().find({_id:{$in:wanted.map(value=>new mongoose.mongo.ObjectId(value))},projectId,itemId},{projection:{_id:1,mime:1,size:1}}).toArray()).map(asset=>[asset._id.toHexString(),asset]));
+ // A picture used as a cut is also held to a shape that can fill the frame; one used as an overlay is stretched to the frame as it is.
+ for(const cut of edit.cuts){
+  if(cut.source.kind==='image'&&!checked.has('cut:'+cut.source.assetId))checked.set('cut:'+cut.source.assetId,await imageCheck(projectId,itemId,cut.source.assetId,rows.get(cut.source.assetId),true));
+  if(cut.overlay&&!checked.has('over:'+cut.overlay.assetId))checked.set('over:'+cut.overlay.assetId,await imageCheck(projectId,itemId,cut.overlay.assetId,rows.get(cut.overlay.assetId),false));
+ }
+ return checked;
+}
+async function imageCheck(projectId:string,itemId:string,assetId:string,file:{size:number}|undefined,asCut:boolean){
+ const held=file&&file.size<=editImageBytes?await assetBytes(projectId,itemId,assetId,editImageBytes,imageMimes):null;
+ return !file?'it is not stored':file.size>editImageBytes?`it is larger than ${editImageBytes/1048576} MiB`:!held?'it could not be read':asCut?cutImageProblem(held.mime,held.bytes):imageProblem(held.mime,held.bytes);
+}
+async function resolveEdit(projectId:string,itemId:string,channel:Channel,edit:ReelEdit,tools:VideoTools,checked=new Map<string,string|null>()):Promise<Resolved>{
+ const takes=new Map((await takesForEdit(projectId,itemId,channel)).map(take=>[take.id,take]));
+ const wanted=[...new Set([...edit.cuts.flatMap(cut=>[cut.source.kind==='image'?cut.source.assetId:undefined,cut.overlay?.assetId]),edit.sound.kind==='asset'?edit.sound.assetId:undefined,...edit.cuts.flatMap(cut=>cut.source.kind==='take'?[takes.get(cut.source.takeId)?.assetId]:[])].filter((value):value is string=>!!value))];
+ const files=new Map((await assets().find({_id:{$in:wanted.map(value=>new mongoose.mongo.ObjectId(value))},projectId,itemId},{projection:{_id:1,mime:1,size:1}}).toArray()).map(asset=>[asset._id.toHexString(),asset]));
+ const cuts:Resolved['cuts']=[];let totalMs=0;
+ // An image is checked once however many cuts use it: its type by its own bytes, its size, and that it fits the frame.
+ // One read before the gate is the usual case; an image that was not read then is read now.
+ const image=async(assetId:string,asCut:boolean)=>{
+  const key=(asCut?'cut:':'over:')+assetId;
+  if(!checked.has(key))checked.set(key,await imageCheck(projectId,itemId,assetId,files.get(assetId),asCut));
+  return checked.get(key)!;
+ };
+ for(const [index,cut] of edit.cuts.entries()){
+  const n=index+1;let assetId:string,outMs=cut.outMs;
+  if(cut.source.kind==='take'){
+   const take=takes.get(cut.source.takeId),file=take?files.get(take.assetId):undefined;
+   if(!take||!file||file.mime!=='video/mp4')throw AppError.badRequest(`Cut ${n} uses a take that is not one of this reel's stored takes.`);
+   // A span may be asked for a little past what the header says a clip lasts. It is held to the clip, so the length the
+   // render plans for is a length the take has: many whole-take cuts would otherwise add up to a video shorter than planned.
+   if(cut.inMs>=take.durationMs||cut.outMs>take.durationMs+100)throw AppError.badRequest(`Cut ${n} runs past the end of its take, which lasts ${(take.durationMs/1000).toFixed(1)} seconds.`);
+   outMs=Math.min(cut.outMs,take.durationMs);
+   assetId=take.assetId;
+  }else{
+   const file=files.get(cut.source.assetId);
+   if(!file||!imageMimes.includes(file.mime))throw AppError.badRequest(`Cut ${n} uses an image that is not one of this item's PNG or JPEG images.`);
+   if(cut.inMs!==0)throw AppError.badRequest(`Cut ${n} is an image, which is held from the start for its length.`);
+   const wrong=await image(cut.source.assetId,true);if(wrong)throw AppError.badRequest(`The image of cut ${n} cannot be used: ${wrong}.`);
+   assetId=cut.source.assetId;
+  }
+  const lengthMs=cutLengthMs({...cut,outMs});
+  if(lengthMs<editLimits.cutMinMs||lengthMs>editLimits.cutMaxMs)throw AppError.badRequest(`Cut ${n} would last ${(lengthMs/1000).toFixed(1)} seconds on screen. A cut lasts ${editLimits.cutMinMs/1000} to ${editLimits.cutMaxMs/1000} seconds.`);
+  if(cut.overlay){const file=files.get(cut.overlay.assetId);if(!file||file.mime!=='image/png')throw AppError.badRequest(`The overlay of cut ${n} is not a PNG image of this item.`);
+   if(cut.overlay.fadeMs*2>lengthMs)throw AppError.badRequest(`The overlay of cut ${n} fades for longer than the cut lasts.`);
+   const wrong=await image(cut.overlay.assetId,false);if(wrong)throw AppError.badRequest(`The overlay of cut ${n} cannot be used: ${wrong}.`);}
+  let join=cut.join,joinMs=0;
+  if(index===0){if(cut.join!=='cut')throw AppError.badRequest('The first cut has nothing before it to dissolve from.');}
+  else if(cut.join==='dissolve'){
+   // A build of the tool without the dissolve filter joins with a hard cut instead; the screen says so before a render.
+   if(!tools.available||!tools.dissolve)join='cut';
+   else{joinMs=cut.joinMs??500;const before=cuts[index-1]!;if(joinMs*2>lengthMs||joinMs*2>before.lengthMs)throw AppError.badRequest(`The dissolve into cut ${n} is longer than half of the cuts it joins.`);}
+  }
+  cuts.push({id:cut.id,kind:cut.source.kind,assetId,inMs:cut.inMs,outMs,speed:cut.source.kind==='image'?1:cut.speed,lengthMs,...(cut.overlay?{overlay:cut.overlay}:{}),join,joinMs});
+  totalMs+=lengthMs-joinMs;
+ }
+ if(totalMs>editLimits.totalMs)throw AppError.badRequest(`This edit would last ${(totalMs/1000).toFixed(1)} seconds. A reel is put together up to ${editLimits.totalMs/1000} seconds.`);
+ let sound:Resolved['sound'];
+ if(edit.sound.kind==='asset'){
+  // The sound is a take of this reel, or a sound track added to this item whose use a person has vouched for.
+  const assetId=edit.sound.assetId,file=files.get(assetId),take=[...takes.values()].find(one=>one.assetId===assetId),track=take?null:await tracks().findOne({_id:assetId,projectId,itemId});
+  if(take){
+   if(!file||file.mime!=='video/mp4'||!take.audio)throw AppError.badRequest('The take chosen for the sound has no sound in it.');
+   if(edit.sound.startMs>=take.durationMs)throw AppError.badRequest('The sound starts after its take ends.');
+  }else if(track){
+   if(!file||!audioMimes.includes(file.mime))throw AppError.badRequest('The sound track is no longer stored. Add it again.');
+   if(!track.rights)throw AppError.badRequest('Confirm that you own this track or have licensed it before using it in an edit.');
+   if(edit.sound.startMs>=track.durationMs)throw AppError.badRequest('The sound starts after its track ends.');
+  }else throw AppError.badRequest('The sound must be a take of this reel or a sound track added to this item.');
+  sound={assetId,startMs:edit.sound.startMs,kind:take?'take':'track'};
+ }
+ const used=new Set([...cuts.flatMap(cut=>[cut.assetId,cut.overlay?.assetId]),sound?.assetId].filter((value):value is string=>!!value));
+ const inputBytes=[...used].reduce((sum,value)=>sum+(files.get(value)?.size??0),0);
+ if(inputBytes>editLimits.inputBytes)throw AppError.badRequest('The files this edit uses are too large to put together in one render. Use fewer or shorter sources.');
+ return {cuts,...(sound?{sound}:{}),totalMs,inputBytes};
+}
+const seconds=(ms:number)=>(ms/1000).toFixed(3);
+/**
+ * The arguments for the video tool. `files` names the working file of each asset; every name was made by this code. All
+ * numbers are formatted here. Nothing a person typed is in the result: an edit holds IDs and numbers only.
+ */
+export type WorkFile={path:string;format:'mov'|'mp3'|'png_pipe'|'jpeg_pipe'};
+/** The reader the video tool is told to use for a file Maple has read to be of this type. */
+export const workFormat=(mime:string):WorkFile['format']|null=>mime==='video/mp4'||mime==='audio/mp4'?'mov':mime==='audio/mpeg'?'mp3':mime==='image/png'?'png_pipe':mime==='image/jpeg'?'jpeg_pipe':null;
+/**
+ * How every input is opened: from a local file and nothing else, by the one reader for its kind and never by guessing
+ * from its contents, with one decoding thread, and with a ceiling on the pixels of a frame so a file that lies about its
+ * size cannot make the tool allocate more than a frame of the reel (for an image) or of a 4096 by 4096 clip (for a take).
+ * A decoder rounds a frame's sides up before it allocates (a 1080 by 1920 image is held as 1088 by 1920), so the ceiling
+ * leaves 64 pixels on each side for that. Checked on a real run: at exactly 1080 by 1920 the tool refuses its own frame.
+ */
+const pixelCeiling=(width:number,height:number)=>String((width+64)*(height+64));
+export const openOptions=(file:WorkFile)=>['-protocol_whitelist','file','-f',file.format,...(file.format==='mp3'?[]:['-max_pixels',file.format==='mov'?pixelCeiling(4096,4096):pixelCeiling(editLimits.width,editLimits.height)]),'-threads','1'];
+export function renderArguments(plan:Resolved,files:Map<string,WorkFile>,output:string){
+ const {width,height,fps}=editLimits,inputs:string[]=[],graph:string[]=[];let count=0;
+ const input=(options:string[],assetId:string)=>{const file=files.get(assetId)!;inputs.push(...options,...openOptions(file),'-i',file.path);return count++;};
+ const joined:{label:string;lengthMs:number}[]=[];
+ plan.cuts.forEach((cut,index)=>{
+  const length=seconds(cut.lengthMs);
+  const source=cut.kind==='take'?input(['-ss',seconds(cut.inMs),'-t',seconds(cut.outMs-cut.inMs)],cut.assetId):input(['-loop','1','-framerate',String(fps),'-t',length],cut.assetId);
+  let label=`c${index}`;
+  graph.push(`[${source}:v]setpts=(PTS-STARTPTS)/${cut.speed.toFixed(3)},scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=${fps},format=yuv420p,trim=duration=${length},setpts=PTS-STARTPTS[${label}]`);
+  if(cut.overlay){
+   const over=input(['-loop','1','-framerate',String(fps),'-t',length],cut.overlay.assetId),fade=cut.overlay.fadeMs?`,fade=t=in:st=0:d=${seconds(cut.overlay.fadeMs)}:alpha=1,fade=t=out:st=${seconds(cut.lengthMs-cut.overlay.fadeMs)}:d=${seconds(cut.overlay.fadeMs)}:alpha=1`:'';
+   // The picture stays on the reel's frame rate after the overlay too, so whatever joins it next sees one timebase.
+   graph.push(`[${over}:v]scale=${width}:${height},format=rgba${fade}[o${index}]`,`[${label}][o${index}]overlay=0:0:shortest=1,format=yuv420p,fps=${fps}[c${index}o]`);label=`c${index}o`;
+  }
+  joined.push({label,lengthMs:cut.lengthMs});
+ });
+ // The cuts are joined one after another: a hard cut is a concatenation, a dissolve a cross-fade that starts before the earlier cut ends.
+ let label=joined[0]!.label,lengthMs=joined[0]!.lengthMs;
+ for(let index=1;index<joined.length;index++){
+  const cut=plan.cuts[index]!,next=joined[index]!,out=`j${index}`;
+  if(cut.join==='dissolve'&&cut.joinMs){graph.push(`[${label}][${next.label}]xfade=transition=fade:duration=${seconds(cut.joinMs)}:offset=${seconds(lengthMs-cut.joinMs)}[${out}]`);lengthMs+=next.lengthMs-cut.joinMs;}
+  // A concatenation answers in a timebase of its own, and a cross-fade refuses two inputs whose timebases differ. Every cut
+  // is already at the reel's frame rate, so the joined picture is put back on it: a dissolve can then follow a hard cut.
+  else{graph.push(`[${label}][${next.label}]concat=n=2:v=1:a=0,fps=${fps}[${out}]`);lengthMs+=next.lengthMs;}
+  label=out;
+ }
+ const total=seconds(plan.totalMs),maps=['-map',`[${label}]`];
+ if(plan.sound){
+  const source=input(['-ss',seconds(plan.sound.startMs),'-t',total],plan.sound.assetId),fade=Math.min(300,Math.floor(plan.totalMs/4));
+  graph.push(`[${source}:a]atrim=duration=${total},asetpts=PTS-STARTPTS,aresample=48000,afade=t=out:st=${seconds(plan.totalMs-fade)}:d=${seconds(fade)}[sound]`);maps.push('-map','[sound]');
+ }
+ // The picture's share of the file is held under what one stored asset may be, whatever the edit's length.
+ const kbps=Math.max(600,Math.min(6000,Math.floor(editLimits.outputBytes*0.85*8/(plan.totalMs/1000)/1000)-(plan.sound?160:0)));
+ // The server is shared: the filter graph and the encoder each get two threads, and each input's decoder one. A thread
+ // count before the first input would limit only that input's decoder.
+ // It is not told to stop at the first error: one damaged packet in a real-world sound file, such as an MP3 whose last
+ // frame is cut short, would then fail the whole video. What that flag was for, an image that cannot be decoded and is
+ // retried under the loop for as long as the render may run, is settled before this: each image is decoded once first.
+ return ['-nostdin','-hide_banner','-loglevel','error','-y','-filter_complex_threads',String(editLimits.threads),...inputs,'-filter_complex',graph.join(';'),...maps,
+  '-threads',String(editLimits.threads),'-c:v','libx264','-preset','veryfast','-crf','21','-maxrate',kbps+'k','-bufsize',kbps*2+'k','-pix_fmt','yuv420p','-r',String(fps),
+  ...(plan.sound?['-c:a','aac','-b:a','160k','-ar','48000','-ac','2']:['-an']),'-movflags','+faststart','-t',total,'-fs',String(editLimits.outputBytes),'-f','mp4',output];
+}
+/** The older finished videos of a reel whose files are still waiting to be taken away: how many, how large, and why. */
+async function waitingRenders(projectId:string,itemId:string,channel:Channel){
+ const rows=await renders().find({projectId,itemId,channel,'removal.waiting':true},{projection:{removal:1}}).limit(500).toArray();
+ return {count:rows.length,bytes:rows.reduce((sum,row)=>sum+(row.removal?.size??0),0),remote:rows.some(row=>row.removal?.reason==='remote')};
+}
+const toolsWire=(tools:VideoTools)=>tools.available?{available:true as const,dissolve:tools.dissolve}:{available:false as const,reason:tools.reason};
+const trackWire=(track:Track,viewer:string)=>({assetId:track._id,name:track.name,mime:track.mime,size:track.size,durationMs:track.durationMs,approximate:track.approximate,
+ rights:track.rights?{confirmed:true as const,at:track.rights.at,mine:track.rights.by===viewer}:{confirmed:false as const},
+ ...(track.beats?{beats:'error'in track.beats?{found:false as const,reason:track.beats.error}:{found:true as const,bpm:track.beats.bpm,offsetMs:track.beats.offsetMs,confidence:track.beats.confidence,steady:track.beats.steady}}:{})});
+const renderWire=(render:Render)=>({id:render._id,state:render.state,editRevision:render.editRevision,seconds:render.plan.totalMs/1000,cuts:render.plan.cuts.length,...(render.assetId?{assetId:render.assetId,mime:'video/mp4',size:render.size}:{}),...(render.video?{video:render.video}:{}),...(render.error?{error:render.error}:{}),createdAt:render.createdAt,...(render.finishedAt?{finishedAt:render.finishedAt}:{})});
+/** The edit of a reel as the screen shows it: what is saved, what it can be made from, the latest renders, and whether this server can render. */
+export async function reelEditWire(req:PolicyRequest,projectId:string,itemId:string,channel:Channel){
+ const item=await readReel(req,projectId,itemId,channel),reel=item.reels?.[channel],ctx=accessContext(item,req.admin!.id),tools=await videoTools();
+ const saved=await edits().findOne({_id:editKey(itemId,channel),projectId}),takes=await takesForEdit(projectId,itemId,channel);
+ const positions=new Map((reel?.scenes??[]).map((scene,index)=>[scene.id,index+1]));
+ const files=new Map((takes.length?await assets().find({_id:{$in:takes.map(take=>new mongoose.mongo.ObjectId(take.assetId))},projectId,itemId},{projection:{_id:1,mime:1,size:1}}).toArray():[]).map(asset=>[asset._id.toHexString(),asset]));
+ const made=new Set([...(await db().collection<{assetId:string}>('content_reel_stills').find({projectId,itemId,kind:'strip'},{projection:{assetId:1}}).limit(200).toArray()).map(row=>row.assetId)]);
+ const images=(await assets().find({projectId,itemId,mime:{$in:imageMimes},size:{$gt:0}},{projection:{_id:1,mime:1,size:1}}).sort({_id:-1}).limit(80).toArray()).filter(asset=>!made.has(asset._id.toHexString())).map(asset=>({assetId:asset._id.toHexString(),mime:asset.mime,size:asset.size}));
+ const latest=await renders().find({projectId,itemId,channel}).sort({createdAt:-1}).limit(5).toArray();
+ const edit=await can(req,'content','update',ctx),uploads=await can(req,'content','upload',ctx);
+ return {revision:item.revision,storyboardRevision:reel?.revision??null,tools:toolsWire(tools),limits:{cuts:editLimits.cuts,totalSeconds:editLimits.totalMs/1000,cutMinSeconds:editLimits.cutMinMs/1000,cutMaxSeconds:editLimits.cutMaxMs/1000,width:editLimits.width,height:editLimits.height,fps:editLimits.fps,outputBytes:editLimits.outputBytes,rendersKept},
+  edit:saved?{revision:saved.revision,cuts:saved.cuts,sound:saved.sound,updatedAt:saved.updatedAt}:null,
+  takes:takes.filter(take=>files.has(take.assetId)).map(take=>({id:take.id,sceneId:take.sceneId,position:positions.get(take.sceneId)??null,kind:take.kind,seconds:take.seconds,durationMs:take.durationMs,audio:take.audio,chosen:take.chosen,assetId:take.assetId,mime:'video/mp4',size:files.get(take.assetId)!.size})),
+  // The template this reel was started from, with its cut list: the edit is built from it once the takes exist.
+  template:reel?.template??null,
+  images,tracks:(await tracks().find({projectId,itemId}).sort({uploadedAt:1}).limit(40).toArray()).map(track=>trackWire(track,req.admin!.id)),renders:latest.filter(render=>!render.removal).map(renderWire),waiting:await waitingRenders(projectId,itemId,channel),
+  capabilities:{edit,render:edit&&uploads&&uploadsEnabled()}};
+}
+/** A file name as a person's words, kept for showing only: no control characters, no path, a fixed length. It never becomes part of a path. */
+const trackName=(value:string)=>value.replace(/[\p{Cc}\\/]+/gu,' ').replace(/\s+/g,' ').trim().slice(0,120)||'Sound track';
+const trackInput=z.object({assetId:id,name:z.string().max(400)}).strict();
+/**
+ * Adds a sound track to an item: an MP3 or M4A that was uploaded to it the ordinary way. The file is read here, by its
+ * own bytes and never by its name: it must be one of the two kinds, with sound in it, between one second and ten minutes long.
+ */
+export async function addReelTrack(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
+ const input=trackInput.parse(value);
+ return withWrite(async()=>{
+  const item=await readReel(req,projectId,itemId,channel,'update');
+  await assertPermission(req,'content','upload',accessContext(item,req.admin!.id));
+  const held=await assetBytes(projectId,itemId,input.assetId,audioBytes,audioMimes);
+  if(!held)throw AppError.badRequest('Choose an MP3 or M4A file of up to 20 MiB that was uploaded to this item.');
+  let info:ReturnType<typeof readAudio>;
+  try{if(!validSignature(held.mime,held.bytes.subarray(0,16)))throw new AudioError('The file is not the kind of sound file it claims to be.');info=readAudio(held.mime,held.bytes);}
+  catch(error){if(error instanceof AudioError)throw AppError.badRequest('This file cannot be used as a sound track. '+error.message);throw error;}
+  if(info.durationMs<1000||info.durationMs>600000)throw AppError.badRequest('A sound track is between one second and ten minutes long.');
+  const old=await tracks().findOne({_id:input.assetId,projectId,itemId});
+  const track:Track=old??{_id:input.assetId,projectId,itemId,mime:held.mime,size:held.bytes.length,name:trackName(input.name),durationMs:info.durationMs,approximate:info.approximate,uploadedBy:req.admin!.id,uploadedAt:now()};
+  if(!old)await tracks().insertOne(track);
+  return {track:trackWire(track,req.admin!.id)};
+ });
+}
+const rightsInput=z.object({assetId:id,confirmed:z.literal(true)}).strict();
+/** Records that a person says they own this track or have licensed it. Who and when are kept; the first such record stands. */
+export async function confirmReelTrackRights(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
+ const input=rightsInput.parse(value);
+ return withWrite(async()=>{
+  await readReel(req,projectId,itemId,channel,'update');
+  const track=await tracks().findOneAndUpdate({_id:input.assetId,projectId,itemId,rights:{$exists:false}},{$set:{rights:{by:req.admin!.id,at:now()}}},{returnDocument:'after'})??await tracks().findOne({_id:input.assetId,projectId,itemId});
+  if(!track)throw AppError.notFound('Add the sound track to this item first.');
+  return {track:trackWire(track,req.admin!.id)};
+ });
+}
+const beatsInput=z.object({assetId:id}).strict();
+/** The beat is estimated from the first three minutes of a track, which is longer than any reel. */
+const beatSeconds=180;
+let findingBeat=false;
+/**
+ * Finds the beat of a track. The server's video tool turns the track into plain samples in a working folder, Maple's own
+ * code estimates the tempo from them, and the folder is removed. Nothing is sent anywhere. The answer says whether the
+ * estimate is steady; an unsteady one is kept as that, so nothing is ever snapped to it.
+ */
+export async function findReelTrackBeats(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown,deps:{run:Runner}={run:runProgram}){
+ const input=beatsInput.parse(value);
+ const track=await withWrite(async()=>{await readReel(req,projectId,itemId,channel,'update');return tracks().findOne({_id:input.assetId,projectId,itemId});});
+ if(!track)throw AppError.notFound('Add the sound track to this item first.');
+ const tools=await videoTools();
+ if(!tools.available)throw AppError.conflict(tools.reason);
+ // One at a time for the process: the estimate runs on the server's own thread, and the tool beside it.
+ if(findingBeat)throw AppError.conflict('The beat of another track is being found. Try again in a moment.');
+ findingBeat=true;
+ const folder=join(stagingRoot(),'maple-render-'+randomBytes(12).toString('hex'));
+ let beats:Track['beats'];
+ try{
+  await mkdir(folder,{mode:0o700});
+  const source=join(folder,'source-0'),samples=join(folder,'samples.pcm'),rate=11025;
+  if(!await saveAssetTo(projectId,itemId,track._id,source,audioBytes,audioMimes))throw new AudioError('The sound track is no longer stored.');
+  const result=await deps.run(tools.path,['-nostdin','-hide_banner','-loglevel','error','-y',...openOptions({path:source,format:workFormat(track.mime)==='mp3'?'mp3':'mov'}),'-i',source,'-vn','-ac','1','-ar',String(rate),'-t',String(beatSeconds),'-threads','1','-f','s16le',samples],{timeoutMs:60000,cwd:folder,lowPriority:true,keep:2048});
+  if(result.timedOut||result.code!==0)throw new AudioError('The video tool could not read this track.');
+  const raw=await readFile(samples),found=estimateBeats(new Int16Array(raw.buffer,raw.byteOffset,Math.floor(raw.length/2)),rate);
+  beats=found?{...found,at:now()}:{error:'No beat was found in this track.',at:now()};
+ }catch(error){
+  if(!(error instanceof AudioError))logger.warn({track:track._id,err:error},'reel track: beat estimate failed');
+  beats={error:error instanceof AudioError?error.message:'The beat of this track could not be found.',at:now()};
+ }finally{findingBeat=false;await rm(folder,{recursive:true,force:true}).catch(()=>{});}
+ return withWrite(async()=>{
+  await readReel(req,projectId,itemId,channel,'update');
+  const saved=await tracks().findOneAndUpdate({_id:track._id,projectId,itemId},{$set:{beats}},{returnDocument:'after'});
+  if(!saved)throw AppError.notFound('The sound track is no longer on this item.');
+  return {track:trackWire(saved,req.admin!.id)};
+ });
+}
+const saveInput=z.object({revision:z.number().int().min(0),edit:z.unknown()}).strict();
+/** Saves the edit. It is held to what is stored when it is saved, and again when it is rendered. */
+export async function saveReelEdit(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
+ const input=saveInput.parse(value),edit=reelEditSchema.parse(input.edit);
+ await readReel(req,projectId,itemId,channel,'update');
+ const checked=await checkImages(projectId,itemId,edit),tools=await videoTools();
+ return withWrite(async()=>{
+  await readReel(req,projectId,itemId,channel,'update');
+  await resolveEdit(projectId,itemId,channel,edit,tools,checked);
+  const _id=editKey(itemId,channel),old=await edits().findOne({_id,projectId});
+  if((old?.revision??0)!==input.revision)throw AppError.conflict('This edit changed. Reload before saving.');
+  const next:EditDoc={_id,projectId,itemId,channel,revision:input.revision+1,cuts:edit.cuts,sound:edit.sound,updatedBy:req.admin!.id,updatedAt:now()};
+  try{if(old){if(!(await edits().replaceOne({_id,revision:input.revision},next)).modifiedCount)throw AppError.conflict('This edit changed. Reload before saving.');}else await edits().insertOne(next);}
+  catch(error){if(error instanceof Error&&'code'in error&&error.code===11000)throw AppError.conflict('This edit changed. Reload before saving.');throw error;}
+  return {edit:{revision:next.revision,cuts:next.cuts,sound:next.sound,updatedAt:next.updatedAt}};
+ });
+}
+const queueInput=z.object({eventId:z.string().uuid(),revision:z.number().int().min(1)}).strict();
+/** Queues a render of the saved edit. Nothing is run here. One render per reel can be waiting or running. */
+export async function queueReelRender(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
+ const input=queueInput.parse(value);
+ // The images of the saved edit are read before the gate; if the edit is another by the time the gate is entered, they are read again.
+ await readReel(req,projectId,itemId,channel,'update');
+ const seen=await edits().findOne({_id:editKey(itemId,channel),projectId}),checked=seen?.revision===input.revision?await checkImages(projectId,itemId,seen):undefined;
+ return withWrite(async()=>{
+  if(await restoreBlocked())throw AppError.conflict('Rendering is paused by a backup or restore. Complete recovery before continuing.');
+  const item=await readReel(req,projectId,itemId,channel,'update');
+  await assertPermission(req,'content','upload',accessContext(item,req.admin!.id));
+  if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');
+  const tools=await videoTools();
+  if(!tools.available)throw AppError.conflict(tools.reason);
+  const _id='reel-render:'+req.admin!.id+':'+input.eventId,old=await renders().findOne({_id});
+  if(old){if(old.projectId!==projectId||old.itemId!==itemId||old.channel!==channel||old.editRevision!==input.revision)throw AppError.conflict('This request ID was already used.');return old;}
+  const saved=await edits().findOne({_id:editKey(itemId,channel),projectId});
+  if(!saved)throw AppError.conflict('Save the edit first.');
+  if(saved.revision!==input.revision)throw AppError.conflict('The edit changed. Reload before rendering.');
+  const plan=await resolveEdit(projectId,itemId,channel,{cuts:saved.cuts,sound:saved.sound},tools,saved.updatedAt===seen?.updatedAt?checked:undefined);
+  if(await quotaRoom()<editLimits.outputBytes)throw new AppError(413,'QUOTA','Content storage has no room for the finished video. Free some storage first.');
+  await renders().createIndex({itemId:1,channel:1},{name:'reel_active_render',unique:true,partialFilterExpression:{state:{$in:['queued','running']}}});
+  await renders().createIndex({projectId:1,itemId:1,channel:1,createdAt:-1},{name:'reel_renders_by_reel'});
+  await renders().createIndex({state:1,createdAt:1},{name:'reel_renders_by_state'});
+  // One render at a time for the whole server, whatever process claims it: only one row can be running.
+  await renders().createIndex({state:1},{name:'reel_one_render_running',unique:true,partialFilterExpression:{state:'running'}});
+  await expireRenders(new Date(),{itemId,channel});
+  const row:Render={_id,projectId,itemId,channel,actor:req.admin!.id,editRevision:saved.revision,editHash:digest(plan),plan,state:'queued',createdAt:now()};
+  try{await renders().insertOne(row);return row;}
+  catch(error){
+   if(!(error instanceof Error&&'code'in error&&error.code===11000))throw error;
+   const same=await renders().findOne({_id});if(same)return same;
+   throw AppError.conflict('This reel is already being rendered. Wait for that render to finish.');
+  }
+ });
+}
+/**
+ * Where working files go: the content staging path, or the system's temporary folder. Each render has a folder of its own
+ * there. The path is made absolute, because the tool runs inside the working folder and is given full paths.
+ */
+const stagingRoot=()=>resolve(process.env.CONTENT_STAGING_PATH||tmpdir());
+const workName=/^maple-render-[a-f0-9]{24}$/;
+const stream=(path:string,size:number)=>{const out=createReadStream(path) as unknown as Request;out.get=((name:string)=>name==='content-type'?'video/mp4':name==='content-length'?String(size):undefined) as Request['get'];return out;};
+/** How long a render may be waited for before it is closed, and a queued one before it is given up. */
+const renderForMs=editLimits.wallMs+10*60000,queuedForMs=45*60000;
+const failed=(key:string,from:Render['state'],error:string)=>renders().updateOne({_id:key,state:from},{$set:{state:'failed',error,finishedAt:now()}});
+/**
+ * Renders one queued edit. Inside the write gate the render is claimed; outside it the sources are copied to a working
+ * folder and the tool is run; inside the gate again the result is stored. The working folder is removed whatever happens.
+ */
+export async function processReelRender(key:string,deps:{run:Runner}={run:runProgram}){
+ const render=await withWrite(async()=>{
+  if(await restoreBlocked())return null;
+  // Another render is running somewhere on this server: this one stays queued for its turn.
+  try{return await renders().findOneAndUpdate({_id:key,state:'queued'},{$set:{state:'running',startedAt:now()}},{returnDocument:'after'});}
+  catch(error){if(error instanceof Error&&'code'in error&&error.code===11000)return null;throw error;}
+ });
+ if(!render)return;
+ const gated=async<T>(work:()=>Promise<T>):Promise<T>=>{for(let attempt=0;;attempt++){let entered=false;try{return await withWrite(()=>{entered=true;return work();});}catch(error){if(entered||!(error instanceof AppError&&error.statusCode===503)||attempt>=renderTiming.gateTries)throw error;await new Promise(resolve=>setTimeout(resolve,renderTiming.gatePollMs));}}};
+ const folder=join(stagingRoot(),'maple-render-'+randomBytes(12).toString('hex')),ticket=renderTicket(key);
+ let room=false,problem='The video could not be put together.';
+ try{
+  const tools=await videoTools();
+  if(!tools.available)throw new AppError(409,'TOOLS',tools.reason);
+  // The disk the working files go on must have room for the sources, the result and a margin.
+  const space=await statfs(stagingRoot());
+  if(space.bavail*space.bsize<render.plan.inputBytes+editLimits.outputBytes*2+256*1024*1024)throw new AppError(503,'SPACE','The server has too little free disk space to put this video together just now. Try again later.');
+  await reserveQuota(ticket,editLimits.outputBytes);room=true;
+  await mkdir(folder,{mode:0o700});
+  // Every source is copied to a file named by its position. No name comes from a person.
+  const files=new Map<string,WorkFile>(),used=[...new Set([...render.plan.cuts.flatMap(cut=>[cut.assetId,cut.overlay?.assetId]),render.plan.sound?.assetId].filter((value):value is string=>!!value))];
+  for(const [index,assetId] of used.entries()){
+   // A take, a track and an image are each stored by Maple's own server path, which takes at most this much for one file.
+   const path=join(folder,'source-'+index),saved=await saveAssetTo(render.projectId,render.itemId,assetId,path,maxBytes,[...imageMimes,'video/mp4',...audioMimes]),format=saved?workFormat(saved.mime):null;
+   if(!saved)throw new AppError(409,'SOURCE','A file this edit uses is no longer stored. Save the edit again, then render.');
+   if(!format)throw new AppError(409,'SOURCE','A file this edit uses is not a kind of file an edit can use. Save the edit again, then render.');
+   files.set(assetId,{path,format});
+   // The video tool is given nothing Maple has not itself read on this copy: a picture source is a video with a picture
+   // track or an image that fits the frame, and the sound is a file with sound in it, each told by its own bytes.
+   const bytes=await readFile(path),asPicture=render.plan.cuts.some(cut=>cut.assetId===assetId||cut.overlay?.assetId===assetId),asSound=render.plan.sound?.assetId===assetId;
+   const refuse=(why:string)=>new AppError(409,'SOURCE',`A file this edit uses did not pass Maple's checks (${why}), so nothing was given to the video tool. Save the edit again, then render.`);
+   if(saved.mime==='video/mp4'){
+    let info:ReturnType<typeof readMp4Tracks>;
+    try{info=readMp4Tracks(bytes);}catch(error){if(error instanceof Mp4Error)throw refuse('a video could not be read');throw error;}
+    if(asPicture&&(!info.video||info.width>4096||info.height>4096))throw refuse('a video has no usable picture');
+    // A take is scaled to cover the frame like a card, so it is held to the same shape rule.
+    if(asPicture&&shapeProblem(info.width,info.height))throw refuse('a video is too far from the reel\'s upright shape');
+    if(asSound&&!info.audio)throw new AppError(409,'SOUND','The file chosen for the sound has no sound in it. Choose another, or render without sound.');
+   }else if(imageMimes.includes(saved.mime)){
+    const wrong=asSound?'an image was given as the sound':saved.size>editImageBytes?'an image is too large':render.plan.cuts.some(cut=>cut.kind==='image'&&cut.assetId===assetId)?cutImageProblem(saved.mime,bytes):imageProblem(saved.mime,bytes);
+    if(wrong)throw refuse(wrong);
+   }else{
+    if(asPicture)throw refuse('a sound file was given as a picture');
+    try{if(!validSignature(saved.mime,bytes.subarray(0,16)))throw new AudioError('wrong kind');readAudio(saved.mime,bytes);}catch(error){if(error instanceof AudioError)throw refuse('a sound track could not be read');throw error;}
+   }
+  }
+  // Each image is decoded once, alone and without the loop, before the render: an image the tool cannot decode fails here
+  // in a moment, where under the loop it would be tried again until the render's time ran out.
+  for(const file of new Set(files.values())){
+   if(file.format!=='png_pipe'&&file.format!=='jpeg_pipe')continue;
+   const probe=await deps.run(tools.path,['-nostdin','-hide_banner','-loglevel','error','-xerror',...openOptions(file),'-i',file.path,'-frames:v','1','-f','null','-'],{timeoutMs:20000,cwd:folder,lowPriority:true,keep:1024});
+   if(probe.timedOut||probe.code!==0)throw new AppError(409,'SOURCE','An image this edit uses could not be decoded by the video tool, so the video was not started. Save the edit again, then render.');
+  }
+  const output=join(folder,'output.mp4'),result=await deps.run(tools.path,renderArguments(render.plan,files,output),{timeoutMs:editLimits.wallMs,cwd:folder,lowPriority:true,keep:4096});
+  if(result.timedOut)throw new AppError(504,'TIME',`Putting this video together took longer than ${editLimits.wallMs/60000} minutes and was stopped. Shorten the edit.`);
+  if(result.code!==0){logger.warn({render:key,code:result.code,signal:result.signal,tail:result.stderr.slice(-600)},'reel render: the video tool failed');throw new AppError(502,'TOOL','The video tool could not put this edit together.');}
+  const size=(await stat(output)).size;
+  if(size<=0||size>editLimits.outputBytes)throw new AppError(502,'SIZE','The finished video is larger than Maple stores for one file. Shorten the edit.');
+  let info:ReturnType<typeof readMp4>;
+  try{info=readMp4(await readFile(output));}catch{throw new AppError(502,'OUTPUT','The video tool did not produce a video Maple can read.');}
+  // The result is what was asked for: the reel's frame, and the edit's length give or take half a second.
+  if(info.width!==editLimits.width||info.height!==editLimits.height||Math.abs(info.durationMs-render.plan.totalMs)>500)throw new AppError(502,'OUTPUT','The finished video is not the size or length of the edit, so it was not kept.');
+  await releaseQuota(ticket,editLimits.outputBytes,0).catch(()=>{});room=false;
+  await gated(async()=>{
+   const asset=await storePaid(()=>upload(stream(output,size),render.projectId,render.itemId,async()=>{
+    if(!await items().findOne({_id:new mongoose.mongo.ObjectId(render.itemId),projectId:render.projectId,deleted:{$ne:true}} as never,{projection:{_id:1}}))throw AppError.notFound('The item this video was made for is gone.');
+    if(!await renders().findOne({_id:key,state:'running'},{projection:{_id:1}}))throw AppError.conflict('Rendering was interrupted.');
+   },{readAsMp4:true}));
+   await renders().updateOne({_id:key,state:'running'},{$set:{state:'rendered',assetId:asset.id,size:asset.size,video:{durationMs:info.durationMs,width:info.width,height:info.height,audio:info.audio},finishedAt:now()}});
+   await pruneRenders(render.projectId,render.itemId,render.channel).catch(error=>{logger.warn({render:key,err:error},'reel render: older renders were not dropped');});
+  });
+ }catch(error){
+  // Only words written here reach the record. What the tool printed goes to the server's log.
+  if(error instanceof AppError&&['TOOLS','SPACE','SOURCE','SOUND','TIME','TOOL','SIZE','OUTPUT','QUOTA'].includes(error.code))problem=error.message;
+  else logger.warn({render:key,err:error},'reel render: failed');
+  // The room set aside is given back before the render is marked failed, as it is before a finished video is stored: a
+  // worker that stops between the two then leaves a running render with no room held, which a backup accepts and
+  // recovery closes, never a failed render that still holds room.
+  if(room){await releaseQuota(ticket,editLimits.outputBytes,0).catch(()=>{});room=false;}
+  await gated(()=>failed(key,'running',problem)).catch(()=>{});
+ }finally{
+  if(room)await releaseQuota(ticket,editLimits.outputBytes,0).catch(()=>{});
+  await rm(folder,{recursive:true,force:true}).catch(()=>{});
+ }
+}
+/** How many finished videos of one reel are kept, besides any that is attached to a draft. */
+export const rendersKept=3;
+type Attached={variants?:{assets?:{id?:string}[];snapshot?:{assets?:{id?:string}[]};publications?:{snapshot?:{assets?:{id?:string}[]}}[]}[];history?:{snapshot?:{assets?:{id?:string}[]}}[]};
+/**
+ * Takes away the older finished videos of a reel when a new one is stored: the newest few are kept, and so is any that is
+ * attached to a channel draft, an approved version or a publication, or that anything else names. Each is up to 25 MiB,
+ * and without this they would fill the storage quota for everyone: about forty renders reach the default limit.
+ *
+ * A render that is not kept loses its file, its share of the quota and its record, here, under the write gate. Where the
+ * file cannot be taken away, the record is kept and marked as waiting for removal, with its size, so it stays visible
+ * and is tried again at the next render. That is the case for a file with a copy in remote storage: a remote original and
+ * its recovery copy are kept while any retained backup names them, which only an operator can decide.
+ * Records of renders that failed are kept to the newest ten.
+ */
+async function pruneRenders(projectId:string,itemId:string,channel:Channel){
+ const older=await renders().find({projectId,itemId,channel,state:'rendered'}).sort({createdAt:-1}).skip(rendersKept).limit(200).toArray();
+ if(older.length){
+  const item=await items().findOne({_id:new mongoose.mongo.ObjectId(itemId),projectId} as never) as Attached|null;
+  const attached=new Set([...(item?.variants??[]).flatMap(variant=>[...(variant.assets??[]),...(variant.snapshot?.assets??[]),...(variant.publications??[]).flatMap(publication=>publication.snapshot?.assets??[])]),...(item?.history??[]).flatMap(event=>event.snapshot?.assets??[])].map(asset=>asset.id));
+  for(const render of older){
+   if(!render.assetId){await renders().deleteOne({_id:render._id,state:'rendered'});continue;}
+   // Kept: attached to a draft, a version or a publication; or named by an edit, a take or another render.
+   if(attached.has(render.assetId)||await namedElsewhere(projectId,itemId,render._id,render.assetId)){if(render.removal)await renders().updateOne({_id:render._id},{$unset:{removal:''}});continue;}
+   let outcome:'removed'|'remote'|'missing'|'failed';
+   try{outcome=(await removeLocalAsset(projectId,itemId,render.assetId)).outcome;}catch(error){logger.warn({render:render._id,err:error},'reel render: an older video could not be removed');outcome='failed';}
+   if(outcome==='removed'||outcome==='missing')await renders().deleteOne({_id:render._id,state:'rendered'});
+   else await renders().updateOne({_id:render._id,state:'rendered'},{$set:{removal:{waiting:true,size:render.size??0,reason:outcome==='remote'?'remote':'failed',since:render.removal?.since??now()}}});
+  }
+ }
+ const stale=await renders().find({projectId,itemId,channel,state:'failed'},{projection:{_id:1}}).sort({createdAt:-1}).skip(10).limit(200).toArray();
+ if(stale.length)await renders().deleteMany({_id:{$in:stale.map(render=>render._id)},state:'failed'});
+}
+/** Whether anything but its own render names a finished video: a saved edit, a take, or another render. */
+async function namedElsewhere(projectId:string,itemId:string,renderId:string,assetId:string){
+ if(await renders().findOne({projectId,itemId,assetId,_id:{$ne:renderId}},{projection:{_id:1}}))return true;
+ if(await edits().findOne({projectId,itemId,$or:[{'sound.assetId':assetId},{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId}]},{projection:{_id:1}}))return true;
+ return !!await db().collection('content_reel_clips').findOne({projectId,itemId,assetId},{projection:{_id:1}});
+}
+/** How a write waits for the gate after a render. Tests shorten it. */
+export const renderTiming={gateTries:180,gatePollMs:5000};
+/** Closes renders that were queued and never started, or whose worker stopped. Nothing was sent anywhere and nothing is owed. */
+async function expireRenders(at:Date,only:{itemId?:string;channel?:Channel}={}){
+ await renders().updateMany({state:'queued',createdAt:{$lt:new Date(at.getTime()-queuedForMs).toISOString()},...only},{$set:{state:'failed',finishedAt:at.toISOString(),error:'This render was never started. Render again.'}});
+ // A render whose worker stopped still holds the room it set aside for the finished video. It is given back as the render is closed.
+ for await(const stale of renders().find({state:'running',startedAt:{$lt:new Date(at.getTime()-renderForMs).toISOString()},...only},{projection:{_id:1}})){
+  if((await renders().updateOne({_id:stale._id,state:'running'},{$set:{state:'failed',finishedAt:at.toISOString(),error:'This render stopped before it finished. Render again.'}})).modifiedCount)await releaseQuota(renderTicket(stale._id),editLimits.outputBytes,0).catch(()=>{});
+ }
+}
+export async function recoverReelRenders(at=new Date()){
+ return withWrite(async()=>{if(await restoreBlocked())return;await expireRenders(at);});
+}
+/** Removes working folders that a stopped process left behind: only folders with this code's own name, older than any render can be. */
+export async function sweepRenderFolders(at=new Date()){
+ let removed=0;
+ for(const name of await readdir(stagingRoot()).catch(()=>[] as string[])){
+  if(!workName.test(name))continue;
+  const path=join(stagingRoot(),name),info=await stat(path).catch(()=>null);
+  if(info?.isDirectory()&&at.getTime()-info.mtimeMs>renderForMs){await rm(path,{recursive:true,force:true}).catch(()=>{});removed++;}
+ }
+ return removed;
+}
+// One render at a time for the whole server, started by the scheduler and never waited for by it.
+let working=false,sweptAt=0;
+registerTick('content-reel-renders',async()=>{
+ if(process.env.CONTENT_WORKSPACE_ENABLED!=='true'||await restoreBlocked())return;
+ await recoverReelRenders();
+ // Folders a stopped process left behind are looked for every ten minutes, whether or not anything is rendered here again.
+ if(Date.now()-sweptAt>10*60000){sweptAt=Date.now();void sweepRenderFolders().catch(()=>{});}
+ if(working)return;
+ if(await renders().findOne({state:'running'},{projection:{_id:1}}))return;
+ const next=await renders().findOne({state:'queued'},{sort:{createdAt:1}});if(!next)return;
+ working=true;void processReelRender(next._id).catch(()=>{}).finally(()=>{working=false;void sweepRenderFolders().catch(()=>{});});
+});

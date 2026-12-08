@@ -102,6 +102,13 @@ export async function reserve(ticket: string, bytes: number) {
     throw new AppError(413, "QUOTA", "Content storage quota reached.");
   }
 }
+/** How many bytes the content quota still has room for. A paid run is refused before it starts when its results could not be stored. */
+export async function quotaRoom() {
+  const cap = Number(process.env.CONTENT_QUOTA_BYTES ?? 1024 ** 3);
+  if (!Number.isSafeInteger(cap) || cap <= 0) return 0;
+  const quota = await db().collection<Quota>("content_control").findOne({ _id: "quota" });
+  return cap - (quota?.bytes ?? 0);
+}
 // Match the ticket to make retries idempotent after an uncertain database acknowledgement.
 export async function settle(ticket: string, reserved: number, stored: number) {
   const key = "reservations." + ticket;
