@@ -10,6 +10,9 @@ This covers items 5 and 6 of `carousel-studio-goal.md`: the editor and the Conte
 
 ### The carousel studio is now a workspace
 
+*Replaced on 8 December 2026 by the full-window editor; see "The editor rebuilt as a full-window shell"
+below. What follows is how it was, kept for the reasoning behind rules that still hold.*
+
 Open a carousel item and choose Design. Instead of four tabs of form fields there are three parts side
 by side, and a full-screen button that gives them the whole window:
 
@@ -818,6 +821,169 @@ Seven screenshots for the owner, taken from the local browser with fixture data,
 notes folder under `carousel-editor-007fc9-screens/`. They are 800 pixels wide: the browser pane scales
 a 1440-pixel window down to that.
 
+## The editor rebuilt as a full-window shell (8 December 2026)
+
+Asked for by the owner: "lets follow the exact editor look that aicarousels.com have". Agreed scope, as
+recorded in `carousel-studio-goal.md`: match that editor's layout, proportions, density and the way
+slides, panels and pickers behave; copy none of its assets. Everything drawn here is Maple's: lucide
+icons, Maple's wording, Maple's rose and warm neutrals, Maple's renderer. Nothing of theirs is fetched
+or embedded, and a test reads the new files to check that none names an outside address.
+
+This replaces what "The carousel studio is now a workspace" at the top of this file describes: the
+three-part workspace in the item drawer, its slide rail, its three-tab inspector and its Full screen
+switch are gone. The rules under them (`useCarouselStudio`) are the same.
+
+### The shell
+
+The Design step of a carousel item is the editor, and the editor is the whole window. The item's sheet
+is its frame; the sheet's own header and close button step aside there.
+
+- **Top bar**, one row of 48px. Back to Content (asks first where there is unsaved work, as closing the
+  item always did). The item's title, which is a menu: the five steps, Activity and history, Upload
+  finished assets instead, the platform, Generate with AI, Preview, Send for review, Reload the saved
+  deck, Keyboard shortcuts and Light or Dark editor. The saved state beside it. In the middle the steps
+  Brief, Script, Design, Review, Publish (one "Design" menu below 1280px). On the right undo and redo,
+  Generate (only for someone who may generate), Preview, "Instagram · 4:5" as the platform menu, Review,
+  and one primary button with a menu: **Save** while there are edits to save, **Export** once they are
+  saved. Its menu holds Save, Export and hand off (the dialog with Figma, Canva and channels) and the
+  two downloads.
+- **Next-step line** under it, with the same states and rules as before. A generated result is still
+  offered there, now as one row with its slides small beside the sentence.
+- **Canvas**: every slide side by side at reading size, touching, scrolling sideways. Above each a
+  label with its number and layout name, a lock or a camera, and a fit mark when its copy does not fit
+  or was moved to another layout. Duplicate and a "more" menu (change layout, add after, duplicate,
+  move earlier or later, protect, remove) show on hover, on the selected slide, and always on a phone.
+  The selected slide has a rose outline. A chip top left says what can be done, in one line.
+- **Bottom of the canvas**: zoom out, the percentage (click to fit), zoom in on the left; the bar of
+  actions in the middle; a button with the slide count on the right that opens every slide as a grid,
+  where they can be dragged into a new order.
+- **Thumbnail row** under the canvas, centred, the current one outlined, an add tile at the end; drag
+  to reorder. In a wide window no taller than 700px it gives its height to the slides.
+- **Panel**, 310px on the right, with a breadcrumb and a close button that steps back out one level.
+  Escape does the same, and with nothing selected it is the item's again.
+
+### What the panel shows
+
+- **Nothing selected, "Carousel"**: Look (Style; Colours and type for every unprotected slide; for an
+  owner a link to the project's Creative settings), Words (Generate with AI and Generate a part, only
+  for someone who may generate; Results and versions; Brief; Script and caption), On every slide
+  (Footer line; Pictures, which holds "Put the text on the image" for every boxed picture and, for
+  someone who may generate, illustration size, quality and character), the deck's size, count and
+  revision, and a dashed hint that the panel follows the selection.
+- **A slide, "Carousel › Slide 2"**: a Layout card (the slide small, the layout's name and
+  description, Change layout), the collage cover's note, the note when copy was moved to another
+  layout, the image guidance and the "Put the text on the image" offer; "On this slide", the slide's
+  parts with their text and a fit mark, each opening that text, the footer with an eye to hide or show
+  it; Image (choose, upload, visual direction, media type, generate an illustration); Look (the three
+  colours, swap background and text, type style, use a style, use this look on every slide); protect
+  from AI edits.
+- **A text, "Carousel › Slide 2 › Heading"**: the text in a field with its count and limit and the fit
+  notes, Edit on the slide where the layout draws an area for it, the size the layout set it at and a
+  line saying the layout places and sizes text, Change layout; for a heading, draw it in capitals; for
+  a footer, show or hide it. On the canvas the selected text carries a small label with its name, its
+  size and its fit.
+
+### The bar at the bottom
+
+Its chip says what its actions act on and follows the selection: All slides, Slide 2, Heading · slide 2.
+Maple has no free-text "change my slides" generation, so there is no text field. The actions are the
+ones that exist: for all slides Generate with AI, New copy and Change style; for a slide Illustration
+for this slide, Change layout and Duplicate; for a text Edit on the slide; and Results at every level.
+Every generating action opens the cost screen first and none is rendered for someone who may not
+generate (`barActions` in `editor-shell.ts`, tested). The Generate dialog gained a screen of its own
+for the copy or one illustration, beside "Whole carousel" and "Results", so the bar and the panel can
+open it directly; it used to be a section folded inside "More options".
+
+### The layout chooser
+
+A large dialog: search and two filters (has an image area; fits this slide's copy) on the left with the
+categories and their counts, every layout drawn on the right. Categories come from the layout data, as
+the picker's sections did: All layouts, Favourites, Text on the image, Text only, Cover from the deck's
+pictures, Original layouts, and any other kind the shared module names. With the layout data at this
+commit that is 22 (21 layouts and Classic). "Your words" draws each with the slide's own copy; "Sample
+words" draws them with copy of Maple's own, shaped to how the layout reads its body, which is what an
+empty slide opens on. A heart marks a favourite; favourites are kept in this browser only, because
+there is no field for them on the server.
+
+### The surface
+
+Dark by default, in Maple's warm neutral darks with Maple's rose for selection. It is a set of CSS
+variables put on the editor's own root, and on the dialogs and menus it opens, by `editor-theme.ts`;
+`globals.css` is not changed and nothing outside the editor is affected. "Light editor" in the title
+menu switches to the app's light surface and is remembered in this browser.
+
+### Phone
+
+One slide at a time, fitted to the width, with the thumbnail row under it; the bar sits under the
+slide and scrolls sideways; the panel is a sheet from the bottom, opened from a strip that names the
+selection. Every control is at least 40px, measured.
+
+### The start box
+
+The one-box dialog on the Content page now has the shape of their start box where Maple has the
+function: a "Carousel" tab with "Other content" beside it (which opens the usual new-content form),
+the words in one large box with the style and the 4:5 size as chips and the button inside it, then
+"Start from a style" with every active style as a sample. No type tabs for things Maple does not make
+this way, and nothing marked as a paid tier.
+
+### Not carried over from their editor, and why
+
+- A free-text prompt field, "rewrite with AI", "new versions of this slide", "create a theme with AI":
+  Maple has no such generation, and a field with nothing behind it would be dishonest.
+- Position x and y, rotation, drag to move, resize handles, a text size slider, auto-fit / fit box /
+  fixed, alignment, bold, italic and underline: the renderer places and sizes text, and a slide has no
+  such fields. The panel states the size the layout chose instead. Capitals for a heading is offered,
+  because the renderer has it.
+- Colours as theme / inverted / accent / own: a slide does not remember which style it came from, so
+  "theme" could not be put back. It gets the three colours, a swap, and "Use a style".
+- An eye on every part of a slide: hiding a heading or body would mean deleting its text. Only the
+  footer can be hidden and shown again, so only the footer has the eye.
+- Language, brand kit, their left app rail, their template row, "Pro" marks, their caption tab: no
+  Maple function behind them. The caption is in the Script step, one click away in the top bar.
+
+### Access
+
+Checked as owner, as a member who may edit but not generate, as a viewer, and as an owner in a project
+where generating is not switched on. A viewer sees no undo, redo, Save, add tile, slide menu, Change
+layout, eye, Look group or protect box; the panel's Carousel level holds only what they can open; the
+bar holds Results. Someone who may not generate sees no Generate in the top bar, the title menu, the
+next-step line, the bar or the panel, and no illustration action. Nothing was hidden from someone who
+can use it: an owner in the Marketing project sees all of it.
+
+### Tests
+
+`editor-shell.test.mjs`, 16 tests: stepping out of the selection, the breadcrumb, the chip, the bar's
+actions by level and by what the account may do, the primary button, the filmstrip's fit, the chooser's
+categories and filters, favourites, sample words, deck-wide values, "use this look on every slide", no
+outside address in the new files, and generating controls behind `canGenerate`. 246 frontend tests pass
+with the branch merged at `169c18a`.
+
+### Seen in a local browser, with fixture data, the thirteen built-in styles and the 21 layouts
+
+At 1440×900, 1000×650 and 375 wide: the editor with nothing, a slide and a text selected; typing a
+heading on the slide and in the panel; the saved state and the primary button changing from Export to
+Save and back after undo; Alt + arrow to move a slide and undo; the title menu; the layout chooser with
+a category chosen and sample words; the Style sub-panel with thirteen styles; the cost screen on the
+dark surface opened from the top bar, and its "Copy or one illustration" screen opened from the bar
+(the fixture answers the cost check; nothing was confirmed); the one box and a carousel made from it
+opening in the editor on the cost screen; the light editor; the phone layout and its bottom sheet.
+At 375 no control in the editor or the sheet measured under 40px and the page did not scroll sideways.
+
+Before and after screenshots are in the shared notes folder under
+`carousel-editor-007fc9-revamp-screens/`. They are 800 pixels wide where the window was wider, because
+the browser pane scales it down, and they show the development build's badge in a corner.
+
+### Not seen
+
+- Dragging a thumbnail to reorder (the browser tool does not perform a real drag); the code is the old
+  rail's, and reordering was seen by keyboard.
+- Uploading an image, the Export dialog's downloads, the Canva and Figma handoff inside it, restoring a
+  saved version, a running generation and using a result: unchanged code behind new entry points, not
+  exercised again here.
+- Anything against the real API, a real generation, a touch device, a screen reader, Safari or Firefox.
+- The Overview grid and the Preview dialog were opened only in passing during the build, not at all
+  three widths.
+
 ## Not verified in a browser
 
 Production could not be signed in to. What was seen was a local dev build of this branch with a
@@ -898,6 +1064,16 @@ Automated checks on this branch after phase 2 and its review fixes: `node --test
     line changes, or better, the server's capability starts to say it per project and the line goes.
 22. **Saving the brief or a channel while a generated result waits makes that result unusable too.**
     Only the carousel's own Save asks first. Say if those other Save buttons should ask as well.
+23. **The editor is dark by default**, with "Light editor" in the title menu, remembered per browser.
+    Say if light should be the default, or if the choice should follow the person rather than the browser
+    (that needs somewhere on the server to keep it).
+24. **The Design step no longer opens inside the item drawer.** It is always the full window, and the
+    other steps are reached from its top bar. Leaving it for another step keeps unsaved slide edits in
+    memory, as switching tabs did before.
+25. **Favourite layouts are kept in the browser.** A field on the project or the person would let them
+    follow someone to another machine.
+26. **In a wide window no taller than 700px the thumbnail row is hidden** so the slides can be read.
+    The overview button and each slide's menu cover what it did.
 7. `complete-carousel-generation.md` still describes the Create, Edit slides, Results and Export tabs.
    Its wording needs updating when this is merged; it was left alone because it is not this stream's
    file.
@@ -910,6 +1086,9 @@ New, under `src/components/pages/admin/content/studio/`: pure modules with tests
 `LayoutPicker`, `StylePicker`, `GeneratePanel`, `ResultsPanel`, `AssistedCreation`, `ExportPanel`,
 `StudioAlerts`, `DeckThumbnail`). Phase 2 added `image-options`, `character-options` and
 `composed-regions` (pure, tested) and `ImageChoiceFields` and `CharacterPicker`. Changed: `CarouselStudio.tsx` (now the shell), `ItemEditor.tsx`,
-`CreativeFlow.tsx`, `ContentWorkspace.tsx`, `ContentPlanner.tsx`, `views.tsx`. Not touched: the
+`CreativeFlow.tsx`, `ContentWorkspace.tsx`, `ContentPlanner.tsx`, `views.tsx`. The rebuild of 8 December
+removed `SlideRail`, `CanvasStage`, `Inspector` and `LayoutPicker` and added `editor-shell` and
+`fit-checks` (pure; the first tested), `editor-theme`, `Menu`, `TopBar`, `Filmstrip`, `ThumbRow`,
+`PromptBar`, `ContextPanel` and `LayoutChooser`. Not touched: the
 renderer and its test, `shared/carousel-layout.*`, the backend, settings, `integrations/`, the reel
 files, `globals.css`.

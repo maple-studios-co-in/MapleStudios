@@ -71,12 +71,12 @@ test("the primary button is Save while there are edits to save and Export once t
 
 test("the filmstrip fits its slides to the stage's height, and a phone's single slide to its width as well", () => {
   const desktop = stripZoom({ width: 1130, height: 700 });
-  assert.ok(Math.abs(desktop - (700 - 44 - 92) / 1350) < 1e-9);
+  assert.ok(Math.abs(desktop - (700 - 68 - 72) / 1350) < 1e-9);
   // Wide stages are limited by height alone, so several slides show side by side.
   assert.equal(stripZoom({ width: 700, height: 700 }), desktop);
   const phone = stripZoom({ width: 375, height: 560 });
   assert.ok(phone * 1080 <= 375 - 48 + 1e-9);
-  assert.ok(phone * 1350 <= 560 - 44 - 92 + 1e-9);
+  assert.ok(phone * 1350 <= 560 - 68 - 72 + 1e-9);
   assert.equal(stripZoom({ width: 4000, height: 4000 }), 1);
   assert.equal(stripZoom({ width: 0, height: 0 }), 0.12);
 });

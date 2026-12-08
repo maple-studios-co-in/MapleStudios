@@ -169,7 +169,7 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
                 ? <Button type="button" size="sm" disabled={!editable} onClick={() => s.applyStyleLook(lookStyle.sample!, "slide")}>Use on this slide</Button>
                 : <Button type="button" size="sm" disabled={!editable} onClick={() => s.applyStyleLook(lookStyle.sample!, "deck")}>Use on all slides</Button>}
             </div>
-            <p className="text-xs leading-4 text-muted-foreground">Sets colours, type style and footer. The copy, the images and <span className="font-medium text-foreground">each slide&apos;s layout stay as they are</span>.{scope === "deck" ? " Protected slides are left alone." : protectedNote}</p>
+            <p className="text-xs leading-4 text-muted-foreground">Sets colours, type style and footer. Copy, images and <span className="font-medium text-foreground">each slide&apos;s layout stay as they are</span>.{scope === "deck" ? " Protected slides are left alone." : protectedNote}</p>
             {!!names.length && (
               <div className="space-y-2 border-t pt-2">
                 <p className="text-xs leading-4">Made for these layouts: {names.join(", ")}.</p>
@@ -177,7 +177,7 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
                   ? !!Object.keys(forThis.changes).length && <Button type="button" size="sm" variant="outline" disabled={!editable} onClick={() => applyStyleLayouts(lookStyle.layouts, lookStyle.name, slide.id)}>Use its layout on this slide</Button>
                   : <Button type="button" size="sm" variant="outline" disabled={!editable} onClick={() => applyStyleLayouts(lookStyle.layouts, lookStyle.name)}>Use its layouts on all slides</Button>}
                 {scope === "slide" && forThis.skipped > 0 && <p className="text-xs leading-4 text-muted-foreground">None of them fits this slide&apos;s copy as it is.</p>}
-                <p className="text-xs leading-4 text-muted-foreground">A slide gets the first of these its copy fits. Slides nothing fits, protected slides and videos are left alone. One undo puts them back.</p>
+                <p className="text-xs leading-4 text-muted-foreground">Only where a slide&apos;s copy fits one. Protected slides and videos are left alone.</p>
               </div>
             )}
           </div>
@@ -269,11 +269,14 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
     const footerShared = sharedValue(s.slides, "footer");
     body = (
       <>
-        <Group title="Look">
-          <Row label="Style" value={lookStyle?.name ?? "Choose"} onClick={() => open("style")} />
-          {s.canEditDeck && <Row label="Colours and type" value="All slides" onClick={() => open("colours")} />}
-          {owner && <Row label="Project styles" value="Creative settings" href={`/admin/content/settings?project=${encodeURIComponent(s.projectId)}`} />}
-        </Group>
+        {/* Someone who may only look is shown no control that changes the deck: this level then holds what they can open. */}
+        {s.canEditDeck && (
+          <Group title="Look">
+            <Row label="Style" value={lookStyle?.name ?? "Choose"} onClick={() => open("style")} />
+            <Row label="Colours and type" value="All slides" onClick={() => open("colours")} />
+            {owner && <Row label="Project styles" value="Creative settings" href={`/admin/content/settings?project=${encodeURIComponent(s.projectId)}`} />}
+          </Group>
+        )}
         <Group title="Words">
           {s.canGenerate && <Row label="Generate with AI" icon={<Sparkles className="text-[var(--studio-select)]" aria-hidden="true" />} value="Whole carousel" onClick={() => s.openGenerate("make")} />}
           {s.canGenerate && <Row label="Generate a part" value="Copy or illustration" onClick={() => s.openGenerate("part")} />}
@@ -281,10 +284,10 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
           <Row label="Brief" value="Open" onClick={() => onStage("brief")} />
           <Row label="Script and caption" value="Open" onClick={() => onStage("script")} />
         </Group>
-        <Group title="On every slide">
-          {s.canEditDeck && <Row label="Footer line" value={footerShared?.mixed ? "Mixed" : (footerShared?.value as string | undefined) === "" ? "Hidden" : (footerShared?.value as string | undefined) ?? "Maple Studios"} onClick={() => open("footer")} />}
+        {s.canEditDeck && <Group title="On every slide">
+          {<Row label="Footer line" value={footerShared?.mixed ? "Mixed" : (footerShared?.value as string | undefined) === "" ? "Hidden" : (footerShared?.value as string | undefined) ?? "Maple Studios"} onClick={() => open("footer")} />}
           <Row label="Pictures" value={boxed > 0 ? `${boxed} in a box` : `${s.slides.filter((value) => value.assetId).length} of ${s.slides.length}`} onClick={() => open("pictures")} />
-        </Group>
+        </Group>}
         <div className="space-y-3 px-4 py-3.5">
           <p className="text-xs tabular-nums text-muted-foreground">1080 × 1350 · {s.slides.length} of {maxSlides} slides · Revision {studio.deck.revision}</p>
           <p className="flex gap-2 rounded-lg border border-dashed p-3 text-xs leading-5 text-muted-foreground"><MousePointerClick className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />Select a slide, or any text on it, and this panel shows what you can change there.</p>
@@ -327,7 +330,7 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
           <p className="text-xs leading-5 text-muted-foreground">{size ? <><span className="font-medium text-foreground tabular-nums">{size} px.</span> </> : null}The layout places this text and sizes it to fit; shorter text is set larger, up to the layout&apos;s limit. To move it, change the layout.</p>
           {s.canEditDeck && <Button type="button" size="sm" variant="outline" disabled={!editable} onClick={onChooseLayout}><LayoutTemplate className="size-4" aria-hidden="true" />Change layout</Button>}
         </Group>
-        {part === "heading" && (
+        {part === "heading" && s.canEditDeck && (
           <Group title="Style">
             <Label className="items-start text-xs leading-5">
               <Checkbox disabled={!editable} checked={slide.headingCase === "upper"} onCheckedChange={(checked) => s.change({ headingCase: checked === true ? "upper" : undefined })} />
@@ -335,7 +338,7 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
             </Label>
           </Group>
         )}
-        {part === "footer" && (
+        {part === "footer" && s.canEditDeck && (
           <Group title="Show or hide">
             <Label className="items-start text-xs leading-5">
               <Checkbox disabled={!editable} checked={!hidden} onCheckedChange={(checked) => s.change({ footer: checked === true ? undefined : "" })} />
@@ -357,6 +360,7 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
               {s.canEditDeck && <button type="button" disabled={!editable} onClick={onChooseLayout} className="flex min-h-6 items-center gap-0.5 rounded text-xs font-medium text-[var(--studio-select)] outline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-50 max-sm:min-h-10">Change layout<ChevronRight className="size-3.5" aria-hidden="true" /></button>}
             </div>
           </div>
+          {cover && <p role="note" className="rounded-lg border bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">{cover.note}</p>}
           {report.moved && <p className={cn("flex gap-1.5 text-xs leading-4", warnText)}><TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />The copy is too long for the chosen layout, so the canvas shows this slide in the {layouts.find((option) => option.id === report.drawnLayout)?.name ?? report.drawnLayout} layout.</p>}
           {guidance && (
             <div role="note" className={cn("space-y-2 rounded-lg border p-3 text-xs leading-5", guidance.kind === "cropped" ? "bg-muted/50 text-muted-foreground" : warnBox)}>
@@ -411,10 +415,12 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
               );
             })}
           </ul>
-          <Row label={slide.type === "video" ? "Video" : "Image"} icon={<ImageIcon aria-hidden="true" />} value={cover?.mode === "collage" ? "From the deck" : imageName} onClick={() => open("image")} />
+          {s.canEditDeck
+            ? <Row label={slide.type === "video" ? "Video" : "Image"} icon={<ImageIcon aria-hidden="true" />} value={cover?.mode === "collage" ? "From the deck" : imageName} onClick={() => open("image")} />
+            : <p className="flex items-center gap-2 px-2 text-xs text-muted-foreground"><ImageIcon className="size-3.5" aria-hidden="true" />{slide.type === "video" ? "Video" : "Image"}: {cover?.mode === "collage" ? "from the deck's other pictures" : imageName.toLowerCase()}</p>}
           <FieldNotes report={report} field="other" />
         </Group>
-        <Group title="Look">
+        {s.canEditDeck && <Group title="Look">
           <fieldset disabled={!editable} className="min-w-0 space-y-3">
             {colours((key) => (key === "accent" ? slide.accent ?? "#B75B77" : slide[key]), (key, value) => s.change({ [key]: value }, key), !!slide.layout, "slide")}
             <FieldNotes report={report} field="colors" />
@@ -432,14 +438,18 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
               <Copy className="size-3.5" aria-hidden="true" />Use this look on every slide
             </button>
           )}
-        </Group>
-        <Group title="AI edits">
-          <Label className="items-start text-xs leading-5">
-            <Checkbox disabled={!editable} checked={slide.locked} onCheckedChange={(value) => s.change({ locked: value === true })} />
-            Protect this slide from AI edits. You can still edit it yourself.
-          </Label>
-          {!!slide.sourceIds.length && <p className="break-all text-xs text-muted-foreground">Source references: {slide.sourceIds.join(", ")}</p>}
-        </Group>
+        </Group>}
+        {(s.canEditDeck || slide.locked || !!slide.sourceIds.length) && (
+          <Group title="AI edits">
+            {s.canEditDeck ? (
+              <Label className="items-start text-xs leading-5">
+                <Checkbox disabled={!editable} checked={slide.locked} onCheckedChange={(value) => s.change({ locked: value === true })} />
+                Protect this slide from AI edits. You can still edit it yourself.
+              </Label>
+            ) : slide.locked && <p className="text-xs leading-5 text-muted-foreground">This slide is protected from AI edits.</p>}
+            {!!slide.sourceIds.length && <p className="break-all text-xs text-muted-foreground">Source references: {slide.sourceIds.join(", ")}</p>}
+          </Group>
+        )}
       </>
     );
   }

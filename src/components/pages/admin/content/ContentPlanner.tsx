@@ -233,7 +233,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
           {!items.length && project.capabilities.createContent && <div className="flex flex-wrap gap-2"><Button size="sm" disabled={loading||!!error} onClick={()=>setQuickOpen(true)}><Sparkles className="size-4" aria-hidden="true"/>Make a carousel</Button><Button size="sm" variant="outline" disabled={loading||!!error} onClick={()=>open(null)}><Plus className="size-4" aria-hidden="true"/>New content</Button></div>}
         </div> : workspaceView==="calendar"?<WorkCalendar rows={rows} onOpen={open} person={person}/>:workspaceView==="review"?<WorkList rows={rows} onOpen={open} person={person}/>:view==="board"?<WorkBoard rows={rows} onOpen={open} person={person}/>:<WorkList rows={rows} onOpen={open} person={person}/>}
       </>}
-      {project.capabilities.createContent && <CarouselQuickStart open={quickOpen} onOpenChange={setQuickOpen} projectId={projectId} account={account}
+      {project.capabilities.createContent && <CarouselQuickStart open={quickOpen} onOpenChange={setQuickOpen} projectId={projectId} account={account} onOther={() => { setQuickOpen(false); open(null); }}
         ownerId={project.capabilities.assignContent && project.memberships.some(membership => membership.userId === account.id && membership.role !== "viewer") ? account.id : undefined}
         onCreated={(item, chosen) => {
           const summary = summarizeItem(item);

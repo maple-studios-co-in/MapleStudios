@@ -64,7 +64,7 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {/* The result itself, small, beside the sentence about it: enough to recognise it. Details shows it large. */}
           {readyJob.kind !== "storyboard" && shown.length > 0 && (
-            <ul className="flex shrink-0 gap-1" aria-label="Generated slides">
+            <ul className="flex shrink-0 gap-1 max-sm:hidden" aria-label="Generated slides">
               {shown.slice(0, 6).map((value) => {
                 const position = readyJob.result!.findIndex((entry) => entry.id === value.id);
                 return (

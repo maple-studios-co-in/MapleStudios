@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { Layers, Palette, Plus, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -19,7 +19,7 @@ import { marketingProjectId, touchTargets } from "./studio/types";
  * the content item with the existing route and hands it to the item view, which opens the studio.
  * Nothing is generated, set aside or spent here; the cost is shown, and confirmed, in the studio.
  */
-export default function CarouselQuickStart({ open, onOpenChange, projectId, account, ownerId, onCreated }: {
+export default function CarouselQuickStart({ open, onOpenChange, projectId, account, ownerId, onCreated, onOther }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projectId: string;
@@ -27,6 +27,8 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
   /** The person to own the new item, where they may assign content. */
   ownerId?: string;
   onCreated: (item: Item, start: StartIntent) => void;
+  /** Leaves this box for the form that makes any other kind of content. */
+  onOther?: () => void;
 }) {
   const field = useId();
   const [topic, setTopic] = useState("");
@@ -81,31 +83,34 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
         </DialogHeader>
         <form noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); void create(); }}>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
-          <div className="space-y-2">
-            <Label htmlFor={`${field}-topic`}>What is the carousel about?</Label>
-            <Textarea ref={topicField} id={`${field}-topic`} autoFocus required rows={4} maxLength={startTopicLimit} value={topic} onChange={(event) => { setTopic(event.target.value); if (error) setError(""); }}
-              placeholder="A topic, or a few lines of brief. For example: five checkout fixes a small online store can ship this week." />
-            <p className="text-xs leading-5 text-muted-foreground">The first line becomes the title. The more you say about who it is for and the one thing they should take away, the less is assumed. A link is kept as text; the page behind it is not read.</p>
-          </div>
-          {mayGenerate && styles.length > 0 && (
-            <div className="rounded-lg border p-3">
-              <StylePicker styles={styles} value={styleId} legend="Style" columns={4} disabled={busy} onChoose={(style) => setStyleId(style.id)} />
+            {/* One large box: what is being made, the words, and the way forward, in that order. */}
+            <div className="rounded-2xl border bg-card transition-colors focus-within:border-ring motion-reduce:transition-none">
+              <div className="flex flex-wrap items-center gap-1 border-b p-1.5" role="group" aria-label="What to make">
+                <span aria-current="true" className="flex h-8 items-center gap-1.5 rounded-lg bg-accent px-2.5 text-sm font-medium text-accent-foreground"><Layers className="size-4" aria-hidden="true" />Carousel</span>
+                {onOther && <button type="button" disabled={busy} onClick={onOther} className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted-foreground outline-offset-1 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"><Plus className="size-4" aria-hidden="true" />Other content</button>}
+              </div>
+              <Label htmlFor={`${field}-topic`} className="px-3.5 pt-3 text-sm">What is the carousel about?</Label>
+              <Textarea ref={topicField} id={`${field}-topic`} autoFocus required rows={4} maxLength={startTopicLimit} value={topic} onChange={(event) => { setTopic(event.target.value); if (error) setError(""); }}
+                aria-describedby={`${field}-topic-help`} className="min-h-28 resize-none border-0 bg-transparent px-3.5 text-base shadow-none focus-visible:border-0 focus-visible:ring-0 md:text-base"
+                placeholder="A topic, or a few lines of brief. For example: five checkout fixes a small online store can ship this week." />
+              <div className="flex flex-wrap items-center gap-2 p-2">
+                {mayGenerate && chosenStyle && <span className="flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs text-muted-foreground"><Palette className="size-3.5" aria-hidden="true" />Style: <span className="font-medium text-foreground">{chosenStyle.name}</span></span>}
+                <span className="flex h-8 items-center rounded-lg border px-2.5 text-xs tabular-nums text-muted-foreground">4:5 · 1080 × 1350</span>
+                <Button type="submit" disabled={busy} className="ml-auto max-sm:w-full">{mayGenerate && <Sparkles className="size-4" aria-hidden="true" />}{busy ? "Creating…" : mayGenerate ? "Next: check the cost" : "Create carousel"}</Button>
+              </div>
             </div>
-          )}
-          <p className="text-xs leading-5 text-muted-foreground">
-            {mayGenerate
-              ? "Step 1 of 2. The next screen shows what will be made and what it costs. Nothing is generated or spent until you confirm there."
-              : `This makes the carousel with two starter slides for you to write on. ${role ? "Generating with AI is switched on for the Maple Studios Marketing project only for now." : "Generating with AI is not part of your role."}`}
-          </p>
-          </div>
-          {/* The way forward is always in view, under whatever is being read or scrolled above it. */}
-          <div className="space-y-2 border-t bg-card p-4 sm:px-5">
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" disabled={busy}>{busy ? "Creating…" : mayGenerate ? "Next: check the cost" : "Create carousel"}</Button>
-              <Button type="button" variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</Button>
-              {mayGenerate && chosenStyle && <p className="ml-auto text-xs text-muted-foreground max-sm:basis-full">Style: {chosenStyle.name}. You can change it on the next screen.</p>}
-            </div>
+            <p id={`${field}-topic-help`} className="text-xs leading-5 text-muted-foreground">The first line becomes the title. The more you say about who it is for and the one thing they should take away, the less is assumed. A link is kept as text; the page behind it is not read.</p>
+            {mayGenerate && styles.length > 0 && <StylePicker styles={styles} value={styleId} legend="Start from a style" columns={4} disabled={busy} onChoose={(style) => setStyleId(style.id)} />}
+          </div>
+          {/* What happens next stays in view, under whatever is being read or scrolled above it. */}
+          <div className="flex flex-wrap items-center gap-2 border-t bg-card p-4 sm:px-5">
+            <p className="min-w-0 flex-1 basis-64 text-xs leading-5 text-muted-foreground">
+              {mayGenerate
+                ? "Step 1 of 2. The next screen shows what will be made and what it costs. Nothing is generated or spent until you confirm there."
+                : `This makes the carousel with two starter slides for you to write on. ${role ? "Generating with AI is switched on for the Maple Studios Marketing project only for now." : "Generating with AI is not part of your role."}`}
+            </p>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</Button>
           </div>
         </form>
       </DialogContent>

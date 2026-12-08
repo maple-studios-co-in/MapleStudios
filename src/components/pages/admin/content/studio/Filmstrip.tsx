@@ -313,14 +313,14 @@ export const Filmstrip = forwardRef<FilmstripHandle, {
   return (
     <section aria-label="Canvas" className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--studio-stage)]">
       <div ref={stage} className="relative min-h-0 flex-1 overflow-auto [scrollbar-width:thin]" onClick={(event) => { if (event.target === event.currentTarget || (event.target as HTMLElement).dataset.stripGap !== undefined) onNothing(); }}>
-        <ol data-strip-gap="" className={cn("mx-auto flex w-max items-start pb-24 pt-10", single ? "px-3" : "px-6")}>
+        <ol data-strip-gap="" className={cn("mx-auto flex w-max items-start pb-[72px] pt-10", single ? "px-3" : "px-6")}>
           {shown.map((value) => {
             const n = slides.findIndex((entry) => entry.id === value.id);
             const current = value.id === selected;
             const report = reports[n] ?? reportFor(value);
             const trouble = !report.ok ? "Does not fit" : report.moved ? `Drawn as ${layoutName(report.drawnLayout)}` : report.notes.some((note) => note.level === "warning") ? "Check fit" : "";
             return (
-              <li key={value.id} data-strip={value.id} className="group/slide relative -ml-px first:ml-0">
+              <li key={value.id} data-strip={value.id} className="group/slide relative ml-px first:ml-0">
                 <div className={cn("flex h-7 items-center gap-1.5 px-1 text-xs", current && picked ? "text-foreground" : "text-muted-foreground")}>
                   <button type="button" data-strip-label="" aria-current={current && picked ? "true" : undefined} onClick={() => onSelect(value.id)}
                     aria-label={`Slide ${n + 1} of ${slides.length}: ${value.heading || "Untitled slide"}, ${layoutName(value.layout)} layout${value.locked ? ", protected from AI" : ""}${value.type === "video" ? ", video" : ""}${trouble ? `, ${trouble.toLowerCase()}` : ""}`}

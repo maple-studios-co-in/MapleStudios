@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, ChevronDown, Download, History, Keyboard, Moon, Play, Redo2, RefreshCw, Save, Send, Sun, Undo2, Upload } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Download, History, Keyboard, Moon, Play, Redo2, RefreshCw, Save, Send, Sparkles, Sun, Undo2, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { primaryAction } from "./editor-shell";
 import { setEditorTheme, warnText, type EditorTheme } from "./editor-theme";
@@ -44,10 +44,12 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
   const primary = primaryAction({ canEditDeck: s.canEditDeck, unsaved: s.unsavedDeck, saving });
   const mayExport = !!studio?.capabilities.export;
   const platform = frame.platform?.options.find((option) => option.value === frame.platform?.value)?.label;
-  const state = !s.canEditDeck ? "View only" : saving ? "Saving…" : status;
+  // The deck's own words are long for a top bar when nothing is saved yet.
+  const state = !s.canEditDeck ? "View only" : saving ? "Saving…" : status.startsWith("Starter") ? "Nothing saved yet" : status;
+  // Both sides ask for the same room, so the steps sit in the middle while there is room; when there is not, the right side keeps its width and the title gives way.
   return (
-    <header className="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b bg-background px-2">
-      <div className="flex min-w-0 items-center gap-1">
+    <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2">
+      <div className="flex min-w-0 flex-1 basis-0 items-center gap-1">
         <button type="button" className={icon} aria-label="Back to Content" title="Back to Content" onClick={frame.onBack}><ArrowLeft aria-hidden="true" /></button>
         <span className="shrink-0 text-[13px] text-muted-foreground max-lg:hidden">Content <span aria-hidden="true" className="px-1">/</span></span>
         <Menu label="This item" trigger={
@@ -67,6 +69,7 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
             </>
           )}
           <MenuSeparator />
+          {s.canGenerate && <MenuItem onSelect={() => s.openGenerate()}><Sparkles aria-hidden="true" />Generate with AI</MenuItem>}
           <MenuItem onSelect={onPreview}><Play aria-hidden="true" />Preview the slides</MenuItem>
           {frame.onReview && <MenuItem onSelect={frame.onReview}><Send aria-hidden="true" />Send for review</MenuItem>}
           <MenuItem disabled={!!busy || !!pending} onSelect={s.reload}><RefreshCw aria-hidden="true" />Reload the saved deck</MenuItem>
@@ -80,7 +83,7 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
         </p>
       </div>
 
-      <nav aria-label="Steps of this item" className="max-md:hidden">
+      <nav aria-label="Steps of this item" className="shrink-0 max-md:hidden">
         <ol className="flex items-center gap-0.5 rounded-xl border bg-card p-0.5 max-xl:hidden">
           {frame.stages.map((stage) => (
             <li key={stage.id}>
@@ -98,13 +101,14 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
         </div>
       </nav>
 
-      <div className="flex min-w-0 items-center justify-end gap-1">
+      <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-1 max-md:flex-none">
         {s.canEditDeck && (
           <div className="flex items-center" role="group" aria-label="History">
             <button type="button" className={icon} aria-label="Undo" title="Undo (Cmd/Ctrl + Z)" disabled={!s.canUndo} onClick={s.undoEdit}><Undo2 aria-hidden="true" /></button>
             <button type="button" className={icon} aria-label="Redo" title="Redo (Shift + Cmd/Ctrl + Z)" disabled={!s.canRedo} onClick={s.redoEdit}><Redo2 aria-hidden="true" /></button>
           </div>
         )}
+        {s.canGenerate && <button type="button" className={cn(quiet, "max-md:hidden")} title="Generate with AI. Opens the cost screen; nothing is made or spent until you confirm there" onClick={() => s.openGenerate()}><Sparkles className="text-[var(--studio-select)]" aria-hidden="true" /><span className="max-[1099px]:sr-only">Generate</span></button>}
         <button type="button" className={cn(icon, "max-md:hidden")} aria-label="Preview the slides" title="Preview the slides one at a time" onClick={onPreview}><Play aria-hidden="true" /></button>
         {frame.platform && platform && (
           frame.platform.options.length > 1 ? (

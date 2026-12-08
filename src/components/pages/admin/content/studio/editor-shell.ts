@@ -80,9 +80,10 @@ export function primaryAction(state: { canEditDeck: boolean; unsaved: boolean; s
 const slideHeight = 1350, slideWidth = 1080;
 /**
  * How large the filmstrip draws its slides when nobody has zoomed: as tall as the stage allows under
- * the label row and above the floating bar, and on a narrow stage no wider than the stage itself.
+ * the hint and the label row (68px) and above the floating bar (72px), and on a narrow stage no wider
+ * than the stage itself. The filmstrip's own padding is the same two numbers.
  */
-export function stripZoom(stage: { width: number; height: number }, room = { top: 44, bottom: 92, side: 24 }): number {
+export function stripZoom(stage: { width: number; height: number }, room = { top: 68, bottom: 72, side: 24 }): number {
   const byHeight = (stage.height - room.top - room.bottom) / slideHeight;
   const byWidth = (stage.width - room.side * 2) / slideWidth;
   // A wide stage shows several slides, so only its height limits them. A narrow one shows one, whole.
