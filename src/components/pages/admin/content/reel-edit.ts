@@ -4,10 +4,12 @@ export type EditSource={kind:'take';takeId:string}|{kind:'image';assetId:string}
 export type EditCut={id:string;source:EditSource;inMs:number;outMs:number;speed:number;overlay?:{assetId:string;fadeMs:number};join:'cut'|'dissolve';joinMs?:number};
 export type EditSound={kind:'none'}|{kind:'asset';assetId:string;startMs:number};
 export type EditTake={id:string;sceneId:string;position:number|null;kind:'silent'|'talking';seconds:number;durationMs:number;audio:boolean;chosen:boolean;assetId:string;mime:string;size:number};
+/** A sound track of the item: an MP3 or M4A, shown as a named file with its length, with whether someone has said they may use it and its beat when that was found. */
+export type EditTrack={assetId:string;name:string;mime:string;size:number;durationMs:number;approximate:boolean;rights:{confirmed:true;at:string;mine:boolean}|{confirmed:false};beats?:{found:true;bpm:number;offsetMs:number;confidence:number;steady:boolean}|{found:false;reason:string}};
 export type EditRender={id:string;state:'queued'|'running'|'rendered'|'failed';editRevision:number;seconds:number;cuts:number;assetId?:string;mime?:string;size?:number;error?:string;createdAt:string;finishedAt?:string};
 export type EditView={revision:number;storyboardRevision:number|null;tools:{available:true;dissolve:boolean}|{available:false;reason:string};
  limits:{cuts:number;totalSeconds:number;cutMinSeconds:number;cutMaxSeconds:number;width:number;height:number;fps:number;outputBytes:number};
- edit:{revision:number;cuts:EditCut[];sound:EditSound;updatedAt:string}|null;takes:EditTake[];images:{assetId:string;mime:string;size:number}[];renders:EditRender[];capabilities:{edit:boolean;render:boolean}};
+ edit:{revision:number;cuts:EditCut[];sound:EditSound;updatedAt:string}|null;takes:EditTake[];images:{assetId:string;mime:string;size:number}[];tracks?:EditTrack[];renders:EditRender[];capabilities:{edit:boolean;render:boolean}};
 export const editSpeeds=[0.5,1,1.5,2,3,4] as const;
 const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`;
 const list=(numbers:number[])=>numbers.length<2?String(numbers[0]??''):numbers.slice(0,-1).join(', ')+' and '+numbers.at(-1);
@@ -92,4 +94,53 @@ export function drawCard(ctx:Draw,text:string,size={width:1080,height:1920}){
  ctx.fillStyle='#FFF3D3';ctx.textBaseline='top';ctx.textAlign='left';ctx.font=`700 ${fit.fontSize}px sans-serif`;
  fit.lines.forEach((line,index)=>ctx.fillText(line,margin,top+index*fit.fontSize*1.2));
  return {lines:fit.lines.length,fontSize:fit.fontSize,top};
+}
+// ---- Sound tracks.
+export const trackBytes=20*1024*1024;
+/** The type a sound file is sent as: MP3 or M4A, from its own type or, where a browser gives none it knows, its ending. The server reads the bytes and decides. */
+export function trackMime(file:{name:string;type:string}):'audio/mpeg'|'audio/mp4'|null{
+ const type=file.type.toLowerCase(),name=file.name.toLowerCase();
+ if(type==='audio/mpeg'||type==='audio/mp3'||(!type&&name.endsWith('.mp3')))return 'audio/mpeg';
+ if(['audio/mp4','audio/x-m4a','audio/m4a','audio/aac'].includes(type)&&name.endsWith('.m4a')||(!type&&name.endsWith('.m4a'))||type==='audio/mp4')return 'audio/mp4';
+ return null;
+}
+/** Why a chosen file cannot be a sound track, in words, or nothing. */
+export function trackProblem(file:{name:string;type:string;size:number}):string{
+ if(!trackMime(file))return 'Choose an MP3 or M4A file.';
+ if(!Number.isSafeInteger(file.size)||file.size<1||file.size>trackBytes)return 'Choose a sound track of up to 20 MiB.';
+ return '';
+}
+const clock=(ms:number)=>{const total=Math.round(ms/1000);return `${Math.floor(total/60)}:${String(total%60).padStart(2,'0')}`;};
+/** A track as a named file with its length, which is all a track is ever shown as. */
+export function trackLine(track:EditTrack):string{
+ return `${track.name} · ${track.approximate?'about ':''}${clock(track.durationMs)} · ${track.mime==='audio/mpeg'?'MP3':'M4A'}, ${(track.size/1048576).toFixed(1)} MB`;
+}
+/** What is known about a track's beat, in words. */
+export function beatLine(track:EditTrack):string{
+ if(!track.beats)return '';
+ if(!track.beats.found)return track.beats.reason;
+ return track.beats.steady?`Its beat is steady at ${track.beats.bpm.toFixed(1)} beats a minute, so cuts can be snapped to it.`:`Its beat was estimated at ${track.beats.bpm.toFixed(1)} beats a minute, but not steadily enough to snap cuts to.`;
+}
+/**
+ * Moves the end of each cut to the nearest beat of the track, where that leaves the cut a usable length and inside its
+ * source. Each cut is placed after the ones before it have moved, so the whole edit falls on the grid. `maxOutMs` says
+ * how far a cut's out point may go. A cut that no beat suits is left as it is. Nothing is changed unless a person asks.
+ */
+export function snapToBeat(cuts:EditCut[],beat:{bpm:number;offsetMs:number},soundStartMs:number,maxOutMs:(cut:EditCut)=>number,limits:{cutMinSeconds:number;cutMaxSeconds:number},dissolve=true):{cuts:EditCut[];moved:number}{
+ const period=60000/beat.bpm,first=beat.offsetMs-soundStartMs;let start=0,moved=0;
+ const next=cuts.map((cut,index)=>{
+  const overlap=index>0&&dissolve&&cut.join==='dissolve'?cut.joinMs??500:0,speed=cut.source.kind==='image'?1:cut.speed,length=cutMs(cut),begins=start-overlap,end=begins+length;
+  // The beats nearest the cut's end, nearest first.
+  const nearest=Math.round((end-first)/period),candidates=[0,-1,1,-2,2].map(step=>first+(nearest+step)*period);
+  let chosen=cut;
+  for(const target of candidates){
+   const wanted=target-begins,outMs=Math.round(cut.inMs+wanted*speed);
+   if(wanted<limits.cutMinSeconds*1000||wanted>limits.cutMaxSeconds*1000||outMs>maxOutMs(cut)||outMs<=cut.inMs)continue;
+   chosen={...cut,outMs};break;
+  }
+  if(chosen.outMs!==cut.outMs)moved++;
+  start=begins+cutMs(chosen);
+  return chosen;
+ });
+ return {cuts:next,moved};
 }

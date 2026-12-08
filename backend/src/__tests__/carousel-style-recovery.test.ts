@@ -27,7 +27,7 @@ function legacy(manifest:Awaited<ReturnType<typeof snapshot>>,schema:number){
  manifest.schema=schema;
  delete manifest.evidence.sales_proposals;delete manifest.evidence.client_sales_handoffs;
  for(const name of ['content_studio_characters','content_studio_character_versions','content_studio_character_sheets'])delete manifest.evidence[name];
- for(const name of ['content_reel_stills','content_reel_still_runs','content_reel_clips','content_reel_clip_runs','content_reel_edits','content_reel_renders'])delete manifest.evidence[name];
+ for(const name of ['content_reel_stills','content_reel_still_runs','content_reel_clips','content_reel_clip_runs','content_reel_edits','content_reel_renders','content_reel_tracks'])delete manifest.evidence[name];
  for(const name of studioStyleCollections)delete manifest.evidence[name];
  if(schema<5)for(const name of studioCollections)delete manifest.evidence[name];
  if(schema<4){delete manifest.evidence.content_publishing_jobs;delete manifest.evidence.content_publish_destinations;}

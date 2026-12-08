@@ -661,4 +661,6 @@ Built on 8 December 2026. The full description is in `docs/platform/reel-workflo
 - **Text.** Drawn by Maple's canvas renderer in the browser (`drawOverlay`, `drawCard` in `reel-edit.ts`) and uploaded as a PNG of the item. The server composites pixels.
 - **The render.** `content_reel_renders`: `queued`, `running`, `rendered` (with `assetId`, an MP4 of the item) or `failed` (with Maple's own words). One running render for the whole server.
 - **Attaching.** The finished MP4 goes onto the channel draft through the existing `POST …/reel/:channel/final`.
+- **Sound tracks.** `content_reel_tracks`, `_id` the asset's ID: `{ name, mime (audio/mpeg or audio/mp4), size, durationMs, approximate, uploadedBy, rights?: { by, at }, beats? }`. A track is the sound of an edit only once `rights` is recorded. `beats` is `{ bpm, offsetMs, confidence, steady }` or `{ error }`; snap only when `steady`, and only when a person asks.
+- **Checked sources.** The render refuses any file it has not itself read on its working copy: `imageProblem` for images (type by bytes, at most 1080×1920), `readMp4Tracks` for video, `readAudio` for tracks.
 

@@ -1,13 +1,15 @@
 "use client";
 
-import {useCallback,useEffect,useId,useState} from 'react';
-import {ArrowDown,ArrowUp,Clapperboard,Film,Play,Save,Trash2,Type} from 'lucide-react';
+import {useCallback,useEffect,useId,useRef,useState} from 'react';
+import {ArrowDown,ArrowUp,Clapperboard,Film,Music,Play,Save,Trash2,Type} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {contentApi,readAsset,uploadAsset} from './api';
 import {message} from '../business/api';
-import {activeRender,cutMs,drawCard,drawOverlay,editBody,editFromChosen,editMs,editProblems,editSpeeds,missingLine,overlayPlaces,readyRender,renderLine,sourceLine,
- type EditCut,type EditRender,type EditSound,type EditView,type OverlayPlace} from './reel-edit';
+import {sessionFetch} from '@/lib/admin/session-client';
+import {requireTeamSuccess} from '../team/api';
+import {activeRender,beatLine,cutMs,drawCard,drawOverlay,editBody,editFromChosen,editMs,editProblems,editSpeeds,missingLine,overlayPlaces,readyRender,renderLine,snapToBeat,sourceLine,trackLine,trackMime,trackProblem,
+ type EditCut,type EditRender,type EditSound,type EditTrack,type EditView,type OverlayPlace} from './reel-edit';
 
 /**
  * Putting the reel together: the chosen takes in order as cuts, each with its in and out points, speed, text and join,
@@ -39,6 +41,7 @@ export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsE
  const [cuts,setCuts]=useState<EditCut[]|null>(null),[sound,setSound]=useState<EditSound>({kind:'none'}),[dirty,setDirty]=useState(false);
  // The text being typed for one cut, or for a new card, and where it goes.
  const [text,setText]=useState<Record<string,string>>({}),[place,setPlace]=useState<OverlayPlace>('lower'),[card,setCard]=useState(''),[cardSeconds,setCardSeconds]=useState(2);
+ const trackFile=useRef<HTMLInputElement>(null);
  const load=useCallback(async()=>{try{setView(await contentApi<EditView>(base));setError('');}catch(e){setError(message(e));}},[base]);
  useEffect(()=>{void load();},[load,revision]);
  useEffect(()=>{if(view&&!dirty){setCuts(view.edit?.cuts??null);setSound(view.edit?.sound??{kind:'none'});}},[view,dirty]);
@@ -64,7 +67,26 @@ export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsE
  const addCard=()=>act(async()=>{const words=card.trim();if(!words)throw Error('Type the card’s text first.');const assetId=await image(ctx=>{drawCard(ctx,words);},'card.png');change([...list,{id:crypto.randomUUID(),source:{kind:'image',assetId},inMs:0,outMs:Math.round(cardSeconds*1000),speed:1,join:'cut'}]);setCard('');});
  const save=()=>act(async()=>{const saved=await contentApi<{edit:NonNullable<EditView['edit']>}>(base,'PUT',{revision:view.edit?.revision??0,edit:editBody(list,sound)});setDirty(false);setNotice('Edit saved.');setView({...view,edit:saved.edit});});
  const render=()=>act(async()=>{await contentApi(`${base}/renders`,'POST',{eventId:crypto.randomUUID(),revision:view.edit!.revision});setNotice('The video is being put together. It appears here when it is ready.');await load();});
- const talking=view.takes.filter(take=>take.audio);
+ const talking=view.takes.filter(take=>take.audio),tracks=view.tracks??[],usable=tracks.filter(track=>track.rights.confirmed);
+ const chosenTrack=sound.kind==='asset'?tracks.find(track=>track.assetId===sound.assetId):undefined,beat=chosenTrack?.beats?.found&&chosenTrack.beats.steady?chosenTrack.beats:undefined;
+ const withTrack=(track:EditTrack)=>setView(current=>current?{...current,tracks:[...(current.tracks??[]).filter(one=>one.assetId!==track.assetId),track]}:current);
+ /** Sends an MP3 or M4A to the item's ordinary upload, then adds it as a sound track. The server reads the bytes and decides what it is. */
+ const addTrack=(file:File)=>act(async()=>{
+  const problem=trackProblem(file);if(problem)throw Error(problem);
+  const response=await sessionFetch('/api/v2/content'+itemPath+'/assets',{method:'POST',headers:{'content-type':trackMime(file)!},body:file});await requireTeamSuccess(response);
+  const assetId=((await response.json()) as {asset:{id:string}}).asset.id;
+  const added=await contentApi<{track:EditTrack}>(`${base}/tracks`,'POST',{assetId,name:file.name});withTrack(added.track);
+  setNotice('The track was added. Tick that you may use it before choosing it as the sound.');
+  // Its beat is looked for straight away where the server can; a track with no steady beat is simply not snapped to.
+  if(view.tools.available)void contentApi<{track:EditTrack}>(`${base}/tracks/beats`,'POST',{assetId}).then(found=>withTrack(found.track)).catch(()=>{});
+ });
+ const confirmRights=(track:EditTrack)=>act(async()=>{withTrack((await contentApi<{track:EditTrack}>(`${base}/tracks/rights`,'POST',{assetId:track.assetId,confirmed:true})).track);});
+ function snap(){
+  if(!beat||sound.kind!=='asset')return;
+  const limitOf=(cut:EditCut)=>cut.source.kind==='take'?view!.takes.find(take=>take.id===(cut.source as {takeId:string}).takeId)?.durationMs??cut.outMs:view!.limits.cutMaxSeconds*1000;
+  const snapped=snapToBeat(list,beat,sound.startMs,limitOf,view!.limits,dissolve);
+  if(snapped.moved){change(snapped.cuts);setNotice(`${snapped.moved} cut${snapped.moved===1?'':'s'} moved to the beat. Check the edit, then save it.`);}else setNotice('Every cut already ends on a beat, or none could be moved.');
+ }
  return <div className={block}>
   <h4 className="text-sm font-semibold">Edit and render</h4>
   <p className="text-xs text-muted-foreground">Put the chosen takes in order as cuts, trim them, add text, and render one {view.limits.width}×{view.limits.height} MP4 on the server. Rendering sends nothing to an AI provider and costs nothing. Text is drawn by Maple before the render, so it comes out exactly as written.</p>
@@ -100,8 +122,9 @@ export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsE
     <Button type="button" size="sm" variant="outline" className="h-8" disabled={busy||!uploadsEnabled||!card.trim()} onClick={()=>void addCard()}><Type className="size-3.5"/>Add the card</Button>
    </div>}
    <label htmlFor={`${field}-sound`} className="grid gap-1 text-sm sm:max-w-md">Sound<select id={`${field}-sound`} className="rounded-md border bg-background p-2" disabled={!may} value={sound.kind==='asset'?sound.assetId:''} onChange={e=>{setSound(e.target.value?{kind:'asset',assetId:e.target.value,startMs:0}:{kind:'none'});setDirty(true);}}>
-    <option value="">No sound</option>{talking.map(take=><option key={take.id} value={take.assetId}>The sound of scene {take.position??'removed'}&apos;s {take.kind==='talking'?'talking take':'take'} ({(take.durationMs/1000).toFixed(1)} s)</option>)}</select></label>
-   <p className="text-xs text-muted-foreground">The sound of one take runs under the whole video from its start, which is how a presenter keeps talking over cutaways. A music track is not taken as an audio file yet.</p>
+    <option value="">No sound</option>{talking.map(take=><option key={take.id} value={take.assetId}>The sound of scene {take.position??'removed'}&apos;s {take.kind==='talking'?'talking take':'take'} ({(take.durationMs/1000).toFixed(1)} s)</option>)}{usable.map(track=><option key={track.assetId} value={track.assetId}>Track: {track.name}</option>)}</select></label>
+   <p className="text-xs text-muted-foreground">One sound runs under the whole video from its start: a take&apos;s own sound, which is how a presenter keeps talking over cutaways, or a track you have added below.</p>
+   {beat&&may&&<div className="flex flex-wrap items-center gap-2"><Button type="button" size="sm" variant="outline" disabled={busy} onClick={snap}><Music className="size-4"/>Snap the cuts to the beat ({beat.bpm.toFixed(0)} a minute)</Button><p className="text-xs text-muted-foreground">Moves each cut&apos;s end to the nearest beat. Nothing is snapped unless you press this, and you can change any cut afterwards.</p></div>}
    <p className="text-sm">The edit lasts {(editMs(list,dissolve)/1000).toFixed(1)} s in {list.length} cut{list.length===1?'':'s'}.{dirty?' Not saved.':''}</p>
    {problems.map(problem=><p key={problem} role="alert" className="text-sm text-destructive">{problem}</p>)}
    {may&&<div className="flex flex-wrap gap-2">
@@ -109,6 +132,18 @@ export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsE
     <Button type="button" size="sm" variant="outline" disabled={busy||dirty||!view.edit||!!running||!view.capabilities.render||!view.tools.available||!uploadsEnabled} onClick={()=>void render()}><Clapperboard className="size-4"/>Render the video</Button>
    </div>}
   </>}
+  <div className="space-y-2 rounded-md border border-dashed p-2">
+   <p className="text-sm font-medium">Sound tracks</p>
+   <p className="text-xs text-muted-foreground">Add your own music as an MP3 or M4A file of up to 20 MiB. It is stored privately with this item and is used only as the sound of this reel&apos;s edit.</p>
+   {tracks.length>0&&<ul className="space-y-2">{tracks.map(track=><li key={track.assetId} className="space-y-1 text-sm">
+    <p className="break-all"><Music className="mr-1 inline size-3.5" aria-hidden="true"/>{trackLine(track)}</p>
+    {beatLine(track)&&<p className="text-xs text-muted-foreground">{beatLine(track)}</p>}
+    {track.rights.confirmed?<p className="text-xs text-muted-foreground">{track.rights.mine?'You':'A teammate'} confirmed on {new Date(track.rights.at).toLocaleDateString()} that this track may be used.</p>
+     :may&&<label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" disabled={busy} checked={false} onChange={()=>void confirmRights(track)}/><span>I own this track or have licensed it for this video. This is recorded under your name with today&apos;s date, and the track cannot be used until it is ticked.</span></label>}
+   </li>)}</ul>}
+   {may&&view.capabilities.render&&<><input ref={trackFile} type="file" accept=".mp3,.m4a,audio/mpeg,audio/mp4,audio/x-m4a" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={event=>{const file=event.target.files?.[0];if(trackFile.current)trackFile.current.value='';if(file)void addTrack(file);}}/>
+    <Button type="button" size="sm" variant="outline" disabled={busy||!uploadsEnabled} onClick={()=>trackFile.current?.click()}><Music className="size-4"/>Add a sound track</Button></>}
+  </div>
   {!cuts&&!view.takes.some(take=>take.chosen)&&<p className="text-xs text-muted-foreground">Choose a take for each scene under Clips, then start an edit here.</p>}
   {latest&&<p role="status" className={`text-sm ${latest.state==='failed'?'text-amber-700 dark:text-amber-300':'text-muted-foreground'}`}>{renderLine(latest)}</p>}
   {ready&&<div className="flex flex-wrap items-start gap-3">

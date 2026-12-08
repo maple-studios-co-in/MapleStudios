@@ -395,9 +395,10 @@ Built on 8 December 2026. This is the first pass of assembly: a saved edit and a
 One per reel and channel, in `content_reel_edits`, with a revision. It is a list of up to 60 cuts in order, and a sound.
 
 - A **cut** takes its picture from a take of this reel, or from an image of this item held for a time (which is how a text card or an end card is made). It has an in point and an out point in its source, a constant speed from 0.25× to 4×, an optional overlay image with a fade in and out, and how it joins the cut before it: a hard cut or a dissolve of 0.1 to 2 seconds. A cut lasts 0.3 to 30 seconds on screen, and the whole edit up to 180 seconds.
-- The **sound** is none, or the sound of one MP4 of this item from a start point, running under the whole video. That is how a presenter's talking take keeps running over cutaways. It fades out over the last 0.3 seconds.
+- The **sound** is none, or one sound from a start point running under the whole video: a take's own sound, which is how a presenter's talking take keeps running over cutaways, or a sound track added to the item (below). It fades out over the last 0.3 seconds.
 - **Text is pixels before it reaches the server.** The edit screen draws each overlay and each card with Maple's own canvas renderer, at the reel's 1080×1920 frame, and uploads the result as a PNG of the item. The edit holds only IDs and numbers: there is nowhere in it for a person's words to be. The words themselves are not stored with the edit, only the image.
-- An edit is held to what is stored when it is saved and again when it is rendered: every source a take of this reel or an image of this item, every span inside its source, every overlay a PNG of this item, the sound an MP4 of this item.
+- An edit is held to what is stored when it is saved and again when it is rendered: every source a take of this reel or an image of this item, every span inside its source, every overlay a PNG of this item, the sound a take with sound in it or a track a person has vouched for.
+- **An overlay or a card is an image from a browser, so it is checked like any upload.** When the edit is saved, each image is read: it must be the type it claims to be by its own bytes, no larger than 8 MiB, and no larger than the reel's frame of 1080×1920. A larger image, such as a phone photo, is refused in words.
 - "Start an edit from the chosen takes" makes a first edit: the chosen take of each scene in storyboard order, each used whole, with hard cuts, and the talking take's sound when there is one. It names the scenes it leaves out.
 
 ### The render
@@ -405,11 +406,29 @@ One per reel and channel, in `content_reel_edits`, with a revision. It is a list
 - **One at a time for the whole server.** One render per reel can be waiting or running, and a database index lets only one render be running anywhere. The scheduler starts a render and does not wait for it. The write gate is entered to claim the render and to store its result, and is not held while the tool runs.
 - **A child process with a list of arguments**, at low priority, with two threads. No shell is involved. Every file name is made by Maple, by position (`source-0`, `source-1`, `output.mp4`), inside a folder named `maple-render-` and 24 random hexadecimal characters under the content staging path (`CONTENT_STAGING_PATH`, or the system's temporary folder). All numbers in the filter graph are formatted by Maple. Nothing a person typed reaches a path or the graph.
 - **Hard limits:** 60 cuts; 180 seconds; 400 MiB of source files in all; 10 minutes of wall time, after which the process is killed; an output of at most 25 MiB, held by a bitrate ceiling worked out from the edit's length and by the tool's own file-size limit. The output is 1080×1920 at 30 frames a second, H.264 with AAC at 48 kHz, with the index at the front of the file.
-- **Before it runs:** the disk under the staging path must have room for the sources, twice the output and a margin; 25 MiB is set aside in the content quota; and a sound file with no sound in it is refused in words.
+- **Before it runs:** the disk under the staging path must have room for the sources, twice the output and a margin, and 25 MiB is set aside in the content quota.
+- **Nothing is given to the tool that Maple has not itself read on the copy in the working folder.** A picture source must read as a video with a picture track, or as an image that passes the same check as at save time; the sound must read as a file with sound in it. A file that fails is named by what was wrong, the tool is not run, and the folder is removed.
 - **After it runs:** the output is read as an MP4 and kept only if it is 1080×1920 and within half a second of the edit's length. It is then stored as an ordinary private MP4 of the item. The working folder is removed whatever happened, and the quota hold released. Folders left by a process that was killed are swept away once they are older than any render can be; only folders with Maple's own name are touched.
 - **A failure says why in Maple's own words** (the tool is missing, a source is gone, it took too long, the result was the wrong size). What the tool printed goes to the server's log and never to the record or the screen.
 - A render that was queued for 45 minutes and never started, or running for 20 minutes, is closed as failed. It sent nothing anywhere, so it is simply made again.
 - A finished render of the saved edit can be attached to the channel draft as its final MP4 with the existing route, with the same recorded override when the stills are not approved.
+
+### Sound tracks
+
+- A person can add their own music to an item as an **MP3 or an M4A (AAC)** file of up to 20 MiB. No other sound type is taken.
+- The file goes through the item's ordinary upload, with the same permission, quota and private storage as any other file. It is told by what it holds, never by its name: an MP3 by its tag or its first frame, an M4A by its container, and then read again when it is added as a track, when it must have sound in it, no picture, and last between one second and ten minutes.
+- It is never served with a type a browser would run: it is sent as `audio/mpeg` or `audio/mp4` with `nosniff`, a sandboxing policy and as a file to save, not to open in the page.
+- A track is shown only as a named file with its length. The name is kept for showing, with control characters and path separators taken out; it never becomes part of a path. An MP3's length is exact when the file carries a frame count and otherwise worked out from its size and bit rate, and is then shown as "about".
+- **A track is never a review attachment.** The route that sets a draft's attachments refuses it.
+- **Rights.** A track cannot be the sound of an edit until a person ticks that they own it or have licensed it for this video. Who ticked and when are recorded on the track (`rights: { by, at }`); the first such record stands.
+- The tracks of an item are in `content_reel_tracks`, keyed by the asset's ID.
+
+### The beat of a track
+
+- Where the server has the video tool, the beat of a track is looked for when it is added. The tool turns the track into plain mono samples in a working folder, Maple's own code estimates the tempo from them, and the folder is removed. Nothing is sent anywhere.
+- The estimate looks only at how loud the music is over time: sudden rises are onsets, the tempo is the spacing at which they repeat, and one evenly spaced grid is fitted to the whole track. It is called **steady** only when that grid stands out clearly and each half of the track, held to the same grid, lands on the same beats.
+- On trials: click tracks at 90, 120 and 128 beats a minute were found to within 0.01 of a beat a minute and about 15 ms; a track whose tempo changes half way, one that drifts, loosely played beats, noise and speech-like sound were all reported as not steady; the music under the phone ad made by hand on 8 December read as steady at 104 beats a minute, and the talking video as not steady. Whether 104 is the true tempo of that track was not checked by ear.
+- **Snapping is something a person does, not something that happens.** When the edit's sound is a track with a steady beat, the screen offers "Snap the cuts to the beat". Pressing it moves each cut's end to the nearest beat where that leaves the cut a usable length inside its source; any cut can be changed afterwards. Nothing is snapped to a beat that is not steady, and nothing is snapped unless the button is pressed.
 
 ### Who may do what
 
@@ -426,16 +445,19 @@ All under `/api/v1/content/projects/:projectId/items/:itemId/reel/:channel/edit`
 | `GET` | `content.read` | The saved edit, the takes and images it can be made from, the five latest renders, the limits, whether this server has the video tool and what it lacks, and what the caller may do. |
 | `PUT` | `content.update` | `{ revision, edit: { cuts: [{ id, source: { kind: "take", takeId } \| { kind: "image", assetId }, inMs, outMs, speed, overlay?: { assetId, fadeMs }, join: "cut" \| "dissolve", joinMs? }], sound: { kind: "none" } \| { kind: "asset", assetId, startMs } } }`. `revision` is 0 for the first save. |
 | `POST /renders` | `content.update`, `content.upload` | `{ eventId, revision }` → 202. 409 with the reason when the server has no usable video tool. |
+| `POST /tracks` | `content.update`, `content.upload` | `{ assetId, name }`: adds an MP3 or M4A already uploaded to the item as a sound track. |
+| `POST /tracks/rights` | `content.update` | `{ assetId, confirmed: true }`: records who says they may use the track, and when. |
+| `POST /tracks/beats` | `content.update` | `{ assetId }`: finds the track's beat on the server. 409 with the reason when there is no video tool. |
 
 ### Backup and recovery
 
-Backup manifests are now version 12 and authenticate `content_reel_edits` and `content_reel_renders`; older manifests refuse a restore that holds such records. Verification holds an edit to an existing creative and well-formed names, and a render to a finished MP4 filed under its creative exactly when it is rendered. Offline cleanup never reclaims a finished video or a card, overlay or sound file a saved edit names. A restored queued or running render is closed as failed, to be made again. Working files are never part of a backup.
+Backup manifests are now version 12 and authenticate `content_reel_edits`, `content_reel_renders` and `content_reel_tracks`; older manifests refuse a restore that holds such records. A track must be an MP3 or M4A filed under its creative, and is kept through offline cleanup whether or not an edit uses it yet. Verification holds an edit to an existing creative and well-formed names, and a render to a finished MP4 filed under its creative exactly when it is rendered. Offline cleanup never reclaims a finished video or a card, overlay or sound file a saved edit names. A restored queued or running render is closed as failed, to be made again. Working files are never part of a backup.
 
 ### Verified
 
-- `reel-edit.test.ts` (14 tests): the capability check against stand-in listings (present, lacking an encoder and a filter, not ffmpeg, not answering, not installed); a program run with its arguments as given, killed at its time limit, with bounded output; the edit's rules and limits; the exact argument list for a small edit; a render with a stand-in for the tool (one run, the working folder, generated names only, the gate not held, nothing left behind, nothing charged); each failure in words with the tool's output kept out; one render per reel and one for the server; the fallback without a dissolve filter; the restore gate; stale renders and folders; access.
-- **One real render**, in the same test file, with the ffmpeg on the build machine (Homebrew ffmpeg 9.0.1, which has every required filter and `xfade`): two clips with sound, a card with a half-transparent overlay, two dissolves and a sound track came out as one 1080×1920, 30 fps, H.264 and AAC file of 3.70 seconds, as the edit asked. The test is skipped on a machine without ffmpeg.
-- `reel-edit-recovery.test.ts` (5) and the frontend `reel-edit.test.mjs` (6): the first edit from the chosen takes, the edit checked in words, what is sent, and the drawing of overlays and cards inside the margins.
+- `reel-edit.test.ts` (22 tests; the sound tracks, the rights record, the beat and the per-source checks are among them): the capability check against stand-in listings (present, lacking an encoder and a filter, not ffmpeg, not answering, not installed); a program run with its arguments as given, killed at its time limit, with bounded output; the edit's rules and limits; the exact argument list for a small edit; a render with a stand-in for the tool (one run, the working folder, generated names only, the gate not held, nothing left behind, nothing charged); each failure in words with the tool's output kept out; one render per reel and one for the server; the fallback without a dissolve filter; the restore gate; stale renders and folders; access.
+- **One real render**, in the same test file, with the ffmpeg on the build machine (Homebrew ffmpeg 9.0.1, which has every required filter and `xfade`): two clips with sound, a card with a half-transparent overlay, two dissolves and a sound track came out as one 1080×1920, 30 fps, H.264 and AAC file of 3.70 seconds, as the edit asked. In the same test a real M4A with a click on every beat was added as a track, its beat found by the real tool (120 beats a minute, steady), and used as the sound of a second render. The test is skipped on a machine without ffmpeg.
+- `reel-edit-recovery.test.ts` (5) and the frontend `reel-edit.test.mjs` (8): the first edit from the chosen takes, the edit checked in words, what is sent, and the drawing of overlays and cards inside the margins.
 
 ### Not verified
 
@@ -446,9 +468,19 @@ Backup manifests are now version 12 and authenticate `content_reel_edits` and `c
 
 ### Not in this pass
 
-- **Music as an audio file.** Uploads take images, PDF and MP4 only. MP3, M4A and WAV would widen the upload types across the upload route, the proxy and the review screens; that is a decision for the owner. Until then a track can be used if it is uploaded as an MP4.
-- **Snapping cuts to the beat.** It needs the track decoded to samples and an onset and tempo estimate; it follows music.
+- **WAV and other sound types.** Only MP3 and M4A are taken.
+- **Playing a track on the screen.** A track is shown as a named file with its length and is heard in the render.
 - **Whip-blur and speed ramps** (optional filters, to go behind the capability check), each cut's own sound mixed across cuts, and loudness levelling.
 - **A generated transition between two shots** in the provider's first-and-last-frame mode. It needs a frame cut from a take and a paid request.
-- **An output larger than 25 MiB.** That is what the server-side store takes for one file. A 60-second edit fits at about 3 Mbps.
+- **An output larger than 25 MiB.** See below.
+
+### The 25 MiB ceiling, and what raising it would take
+
+A finished video is at most 25 MiB because that is what Maple's server-side store takes for one file written by the server itself. The render holds to it with a bitrate ceiling worked out from the edit's length: about 6 Mbps up to half a minute, about 3 Mbps at one minute, about 1 Mbps at three. For a 1080×1920 ad, 3 Mbps is at the low end and 1 Mbps is poor.
+
+Raising it would take:
+- A larger limit for a file the server stores itself. `upload` in `assets.ts` caps every file at 25 MiB; browser uploads of MP4 already go up to 250 MiB, but through the chunked upload sessions, which are built for a browser sending parts. The render would need either its own path into the store with a higher cap for a file Maple has read as an MP4, or to feed the chunked path from the server.
+- The same limit raised in the render (`editLimits.outputBytes`, which also sets the bitrate ceiling and the tool's own file-size stop) and in the quota hold it takes while it runs.
+- A check that private storage, the encrypted recovery copy and the backup tooling handle the larger file: each already handles 250 MiB MP4s from uploads, so this is a check and not new work.
+- More free disk under the staging path while a render runs, and a look at render time on the shared server, since a higher bitrate at the same preset costs little more time but a longer edit costs more.
 - Templates and the product library (parts D and E).

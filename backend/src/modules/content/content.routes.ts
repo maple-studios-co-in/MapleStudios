@@ -45,7 +45,7 @@ import {
   submissionIssues,
   type Item,
 } from "./workflow.js";
-import { upload, download, uploadsEnabled } from "./assets.js";
+import { upload, download, uploadsEnabled, audioMimes } from "./assets.js";
 
 import { automationRoutes } from "./automation.routes.js";
 import {uploadSessionRoutes} from "./chunk-upload.routes.js";
@@ -313,6 +313,9 @@ contentRoutes.put(variant, async (req, res) => {
         const a = selected?.find((a) => a._id.toHexString() === i);
         if (!a)
           throw AppError.badRequest("Choose assets uploaded to this item.");
+        // A sound track belongs to a reel's edit. It is never a review attachment of a draft.
+        if (audioMimes.includes(a.mime))
+          throw AppError.badRequest("A sound track is used in a reel's edit and cannot be attached to a draft.");
         return { id: i, size: a.size, sha256: a.sha256, mime: a.mime };
       });
       editVariant(v, { ...patch, ...(ordered ? { assets: ordered } : {}) });

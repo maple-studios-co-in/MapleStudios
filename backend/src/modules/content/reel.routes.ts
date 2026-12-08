@@ -5,7 +5,7 @@ import {params} from './studio.js';
 import {id,revision,channel} from './workflow.js';
 import {readReel,reelWire,saveReel,saveReelRecord,saveReelClipPlan,importReelCues,requestStills,decideStills,attachFinalMp4,stillsStatus} from './reel.js';
 import {reelClipsWire,reelClipsEstimate,queueReelClips,chooseReelClip,resolveReelClip} from './reel-clips.js';
-import {reelEditWire,saveReelEdit,queueReelRender} from './reel-edit.js';
+import {reelEditWire,saveReelEdit,queueReelRender,addReelTrack,confirmReelTrackRights,findReelTrackBeats} from './reel-edit.js';
 import {reelStillsWire,reelStillsEstimate,queueReelStills,reconcileReelStill,composeReelStrip} from './reel-stills.js';
 import {draftReel,reelScenesSchema,reelBeatsSchema,reelAssetsSchema,reelCuesSchema,reelStyleNotesSchema,cueCsvSchema,reelProductionPackage} from './reel-schema.js';
 export const reelRoutes=Router();
@@ -51,3 +51,8 @@ const edit=path+'/edit';
 reelRoutes.get(edit,async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.set('Cache-Control','private, no-store').json(await reelEditWire(req,p.projectId,p.itemId,c));});
 reelRoutes.put(edit,async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.json(await saveReelEdit(req,p.projectId,p.itemId,c,req.body));});
 reelRoutes.post(edit+'/renders',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),render=await queueReelRender(req,p.projectId,p.itemId,c,req.body);res.status(202).json({render:{id:render._id,state:render.state}});});
+// A sound track for the edit: an MP3 or M4A already uploaded to the item is added by name, a person records that they may use it, and its
+// beat can be found on the server. The file itself arrives through the item's ordinary upload, with the same permission and quota.
+reelRoutes.post(edit+'/tracks',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.status(201).json(await addReelTrack(req,p.projectId,p.itemId,c,req.body));});
+reelRoutes.post(edit+'/tracks/rights',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.json(await confirmReelTrackRights(req,p.projectId,p.itemId,c,req.body));});
+reelRoutes.post(edit+'/tracks/beats',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.json(await findReelTrackBeats(req,p.projectId,p.itemId,c,req.body));});

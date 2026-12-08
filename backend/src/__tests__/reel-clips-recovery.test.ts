@@ -122,7 +122,7 @@ it('closes queued and running runs on restore so that nothing is sent again, and
  await expect(inspect(database())).resolves.toMatchObject({count:3});
 });
 it('does not accept clip records under a manifest that cannot authenticate them',async()=>{
- const manifest=await snapshot();manifest.schema=10;for(const name of [...reelClipCollections,'content_reel_edits','content_reel_renders'])delete manifest.evidence[name];
+ const manifest=await snapshot();manifest.schema=10;for(const name of [...reelClipCollections,'content_reel_edits','content_reel_renders','content_reel_tracks'])delete manifest.evidence[name];
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});
  for(const name of reelClipCollections){
   await database().collection(name).insertOne({_id:'untrusted' as never});

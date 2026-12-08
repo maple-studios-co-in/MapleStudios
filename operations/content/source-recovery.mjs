@@ -148,14 +148,14 @@ export async function reelClipReferenced(db,asset){
  return !!await db.collection('content_reel_clip_runs').findOne({...scope,$or:[{'entries.assetId':assetId},{productAssetIds:assetId}]},{projection:{_id:1}});
 }
 /** The saved edit of a reel (its cuts, overlays, joins and sound) and the renders of it into a finished MP4. */
-export const reelEditCollections=['content_reel_edits','content_reel_renders'];
+export const reelEditCollections=['content_reel_edits','content_reel_renders','content_reel_tracks'];
 /**
  * An edit belongs to an existing creative of the same project and names its sources by ID: only the shape of those names is
  * held to, because a take or an image may since have been removed and the edit is checked again before it is rendered.
  * A render belongs to such a creative too, and has a finished video, an MP4 filed under the creative, exactly when it is rendered.
  */
 export async function verifyReelEdits(db){
- const edits=db.collection('content_reel_edits'),renders=db.collection('content_reel_renders'),assets=db.collection('content_assets'),items=db.collection('content_items');
+ const edits=db.collection('content_reel_edits'),renders=db.collection('content_reel_renders'),tracks=db.collection('content_reel_tracks'),assets=db.collection('content_assets'),items=db.collection('content_items');
  const parent=async(projectId,itemId)=>validId(projectId)&&validId(itemId)&&!!await items.findOne({_id:new ObjectId(itemId),projectId},{projection:{_id:1}});
  for await(const edit of edits.find()){
   if(typeof edit._id!=='string'||typeof edit.channel!=='string'||!edit.channel||edit._id!==edit.itemId+':'+edit.channel||!Number.isSafeInteger(edit.revision)||edit.revision<1||!Array.isArray(edit.cuts)||edit.cuts.length<1||edit.cuts.length>60)throw Error('Invalid reel edit identity');
@@ -171,11 +171,20 @@ export async function verifyReelEdits(db){
   if(!await parent(render.projectId,render.itemId))throw Error('Missing parent creative for reel render');
   if(render.assetId!==undefined&&!(validId(render.assetId)&&await assets.findOne({_id:new ObjectId(render.assetId),projectId:render.projectId,itemId:render.itemId,mime:'video/mp4'},{projection:{_id:1}})))throw Error('Invalid reel render video');
  }
+ // A sound track is an MP3 or M4A filed under its creative, with a name, a length, and who added it. A record of who said
+ // they may use it names a person and a time.
+ for await(const track of tracks.find()){
+  if(!validId(track._id)||typeof track.name!=='string'||!track.name||track.name.length>120||!Number.isSafeInteger(track.durationMs)||track.durationMs<1||!validId(track.uploadedBy)||(track.rights!==undefined&&(!validId(track.rights?.by)||typeof track.rights?.at!=='string')))throw Error('Invalid reel track identity');
+  if(!await parent(track.projectId,track.itemId))throw Error('Missing parent creative for reel track');
+  if(!await assets.findOne({_id:new ObjectId(track._id),projectId:track.projectId,itemId:track.itemId,mime:{$in:['audio/mpeg','audio/mp4']}},{projection:{_id:1}}))throw Error('Invalid reel track file');
+ }
 }
 /** Whether an edit or a render uses an asset: as a finished video, or as a card, an overlay or the sound of a saved edit. */
 export async function reelEditReferenced(db,asset){
  const assetId=String(asset._id),scope={projectId:asset.projectId,itemId:asset.itemId};
  if(await db.collection('content_reel_renders').findOne({...scope,assetId},{projection:{_id:1}}))return true;
+ // A sound track a person added, with their word that they may use it, is kept whether or not an edit uses it yet.
+ if(await db.collection('content_reel_tracks').findOne({...scope,_id:assetId},{projection:{_id:1}}))return true;
  return !!await db.collection('content_reel_edits').findOne({...scope,$or:[{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId},{'sound.assetId':assetId}]},{projection:{_id:1}});
 }
 export async function validateSource(db,source){

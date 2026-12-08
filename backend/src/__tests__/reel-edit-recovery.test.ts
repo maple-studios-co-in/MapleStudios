@@ -24,8 +24,8 @@ const fresh=async()=>{
 };
 beforeEach(async()=>{await fresh();directory=await mkdtemp(join(tmpdir(),'reel-edit-backup-'));});
 afterEach(async()=>{await database().dropDatabase();await rm(directory,{recursive:true,force:true});});
-async function file(mime:'video/mp4'|'image/png',seed:number,createdAt=new Date(0)){
- const bytes=mime==='video/mp4'?mp4({seconds:4,fill:32+seed}):Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452','hex'),Buffer.from([seed])]),assetId=new mongoose.mongo.ObjectId();
+async function file(mime:'video/mp4'|'image/png'|'audio/mp4',seed:number,createdAt=new Date(0)){
+ const bytes=mime==='audio/mp4'?mp4({seconds:30,video:false,brand:'M4A ',fill:32+seed}):mime==='video/mp4'?mp4({seconds:4,fill:32+seed}):Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452','hex'),Buffer.from([seed])]),assetId=new mongoose.mongo.ObjectId();
  const stream=new mongoose.mongo.GridFSBucket(database(),{bucketName:'content_media'}).openUploadStreamWithId(assetId,String(assetId));stream.end(bytes);await finished(stream);
  await database().collection('content_assets').insertOne({_id:assetId,projectId,itemId,mime,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),createdAt});
  await database().collection('content_control').updateOne({_id:'quota' as never},{$inc:{bytes:bytes.length}},{upsert:true});
@@ -36,7 +36,8 @@ const edit=(cuts:unknown[],sound:unknown={kind:'none'})=>({_id:itemId+':'+channe
 const render=(id:string,state:string,over:Record<string,unknown>={})=>({_id:id as never,projectId,itemId,channel,actor:owner,editRevision:2,editHash:'a'.repeat(64),plan:{cuts:[],totalMs:4000,inputBytes:1},state,createdAt:now,...over});
 /** A reel with a saved edit that uses a card, an overlay and a sound file, and one finished render of it. */
 async function seed(){
- const card=await file('image/png',1),overlay=await file('image/png',2),sound=await file('video/mp4',3),video=await file('video/mp4',4);
+ const card=await file('image/png',1),overlay=await file('image/png',2),sound=await file('audio/mp4',3),video=await file('video/mp4',4);
+ await database().collection('content_reel_tracks').insertOne({_id:sound.id as never,projectId,itemId,mime:'audio/mp4',size:sound.size,name:'theme.m4a',durationMs:30000,approximate:false,uploadedBy:owner,uploadedAt:now,rights:{by:owner,at:now}});
  await database().collection('content_reel_edits').insertOne(edit([{id:'c1',source:{kind:'take',takeId},inMs:0,outMs:2000,speed:1,join:'cut',overlay:{assetId:overlay.id,fadeMs:300}},{id:'c2',source:{kind:'image',assetId:card.id},inMs:0,outMs:1500,speed:1,join:'cut'}],{kind:'asset',assetId:sound.id,startMs:0}));
  await database().collection('content_reel_renders').insertOne(render('render:one','rendered',{assetId:video.id,size:video.size}));
  return {card,overlay,sound,video,bytes:card.size+overlay.size+sound.size+video.size};
@@ -51,7 +52,7 @@ async function snapshot(){
 it('authenticates the edit and its renders in a backup, and detects tampering and loss',async()=>{
  const {bytes}=await seed();
  const manifest=await snapshot();
- expect(manifest.schema).toBe(12);expect(manifest.evidence.content_reel_edits.count).toBe(1);expect(manifest.evidence.content_reel_renders.count).toBe(1);
+ expect(manifest.schema).toBe(12);expect(manifest.evidence.content_reel_edits.count).toBe(1);expect(manifest.evidence.content_reel_renders.count).toBe(1);expect(manifest.evidence.content_reel_tracks.count).toBe(1);
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:4,bytes});
  await database().collection('content_reel_edits').updateOne({},{$set:{'cuts.0.outMs':2500}});
  await expect(verify(database(),manifest,database().databaseName)).rejects.toThrow(/inventory/);
@@ -62,7 +63,8 @@ it('authenticates the edit and its renders in a backup, and detects tampering an
  }
 });
 it('holds an edit to an existing creative and well-formed names, and a render to a video of its creative',async()=>{
- const {video,card}=await seed(),edits=database().collection('content_reel_edits'),renders=database().collection('content_reel_renders');
+ const {video,card,sound}=await seed(),edits=database().collection('content_reel_edits'),renders=database().collection('content_reel_renders'),tracks=database().collection('content_reel_tracks');
+ const track=(id:string,over:Record<string,unknown>={})=>({_id:id as never,projectId,itemId,mime:'audio/mp4',size:10,name:'x.m4a',durationMs:30000,approximate:false,uploadedBy:owner,uploadedAt:now,...over});
  await expect(verifyReelEdits(database())).resolves.toBeUndefined();
  const other='5'.repeat(24);await database().collection('content_items').insertOne({_id:new mongoose.mongo.ObjectId(other),projectId,title:'Other',format:'reel',variants:[],history:[],revision:1});
  const breaks:[string,()=>Promise<unknown>,RegExp,()=>Promise<unknown>][]=[
@@ -76,6 +78,10 @@ it('holds an edit to an existing creative and well-formed names, and a render to
   ['a failed render that names a video',()=>renders.insertOne(render('render:x','failed',{assetId:video.id})),/Invalid reel render identity/,()=>renders.deleteOne({_id:'render:x' as never})],
   ['a finished render whose file is not a video',()=>renders.insertOne(render('render:x','rendered',{assetId:card.id})),/Invalid reel render video/,()=>renders.deleteOne({_id:'render:x' as never})],
   ['a render in an unknown state',()=>renders.insertOne(render('render:x','paused')),/Invalid reel render identity/,()=>renders.deleteOne({_id:'render:x' as never})],
+  ['a track whose file is not sound',()=>tracks.insertOne(track(card.id)),/Invalid reel track file/,()=>tracks.deleteOne({_id:card.id as never})],
+  ['a track whose file is not stored',()=>tracks.insertOne(track('7'.repeat(24))),/Invalid reel track file/,()=>tracks.deleteOne({_id:'7'.repeat(24) as never})],
+  ['a track with no name',()=>tracks.updateOne({_id:sound.id as never},{$set:{name:''}}),/Invalid reel track identity/,()=>tracks.updateOne({_id:sound.id as never},{$set:{name:'theme.m4a'}})],
+  ['a rights record that names no person',()=>tracks.updateOne({_id:sound.id as never},{$set:{rights:{by:'someone',at:now}}}),/Invalid reel track identity/,()=>tracks.updateOne({_id:sound.id as never},{$set:{rights:{by:owner,at:now}}})],
  ];
  for(const [what,insert,message,remove] of breaks){
   await insert();
@@ -85,11 +91,13 @@ it('holds an edit to an existing creative and well-formed names, and a render to
  await expect(verifyReelEdits(database())).resolves.toBeUndefined();
 });
 it('never reclaims a finished video or a file a saved edit uses, and still reclaims a file nothing uses',async()=>{
- const {card,overlay,sound,video}=await seed(),stray=await file('image/png',9);
+ const {card,overlay,sound,video}=await seed(),stray=await file('image/png',9),unused=await file('audio/mp4',8);
+ // A track a person added is kept even before any edit uses it.
+ await database().collection('content_reel_tracks').insertOne({_id:unused.id as never,projectId,itemId,mime:'audio/mp4',size:unused.size,name:'spare.m4a',durationMs:30000,approximate:false,uploadedBy:owner,uploadedAt:now});
  // Two removals: the stray image's record and its stored file.
  expect((await reconcileOffline(database())).removed).toBe(2);
  const kept=(await database().collection('content_assets').find().toArray()).map(asset=>String(asset._id)).sort();
- expect(kept).toEqual([card.id,overlay.id,sound.id,video.id].sort());expect(kept).not.toContain(stray.id);
+ expect(kept).toEqual([card.id,overlay.id,sound.id,video.id,unused.id].sort());expect(kept).not.toContain(stray.id);
 });
 it('closes waiting and running renders on restore, to be made again, and keeps finished ones',async()=>{
  await seed();const renders=database().collection('content_reel_renders');

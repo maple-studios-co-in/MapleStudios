@@ -13,6 +13,9 @@ import { contentR2Store, mediaObjectKey, type StoredObject, type R2Store } from 
 import {protectMedia,r2Primary,recoveryObjectKey,type RecoveryObject} from "../../lib/r2-recovery.js";
 
 export const maxBytes = 25 * 1024 * 1024;
+/** A sound track for a reel's edit: MP3 or M4A only, told by what the file holds and never by its name, up to this size. */
+export const audioMimes = ["audio/mpeg", "audio/mp4"];
+export const audioBytes = 20 * 1024 * 1024;
 export const uploadsEnabled = () =>
   process.env.NODE_ENV !== "production" ||
   (process.env.CONTENT_PRIVATE_UPLOADS_ENABLED === "true" &&
@@ -24,6 +27,8 @@ const extensions: Record<string, string> = {
   "image/webp": "webp",
   "application/pdf": "pdf",
   "video/mp4": "mp4",
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a",
 };
 export function validSignature(mime: string, b: Buffer, readAsMp4 = false) {
   switch (mime) {
@@ -47,6 +52,16 @@ export function validSignature(mime: string, b: Buffer, readAsMp4 = false) {
         // video track (a generated clip) may carry any brand: refusing it here would lose something already paid for.
         (readAsMp4 || /^(isom|iso[2-9]|mp4[12]|avc1|M4V )$/.test(b.toString("ascii", 8, 12)))
       );
+    case "audio/mpeg":
+      // An ID3 tag, or an MPEG Layer III frame.
+      return b.toString("latin1", 0, 3) === "ID3" || (b.length >= 2 && b[0] === 0xff && (b[1]! & 0xe0) === 0xe0 && ((b[1]! >> 1) & 3) === 1);
+    case "audio/mp4":
+      return (
+        b.length >= 16 &&
+        b.readUInt32BE(0) >= 16 &&
+        b.toString("ascii", 4, 8) === "ftyp" &&
+        /^(M4A |M4B |mp4[12]|isom|iso[2-9])$/.test(b.toString("ascii", 8, 12))
+      );
     default:
       return false;
   }
@@ -66,12 +81,13 @@ export async function upload(
   if (!Object.hasOwn(extensions, mime))
     throw new AppError(415, "FORMAT", "Unsupported review asset type.");
   const length = req.get("content-length");
-  const limit = length === undefined ? maxBytes : Number(length);
-  if (!Number.isSafeInteger(limit) || limit <= 0 || limit > maxBytes)
+  const cap = audioMimes.includes(mime) ? audioBytes : maxBytes;
+  const limit = length === undefined ? cap : Number(length);
+  if (!Number.isSafeInteger(limit) || limit <= 0 || limit > cap)
     throw new AppError(
       413,
       "SIZE",
-      "Asset must be between one byte and 25 MiB.",
+      audioMimes.includes(mime) ? "A sound track must be between one byte and 20 MiB." : "Asset must be between one byte and 25 MiB.",
     );
   let remoteStore: R2Store | null;
   try { remoteStore = contentR2Store(); } catch { throw AppError.unavailable("Private asset storage configuration is unavailable."); }
@@ -183,7 +199,8 @@ export async function download(
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
     "Content-Disposition":
-      (stored.mime === "application/pdf" ? "attachment" : "inline") +
+      // A PDF and a sound track are handed over as files to save, never opened in the page.
+      (stored.mime === "application/pdf" || audioMimes.includes(stored.mime) ? "attachment" : "inline") +
       '; filename="' +
       stored._id +
       "." +
@@ -226,8 +243,15 @@ async function openStored(stored: mongoose.mongo.WithId<StoredAsset>, projectId:
  * asset is missing, is not a still image, or is larger than the given limit.
  */
 export async function imageBytes(projectId: string, itemId: string, assetId: string, limit: number): Promise<{ mime: string; bytes: Buffer } | null> {
+  return assetBytes(projectId, itemId, assetId, limit, ["image/png", "image/jpeg", "image/webp"]);
+}
+/**
+ * Reads one stored file of an item into memory, when it is one of the given types and no larger than the limit.
+ * Callers must already have authorized reading the item. The bytes are checked against the stored size and hash.
+ */
+export async function assetBytes(projectId: string, itemId: string, assetId: string, limit: number, mimes: string[]): Promise<{ mime: string; bytes: Buffer } | null> {
   const stored = await assets().findOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), projectId, itemId });
-  if (!stored || !["image/png", "image/jpeg", "image/webp"].includes(stored.mime)) return null;
+  if (!stored || !mimes.includes(stored.mime)) return null;
   if (!Number.isSafeInteger(stored.size) || stored.size <= 0 || stored.size > Math.min(limit, maxBytes)) return null;
   const opened = await openStored(stored, projectId);
   try {

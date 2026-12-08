@@ -27,7 +27,8 @@ function boxes(bytes:Buffer,from:number,to:number,count:{n:number}):Box[]{
  }
  return found;
 }
-export function readMp4(bytes:Buffer):Mp4Info{
+/** What an MP4 holds, whether or not it has a picture: used for a sound-only file such as an M4A track. */
+export function readMp4Tracks(bytes:Buffer):Mp4Info{
  if(bytes.length<24||bytes.toString('latin1',4,8)!=='ftyp')throw new Mp4Error('The file is not an MP4.');
  const count={n:0},top=boxes(bytes,0,bytes.length,count),moov=top.find(box=>box.type==='moov');
  if(!moov)throw new Mp4Error('The file has no movie header.');
@@ -51,6 +52,10 @@ export function readMp4(bytes:Buffer):Mp4Info{
   const w=bytes.readUInt32BE(size)>>>16,h=bytes.readUInt32BE(size+4)>>>16;
   if(w*h>width*height){width=w;height=h;}
  }
- if(!video||!width||!height)throw new Mp4Error('The file has no video track.');
- return {durationMs:Math.round(duration/timescale*1000),width,height,video,audio,brand:bytes.toString('latin1',8,12)};
+ return {durationMs:Math.round(duration/timescale*1000),width,height,video:video&&width>0&&height>0,audio,brand:bytes.toString('latin1',8,12)};
+}
+export function readMp4(bytes:Buffer):Mp4Info{
+ const info=readMp4Tracks(bytes);
+ if(!info.video)throw new Mp4Error('The file has no video track.');
+ return info;
 }

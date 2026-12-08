@@ -6,7 +6,7 @@ import ts from 'typescript';
 const compile = name => ts.transpileModule(readFileSync(new URL(name, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const load = (name, require) => { const loaded = { exports: {} }; new Function('module', 'exports', 'require', compile(name))(loaded, loaded.exports, require); return loaded.exports; };
 const renderer = load('./reel-renderer.ts', () => { throw Error('Unexpected runtime import'); });
-const { cutMs, editMs, editFromChosen, sourceLine, editProblems, editBody, renderLine, activeRender, readyRender, missingLine, drawOverlay, drawCard } = load('./reel-edit.ts', name => { if (name === './reel-renderer') return renderer; throw Error('Unexpected runtime import ' + name); });
+const { cutMs, editMs, editFromChosen, sourceLine, editProblems, editBody, renderLine, activeRender, readyRender, missingLine, drawOverlay, drawCard, trackMime, trackProblem, trackLine, beatLine, snapToBeat } = load('./reel-edit.ts', name => { if (name === './reel-renderer') return renderer; throw Error('Unexpected runtime import ' + name); });
 
 const limits = { cuts: 60, totalSeconds: 180, cutMinSeconds: 0.3, cutMaxSeconds: 30, width: 1080, height: 1920, fps: 30, outputBytes: 26214400 };
 const take = (n, over = {}) => ({ id: 't' + n, sceneId: 'scene-' + n, position: n, kind: 'silent', seconds: 4, durationMs: 4032, audio: true, chosen: true, assetId: 'a' + n, mime: 'video/mp4', size: 2000000, ...over });
@@ -78,4 +78,38 @@ test('text is drawn by Maple onto a clear frame, inside the margins, and refused
   assert.throws(() => drawOverlay(ctx, 'word '.repeat(400), 'lower'), /does not fit/);
   calls.length = 0; const card = drawCard(ctx, 'Sun protection you will want to wear');
   assert.deepEqual(calls[0], ['rect', 0, 0, 1080, 1920]); assert.ok(card.lines >= 1); assert.ok(calls.filter(c => c[0] === 'text').every(c => c[2] === 96));
+});
+
+test('a sound track is an MP3 or M4A of up to 20 MiB, and is shown only as a named file with its length', () => {
+  assert.equal(trackMime({ name: 'a.mp3', type: 'audio/mpeg' }), 'audio/mpeg'); assert.equal(trackMime({ name: 'a.MP3', type: '' }), 'audio/mpeg');
+  assert.equal(trackMime({ name: 'a.m4a', type: 'audio/x-m4a' }), 'audio/mp4'); assert.equal(trackMime({ name: 'a.m4a', type: '' }), 'audio/mp4'); assert.equal(trackMime({ name: 'a.m4a', type: 'audio/mp4' }), 'audio/mp4');
+  for (const file of [{ name: 'a.wav', type: 'audio/wav' }, { name: 'a.mp3.exe', type: 'application/octet-stream' }, { name: 'a.html', type: 'text/html' }, { name: 'a.aac', type: 'audio/aac' }]) assert.equal(trackMime(file), null);
+  assert.equal(trackProblem({ name: 'a.wav', type: 'audio/wav', size: 10 }), 'Choose an MP3 or M4A file.');
+  assert.equal(trackProblem({ name: 'a.mp3', type: 'audio/mpeg', size: 21 * 1048576 }), 'Choose a sound track of up to 20 MiB.'); assert.equal(trackProblem({ name: 'a.mp3', type: 'audio/mpeg', size: 5 * 1048576 }), '');
+  const track = { assetId: 'a', name: 'summer theme.mp3', mime: 'audio/mpeg', size: 3.4 * 1048576, durationMs: 125400, approximate: true, rights: { confirmed: false } };
+  assert.equal(trackLine(track), 'summer theme.mp3 · about 2:05 · MP3, 3.4 MB');
+  assert.equal(trackLine({ ...track, mime: 'audio/mp4', approximate: false, durationMs: 30000 }), 'summer theme.mp3 · 0:30 · M4A, 3.4 MB');
+  assert.equal(beatLine(track), '');
+  assert.equal(beatLine({ ...track, beats: { found: true, bpm: 103.99, offsetMs: 441, confidence: 5.8, steady: true } }), 'Its beat is steady at 104.0 beats a minute, so cuts can be snapped to it.');
+  assert.match(beatLine({ ...track, beats: { found: true, bpm: 113, offsetMs: 0, confidence: 1.7, steady: false } }), /not steadily enough to snap cuts to\.$/);
+  assert.equal(beatLine({ ...track, beats: { found: false, reason: 'No beat was found in this track.' } }), 'No beat was found in this track.');
+});
+
+test('snapping moves each cut\'s end to the nearest beat, keeps every cut usable and inside its source, and changes nothing it cannot place', () => {
+  const limits = { cutMinSeconds: 0.3, cutMaxSeconds: 30 }, beat = { bpm: 120, offsetMs: 100 }, max = () => 4000;
+  // Beats fall at 100, 600, 1100, 1600 ms. Three cuts of 0.9, 1.3 and 0.7 s end at 900, 2200 and 2900: they move to 1100, 2100 and 3100 on the edit's own clock.
+  const snapped = snapToBeat([cut(1, { outMs: 900 }), cut(2, { outMs: 1300 }), cut(3, { outMs: 700 })], beat, 0, max, limits);
+  assert.deepEqual(snapped.cuts.map(c => c.outMs), [1100, 1500, 500]); assert.equal(snapped.moved, 3);
+  const ends = snapped.cuts.reduce((all, c) => [...all, (all.at(-1) ?? 0) + cutMs(c)], []); assert.deepEqual(ends, [1100, 2600, 3100]);
+  for (const end of ends) assert.equal((end - 100) % 500, 0);
+  // A cut played at double speed uses twice the source for the same time on screen, and the sound's own start shifts the grid.
+  assert.deepEqual(snapToBeat([cut(1, { outMs: 2000, speed: 2 })], beat, 0, max, limits).cuts[0].outMs, 2200);
+  assert.deepEqual(snapToBeat([cut(1, { outMs: 900 })], beat, 250, max, limits).cuts[0].outMs, 850);
+  // A cut already at the end of its source takes the beat before; a cut no beat suits is left alone.
+  assert.deepEqual(snapToBeat([cut(1, { outMs: 1000 })], beat, 0, () => 1000, limits).cuts[0].outMs, 600);
+  const stuck = snapToBeat([cut(1, { outMs: 350 })], { bpm: 60, offsetMs: 0 }, 0, () => 400, limits);
+  assert.deepEqual([stuck.cuts[0].outMs, stuck.moved], [350, 0]);
+  // A dissolve shares its time with the cut before, and the end still lands on a beat.
+  const mixed = snapToBeat([cut(1, { outMs: 1100 }), cut(2, { outMs: 1300, join: 'dissolve', joinMs: 400 })], beat, 0, max, limits);
+  assert.equal((1100 - 400 + cutMs(mixed.cuts[1]) - 100) % 500, 0);
 });

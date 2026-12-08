@@ -15,7 +15,12 @@ import {createItem} from '../modules/content/workflow.js';
 import {marketingProject} from '../modules/content/automation.js';
 import {upload} from '../modules/content/assets.js';
 import {saveReel} from '../modules/content/reel.js';
-import {reelEditWire,saveReelEdit,queueReelRender,processReelRender,recoverReelRenders,sweepRenderFolders,renderArguments,cutLengthMs,editLimits,renderTiming,reelEditSchema} from '../modules/content/reel-edit.js';
+import {reelEditWire,saveReelEdit,queueReelRender,processReelRender,recoverReelRenders,sweepRenderFolders,renderArguments,cutLengthMs,editLimits,renderTiming,reelEditSchema,addReelTrack,confirmReelTrackRights,findReelTrackBeats,imageProblem} from '../modules/content/reel-edit.js';
+import {readAudio} from '../modules/content/audio-lite.js';
+import {estimateBeats} from '../modules/content/beat-lite.js';
+import request from 'supertest';
+import {createApp} from '../app.js';
+import {signAccessToken} from '../middleware/auth.js';
 import {assumeVideoTools,forgetVideoTools,inspectTools,videoTools,runProgram,requiredFilters,type Runner,type RunOptions,type VideoTools} from '../modules/content/video-tools.js';
 import {readMp4} from '../modules/content/mp4-lite.js';
 import {encodePng,type Picture} from '../modules/content/png-lite.js';
@@ -139,7 +144,7 @@ describe('the saved edit',()=>{
    [{cuts:[cut(1,{kind:'take',takeId:a.id},{overlay:{assetId:card,fadeMs:1200}})],sound:{kind:'none'}},/fades for longer than the cut lasts/],
    [{cuts:[cut(1,{kind:'take',takeId:a.id},{join:'dissolve'})],sound:{kind:'none'}},/The first cut has nothing before it/],
    [{cuts:[base,cut(2,{kind:'take',takeId:a.id},{join:'dissolve',joinMs:1500})],sound:{kind:'none'}},/dissolve into cut 2 is longer than half of the cuts it joins/],
-   [{cuts:[base],sound:{kind:'asset',assetId:card,startMs:0}},/The sound must come from an MP4 of this item/],
+   [{cuts:[base],sound:{kind:'asset',assetId:card,startMs:0}},/The sound must be a take of this reel or a sound track added to this item/],
    [{cuts:Array.from({length:61},(_,n)=>cut(n,{kind:'take',takeId:a.id})),sound:{kind:'none'}},/./],
    [{cuts:[base,{...base}],sound:{kind:'none'}},/./],
    [{cuts:[{...base,title:'<script>'}],sound:{kind:'none'}},/./]];
@@ -237,12 +242,15 @@ describe('a render',()=>{
    expect(await leftovers()).toEqual([]);expect((await db().collection('content_control').findOne({_id:'quota' as never}))?.reservations??{}).toEqual({});
   }
   expect(await assets().countDocuments()).toBe(before);
-  // A sound file with no sound in it is refused before the tool is run.
+  // A take with no sound in it cannot be chosen for the sound at all.
   const mute=await take('scene-3',6,{audio:false});
-  const saved=await save({cuts:[cut(1,{kind:'take',takeId:a.id})],sound:{kind:'asset',assetId:mute.assetId,startMs:0}},revision);
+  await expect(save({cuts:[cut(1,{kind:'take',takeId:a.id})],sound:{kind:'asset',assetId:mute.assetId,startMs:0}},revision)).rejects.toThrow('The take chosen for the sound has no sound in it.');
+  // And a file whose record says it has sound, but whose bytes do not, is refused on its copy before the tool is run.
+  const liar=await take('scene-3',6,{bytes:mp4({seconds:6,audio:false,fill:700})});
+  const saved=await save({cuts:[cut(1,{kind:'take',takeId:a.id})],sound:{kind:'asset',assetId:liar.assetId,startMs:0}},revision);
   await db().collection('content_reel_renders').deleteMany({});
   const queued=await queue(saved.edit.revision),{run,calls}=standIn();await processReelRender(queued._id,{run});
-  expect(await renderOf(queued._id)).toMatchObject({state:'failed',error:'The file chosen for the sound has no sound in it. Choose another, or render without sound.'});expect(calls).toHaveLength(0);
+  expect(await renderOf(queued._id)).toMatchObject({state:'failed',error:'The file chosen for the sound has no sound in it. Choose another, or render without sound.'});expect(calls).toHaveLength(0);expect(await leftovers()).toEqual([]);
  });
  it('renders the edit as it was saved, one render per reel and one at a time for the whole server',async()=>{
   const {revision,a}=await ready();
@@ -286,6 +294,146 @@ describe('a render',()=>{
  });
 });
 
+/** An MP3 as its own bytes describe one: an optional tag, then Layer III frames of 128 kbit/s at 44.1 kHz, with a frame count when asked. */
+function mp3(seconds:number,over:{tag?:boolean;frames?:boolean}={}){
+ const count=Math.round(seconds*44100/1152),frame=Buffer.alloc(417);frame.set([0xff,0xfb,0x90,0x00]);
+ const body=Buffer.concat(Array.from({length:count},()=>frame));
+ if(over.frames){body.write('Xing',36,'latin1');body.writeUInt32BE(1,40);body.writeUInt32BE(count,44);}
+ return over.tag===false?body:Buffer.concat([Buffer.from([0x49,0x44,0x33,4,0,0,0,0,0,20]),Buffer.alloc(20),body]);
+}
+const m4a=(seconds:number)=>mp4({seconds,video:false,audio:true,brand:'M4A ',fill:900});
+const track=async(bytes:Buffer,mime:string,name='summer-track.mp3')=>{const assetId=await put(bytes,mime);return {assetId,added:await addReelTrack(req,marketingProject,itemId,channel,{assetId,name})};};
+/** Mono 16-bit samples of a click on every beat, as the video tool would hand them over. */
+function clicks(bpm:number,seconds:number,offset=0.1,rate=11025){
+ const out=new Int16Array(rate*seconds);
+ for(let t=offset;t<seconds;t+=60/bpm){const at=Math.floor(t*rate);for(let i=0;i<400&&at+i<out.length;i++)out[at+i]=Math.round(20000*Math.exp(-i/80)*Math.sin(i*0.9));}
+ return out;
+}
+
+describe('images are checked like any upload before the video tool opens them',()=>{
+ it('holds an overlay and a card to the reel\'s frame and to their own bytes, when the edit is saved',async()=>{
+  const a=await take('scene-1',4);
+  const big=await put(encodePng({width:1200,height:1920,data:new Uint8Array(1200*1920*3)} as Picture),'image/png'),fits=await put(encodePng({width:1080,height:1920,data:new Uint8Array(1080*1920*3)} as Picture),'image/png');
+  await expect(save({cuts:[cut(1,{kind:'take',takeId:a.id},{overlay:{assetId:big,fadeMs:0}})],sound:{kind:'none'}})).rejects.toThrow('The overlay of cut 1 cannot be used: it is 1200×1920, larger than the reel\'s frame of 1080×1920.');
+  await expect(save({cuts:[cut(1,{kind:'image',assetId:big})],sound:{kind:'none'}})).rejects.toThrow(/The image of cut 1 cannot be used: it is 1200×1920/);
+  expect((await save({cuts:[cut(1,{kind:'take',takeId:a.id},{overlay:{assetId:fits,fadeMs:0}}),cut(2,{kind:'image',assetId:fits})],sound:{kind:'none'}})).edit.revision).toBe(1);
+  expect(imageProblem('image/png',Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBe('it is not the kind of image it claims to be');
+  expect(imageProblem('image/svg+xml',Buffer.from('<svg/>'))).toBe('it is not the kind of image it claims to be');
+  expect(imageProblem('image/png',encodePng({width:108,height:192,data:new Uint8Array(108*192*3)} as Picture))).toBeNull();
+ });
+ it('refuses, on the copy in the working folder, a source whose bytes are not what its record says, and never runs the tool',async()=>{
+  const a=await take('scene-1',4),card=await image();
+  const saved=await save({cuts:[cut(1,{kind:'take',takeId:a.id},{overlay:{assetId:card,fadeMs:0}})],sound:{kind:'none'}});
+  // The stored image is swapped for something else after the edit was saved, with its record made to agree.
+  const swap=async(assetId:string,bytes:Buffer)=>{const _id=new mongoose.mongo.ObjectId(assetId),bucket=new mongoose.mongo.GridFSBucket(db(),{bucketName:'content_media'});await bucket.delete(_id);await new Promise<void>((resolve,reject)=>{const out=bucket.openUploadStreamWithId(_id,assetId);out.on('finish',()=>resolve());out.on('error',reject);out.end(bytes);});
+   const {createHash}=await import('node:crypto');await assets().updateOne({_id},{$set:{size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}});};
+  const queued=await queue(saved.edit.revision),{run,calls}=standIn();
+  await swap(card,Buffer.from('#!/bin/sh\necho this is not an image\n'));
+  // Saving or queueing would refuse it too; the render's own check is what stands between a stored file and the tool.
+  await expect(queueReelRender(req,marketingProject,itemId,channel,{eventId:randomUUID(),revision:saved.edit.revision})).rejects.toThrow(/cannot be used: it is not the kind of image it claims to be/);
+  await processReelRender(queued._id,{run});
+  expect(await renderOf(queued._id)).toMatchObject({state:'failed',error:'A file this edit uses did not pass Maple\'s checks (it is not the kind of image it claims to be), so nothing was given to the video tool. Save the edit again, then render.'});
+  expect(calls).toHaveLength(0);expect(await leftovers()).toEqual([]);
+  // The same for a take whose file is no longer a video.
+  await db().collection('content_reel_renders').deleteMany({});
+  const plain=await save({cuts:[cut(1,{kind:'take',takeId:a.id})],sound:{kind:'none'}},saved.edit.revision);
+  const again=await queue(plain.edit.revision);
+  await swap(a.assetId,Buffer.concat([Buffer.from('....ftypmp42....'),Buffer.alloc(64)]));
+  await processReelRender(again._id,{run});
+  expect((await renderOf(again._id)).error).toMatch(/did not pass Maple's checks \(a video could not be read\)/);expect(calls).toHaveLength(0);
+ });
+});
+
+describe('a sound track',()=>{
+ it('is an MP3 or an M4A by its own bytes, with its length read and its name kept only for showing',async()=>{
+  // Without a frame count the length is worked out from the size and the bit rate; with one it is exact.
+  expect(readAudio('audio/mpeg',mp3(30))).toEqual({durationMs:29920,approximate:true});
+  expect(readAudio('audio/mpeg',mp3(30,{frames:true,tag:false}))).toEqual({durationMs:29989,approximate:false});
+  expect(readAudio('audio/mp4',m4a(42))).toEqual({durationMs:42000,approximate:false});
+  for(const [mime,bytes,words] of [['audio/mpeg',Buffer.from('ID3 but nothing that is sound follows this tag at all'),/damaged|not an MP3/],['audio/mp4',mp4({seconds:4}),/is a video, not a sound track/],['audio/mp4',mp4({seconds:4,audio:false,video:false,brand:'M4A '}),/no sound in it/],['audio/wav',Buffer.from('RIFF....WAVE'),/MP3 or M4A/]] as const)expect(()=>readAudio(mime,bytes)).toThrow(words);
+  const one=await track(mp3(30),'audio/mpeg','../../etc/My  Summer\u0000Track (final).mp3'),two=await track(m4a(42),'audio/mp4','theme.m4a');
+  expect(one.added.track).toEqual({assetId:one.assetId,name:'.. .. etc My Summer Track (final).mp3',mime:'audio/mpeg',size:mp3(30).length,durationMs:29920,approximate:true,rights:{confirmed:false}});
+  expect(two.added.track).toMatchObject({name:'theme.m4a',mime:'audio/mp4',durationMs:42000,approximate:false});
+  // Adding the same file again keeps the first record.
+  expect((await addReelTrack(req,marketingProject,itemId,channel,{assetId:one.assetId,name:'renamed.mp3'})).track.name).toBe('.. .. etc My Summer Track (final).mp3');
+  expect((await wire()).tracks.map(t=>t.name)).toEqual(['.. .. etc My Summer Track (final).mp3','theme.m4a']);
+  // A file that is not sound cannot be added, whatever it is called, and neither can one that is too short.
+  const picture=await image();
+  await expect(addReelTrack(req,marketingProject,itemId,channel,{assetId:picture,name:'song.mp3'})).rejects.toThrow(/Choose an MP3 or M4A file/);
+  await expect(track(mp3(0.5),'audio/mpeg')).rejects.toThrow(/between one second and ten minutes/);
+ });
+ it('is refused by the upload itself when its bytes are not sound, or it is over the size cap, and is handed over as a file to save',async()=>{
+  await expect(put(Buffer.from('<html><script>alert(1)</script></html>'),'audio/mpeg')).rejects.toThrow(/signature does not match/);
+  await expect(put(mp4({seconds:4}),'audio/mp4')).resolves.toBeTruthy();
+  await expect(put(Buffer.from('RIFF0000WAVEfmt '),'audio/wav')).rejects.toMatchObject({statusCode:415});
+  const huge=Readable.from([Buffer.alloc(1)]) as unknown as Request;huge.get=((name:string)=>name==='content-type'?'audio/mpeg':name==='content-length'?String(21*1024*1024):undefined) as Request['get'];
+  await expect(upload(huge,marketingProject,itemId,async()=>{})).rejects.toMatchObject({statusCode:413,message:'A sound track must be between one second and 20 MiB.'.replace('one second','one byte')});
+  // Served as a file to save, with a type a browser does not run, and never sniffed.
+  vi.stubEnv('CONTENT_WORKSPACE_ENABLED','true');
+  const one=await track(mp3(30),'audio/mpeg'),token=signAccessToken({sub:owner,email:'owner@test.com',role:'owner',ver:0});
+  const got=await request(createApp()).get(`/api/v1/content/projects/${marketingProject}/assets/${one.assetId}`).auth(token,{type:'bearer'});
+  expect(got.status).toBe(200);expect(got.headers['content-type']).toBe('audio/mpeg');expect(got.headers['content-disposition']).toMatch(/^attachment; filename="[a-f0-9]{24}\.mp3"$/);expect(got.headers['x-content-type-options']).toBe('nosniff');expect(got.headers['content-security-policy']).toBe("default-src 'none'; sandbox");
+ });
+ it('can be the sound of an edit only after a person has said they may use it, and that is recorded',async()=>{
+  const a=await take('scene-1',4),one=await track(mp3(30),'audio/mpeg');
+  const edit={cuts:[cut(1,{kind:'take',takeId:a.id})],sound:{kind:'asset',assetId:one.assetId,startMs:1000}};
+  await expect(save(edit)).rejects.toThrow('Confirm that you own this track or have licensed it before using it in an edit.');
+  await expect(confirmReelTrackRights(req,marketingProject,itemId,channel,{assetId:one.assetId,confirmed:false})).rejects.toThrow();
+  const confirmed=await confirmReelTrackRights(req,marketingProject,itemId,channel,{assetId:one.assetId,confirmed:true});
+  expect(confirmed.track.rights).toEqual({confirmed:true,at:expect.any(String),mine:true});
+  expect(await db().collection('content_reel_tracks').findOne({_id:one.assetId as never})).toMatchObject({rights:{by:owner,at:confirmed.track.rights.at},uploadedBy:owner});
+  // A second confirmation does not overwrite who vouched first.
+  await db().collection('content_reel_tracks').updateOne({_id:one.assetId as never},{$set:{'rights.by':maker}});
+  expect((await confirmReelTrackRights(req,marketingProject,itemId,channel,{assetId:one.assetId,confirmed:true})).track.rights).toMatchObject({confirmed:true,mine:false});
+  const saved=await save(edit);
+  await expect(save({...edit,sound:{kind:'asset',assetId:one.assetId,startMs:31000}},1)).rejects.toThrow('The sound starts after its track ends.');
+  // The render copies the track in under a name of its own and gives it to the tool as the sound.
+  const queued=await queue(saved.edit.revision),{run,calls}=standIn();await processReelRender(queued._id,{run});
+  expect((await renderOf(queued._id)).state).toBe('rendered');
+  expect(calls[0]!.folder.sort()).toEqual(['source-0','source-1']);expect(calls[0]!.args.join(' ')).toMatch(/-ss 1\.000 -t 2\.000 -i \S+\/source-1 /);expect(calls[0]!.args.join(' ')).not.toMatch(/summer|mp3/);
+ });
+ it('is never a review attachment of a draft',async()=>{
+  vi.stubEnv('CONTENT_WORKSPACE_ENABLED','true');
+  const one=await track(mp3(30),'audio/mpeg'),picture=await image(),token=signAccessToken({sub:owner,email:'owner@test.com',role:'owner',ver:0});
+  const item=await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}),variant=item!.variants[0]!;
+  const attach=(ids:string[])=>request(createApp()).put(`/api/v1/content/projects/${marketingProject}/items/${itemId}/variants/${channel}`).auth(token,{type:'bearer'}).send({revision:item!.revision,variantRevision:variant.revision,assets:ids});
+  const refused=await attach([picture,one.assetId]);
+  expect([refused.status,refused.body.error??refused.body.message],JSON.stringify(refused.body)).toEqual([400,'A sound track is used in a reel\'s edit and cannot be attached to a draft.']);
+ });
+});
+
+describe('the beat of a track',()=>{
+ it('is estimated from loudness alone, and called steady only when one grid fits the whole track',()=>{
+  const steady=estimateBeats(clicks(120,40),11025)!;
+  expect(steady.steady).toBe(true);expect(Math.abs(steady.bpm-120)).toBeLessThan(0.3);expect(Math.abs(steady.offsetMs-100)).toBeLessThanOrEqual(25);
+  const other=estimateBeats(clicks(128,60,0.27),11025)!;expect(other.steady).toBe(true);expect(Math.abs(other.bpm-128)).toBeLessThan(0.3);expect(Math.abs(other.offsetMs-270)).toBeLessThanOrEqual(25);
+  // A tempo that changes half way, noise, and too little sound are not steady or give nothing.
+  const changing=new Int16Array(11025*40);changing.set(clicks(100,20));changing.set(clicks(140,20),11025*20);
+  expect(estimateBeats(changing,11025)!.steady).toBe(false);
+  let seed=7;const noise=Int16Array.from({length:11025*30},()=>{seed=(seed*1103515245+12345)&0x7fffffff;return Math.round((seed/0x7fffffff-0.5)*12000);});
+  expect(estimateBeats(noise,11025)!.steady).toBe(false);
+  expect(estimateBeats(clicks(120,8),11025)).toBeNull();expect(estimateBeats(new Int16Array(11025*20),11025)).toBeNull();
+ });
+ it('is found on the server by turning the track into samples in a working folder that is then removed',async()=>{
+  const one=await track(mp3(30),'audio/mpeg'),seen:{args:string[];options:RunOptions}[]=[];
+  const run:Runner=async(_file,args,options)=>{seen.push({args,options});const samples=clicks(120,30);await writeFile(args.at(-1)!,Buffer.from(samples.buffer,samples.byteOffset,samples.byteLength));return {code:0,signal:null,stdout:'',stderr:'',timedOut:false};};
+  const found=await findReelTrackBeats(req,marketingProject,itemId,channel,{assetId:one.assetId},{run});
+  expect(found.track.beats).toMatchObject({found:true,steady:true});expect(Math.abs((found.track.beats as {bpm:number}).bpm-120)).toBeLessThan(0.3);
+  expect(seen).toHaveLength(1);expect(seen[0]!.options).toMatchObject({timeoutMs:60000,lowPriority:true});
+  expect(seen[0]!.args.slice(0,7)).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-threads','1']);expect(seen[0]!.args.slice(7,8)).toEqual(['-i']);expect(seen[0]!.args.slice(9,-1)).toEqual(['-vn','-ac','1','-ar','11025','-t','600','-f','s16le']);
+  expect(seen[0]!.args.filter(arg=>arg.startsWith('/')).every(arg=>/\/maple-render-[a-f0-9]{24}\/(source-0|samples\.pcm)$/.test(arg))).toBe(true);
+  expect(await leftovers()).toEqual([]);
+  // A track with no beat in it says so, and so does a tool that could not read it; neither is called steady.
+  const quiet:Runner=async(_file,args)=>{await writeFile(args.at(-1)!,Buffer.alloc(11025*2*20));return {code:0,signal:null,stdout:'',stderr:'',timedOut:false};};
+  expect((await findReelTrackBeats(req,marketingProject,itemId,channel,{assetId:one.assetId},{run:quiet})).track.beats).toEqual({found:false,reason:'No beat was found in this track.'});
+  const broken:Runner=async()=>({code:1,signal:null,stdout:'',stderr:'/tmp/secret',timedOut:false});
+  expect((await findReelTrackBeats(req,marketingProject,itemId,channel,{assetId:one.assetId},{run:broken})).track.beats).toEqual({found:false,reason:'The video tool could not read this track.'});
+  expect(await leftovers()).toEqual([]);
+  assumeVideoTools({available:false,reason:'No video tool (ffmpeg) is installed on this server, so a video cannot be put together here yet. Everything else works as before.'});
+  await expect(findReelTrackBeats(req,marketingProject,itemId,channel,{assetId:one.assetId},{run})).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(/No video tool/)});
+ });
+});
+
 // A real render, when ffmpeg is on this machine. It is skipped where it is not, such as a server without the tool.
 const local=['/opt/homebrew/bin/ffmpeg','/usr/local/bin/ffmpeg','/usr/bin/ffmpeg'].find(path=>existsSync(path));
 describe.skipIf(!local)('a real render with the ffmpeg on this machine',()=>{
@@ -308,6 +456,17 @@ describe.skipIf(!local)('a real render with the ffmpeg on this machine',()=>{
    await processReelRender(queued._id);
    const done=await renderOf(queued._id);
    expect(done.state,done.error).toBe('rendered');
+   // A real M4A with a click on every beat at 120 a minute: added as a track, its beat found by the real tool, and used as the sound of a second render.
+   await make(['-f','lavfi','-i',"aevalsrc=exprs='0.8*sin(2*PI*880*t)*lt(mod(t\\,0.5)\\,0.03)':s=44100:d=20",'-c:a','aac','-b:a','128k','beat.m4a']);
+   const music=await put(await readFile(join(scratch,'beat.m4a')),'audio/mp4');
+   const added=await addReelTrack(req,marketingProject,itemId,channel,{assetId:music,name:'beat.m4a'});
+   expect(added.track.mime).toBe('audio/mp4');expect(Math.abs(added.track.durationMs-20000)).toBeLessThan(200);
+   await confirmReelTrackRights(req,marketingProject,itemId,channel,{assetId:music,confirmed:true});
+   const beat=(await findReelTrackBeats(req,marketingProject,itemId,channel,{assetId:music})).track.beats as {found:boolean;bpm:number;steady:boolean};
+   expect(beat.found,JSON.stringify(beat)).toBe(true);expect(beat.steady).toBe(true);expect(Math.abs(beat.bpm-120)).toBeLessThan(0.5);
+   const withMusic=await save({cuts:[cut(1,{kind:'take',takeId:one.id},{outMs:2000}),cut(2,{kind:'take',takeId:two.id},{outMs:2000})],sound:{kind:'asset',assetId:music,startMs:0}},saved.edit.revision);
+   const second=await queue(withMusic.edit.revision);await processReelRender(second._id);
+   const scored=await renderOf(second._id);expect(scored.state,scored.error).toBe('rendered');expect(scored.video).toMatchObject({width:1080,height:1920,audio:true});expect(Math.abs(scored.video.durationMs-4000)).toBeLessThanOrEqual(500);
    const expected=queued.plan.totalMs;expect(expected).toBe(found.available&&found.dissolve?3700:4100);
    expect(done.video.width).toBe(1080);expect(done.video.height).toBe(1920);expect(done.video.audio).toBe(true);expect(Math.abs(done.video.durationMs-expected)).toBeLessThanOrEqual(500);
    // What was stored is a real MP4 that the header reader reads, and nothing is left in the staging path.
