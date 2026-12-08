@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { Check, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -9,12 +9,13 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { briefFieldValue, briefSourceLabel, editableBrief, guidanceSummary, skillSummary } from "../carousel-brief";
-import { AssistedCreation } from "./AssistedCreation";
+import { AssistedCreation, PartConfirm } from "./AssistedCreation";
 import { CharacterPicker } from "./CharacterPicker";
 import { characterEstimateLine } from "./character-options";
 import { ImageChoiceFields } from "./ImageChoiceFields";
 import { illustrationChoices, illustrationRoomMessage, imageEstimateLines, isIllustrationRoomRefusal } from "./image-options";
-import { ResultsPanel } from "./ResultsPanel";
+import { ResultsPanel, usableResult } from "./ResultsPanel";
+import { resultBlock } from "./generate-flow";
 import { StudioAlerts } from "./StudioAlerts";
 import { StylePicker } from "./StylePicker";
 import { surface, useEditorTheme, warnText } from "./editor-theme";
@@ -71,6 +72,8 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   // "Check the cost again" never lands on a figure nobody has read.
   const confirm = () => { if (Date.now() - arrived.current >= 700) void s.queue(); };
   // The copy-only and one-illustration path has its own cost and its own confirmation, on a screen of its own; the complete carousel's stand aside while it is open.
+  const usable = usableResult(s);
+  const usableBlock = resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict });
   const tabs: { id: "generate" | "part" | "results"; label: string }[] = [
     { id: "generate", label: "Whole carousel" },
     { id: "part", label: "Copy or one illustration" },
@@ -81,9 +84,9 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
       <DialogContent style={surface(theme)} className={cn("maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground sm:max-w-3xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader className="border-b p-4 pr-12 text-left sm:p-5 sm:pr-12">
           <DialogTitle className="flex items-center gap-2"><Sparkles className="size-5 text-primary" aria-hidden="true" />{s.canGenerate ? "Generate with AI" : "Results and versions"}</DialogTitle>
-          <DialogDescription>{s.canGenerate ? "Check what will be made and what it costs, then confirm. Nothing is set aside or spent before you confirm, and your slides do not change until you use the result." : "Generated results and saved versions for this carousel."}</DialogDescription>
+          <DialogDescription>{s.canGenerate ? "Check the cost, then confirm. Nothing is spent before you confirm, and your slides change only when you use the result." : "Generated results and saved versions for this carousel."}</DialogDescription>
           {s.canGenerate && (
-            <div className="studio-segments mt-2 inline-flex gap-1 self-start rounded-lg p-1" role="group" aria-label="Generate or results">
+            <div className="studio-segments mt-2 inline-flex max-w-full flex-wrap gap-1 self-start rounded-lg p-1" role="group" aria-label="Whole carousel, a part, or results">
               {tabs.map((tab) => (
                 <Button key={tab.id} type="button" size="sm" variant={screen === tab.id ? "secondary" : "ghost"} aria-pressed={screen === tab.id} onClick={() => s.setGenerateStep(tab.id === "generate" ? "make" : tab.id)}>{tab.label}</Button>
               ))}
@@ -177,11 +180,11 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
               {carousel && (
                 <div className="rounded-lg border bg-background p-4">
                   <p className="text-sm font-medium">What it costs</p>
-                  <p className="mt-1 text-sm leading-6">{carousel.reservationMicros === undefined ? "Your role cannot see costs. Ask an owner to check this request." : <>Set aside for this run: <strong>{usd(carousel.reservationMicros)}</strong>. That covers all the slide copy, the illustrations{carousel.repairReserveMicros ? <> and up to {usd(carousel.repairReserveMicros)} for one correction pass, sent only if the self-check finds a problem</> : null}. You are charged what the run actually uses; the rest is released.</>}</p>
+                  <p className="mt-1 text-sm leading-6">{carousel.reservationMicros === undefined ? "Your role cannot see costs. Ask an owner to check this request." : <>Set aside from this project&apos;s budget: <strong>{usd(carousel.reservationMicros)}</strong>, for the copy and the illustrations{carousel.repairReserveMicros ? <>, with up to {usd(carousel.repairReserveMicros)} of it for one correction if the self-check finds a problem</> : null}. Only what the run uses is charged; the rest is released.</>}</p>
                   {imageLines.length > 0 && <ul className="mt-2 space-y-0.5 text-sm leading-6" aria-label="Illustrations in this run">{imageLines.map((line) => <li key={line}>{line}</li>)}</ul>}
                   {characterLine && <p className="mt-1 text-sm leading-6">{characterLine}</p>}
-                  {carousel.collageCover && <p className="mt-1 text-sm leading-6">This style opens on a collage cover. The cover is made from the other slides&apos; pictures and takes no illustration of its own, so every illustration here goes to the other slides.</p>}
-                  <p className="mt-2 text-xs text-muted-foreground">Comes out of this project&apos;s budget. Written by {carousel.model}.</p>
+                  {carousel.collageCover && <p className="mt-1 text-sm leading-6">This style&apos;s cover is made from the other slides&apos; pictures, so every illustration here goes to the other slides.</p>}
+                  <p className="mt-2 text-xs text-muted-foreground">Written by {carousel.model}.</p>
                 </div>
               )}
 
@@ -189,8 +192,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                 <div className="space-y-3 rounded-lg border p-4">
                   <div>
                     <p className="text-sm font-medium">What the generator will work from</p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">Change a line and check the cost again, or clear it to go back to what is shown underneath. Facts are never assumed: without a source, the carousel is written without statistics or quotations.</p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">Who it is for and the takeaway you type here are kept when you use the result: the audience in the Brief if that is empty, the takeaway with the carousel.</p>
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">Change a line and check the cost again; clear it to go back to what is shown under it. Facts are never assumed: with no source there are no statistics or quotations. Who it is for and the takeaway are kept when you use the result.</p>
                   </div>
                   {s.requiredQuestion && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">One thing is needed before generating. {s.requiredQuestion.question} Answer it below, then check the cost again.</p>}
                   <fieldset disabled={!!busy || hasRunningJob} className="grid gap-3 sm:grid-cols-2">
@@ -221,12 +223,28 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                 </div>
               )}
 
-              <p className="text-xs leading-5 text-muted-foreground">Protected and video slides stay as they are. You see the result first and choose whether to use it; approval for publishing is separate.</p>
+              <p className="text-xs leading-5 text-muted-foreground">Protected and video slides stay as they are. Approval for publishing is separate.</p>
             </section>
           )}
           {screen === "part" && <AssistedCreation s={s} />}
-          {screen === "results" && <ResultsPanel s={s} layouts={layouts} />}
+          {screen === "results" && <ResultsPanel s={s} layouts={layouts} pinnedId={usable?._id} />}
         </div>
+        {screen === "part" && <PartConfirm s={s} />}
+        {/* Using the newest result is the way forward from here, so it is pinned too, with the reason when it cannot be used yet. */}
+        {screen === "results" && (
+          <div className="space-y-2 border-t bg-card p-4 sm:px-5">
+            {usable && usableBlock && <p role="status" className="text-sm">{usableBlock.reason}</p>}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="ghost" onClick={() => s.setDialog(null)}>Close</Button>
+              {usable && usableBlock?.action === "discard" && <Button variant="outline" disabled={!!busy} onClick={() => { s.discardEdits(); }}>Discard my edits</Button>}
+              {usable && s.canApply && (
+                <Button className="ml-auto max-sm:w-full" disabled={!!usableBlock || !!busy || !!pending} onClick={() => s.applyJob(usable)}>
+                  <Check className="size-4" aria-hidden="true" />{busy === "apply" ? "Using it…" : usable.kind === "carousel" ? "Use this carousel" : usable.kind === "image" ? "Use this illustration" : "Use this copy"}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
         {/* The confirmation is always in view, under whatever is being read above it. */}
         {screen === "generate" && (
           <div className="space-y-2 border-t bg-card p-4 sm:px-5">

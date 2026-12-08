@@ -127,6 +127,15 @@ export function filterLayouts<T extends ChooserLayout>(
   });
 }
 
+/**
+ * Where a person's favourite layouts are kept. They are theirs, so in a browser more than one person
+ * uses they are kept under that person's account; without an account to name they last for the
+ * browser session only, as the set-aside results do.
+ */
+export function favouritesPlace(accountId: string | undefined | null): { key: string; lasting: boolean } {
+  const id = typeof accountId === "string" ? accountId.trim() : "";
+  return id ? { key: `maple:carousel-layout-favourites:${id}`, lasting: true } : { key: "maple:carousel-layout-favourites", lasting: false };
+}
 /** Adds or removes a favourite. Kept short, newest last. */
 export function toggleFavourite(favourites: readonly string[], id: string): string[] {
   return favourites.includes(id) ? favourites.filter((entry) => entry !== id) : [...favourites, id].slice(-60);

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadModule } from "./load-module.mjs";
 const {
-  stepOut, crumbs, scopeLabel, barActions, primaryAction, stripZoom, chooserCategories, filterLayouts, toggleFavourite, sampleWords, sharedValue, copyLook, lookOf,
+  stepOut, crumbs, scopeLabel, barActions, primaryAction, stripZoom, chooserCategories, filterLayouts, toggleFavourite, favouritesPlace, sampleWords, sharedValue, copyLook, lookOf,
   allCategory, favouriteCategory,
 } = loadModule("./editor-shell.ts", import.meta.url);
 
@@ -111,6 +111,16 @@ test("the chooser shows every layout once, in section order, and narrows by cate
   assert.deepEqual(filterLayouts(options, groups, { ...everything, withImage: true }, [], () => true).map((option) => option.id), ["panel-left", "cover", ""]);
   assert.deepEqual(filterLayouts(options, groups, { ...everything, fitsOnly: true }, [], (id) => id !== "panel-left").map((option) => option.id), ["list", "cover", ""]);
   assert.deepEqual(filterLayouts(options, [], everything, [], () => true).map((option) => option.id), ["", "cover", "panel-left", "list"]);
+});
+
+test("favourites are kept under the person's account, and only for the session where there is no account to name", () => {
+  assert.deepEqual(favouritesPlace("u1"), { key: "maple:carousel-layout-favourites:u1", lasting: true });
+  assert.notEqual(favouritesPlace("u1").key, favouritesPlace("u2").key);
+  for (const none of [undefined, null, "", "  "]) assert.deepEqual(favouritesPlace(none), { key: "maple:carousel-layout-favourites", lasting: false });
+  // The chooser never reads or writes them anywhere else.
+  const source = readFileSync(new URL("./LayoutChooser.tsx", import.meta.url), "utf8");
+  assert.equal((source.match(/(local|session)Storage/g) ?? []).length, 2);
+  assert.ok(source.includes("place.lasting ? window.localStorage : window.sessionStorage"));
 });
 
 test("a favourite is added once and removed again", () => {

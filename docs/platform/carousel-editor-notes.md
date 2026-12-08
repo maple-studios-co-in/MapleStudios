@@ -902,8 +902,9 @@ the picker's sections did: All layouts, Favourites, Text on the image, Text only
 pictures, Original layouts, and any other kind the shared module names. With the layout data at this
 commit that is 22 (21 layouts and Classic). "Your words" draws each with the slide's own copy; "Sample
 words" draws them with copy of Maple's own, shaped to how the layout reads its body, which is what an
-empty slide opens on. A heart marks a favourite; favourites are kept in this browser only, because
-there is no field for them on the server.
+empty slide opens on. A heart marks a favourite. There is no field for favourites on the server, so they are kept in this
+browser under the person's account, and for the browser session only where no account is known
+(`favouritesPlace`, tested), as the set-aside results are.
 
 ### The surface
 
@@ -952,11 +953,11 @@ can use it: an owner in the Marketing project sees all of it.
 
 ### Tests
 
-`editor-shell.test.mjs`, 16 tests: stepping out of the selection, the breadcrumb, the chip, the bar's
+`editor-shell.test.mjs`, 17 tests: stepping out of the selection, the breadcrumb, the chip, the bar's
 actions by level and by what the account may do, the primary button, the filmstrip's fit, the chooser's
-categories and filters, favourites, sample words, deck-wide values, "use this look on every slide", no
-outside address in the new files, and generating controls behind `canGenerate`. 246 frontend tests pass
-with the branch merged at `169c18a`.
+categories and filters, favourites and where they are kept, sample words, deck-wide values, "use this look on every slide", no
+outside address in the new files, and generating controls behind `canGenerate`. 247 frontend tests pass
+with `feature/content-creative-agents` merged at `365dc57`, which carries the privacy correction.
 
 ### Seen in a local browser, with fixture data, the thirteen built-in styles and the 21 layouts
 
@@ -969,9 +970,63 @@ dark surface opened from the top bar, and its "Copy or one illustration" screen 
 opening in the editor on the cost screen; the light editor; the phone layout and its bottom sheet. The production build was made after the fixture was removed.
 At 375 no control in the editor or the sheet measured under 40px and the page did not scroll sideways.
 
-Before and after screenshots are in the shared notes folder under
+Before and after screenshots, including the 1000×650 pass, are in the shared notes folder under
 `carousel-editor-007fc9-revamp-screens/`. They are 800 pixels wide where the window was wider, because
 the browser pane scales it down, and they show the development build's badge in a corner.
+
+### The way forward is pinned (checked at 1000×650 with thirteen styles and 21 layouts)
+
+Every screen was opened again in a 1000×650 window with the thirteen built-in styles and the 21 layouts,
+because the last release had a button cut off under the style list at that height. What was changed:
+
+- **The one box.** The box with the words and its button no longer scrolls; only the help line and the
+  styles under it do. With the list scrolled to the thirteenth style the button is still in view.
+- **Copy or one illustration.** Its cost and its confirmation used to appear at the end of the screen,
+  under the size, quality and character choices. They are now pinned under it (`PartConfirm`), with
+  the amount, the project's budget as what is charged, and the one confirmation.
+- **Results.** "Use this carousel" for the newest usable result is pinned under the list, with the
+  reason when it cannot be used yet and "Discard my edits" where that is the way. Older results keep
+  their own button, now at the top of their card and not under their notes.
+- **Style in the panel.** The card with "Use on all slides" stays pinned under the list and was made
+  small, so the styles above it can still be browsed at that height.
+- **Export.** Attaching the slides to a channel, which is the way on to review, now comes straight
+  after the downloads and before the hand-offs to Figma and Canva.
+- **Whole carousel.** Unchanged in structure: the confirmation was already pinned. Coming to it from
+  the copy-or-illustration screen now checks its cost by itself; a cost left from the other screen
+  used to stand in the way.
+- **A phone.** The Generate dialog's three segments wrap, so Results is not cut off at 375.
+
+The cost screen's wording was shortened without removing the amount, what is charged or the
+confirmation: "Set aside from this project's budget: $1.7547, for the copy and the illustrations, with
+up to $0.05 of it for one correction if the self-check finds a problem. Only what the run uses is
+charged; the rest is released."
+
+Also opened at 1000×650 and left as they were: the three levels of the panel, the layout chooser (three
+columns), the overview, the preview, the Export dialog and "More options" with all thirteen styles.
+
+### The reel and video screens
+
+Not touched: `ReelStudio`, `ReelProduction`, `ReelStills`, `ReelClips`, `ReelEdit`, `ReelTemplate` and
+their modules belong to the engine session, which is still working in them. A reel's Design step
+therefore still opens in the light item drawer and looks different from the carousel editor. Bringing
+it into the same shell later would take, from what the shell already has and where the reel mounts
+(read from `ItemEditor.tsx` and the files' names, not from a review of the reel code):
+
+1. **The frame.** `ItemEditor` makes the sheet full-window only for the carousel designer. The same
+   condition and the same `frame` object (title, steps, platform, back, review) can serve a reel.
+2. **The top bar.** `TopBar` reads undo, redo, save and export from the carousel's controller. Those
+   five things would become props, so a reel can supply its own; the rest of the bar is already about
+   the item, not the carousel.
+3. **The surface.** `editor-theme.ts` and `Menu.tsx` can be used as they are. The reel files name about
+   twenty fixed light tones (amber, emerald) that would need the same variable-based tones the editor
+   now uses, or they will not read on the dark surface.
+4. **The panel's parts.** The breadcrumb, the grouped rows and the pinned footer are inside
+   `ContextPanel.tsx` and the Generate dialog; they would be lifted into one shared file.
+5. **The reel's own layout**, which is design work for whoever owns those files: shots side by side
+   where the carousel has slides, a panel that follows reel, shot and field, and each paid step behind
+   a cost screen with its confirmation pinned, as here.
+
+Items 1 to 4 are small and in this stream's files; item 5 is the work.
 
 ### Not seen
 
@@ -1071,8 +1126,9 @@ Automated checks on this branch after phase 2 and its review fixes: `node --test
 24. **The Design step no longer opens inside the item drawer.** It is always the full window, and the
     other steps are reached from its top bar. Leaving it for another step keeps unsaved slide edits in
     memory, as switching tabs did before.
-25. **Favourite layouts are kept in the browser.** A field on the project or the person would let them
-    follow someone to another machine.
+25. **Favourite layouts are kept in the browser, under the person's account.** A field on the project or
+    the person would let them follow someone to another machine. The Light or Dark choice is kept for the
+    browser, not the account: it says nothing about anyone's work.
 26. **In a wide window no taller than 700px the thumbnail row is hidden** so the slides can be read.
     The overview button and each slide's menu cover what it did.
 7. `complete-carousel-generation.md` still describes the Create, Edit slides, Results and Export tabs.

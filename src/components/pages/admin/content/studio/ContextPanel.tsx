@@ -161,25 +161,26 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
         // A style is made with certain layouts in mind. Using them is a second, separate choice.
         const names = lookStyle.layouts.map((id) => layouts.find((option) => option.id === id)?.name).filter(Boolean);
         const forThis = styleLayoutPlan(s.slides, lookStyle.layouts, layouts, fits, slide.id);
+        const mine = !!Object.keys(forThis.changes).length;
         return (
-          <div className="sticky bottom-0 space-y-2 rounded-lg border bg-card p-3">
-            <p className="text-[13px] font-medium">{lookStyle.name}</p>
-            <div className="flex flex-wrap gap-2">
+          // Pinned under the list and kept small, so the styles above it can still be browsed in a short window.
+          <div className="sticky bottom-0 space-y-2 rounded-lg border bg-card p-2.5 shadow-lg">
+            <p className="truncate text-[13px] font-medium">{lookStyle.name}</p>
+            <div className="flex flex-wrap gap-1.5">
               {scope === "slide"
                 ? <Button type="button" size="sm" disabled={!editable} onClick={() => s.applyStyleLook(lookStyle.sample!, "slide")}>Use on this slide</Button>
                 : <Button type="button" size="sm" disabled={!editable} onClick={() => s.applyStyleLook(lookStyle.sample!, "deck")}>Use on all slides</Button>}
+              {!!names.length && (scope === "slide"
+                ? mine && <Button type="button" size="sm" variant="outline" disabled={!editable} title={`Made for: ${names.join(", ")}`} onClick={() => applyStyleLayouts(lookStyle.layouts, lookStyle.name, slide.id)}>Use its layout</Button>
+                : <Button type="button" size="sm" variant="outline" disabled={!editable} title={`Made for: ${names.join(", ")}`} onClick={() => applyStyleLayouts(lookStyle.layouts, lookStyle.name)}>Use its layouts</Button>)}
             </div>
-            <p className="text-xs leading-4 text-muted-foreground">Sets colours, type style and footer. Copy, images and <span className="font-medium text-foreground">each slide&apos;s layout stay as they are</span>.{scope === "deck" ? " Protected slides are left alone." : protectedNote}</p>
-            {!!names.length && (
-              <div className="space-y-2 border-t pt-2">
-                <p className="text-xs leading-4">Made for these layouts: {names.join(", ")}.</p>
-                {scope === "slide"
-                  ? !!Object.keys(forThis.changes).length && <Button type="button" size="sm" variant="outline" disabled={!editable} onClick={() => applyStyleLayouts(lookStyle.layouts, lookStyle.name, slide.id)}>Use its layout on this slide</Button>
-                  : <Button type="button" size="sm" variant="outline" disabled={!editable} onClick={() => applyStyleLayouts(lookStyle.layouts, lookStyle.name)}>Use its layouts on all slides</Button>}
-                {scope === "slide" && forThis.skipped > 0 && <p className="text-xs leading-4 text-muted-foreground">None of them fits this slide&apos;s copy as it is.</p>}
-                <p className="text-xs leading-4 text-muted-foreground">Only where a slide&apos;s copy fits one. Protected slides and videos are left alone.</p>
-              </div>
-            )}
+            <p className="text-xs leading-4 text-muted-foreground">
+              The first sets colours, type and footer; <span className="font-medium text-foreground">{scope === "slide" ? "the slide keeps its layout" : "each slide keeps its layout"}</span>.
+              {!!names.length && (scope === "slide"
+                ? (mine ? " The second gives it one of the style's layouts." : forThis.skipped > 0 ? " None of the style's layouts fits this slide's copy." : "")
+                : ` The second gives slides the style's ${names.length === 1 ? "layout" : `${names.length} layouts`} where their copy fits.`)}
+              {scope === "deck" ? " Protected slides are left alone." : protectedNote}
+            </p>
           </div>
         );
       })()}

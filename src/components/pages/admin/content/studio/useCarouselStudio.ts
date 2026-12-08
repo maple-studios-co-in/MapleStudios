@@ -707,7 +707,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   // It is not repeated after a refusal, nor for a request the editor already knows will be refused.
   const costCheckDue = costCheckIsDue({
     open: dialog === "generate", onResults: generateStep === "results", canGenerate, loaded: !!studio, defaultsLoading, stylesFailed: !!stylesError, hasStyle: !!generationOptions.styleId,
-    hasEstimate: !!estimate, refused: !!estimateError, clean: generationClean, busy: !!busy, pending: !!pending, running: hasRunningJob, locked,
+    // A cost for the copy or one illustration, left from the other screen, is not this screen's cost.
+    hasEstimate: estimate?.kind === "carousel", refused: estimateError?.kind === "carousel", clean: generationClean, busy: !!busy, pending: !!pending, running: hasRunningJob, locked,
     overRoom: generationOptions.imageCount > room.free, partOnly: generateStep === "part",
   });
   useEffect(() => {

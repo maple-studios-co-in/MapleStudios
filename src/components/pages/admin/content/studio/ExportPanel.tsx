@@ -70,6 +70,27 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
               <Button size="sm" variant="outline" disabled={!mayExport || !clean || !!busy} onClick={() => s.exportImages("all")}>Download each slide</Button>
             </div>
           </Block>
+          {/* Attaching is the way on to review, so it comes before the hand-offs to other tools, not under them. */}
+          {s.canApply && canUpload && uploadsEnabled && (
+            <Block title="Attach slides to a channel">
+              <p className="text-xs leading-5 text-muted-foreground">Append rendered JPEG slides and original video assets to the selected channel, preserving existing attachments. Videos retain their original audio and picture; canvas text is not burned into video. Review and submit from the channel section.</p>
+              <div className="flex flex-wrap gap-2">
+                <select aria-label="Channel for rendered slides" className={cn(selectClass, "max-w-48")} disabled={!!busy || !!attachedAssets} value={channel} onChange={(event) => { s.setChannel(event.target.value as Channel); s.setAttachConfirm(false); }}>
+                  {Object.entries(channels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+                <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || !mayExport} onClick={() => s.setAttachConfirm(true)}><Upload className="size-4" aria-hidden="true" />Prepare review assets</Button>
+              </div>
+              {s.attachConfirm && (
+                <div className="space-y-3 rounded-lg bg-accent p-3">
+                  <p className="text-sm text-accent-foreground">Append {slides.length} slide assets to {channels[channel]}? This uploads rendered images and returns an approved channel to production.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" disabled={!!busy || !clean} onClick={s.attachSlides}>{busy === "attach" ? "Preparing assets…" : attachedAssets ? "Retry attaching uploaded assets" : "Render and attach"}</Button>
+                    <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => s.setAttachConfirm(false)}>Cancel</Button>
+                  </div>
+                </div>
+              )}
+            </Block>
+          )}
           <Block title="Figma handoff">
             <p className="text-xs leading-5 text-muted-foreground">Import the exported JSON with the Maple Content plugin, then return its JSON here. Text, colours, supported layout settings and slide order sync; media is retained. Imported slides are protected from AI edits.</p>
             <a href="/downloads/maple-content-figma.zip" download className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
@@ -91,26 +112,6 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
           </Block>
           {/* The handoff panel is a titled card of its own, so it sits here as a peer of the blocks around it rather than inside one. */}
           {handoff && <HostedNode node={handoff} className="min-w-0" />}
-          {s.canApply && canUpload && uploadsEnabled && (
-            <Block title="Attach slides to a channel">
-              <p className="text-xs leading-5 text-muted-foreground">Append rendered JPEG slides and original video assets to the selected channel, preserving existing attachments. Videos retain their original audio and picture; canvas text is not burned into video. Review and submit from the channel section.</p>
-              <div className="flex flex-wrap gap-2">
-                <select aria-label="Channel for rendered slides" className={cn(selectClass, "max-w-48")} disabled={!!busy || !!attachedAssets} value={channel} onChange={(event) => { s.setChannel(event.target.value as Channel); s.setAttachConfirm(false); }}>
-                  {Object.entries(channels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </select>
-                <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || !mayExport} onClick={() => s.setAttachConfirm(true)}><Upload className="size-4" aria-hidden="true" />Prepare review assets</Button>
-              </div>
-              {s.attachConfirm && (
-                <div className="space-y-3 rounded-lg bg-accent p-3">
-                  <p className="text-sm text-accent-foreground">Append {slides.length} slide assets to {channels[channel]}? This uploads rendered images and returns an approved channel to production.</p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button size="sm" disabled={!!busy || !clean} onClick={s.attachSlides}>{busy === "attach" ? "Preparing assets…" : attachedAssets ? "Retry attaching uploaded assets" : "Render and attach"}</Button>
-                    <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => s.setAttachConfirm(false)}>Cancel</Button>
-                  </div>
-                </div>
-              )}
-            </Block>
-          )}
         </div>
       </DialogContent>
     </Dialog>

@@ -5,16 +5,17 @@ import { Check, Heart, Search } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { Asset } from "../api";
-import { allCategory, chooserCategories, favouriteCategory, filterLayouts, sampleWords, toggleFavourite, type ChooserFilter } from "./editor-shell";
+import { allCategory, chooserCategories, favouriteCategory, favouritesPlace, filterLayouts, sampleWords, toggleFavourite, type ChooserFilter } from "./editor-shell";
 import { surface, useEditorTheme, warnText } from "./editor-theme";
 import { layoutGroups, originalGroup, withLayout, type LayoutOption } from "./picker-data";
 import { SlideCanvas } from "./SlideCanvas";
 import { checkboxClass, touchTargets, type DeckContext, type MediaLoader, type Slide } from "./types";
 
-// A person's marked layouts. A preference of this browser, not part of the carousel: there is no field for it on the server.
-const favouritesKey = "maple:carousel-layout-favourites";
-function readFavourites(): string[] {
-  try { const saved = JSON.parse(window.localStorage.getItem(favouritesKey) ?? "[]"); return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string").slice(-60) : []; } catch { return []; }
+// A person's marked layouts: a preference, not part of the carousel, and there is no field for it on the
+// server. Kept under their account in this browser, or for the session where no account is known.
+const store = (place: { lasting: boolean }) => (place.lasting ? window.localStorage : window.sessionStorage);
+function readFavourites(place: { key: string; lasting: boolean }): string[] {
+  try { const saved = JSON.parse(store(place).getItem(place.key) ?? "[]"); return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string").slice(-60) : []; } catch { return []; }
 }
 
 /**
@@ -22,7 +23,7 @@ function readFavourites(): string[] {
  * and every layout drawn on the right, with this slide's own words or with sample words. Categories and
  * counts come from what the shared layout data says about each layout, so a new layout appears by itself.
  */
-export function LayoutChooser({ open, onOpenChange, slide, index, total, options, asset, loadMedia, previewAllowed, deck, disabled, fits, onChoose, onCloseAutoFocus }: {
+export function LayoutChooser({ open, onOpenChange, slide, index, total, options, asset, loadMedia, previewAllowed, deck, disabled, fits, accountId, onChoose, onCloseAutoFocus }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   slide: Slide;
@@ -36,6 +37,8 @@ export function LayoutChooser({ open, onOpenChange, slide, index, total, options
   disabled: boolean;
   /** Whether this slide's copy fits a layout as that layout. */
   fits: (value: Slide, layout: string) => boolean;
+  /** Whose favourites these are. */
+  accountId?: string;
   onChoose: (layoutId: string) => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
@@ -44,7 +47,9 @@ export function LayoutChooser({ open, onOpenChange, slide, index, total, options
   const [filter, setFilter] = useState<ChooserFilter>({ search: "", category: allCategory, withImage: false, fitsOnly: false });
   const [words, setWords] = useState<"yours" | "sample">("yours");
   const [favourites, setFavourites] = useState<string[]>([]);
-  useEffect(() => { if (open) setFavourites(readFavourites()); }, [open]);
+  const place = favouritesPlace(accountId);
+  useEffect(() => { if (open) setFavourites(readFavourites(place)); // eslint-disable-next-line react-hooks/exhaustive-deps -- `place` is its key
+  }, [open, place.key]);
   // Each opening starts from everything, on the words the slide has (or sample words where it has none).
   useEffect(() => { if (open) { setFilter({ search: "", category: allCategory, withImage: false, fitsOnly: false }); setWords(slide.heading.trim() || slide.body.trim() ? "yours" : "sample"); } // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per opening
   }, [open]);
@@ -64,7 +69,7 @@ export function LayoutChooser({ open, onOpenChange, slide, index, total, options
   }, [key, options, words]);
   const favour = (id: string) => setFavourites((list) => {
     const next = toggleFavourite(list, id);
-    try { window.localStorage.setItem(favouritesKey, JSON.stringify(next)); } catch { /* the mark simply lasts for this visit */ }
+    try { store(place).setItem(place.key, JSON.stringify(next)); } catch { /* the mark simply lasts for this visit */ }
     return next;
   });
   const category = categories.find((entry) => entry.id === filter.category);
@@ -107,7 +112,7 @@ export function LayoutChooser({ open, onOpenChange, slide, index, total, options
                 </li>
               ))}
             </ul>
-            <p className="text-[11px] leading-4 text-muted-foreground max-md:hidden">Favourites are remembered in this browser.</p>
+            <p className="text-[11px] leading-4 text-muted-foreground max-md:hidden">{place.lasting ? "Favourites are remembered for you in this browser." : "Favourites last until you close this browser."}</p>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             <p className="mb-3 flex flex-wrap items-baseline gap-x-2 text-[13px]" role="status">
