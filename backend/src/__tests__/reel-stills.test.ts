@@ -333,6 +333,27 @@ describe('product reference images',()=>{
 });
 
 describe('the strip and its review',()=>{
+ it('makes no still for a card that Maple draws itself, and reviews a strip without it',async()=>{
+  // The reel was started from a template whose last scene is the end card: drawn at render time, with no clip planned for it.
+  const asCard=(kind:'none'|'silent')=>items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{'reels.instagram.template':{id:'product-ad-fast-cuts',cuts:[{sceneId:'scene-1',kind:'take'},{sceneId:'scene-3',kind:'card',text:'Hybrid Sunscreen'}]},'reels.instagram.clipPlan':{scenes:[{sceneId:'scene-3',kind}]}}} as never);
+  await asCard('none');
+  expect((await wire()).scenes).toEqual([{sceneId:'scene-1',position:1},{sceneId:'scene-2',position:2},{sceneId:'scene-3',position:3,drawn:true}]);
+  // The cost check leaves it out, and it cannot be asked for by name.
+  const quote=await estimate();
+  expect(quote.stills).toEqual([{sceneId:'scene-1',position:1,replaces:false},{sceneId:'scene-2',position:2,replaces:false}]);expect(quote.image).toMatchObject({count:2,totalHoldMicros:410000+490000});
+  await expect(estimate({sceneIds:['scene-3']})).rejects.toMatchObject({statusCode:400,message:'Scene 3 is a card that Maple draws when the video is put together. It has no still.'});
+  await expect(estimate({sceneIds:['scene-2','scene-3']})).rejects.toMatchObject({statusCode:400});
+  // Two stills are made and paid for, not three, and then every scene that needs one has one.
+  const {paint}=await generate();expect(paint).toHaveBeenCalledTimes(2);expect((await stillRows()).map(row=>row.sceneId)).toEqual(['scene-1','scene-2']);
+  await expect(estimate()).rejects.toMatchObject({statusCode:409,message:'Every scene already has a still for the saved storyboard. Choose a scene to generate its still again.'});
+  // The strip is the two stills, numbered as their scenes, and it goes to review as it is.
+  const made=await composeReelStrip(req,marketingProject,itemId,channel),layout=sheetLayout(2);
+  expect(made.strip).toMatchObject({mime:'image/png',scenes:2});expect(pngSize((await imageBytes(marketingProject,itemId,made.strip.assetId,3e7))!.bytes)).toEqual({width:layout.width,height:layout.height});
+  expect((await db().collection('content_reel_stills').findOne({kind:'strip'}))!.stills.map((row:{sceneId:string})=>row.sceneId)).toEqual(['scene-1','scene-2']);
+  // A person who plans a clip for that scene after all has made it an ordinary scene: it is offered a still again.
+  await asCard('silent');
+  expect((await wire()).scenes[2]).toEqual({sceneId:'scene-3',position:3});expect((await estimate()).stills).toEqual([{sceneId:'scene-3',position:3,replaces:false}]);
+ });
  it('composes one strip from the current stills, which the existing review round takes unchanged',async()=>{
   // Not before every scene has a current still.
   await generate({sceneIds:['scene-1','scene-3']});

@@ -23,7 +23,7 @@ import {creativeGenerationContext} from './creative-settings.js';
 import {generateReferencedImage,inspectReference,assertReferences,readableReferences,type AnyReference,type AssetReference} from './studio-references.js';
 import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imageSizes,imageQualities,ownerSettings,referenceImageLimit,referenceImageBounds,type ImageOptions} from './studio-settings.js';
 import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
-import {readReel,stillsStatus} from './reel.js';
+import {readReel,stillsStatus,drawnScenes} from './reel.js';
 import type {ReelScene} from './reel-schema.js';
 import {decodePng,encodePng,cropCentre,composeSheet,pngSize,PNG_LIMITS} from './png-lite.js';
 /**
@@ -173,8 +173,11 @@ async function stillsContext(req:PolicyRequest,projectId:string,itemId:string,ch
  const image=imageOptionsSchema.parse({size:REEL_FRAME.size,quality:options.imageQuality??creative.profile.defaults.imageQuality});
  const stills=await currentStills(projectId,itemId,channel);
  const isOutdated=(scene:ReelScene)=>{const still=stills.get(scene.id);return !!still&&still.sceneHash!==sceneHash(scene);};
+ // A card that Maple draws itself (the end card of a template) has no still: an image generated for it would be paid for and never used.
+ const drawn=drawnScenes(reel);
  // Without a choice, the scenes that have no still for the storyboard as it is saved now.
- const chosen=options.sceneIds?options.sceneIds.map(sceneId=>{const scene=reel.scenes.find(s=>s.id===sceneId);if(!scene)throw AppError.badRequest('Choose scenes from the saved storyboard.');return scene;}):reel.scenes.filter(scene=>!stills.has(scene.id)||isOutdated(scene));
+ const chosen=options.sceneIds?options.sceneIds.map(sceneId=>{const scene=reel.scenes.find(s=>s.id===sceneId);if(!scene)throw AppError.badRequest('Choose scenes from the saved storyboard.');
+  if(drawn.has(scene.id))throw AppError.badRequest(`Scene ${reel.scenes.indexOf(scene)+1} is a card that Maple draws when the video is put together. It has no still.`);return scene;}):reel.scenes.filter(scene=>!drawn.has(scene.id)&&(!stills.has(scene.id)||isOutdated(scene)));
  // In storyboard order, whatever order they were named in, so the first scene sets the look for the rest.
  const targets=reel.scenes.filter(scene=>chosen.includes(scene));
  if(!targets.length)throw AppError.conflict('Every scene already has a still for the saved storyboard. Choose a scene to generate its still again.');
@@ -392,9 +395,11 @@ export async function reelStillsWire(req:PolicyRequest,projectId:string,itemId:s
  let generate=false,reason:string|undefined;
  try{assertScope(projectId);generate=await can(req,'generation','run',{projectId})&&await can(req,'content','update',ctx)&&await can(req,'content','upload',ctx);if(!generate)reason='Generating stills needs the right to run generation in Maple Studios Marketing and to change this item and add images to it.';}
  catch{reason='Generating with AI is available for Maple Studios Marketing only.';}
+ const drawn=drawnScenes(reel);
  return {storyboardRevision:reel?.revision??null,frame:REEL_FRAME.pixels,
   scenes:scenes.map((scene,index)=>{const still=stills.get(scene.id),file=still?files.get(still.assetId):undefined;
-   return {sceneId:scene.id,position:index+1,...(still&&file?{still:{assetId:still.assetId,mime:file.mime,size:file.size,createdAt:still.createdAt,storyboardRevision:still.storyboardRevision,outdated:still.sceneHash!==sceneHash(scene),...(still.frame?.cropped===false?{uncropped:true}:{}),...(still.references?{madeWith:{...(still.references.character?{character:{id:still.references.character.id,revision:still.references.character.revision}}:{}),productAssetIds:still.references.product,...(still.references.earlierStill?{earlierStillAssetId:still.references.earlierStill}:{}),style:{id:still.references.style.id,revision:still.references.style.revision}}}:{}),...(strip?{reviewed:seen.has(still.assetId)&&last!.status==='approved',inStrip:seen.has(still.assetId)}:{})}}:{})};}),
+   // A card Maple draws itself is listed, so the numbers match the storyboard, and marked: it needs no still.
+   return {sceneId:scene.id,position:index+1,...(drawn.has(scene.id)?{drawn:true as const}:{}),...(still&&file?{still:{assetId:still.assetId,mime:file.mime,size:file.size,createdAt:still.createdAt,storyboardRevision:still.storyboardRevision,outdated:still.sceneHash!==sceneHash(scene),...(still.frame?.cropped===false?{uncropped:true}:{}),...(still.references?{madeWith:{...(still.references.character?{character:{id:still.references.character.id,revision:still.references.character.revision}}:{}),productAssetIds:still.references.product,...(still.references.earlierStill?{earlierStillAssetId:still.references.earlierStill}:{}),style:{id:still.references.style.id,revision:still.references.style.revision}}}:{}),...(strip?{reviewed:seen.has(still.assetId)&&last!.status==='approved',inStrip:seen.has(still.assetId)}:{})}}:{})};}),
   runs:recent.map(run=>runWire(run,costs)),
   // Images uploaded to this item that could travel as product references, newest first: for people who may generate only.
   ...(generate?{productCandidates:await productCandidates(projectId,itemId)}:{}),
@@ -454,16 +459,19 @@ export async function composeReelStrip(req:PolicyRequest,projectId:string,itemId
   const status=stillsStatus(reel);
   if(status==='requested')throw AppError.conflict('A stills strip is already waiting for review.');
   if(status==='approved')throw AppError.conflict('The stills for this storyboard are already approved. A new round starts when the storyboard changes.');
-  const stills=await currentStills(projectId,itemId,channel),missing=reel.scenes.map((scene,index)=>({scene,index,still:stills.get(scene.id)})).filter(row=>!row.still||row.still.sceneHash!==sceneHash(row.scene));
+  // The strip shows every scene that has a still to review. A card Maple draws itself has none and is left out; the tiles keep their scenes' numbers.
+  const drawn=drawnScenes(reel),shown=reel.scenes.map((scene,index)=>({scene,index})).filter(row=>!drawn.has(row.scene.id));
+  if(!shown.length)throw AppError.conflict('Every scene of this storyboard is a card that Maple draws. There are no stills to review.');
+  const stills=await currentStills(projectId,itemId,channel),missing=shown.map(row=>({...row,still:stills.get(row.scene.id)})).filter(row=>!row.still||row.still.sceneHash!==sceneHash(row.scene));
   if(missing.length){const numbers=missing.map(row=>row.index+1);throw AppError.conflict(`${numbers.length===1?'Scene '+numbers[0]+' has':'Scenes '+numbers.slice(0,-1).join(', ')+' and '+numbers.at(-1)+' have'} no current still. Generate ${numbers.length===1?'it':'them'} before sending the stills for review.`);}
   const frames=[];
-  for(const [index,scene] of reel.scenes.entries()){
+  for(const {index,scene} of shown){
    const still=stills.get(scene.id)!,image=await imageBytes(projectId,itemId,still.assetId,32*1024*1024);
    if(!image||image.mime!=='image/png')throw AppError.conflict(`The still for scene ${index+1} could not be read. Generate it again.`);
    try{frames.push({picture:decodePng(image.bytes),label:String(index+1).padStart(2,'0')});}catch{throw AppError.conflict(`The still for scene ${index+1} was kept as the provider sent it and cannot be put on a strip. Generate it again.`);}
   }
   const bytes=encodePng(composeSheet(frames)),asset=await upload(stream(bytes),projectId,itemId,async()=>{await check();});
-  const row:Strip={_id:new mongoose.mongo.ObjectId(),kind:'strip',projectId,itemId,channel,assetId:asset.id,storyboardRevision:reel.revision,stills:reel.scenes.map(scene=>({sceneId:scene.id,assetId:stills.get(scene.id)!.assetId})),createdBy:req.admin!.id,createdAt:new Date().toISOString()};
+  const row:Strip={_id:new mongoose.mongo.ObjectId(),kind:'strip',projectId,itemId,channel,assetId:asset.id,storyboardRevision:reel.revision,stills:shown.map(({scene})=>({sceneId:scene.id,assetId:stills.get(scene.id)!.assetId})),createdBy:req.admin!.id,createdAt:new Date().toISOString()};
   await records().insertOne(row);
   return {strip:{assetId:asset.id,mime:asset.mime,size:asset.size,storyboardRevision:reel.revision,scenes:row.stills.length}};
  });

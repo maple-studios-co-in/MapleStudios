@@ -19,6 +19,14 @@ export type StoredAsset = Omit<Asset, "id"> & {
   r2?: { key: string; bucket: string; endpoint: string };
   storage?: "r2";
   r2Recovery?: RecoveryObject;
+  /**
+   * Set on the finished video of a render that was dropped from its reel while its file is in remote storage: the file
+   * and its recovery copy are kept, so every retained backup can still be restored, but the file is no longer served,
+   * can no longer be attached or used, and is not counted in the content quota. Names the render it belongs to.
+   */
+  archivedRender?: { renderId: string; /** The value of the quota's note this mark was made under. Only that note's work may take the mark off. */ n: string; at: Date };
+  /** When this file was last put on a draft. A file is not archived for a while after, so a save on its way is not undercut. */
+  attachHeldAt?: Date;
 };
 export const assets = () => db().collection<StoredAsset>("content_assets");
 export const bucket = () =>
@@ -72,6 +80,8 @@ type Quota = {
   _id: string;
   bytes: number;
   reservations?: Record<string, number>;
+  /** Archiving in progress, one note for each file. See `ArchiveNote`. */
+  archiving?: Record<string, ArchiveNote>;
 };
 export async function reserve(ticket: string, bytes: number) {
   const q = db().collection<Quota>("content_control");
@@ -118,4 +128,40 @@ export async function settle(ticket: string, reserved: number, stored: number) {
       { _id: "quota", [key]: reserved },
       { $inc: { bytes: stored - reserved }, $unset: { [key]: "" } },
     );
+}
+/**
+ * Archiving one dropped render's video changes three documents (this quota, the file's record and the render's), and
+ * there is no transaction across them. So the quota carries a note for each archiving in progress, and every change of
+ * that note is one conditional write: it moves from "claimed" to "uncharged" in the same write that takes the bytes off,
+ * which therefore happens exactly once however many workers are at it and wherever one of them stops. The note carries a
+ * random value set when it is written, and every later write names that value, so a worker that was held up cannot act
+ * on a later note for the same file.
+ *
+ * claimed: begun, the bytes still counted. uncharged: the bytes are off. aborting: given up, the bytes still counted.
+ */
+export type ArchiveNote = { phase: "claimed" | "uncharged" | "aborting"; n: string; size: number; renderId: string };
+const noteKey = (assetId: string) => "archiving." + assetId;
+const quotas = () => db().collection<Quota>("content_control");
+/** Begins archiving a file, unless a note for it is already there. */
+export async function beginArchive(assetId: string, renderId: string, size: number) {
+  await quotas().updateOne({ _id: "quota", [noteKey(assetId)]: { $exists: false } }, { $set: { [noteKey(assetId)]: { phase: "claimed", n: randomUUID(), size, renderId } } });
+}
+/** The notes of archiving in progress: asset ID to note. */
+export async function archiveNotes(): Promise<Record<string, ArchiveNote>> {
+  return (await quotas().findOne({ _id: "quota" }))?.archiving ?? {};
+}
+/** Takes the file's bytes off the quota, once: only from "claimed", and only for this very note. True when this call did it. */
+export async function unchargeArchive(assetId: string, note: ArchiveNote) {
+  const key = noteKey(assetId);
+  return (await quotas().updateOne({ _id: "quota", [key + ".n"]: note.n, [key + ".phase"]: "claimed" }, { $inc: { bytes: -note.size }, $set: { [key + ".phase"]: "uncharged" } })).modifiedCount > 0;
+}
+/** Gives up an archiving whose bytes are still counted. Does nothing once they are off. True when this call did it. */
+export async function abortArchive(assetId: string, note: ArchiveNote) {
+  const key = noteKey(assetId);
+  return (await quotas().updateOne({ _id: "quota", [key + ".n"]: note.n, [key + ".phase"]: "claimed" }, { $set: { [key + ".phase"]: "aborting" } })).modifiedCount > 0;
+}
+/** Removes this very note, if it is still in the phase the caller saw. */
+export async function endArchive(assetId: string, note: ArchiveNote) {
+  const key = noteKey(assetId);
+  await quotas().updateOne({ _id: "quota", [key + ".n"]: note.n, [key + ".phase"]: note.phase }, { $unset: { [key]: "" } });
 }

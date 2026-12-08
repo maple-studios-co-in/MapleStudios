@@ -49,7 +49,7 @@ async function snapshot(){
 it('authenticates the product library in a backup, and detects tampering and loss',async()=>{
  const {bytes}=await seed();
  const manifest=await snapshot();
- expect(manifest.schema).toBe(12);expect(manifest.evidence.content_products.count).toBe(1);
+ expect(manifest.schema).toBe(13);expect(manifest.evidence.content_products.count).toBe(1);
  // The product's files have no creative as their parent, and that is accepted because the product is theirs.
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:3,bytes});
  await database().collection('content_products').updateOne({},{$set:{name:'Another product'}});

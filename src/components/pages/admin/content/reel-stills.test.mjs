@@ -108,3 +108,15 @@ test('asks the server for exactly what was chosen, and queues exactly what the c
   assert.deepEqual(runBody(estimate(), 'event-1', false), { eventId: 'event-1', storyboardRevision: 4, sceneIds: ['scene-1', 'scene-2', 'scene-3'], imageQuality: 'low', anchor: true, contextToken: 'f'.repeat(64), confirmed: true });
   assert.deepEqual(runBody(estimate({ character: { id: 'char', name: 'Mira', revision: 1, references: 2 } }), 'event-2', true), { eventId: 'event-2', storyboardRevision: 4, sceneIds: ['scene-1', 'scene-2', 'scene-3'], imageQuality: 'low', anchor: true, characterId: 'char', acknowledgeStrip: true, contextToken: 'f'.repeat(64), confirmed: true });
 });
+
+test('a card Maple draws itself needs no still and is not counted', () => {
+  const card = (scenes) => { const made = view(scenes); made.scenes[made.scenes.length - 1].drawn = true; return made; };
+  // Two scenes with stills and an end card: nothing is missing, and the strip can go to review.
+  assert.deepEqual(stillsSummary(card([still(), still(), undefined])), { missing: [], outdated: [], current: 2, total: 2, line: 'Every scene has a still for the storyboard as it is saved now (2 scenes). One scene is a card that Maple draws, with no still.', todo: [] });
+  assert.equal(reviewReadiness(card([still(), still(), undefined])).ready, true);
+  // A scene before the card still needs its own.
+  assert.deepEqual(stillsSummary(card([still(), undefined, undefined])).todo, [2]);
+  assert.equal(reviewReadiness(card([still(), undefined, undefined])).reason, 'Scene 2 needs a current still before the stills can be sent for review.');
+  assert.equal(stillsSummary(card([undefined])).line, 'Every scene of this storyboard is a card that Maple draws, so there are no stills to generate.');
+  assert.equal(reviewReadiness(card([undefined])).ready, false);
+});

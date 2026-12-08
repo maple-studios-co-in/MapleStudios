@@ -171,6 +171,10 @@ export async function verifyReelEdits(db){
   if(typeof render._id!=='string'||!render._id||typeof render.channel!=='string'||!['queued','running','rendered','failed'].includes(render.state)||(render.state==='rendered')!==(render.assetId!==undefined))throw Error('Invalid reel render identity');
   if(!await parent(render.projectId,render.itemId))throw Error('Missing parent creative for reel render');
   if(render.assetId!==undefined&&!(validId(render.assetId)&&await assets.findOne({_id:new ObjectId(render.assetId),projectId:render.projectId,itemId:render.itemId,mime:'video/mp4'},{projection:{_id:1}})))throw Error('Invalid reel render video');
+  // An archived render names a video held in remote storage that is marked as archived for this render and is exactly
+  // the size the render recorded; it waits for nothing.
+  if(render.archived!==undefined&&(render.state!=='rendered'||render.removal!==undefined||typeof render.archived?.at!=='string'||!Number.isSafeInteger(render.archived.size)||render.archived.size<1
+   ||!await assets.findOne({_id:new ObjectId(render.assetId),projectId:render.projectId,itemId:render.itemId,mime:'video/mp4',storage:'r2',size:render.archived.size,'archivedRender.renderId':render._id},{projection:{_id:1}})))throw Error('Invalid archived reel render');
  }
  // A sound track is an MP3 or M4A filed under its creative, with a name, a length, and who added it. A record of who said
  // they may use it names a person and a time.
@@ -185,6 +189,47 @@ export async function reelEditReferenced(db,asset){
  const assetId=String(asset._id),scope={projectId:asset.projectId,itemId:asset.itemId};
  if(await db.collection('content_reel_renders').findOne({...scope,assetId},{projection:{_id:1}}))return true;
  // A sound track a person added, with their word that they may use it, is kept whether or not an edit uses it yet.
+ if(await db.collection('content_reel_tracks').findOne({...scope,_id:assetId},{projection:{_id:1}}))return true;
+ return !!await db.collection('content_reel_edits').findOne({...scope,$or:[{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId},{'sound.assetId':assetId}]},{projection:{_id:1}});
+}
+/**
+ * Whether a stored file is an archived render's video whose bytes are not counted in the quota, and nothing else is.
+ *
+ * A dropped render whose video is held in remote storage is archived: the video and its recovery copy stay, so a retained
+ * backup still restores, and its bytes come off the quota. The file carries the mark, and the mark must be explained by
+ * its render: a rendered render of the same creative that names this file and is archived for exactly the file's size,
+ * or, while the archiving is still in progress, by the note the quota keeps for it. In progress, the bytes are off the
+ * quota exactly when that note says "uncharged", which it comes to say in the same write that takes them off, so a backup
+ * taken at any point between the steps adds up. Throws when the mark is not explained. A file without the mark is always counted.
+ */
+export async function archivedUncharged(db,asset,quota){
+ const mark=asset.archivedRender,assetId=String(asset._id),note=quota?.archiving?.[assetId];
+ if(mark===undefined)return false;
+ // Only a finished video of a render can be archived: an MP4 no larger than one render may be, held in remote storage with
+ // its recovery copy, and marked under a note's value for a render.
+ if(asset.storage!=='r2'||!asset.r2Recovery||asset.mime!=='video/mp4'||!Number.isSafeInteger(asset.size)||asset.size<1||asset.size>25*MiB||typeof mark?.renderId!=='string'||!mark.renderId||typeof mark.n!=='string'||!mark.n||!(mark.at instanceof Date))throw Error('Invalid archived media '+assetId);
+ const render=await db.collection('content_reel_renders').findOne({_id:mark.renderId,projectId:asset.projectId,itemId:asset.itemId,state:'rendered',assetId});
+ // The render recorded the size of its video when it stored it, and that is the size of this file.
+ if(!render||render.size!==asset.size)throw Error('Archived media lacks the render it was archived for '+assetId);
+ if(render.archived!==undefined){if(render.archived.size!==asset.size)throw Error('Archived media lacks the render it was archived for '+assetId);return true;}
+ if(note?.renderId!==mark.renderId||note.n!==mark.n)throw Error('Archived media lacks the render it was archived for '+assetId);
+ return note.phase==='uncharged';
+}
+/**
+ * Every note of archiving in progress is one of the three there are, and names a video held in remote storage, of exactly
+ * the size it says, and a render. Once it says the bytes are off the quota, the video must carry the mark made under that very note.
+ */
+export async function verifyArchivingNotes(db,quota){
+ for(const [assetId,note] of Object.entries(quota?.archiving??{})){
+  if(!validId(assetId)||!['claimed','uncharged','aborting'].includes(note?.phase)||typeof note.n!=='string'||!note.n||typeof note.renderId!=='string'||!note.renderId||!Number.isSafeInteger(note.size)||note.size<1)throw Error('Invalid quota note of an archived video');
+  const asset=await db.collection('content_assets').findOne({_id:new ObjectId(assetId),size:note.size,storage:'r2',mime:'video/mp4'},{projection:{archivedRender:1}});
+  if(!asset||(note.phase==='uncharged'&&(asset.archivedRender?.renderId!==note.renderId||asset.archivedRender.n!==note.n)))throw Error('Quota note lacks the archived video it was written for');
+ }
+}
+/** Whether anything but its own render names an archived video inside its creative's reel records: another render, a saved edit, or a sound track. */
+export async function archivedNamedByEdit(db,asset){
+ const assetId=String(asset._id),scope={projectId:asset.projectId,itemId:asset.itemId};
+ if(await db.collection('content_reel_renders').findOne({...scope,assetId,_id:{$ne:asset.archivedRender?.renderId}},{projection:{_id:1}}))return true;
  if(await db.collection('content_reel_tracks').findOne({...scope,_id:assetId},{projection:{_id:1}}))return true;
  return !!await db.collection('content_reel_edits').findOne({...scope,$or:[{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId},{'sound.assetId':assetId}]},{projection:{_id:1}});
 }

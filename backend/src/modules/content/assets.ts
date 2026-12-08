@@ -189,7 +189,8 @@ export async function download(
     _id: new mongoose.mongo.ObjectId(id.parse(assetId)),
     projectId,
   });
-  if (!stored) throw AppError.notFound();
+  // An archived file is kept for recovery only. To the application it is gone.
+  if (!stored || stored.archivedRender) throw AppError.notFound();
   if (!Number.isSafeInteger(stored.size) || stored.size <= 0 || stored.size > (stored.mime === "video/mp4" ? 250 * 1024 * 1024 : maxBytes))
     throw AppError.unavailable("Private asset size is invalid.");
   const headers = {
@@ -251,7 +252,7 @@ export async function imageBytes(projectId: string, itemId: string, assetId: str
  */
 export async function assetBytes(projectId: string, itemId: string, assetId: string, limit: number, mimes: string[]): Promise<{ mime: string; bytes: Buffer } | null> {
   const stored = await assets().findOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), projectId, itemId });
-  if (!stored || !mimes.includes(stored.mime)) return null;
+  if (!stored || stored.archivedRender || !mimes.includes(stored.mime)) return null;
   if (!Number.isSafeInteger(stored.size) || stored.size <= 0 || stored.size > Math.min(limit, maxBytes)) return null;
   const opened = await openStored(stored, projectId);
   try {
@@ -274,7 +275,7 @@ export async function assetBytes(projectId: string, itemId: string, assetId: str
  */
 export async function saveAssetTo(projectId: string, itemId: string, assetId: string, path: string, limit: number, mimes: string[]): Promise<{ mime: string; size: number } | null> {
   const stored = await assets().findOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), projectId, itemId });
-  if (!stored || !mimes.includes(stored.mime)) return null;
+  if (!stored || stored.archivedRender || !mimes.includes(stored.mime)) return null;
   if (!Number.isSafeInteger(stored.size) || stored.size <= 0 || stored.size > limit) return null;
   const opened = await openStored(stored, projectId);
   try {
@@ -316,6 +317,68 @@ export async function removeLocalAsset(projectId: string, itemId: string, assetI
   await db().collection("content_media.files").deleteOne({ _id });
   await db().collection<{ _id: string; bytes: number }>("content_control").updateOne({ _id: "quota" }, { $inc: { bytes: -asset.size } });
   return { outcome: "removed", size: asset.size };
+}
+/** How long a file stays held after it was last put on a draft. Far longer than any save takes. */
+export const attachHoldMs = 10 * 60000;
+/**
+ * Holds stored files of an item for a moment because a save is about to name them (on a draft, or on a slide): none of
+ * them is archived until the hold has run out, by which time the save is long finished and can be seen. False when one of
+ * them is not stored under this item or is already archived, in which case nothing may name it.
+ *
+ * The time is the database's own, here and where the hold is read, so two servers whose clocks differ agree on it.
+ */
+export async function holdForAttach(projectId: string, itemId: string, assetIds: string[]) {
+  const ids = [...new Set(assetIds)].map((value) => new mongoose.mongo.ObjectId(id.parse(value)));
+  if (!ids.length) return true;
+  const held = await assets().updateMany({ _id: { $in: ids }, projectId, itemId, archivedRender: { $exists: false } }, [{ $set: { attachHeldAt: "$$NOW" } }]);
+  return held.matchedCount === ids.length;
+}
+/**
+ * Whether a file of an item is a video held in remote storage only, which is the one kind that can be archived, and its
+ * size. "local" is a file whose bytes are (also) in Maple's own database. Changes nothing.
+ */
+export async function remoteVideo(projectId: string, itemId: string, assetId: string): Promise<{ outcome: "remote"; size: number } | { outcome: "local" | "missing" }> {
+  const asset = await assets().findOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), projectId, itemId });
+  if (!asset) return { outcome: "missing" };
+  return asset.storage === "r2" && asset.r2Recovery && asset.mime === "video/mp4" ? { outcome: "remote", size: asset.size } : { outcome: "local" };
+}
+/**
+ * Marks the finished video of a dropped render as archived, when its bytes are held in remote storage only. The mark is
+ * the claim: from here the file is not served and cannot be named by a save. Callers hold the write gate, and look at the
+ * item after the claim to see that nothing names the file.
+ *
+ * The mark carries the value of the quota's note it is made under (`n`). A file already marked under the same note is the
+ * same claim again; one marked under any other note is not this worker's, and is "held". So is a file a save took hold
+ * of a moment ago.
+ */
+export async function claimForArchive(projectId: string, itemId: string, assetId: string, renderId: string, n: string): Promise<{ outcome: "claimed"; size: number } | { outcome: "local" | "missing" | "held" }> {
+  const _id = new mongoose.mongo.ObjectId(id.parse(assetId));
+  const asset = await assets().findOne({ _id, projectId, itemId });
+  if (!asset) return { outcome: "missing" };
+  if (asset.storage !== "r2" || !asset.r2Recovery || asset.mime !== "video/mp4") return { outcome: "local" };
+  if (asset.archivedRender) return asset.archivedRender.n === n ? { outcome: "claimed", size: asset.size } : { outcome: "held" };
+  const claimed = await assets().updateOne(
+    { _id, projectId, itemId, storage: "r2", archivedRender: { $exists: false }, $expr: { $or: [{ $eq: [{ $type: "$attachHeldAt" }, "missing"] }, { $lt: ["$attachHeldAt", { $subtract: ["$$NOW", attachHoldMs] }] }] } },
+    [{ $set: { archivedRender: { renderId: { $literal: renderId }, n: { $literal: n }, at: "$$NOW" } } }],
+  );
+  if (claimed.modifiedCount) return { outcome: "claimed", size: asset.size };
+  // Not marked by this write: marked under this note by another worker in the same moment, or held.
+  const now = await assets().findOne({ _id, projectId, itemId });
+  return now?.archivedRender?.n === n ? { outcome: "claimed", size: now.size } : { outcome: "held" };
+}
+/**
+ * Takes off the archived mark that was made under one note, and no other: the file is an ordinary stored file of its item
+ * again, counted in the quota as before. A mark made under a later note for the same render is left alone.
+ */
+export async function releaseArchiveClaim(assetId: string, n: string) {
+  // Without a value there is nothing to match on: a filter with an undefined value would match a missing one, or, on a
+  // connection set to ignore undefined, every mark. Such a call does nothing.
+  if (typeof n !== "string" || !n) return;
+  await assets().updateOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), "archivedRender.n": n }, { $unset: { archivedRender: "" } });
+}
+/** Takes off an archived mark that carries no note's value at all. Only a build from before marks had one wrote such a mark. */
+export async function releaseUnownedArchiveClaim(assetId: string) {
+  await assets().updateOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), archivedRender: { $exists: true }, "archivedRender.n": { $not: { $type: "string" } } }, { $unset: { archivedRender: "" } });
 }
 /**
  * Copies one stored file to another parent in the same project: a new private asset with the same bytes and type.

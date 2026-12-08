@@ -67,7 +67,8 @@ export function publishingMedia(snapshot:Snapshot):Pick<PublisherPost,'format'|'
 }
 async function verifyAssets(job:Pick<PublishingJob,'snapshot'|'projectId'|'itemId'>){
  for(const asset of job.snapshot.assets){
-  const stored=await assets().findOne({_id:oid(asset.id),projectId:job.projectId,itemId:job.itemId});
+  // An archived file is kept for recovery only: it is not served, so it cannot be delivered.
+  const stored=await assets().findOne({_id:oid(asset.id),projectId:job.projectId,itemId:job.itemId,archivedRender:{$exists:false}});
   if(!stored||stored.sha256!==asset.sha256||stored.mime!==asset.mime||stored.size!==asset.size)throw AppError.conflict('An approved media asset is unavailable or has changed.');
  }
 }

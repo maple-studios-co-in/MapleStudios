@@ -21,7 +21,7 @@ it('authenticates immutable client handoffs and their parent/source links throug
    const records:Record<string,unknown[]>={};for(const collection of await source().listCollections().toArray())records[collection.name]=await source().collection(collection.name).find().toArray();await writeFile(args.find(a=>a.startsWith('--archive='))!.slice(10),mongoose.mongo.BSON.EJSON.stringify(records));
   }}));
   await decryptFile(receipt.archive,join(directory,'archive'),key);await decryptFile(receipt.manifest,join(directory,'manifest'),key);
-  const manifest=JSON.parse(await readFile(join(directory,'manifest'),'utf8'));expect(manifest.schema).toBe(12);expect(manifest.evidence.client_sales_handoffs.count).toBe(1);
+  const manifest=JSON.parse(await readFile(join(directory,'manifest'),'utf8'));expect(manifest.schema).toBe(13);expect(manifest.evidence.client_sales_handoffs.count).toBe(1);
   const records=mongoose.mongo.BSON.EJSON.parse(await readFile(join(directory,'archive'),'utf8')) as Record<string,mongoose.mongo.Document[]>;for(const [name,documents] of Object.entries(records))if(documents.length)await restored().collection(name).insertMany(documents);
   await expect(verify(restored(),manifest,source().databaseName)).resolves.toEqual({count:0,bytes:0});
   await expect(verify(restored(),{...manifest,schema:7},source().databaseName)).rejects.toThrow(/Legacy.*client handoff/);

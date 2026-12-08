@@ -55,6 +55,12 @@ No bucket-wide lifecycle deletion, remote backup deletion, or existing-object
 migration is part of this change. In particular, do not expire a per-asset
 recovery object while any current or retained database backup references it.
 
+An older finished video of a reel is not an exception to this. When it is
+dropped from its reel it is archived: both of its remote objects stay, its
+record stays, and only its share of the content quota is given back. See
+"Older renders in remote storage are archived" in `reel-workflow.md` for the
+rule, its cost in remote storage and what deleting such objects would need.
+
 Schema 1 and 2 backups remain verifiable for their original storage contracts.
 They cannot claim recovery coverage for new R2-primary records.
 

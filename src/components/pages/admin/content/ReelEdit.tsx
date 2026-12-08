@@ -178,7 +178,7 @@ export function ReelEdit({projectId,itemId,path,revision,refresh,clipsOffered,lo
   </div>
   {!cuts&&!view.takes.some(take=>take.chosen)&&<p className="text-xs text-muted-foreground">Choose a take for each scene under Clips, then start an edit here.</p>}
   {latest&&<p role="status" className={`text-sm ${latest.state==='failed'?'text-amber-700 dark:text-amber-300':'text-muted-foreground'}`}>{renderLine(latest)}</p>}
-  {view.renders.length>0&&<p className="text-xs text-muted-foreground">Maple keeps the {view.limits.rendersKept??3} newest finished videos of a reel, and any that is attached to the channel draft. An older one is deleted, file and all, when a new one is made.</p>}
+  {view.renders.length>0&&<p className="text-xs text-muted-foreground">Maple keeps the {view.limits.rendersKept??3} newest finished videos of a reel, and any that is attached to the channel draft. An older one is taken away from here when a new one is made and can no longer be downloaded or attached. Maple may keep a copy of it for recovery, as it does for its backups.</p>}
   {!!view.waiting?.count&&<p role="status" className="text-xs text-amber-700 dark:text-amber-300">{view.waiting.count} older {view.waiting.count===1?'video is':'videos are'} still waiting to be removed and {view.waiting.count===1?'takes':'take'} {(view.waiting.bytes/1048576).toFixed(1)} MB of storage. {view.waiting.remote?'Their files are in remote storage, where a file is kept while a backup may still need it; an owner decides when those go.':'They are tried again when the next video is made.'}</p>}
   {ready&&<div className="flex flex-wrap items-start gap-3">
    <Rendered projectId={projectId} render={ready}/>

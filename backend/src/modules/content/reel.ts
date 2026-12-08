@@ -4,6 +4,7 @@ import {AppError} from '../../lib/AppError.js';
 import {can,type PolicyRequest} from '../access/policy.js';
 import {readStudio,accessContext,type StudioItem} from './studio.js';
 import {assets,items,withWrite} from './storage.js';
+import {holdForAttach} from './assets.js';
 import {editVariant,type channel,type Variant} from './workflow.js';
 import type {z} from 'zod';
 import {reelScenesSchema,reelBeatsSchema,reelAssetsSchema,reelCuesSchema,reelStyleNotesSchema,reelClipPlanSchema,checkBeats,parseCueCsv,sortCues,reelCredits,reelFlags,type ReelScene,type ReelBeat,type ReelAsset,type ReelCue,type ReelClipPlan,type StillsStatus} from './reel-schema.js';
@@ -24,8 +25,14 @@ type StillsOverride={storyboardRevision:number;assetId:string;stills:Exclude<Sti
  * takes exist. It holds words a person wrote and IDs; the edit itself is built later and holds only IDs and numbers.
  */
 export type ReelRecipe={id:string;name:string;version:number;productId:string;productName:string;characterId?:string;setting:string;wording:Record<string,string>;productAssetIds:string[];/** The product's logo as a file of the item, drawn on the end card by Maple's renderer. */logo?:{assetId:string;mime:string;size:number};
- shots:{sceneId:string;label:string}[];reuse:{sceneId:string;shot:'product'|'scenery';label:string;/** The name a kept clip of this shot is filed under in the product's library. */key?:string}[];
+ shots:{sceneId:string;label:string;/** False for a shot that shows the place and not the product: the product's pictures are not sent with its clip. */product?:false}[];reuse:{sceneId:string;shot:'product'|'scenery';label:string;/** The name a kept clip of this shot is filed under in the product's library. */key?:string}[];
  cuts:{sceneId:string;kind:'take'|'card';fromMs:number;toMs:number;speed:number;text?:string;place?:'lower'|'upper'|'centre';join:'cut'|'dissolve';joinMs?:number}[];sound:'track'|'talking'|'none';talkingSceneId?:string;appliedBy:string;appliedAt:string};
+/**
+ * The scenes of a reel that Maple draws itself when the video is put together: a card of the template the reel was started
+ * from, for which no clip is planned. No still is made for one, and a stills strip is complete without it. A person who
+ * plans a clip for such a scene after all makes it an ordinary scene again.
+ */
+export const drawnScenes=(reel:{template?:Pick<ReelRecipe,'cuts'>;clipPlan?:ReelClipPlan}|undefined)=>new Set((reel?.template?.cuts??[]).filter(cut=>cut.kind==='card'&&reel!.clipPlan?.scenes.find(row=>row.sceneId===cut.sceneId)?.kind==='none').map(cut=>cut.sceneId));
 type Reel=ReelVersion & {versions:ReelVersion[];assets?:ReelAsset[];cues?:ReelCue[];styleNotes?:string;clipPlan?:ReelClipPlan;template?:ReelRecipe;stills?:StillsRound[];overrides?:StillsOverride[]};
 type ReelItem=StudioItem & {reels?:Partial<Record<Channel,Reel>>};
 const reelItems=()=>items() as unknown as mongoose.mongo.Collection<ReelItem>;
@@ -172,7 +179,9 @@ export async function decideStills(req:PolicyRequest,projectId:string,itemId:str
 /** Puts the finished MP4 on the channel draft. Unapproved stills warn and are recorded; they do not block. */
 export async function attachFinalMp4(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,expected:number,input:{assetId:string;acknowledgeUnapprovedStills?:boolean}){
  return changeReel(req,projectId,itemId,channel,expected,'update',async({reel,variant,now})=>{
-  const asset=await assets().findOne({_id:oid(input.assetId),projectId,itemId});
+  // The file is held before it is read, so an older render is not archived between this look and the save below. An
+  // archived one is not held and not found: it is kept for recovery only and cannot be attached again.
+  const asset=await holdForAttach(projectId,itemId,[input.assetId])?await assets().findOne({_id:oid(input.assetId),projectId,itemId,archivedRender:{$exists:false}}):null;
   if(!asset)throw AppError.notFound('Choose an MP4 uploaded to this creative.');
   if(asset.mime!=='video/mp4')throw AppError.badRequest('The final reel is one MP4 video.');
   if(variant.assets.some(a=>a.id===input.assetId))throw AppError.conflict('This MP4 is already attached to the channel draft.');

@@ -35,7 +35,7 @@ it('counts stored document extraction bytes in shared quota and checks their exa
 it('authenticates new source and studio namespaces in schema9 inventory',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'studio-backup-')),path=join(dir,'db.gz');
  try{await database().collection('content_studio_settings').insertOne({_id:'company' as never,revision:1,imageEnabled:false});await backup(database(),'mongodb://127.0.0.1',path,{dump:async(args:string[])=>{await writeFile(args.find(a=>a.startsWith('--archive='))!.slice(10),'fixture');}});const manifest=JSON.parse(await readFile(path+'.manifest.json','utf8'));
- expect(manifest.schema).toBe(12);for(const name of ['content_source_imports','content_studio_jobs','content_studio_settings','content_studio_admission','content_ideas'])expect(manifest.evidence[name]).toBeDefined();await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});await database().collection('content_studio_settings').deleteMany({});await expect(verify(database(),manifest,database().databaseName)).rejects.toThrow(/inventory/);
+ expect(manifest.schema).toBe(13);for(const name of ['content_source_imports','content_studio_jobs','content_studio_settings','content_studio_admission','content_ideas'])expect(manifest.evidence[name]).toBeDefined();await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});await database().collection('content_studio_settings').deleteMany({});await expect(verify(database(),manifest,database().databaseName)).rejects.toThrow(/inventory/);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 it('requires offline confirmation before quarantining recovered jobs and clearing admission',async()=>{

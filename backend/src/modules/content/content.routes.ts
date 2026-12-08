@@ -46,7 +46,7 @@ import {
   submissionIssues,
   type Item,
 } from "./workflow.js";
-import { upload, download, uploadsEnabled, audioMimes } from "./assets.js";
+import { upload, download, uploadsEnabled, audioMimes, holdForAttach } from "./assets.js";
 
 import { automationRoutes } from "./automation.routes.js";
 import {uploadSessionRoutes} from "./chunk-upload.routes.js";
@@ -308,6 +308,7 @@ contentRoutes.put(variant, async (req, res) => {
               projectId: item.projectId,
               itemId: item._id.toHexString(),
               _id: { $in: ids.map(oid) },
+              archivedRender: { $exists: false },
             })
             .toArray()
         : undefined;
@@ -320,6 +321,11 @@ contentRoutes.put(variant, async (req, res) => {
           throw AppError.badRequest("A sound track is used in a reel's edit and cannot be attached to a draft.");
         return { id: i, size: a.size, sha256: a.sha256, mime: a.mime };
       });
+      // A video among them may be an older render. It is held before the save, so it is not archived in between; one
+      // that is archived already is kept for recovery only, is not found above and cannot be attached.
+      const videos = (ordered ?? []).filter((a) => a.mime === "video/mp4").map((a) => a.id);
+      if (videos.length && !(await holdForAttach(item.projectId, item._id.toHexString(), videos)))
+        throw AppError.badRequest("Choose assets uploaded to this item.");
       editVariant(v, { ...patch, ...(ordered ? { assets: ordered } : {}) });
       event(item, req, "edit_variant", key);
     }),

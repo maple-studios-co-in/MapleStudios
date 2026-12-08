@@ -5,6 +5,7 @@ import {AppError} from '../../lib/AppError.js';
 import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
 import {Project} from '../business/business.model.js';
 import {assets,items,withWrite} from './storage.js';
+import {holdForAttach} from './assets.js';
 import {id,revision,editVariant,type Item} from './workflow.js';
 import {invalidateContentJobs} from './publishing.js';
 import {invalidateItemExamples} from './learning.js';
@@ -66,7 +67,11 @@ export async function saveDeck(req:PolicyRequest,projectId:string,itemId:string,
  if(hadApproval&&beforeCommit)throw AppError.conflict('Save an edited draft to reopen this approved creative before generating a replacement.');
  if(!editorialLocked&&projectId==='6b0edcdd63642319d8242c9b'&&hadApproval)return withEditorialMutation(projectId,()=>saveDeck(req,projectId,itemId,expected,slides,action,extra,beforeCommit,true,stated));
  const parsed=slidesSchema.parse(slides);
- for(const slide of parsed){if(!slide.assetId)continue;const asset=await assets().findOne({_id:new mongoose.mongo.ObjectId(slide.assetId),projectId,itemId});if(!asset)throw AppError.notFound('Choose an asset uploaded to this creative.');if(slide.type==='video'?asset.mime!=='video/mp4':!['image/jpeg','image/png','image/webp'].includes(asset.mime))throw AppError.badRequest('The slide type does not match its asset.');}
+ // A video on a slide may be an older render of this item's reel. It is held before it is looked up, so it is not archived
+ // between this look and the save; one that is archived already is kept for recovery only and cannot be put on a slide.
+ const videos=parsed.flatMap(slide=>slide.type==='video'&&slide.assetId?[slide.assetId]:[]);
+ if(videos.length&&!await holdForAttach(projectId,itemId,videos))throw AppError.notFound('Choose an asset uploaded to this creative.');
+ for(const slide of parsed){if(!slide.assetId)continue;const asset=await assets().findOne({_id:new mongoose.mongo.ObjectId(slide.assetId),projectId,itemId,archivedRender:{$exists:false}});if(!asset)throw AppError.notFound('Choose an asset uploaded to this creative.');if(slide.type==='video'?asset.mime!=='video/mp4':!['image/jpeg','image/png','image/webp'].includes(asset.mime))throw AppError.badRequest('The slide type does not match its asset.');}
  // The review snapshot remains an immutable rendered delivery. Any deck change requires a fresh review.
  for(const v of item.variants)editVariant(v,{});
  const versions=[...(item.studio?.versions??[]),...(item.studio?.slides.length?[{revision:item.revision,slides:item.studio.slides,...(item.studio.style?{style:item.studio.style}:{}),updatedAt:item.studio.updatedAt,updatedBy:item.studio.updatedBy}]:[])].slice(-10);

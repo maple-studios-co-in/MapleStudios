@@ -46,7 +46,7 @@ it('accepts a character\'s images as assets without a creative as parent, in ins
  const {bytes}=await seed();
  await expect(inspect(database())).resolves.toEqual({count:2,bytes});
  const manifest=await snapshot();
- expect(manifest.schema).toBe(12);for(const name of studioCharacterCollections)expect(manifest.evidence[name].count).toBe(1);
+ expect(manifest.schema).toBe(13);for(const name of studioCharacterCollections)expect(manifest.evidence[name].count).toBe(1);
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:2,bytes});
  // An asset filed under an id that is no creative, source or character is still refused.
  const stray=await image('666666666666666666666666');

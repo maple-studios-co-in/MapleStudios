@@ -97,6 +97,10 @@ test('the cost check says what travels with a clip, what a talking take adds and
   assert.equal(lines[2], 'Scene 1 is a talking take. A step after the first continues the take and is charged for its new seconds plus the video before it. Each stored step is also sent to a small model on your key for a transcript, under $0.01 in all.');
   assert.equal(lines[3], 'Sent with each clip: 2 pictures of Mira; 1 product picture; the scene\'s still, as the opening frame. The model decides how closely it starts from the still.');
   assert.equal(lines[4], 'By your choice, the still for scene 1 is sent to Gemini Omni Flash although it has not been approved in a stills review.');
+  // A shot that shows the place and not the product travels without the product's pictures, and the cost check says so.
+  const apart = clipEstimateLines(estimate({ images: { character: 0, product: 2, most: 6 }, productAssetIds: ['p'.repeat(24), 'q'.repeat(24)], notices: { productLeftOut: [2], exactFirstFrame: false } }));
+  assert.equal(apart[2], 'Sent with each clip: 2 product pictures.');
+  assert.equal(apart[3], 'Scene 2 shows the place without the product, so the product\'s pictures are not sent with it.');
   assert.equal(clipEstimateLines(estimate({ notices: { stillNotApproved: [1, 2], exactFirstFrame: false } }))[2], 'Scenes 1 and 2 have stills that have not been approved in a stills review, so they are not sent and the clips are made from the wording alone. Tick the option below to open those clips on them anyway.');
   assert.equal(lines[5], 'The still is left out for scene 2: a clip travels with at most 6 images, within a size limit.');
   assert.match(clipEstimateLines({ ...talking, transcript: false })[2], /The words will not be checked against the script\.$/);

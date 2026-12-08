@@ -146,7 +146,7 @@ async function takesByScene(projectId:string,itemId:string,channel:Channel){
  for(const row of rows)byScene.set(row.sceneId,[...(byScene.get(row.sceneId)??[]),row]);
  return byScene;
 }
-type Planned={scene:ReelScene;position:number;plan:ReelClipScene;hash:string;still?:{assetId:string;approved:boolean;size:number};stillLeftOut?:'room'|'size';stillNotApproved?:boolean;requests:{step:number;seconds:number;totalSeconds:number;images:number;estimateMicros:number;transcriptMicros:number}[]};
+type Planned={scene:ReelScene;position:number;plan:ReelClipScene;hash:string;/** The product pictures that travel with this clip: the run's, or none for a shot that does not show the product. */product:AssetReference[];productLeftOut?:boolean;still?:{assetId:string;approved:boolean;size:number};stillLeftOut?:'room'|'size';stillNotApproved?:boolean;requests:{step:number;seconds:number;totalSeconds:number;images:number;estimateMicros:number;transcriptMicros:number}[]};
 /**
  * Everything a run of clips depends on, worked out the same way at the estimate, when it is queued and before every
  * request is sent. It refuses before anything is sent: scope, the person, the storyboard, the plan, the references, the caps.
@@ -181,12 +181,12 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
  const character=options.characterId?await resolveRunCharacter(req,projectId,options.characterId):undefined;
  if(character&&character.references.length>provider.limits.characterImages)throw AppError.conflict(`A clip travels with at most ${provider.limits.characterImages} images of a character.`);
  // Product images: uploaded to this same item, of a type and size a reference may be, and ones this person can open.
- const product:AssetReference[]=[];let bytes=0;
+ const product:AssetReference[]=[];let bytes=0,productBytes=0;
  for(const assetId of options.productAssetIds??[]){
   const found=await inspectReference(req,reference(projectId,assetId),projectId);
   if(!found.ok)throw found.reason==='type'?AppError.badRequest('Product images must be PNG, JPEG or WebP images.'):found.reason==='size'?AppError.badRequest('Product images must be 4 MiB or smaller.'):AppError.forbidden('A product image is missing or is not one you can open.');
   if(found.itemId!==itemId)throw AppError.badRequest('Choose product images from the images uploaded to this item.');
-  product.push(reference(projectId,assetId));bytes+=found.size;
+  product.push(reference(projectId,assetId));bytes+=found.size;productBytes+=found.size;
  }
  if(product.length&&await db().collection('content_reel_stills').findOne({projectId,itemId,assetId:{$in:product.map(r=>r.assetId)}},{projection:{_id:1}}))throw AppError.badRequest('A generated still or strip cannot be a product image. Choose images uploaded to this item.');
  const who:CharacterReference[]=character?character.references:[];
@@ -206,21 +206,25 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
  if(useStills)for(const scene of targets){const own=sceneStills.get(scene.id);if(own?.approved)stills.set(scene.id,{assetId:own.approved,approved:true});else if(unreviewedStills&&own?.newest)stills.set(scene.id,{assetId:own.newest,approved:false});}
  const sizes=new Map((stills.size?await assets().find({_id:{$in:[...stills.values()].map(s=>new mongoose.mongo.ObjectId(s.assetId))},projectId,itemId},{projection:{_id:1,size:1}}).toArray():[]).map(a=>[a._id.toHexString(),a.size]));
  const promptData={title:item.title,styleNotes:reel.styleNotes,look:plan?.look,...(character?{character:{name:character.name,description:character.description}}:{})};
+ // A shot of the template the reel was started from that shows the place and not the product travels without the product's
+ // pictures: sent with it, they would put the product into a shot that is meant to have none, and they are paid for as input.
+ const apart=new Set((reel.template?.shots??[]).filter(shot=>shot.product===false).map(shot=>shot.sceneId));
  const clips:Planned[]=targets.map(scene=>{
   const p=planned(scene),found=stills.get(scene.id),size=found?sizes.get(found.assetId)??0:0;
+  const goods=apart.has(scene.id)?[]:product,sent=bytes-(goods.length?0:productBytes);
   // The still goes with the first request when there is room for it after the character's and the product's pictures.
-  const room=who.length+product.length<provider.limits.images,fits=!!found&&size>0&&bytes+size<=provider.limits.imageBytes,still=found&&room&&fits?{...found,size}:undefined;
-  const first=who.length+product.length+(still?1:0),steps=p.kind==='talking'?p.steps!:[{seconds:p.seconds!,lines:[]}];
+  const room=who.length+goods.length<provider.limits.images,fits=!!found&&size>0&&sent+size<=provider.limits.imageBytes,still=found&&room&&fits?{...found,size}:undefined;
+  const first=who.length+goods.length+(still?1:0),steps=p.kind==='talking'?p.steps!:[{seconds:p.seconds!,lines:[]}];
   let total=0,history=0;
   const requests=steps.map((step,index)=>{
    const earlier=total;total+=step.seconds;if(index>0)history+=earlier;
    const images=index===0?first:0,request={step:index,seconds:step.seconds,totalSeconds:total,images,estimateMicros:provider.estimateMicros({seconds:step.seconds,images,historySeconds:index>0?history:0}),transcriptMicros:p.kind==='talking'&&transcript?provider.transcribe!.estimateMicros(total):0};
    // Checked now, so a prompt cannot outgrow its limit after a run is confirmed.
-   if(Buffer.byteLength(reelClipPrompt(scene,p,promptData,{seconds:step.seconds,images:{character:who.length,product:product.length,still:!!still},step:index}))>provider.limits.promptBytes)throw AppError.badRequest(`The wording for scene ${reel.scenes.indexOf(scene)+1} is too long for one clip. Shorten its visual direction, its movement or its lines.`);
+   if(Buffer.byteLength(reelClipPrompt(scene,p,promptData,{seconds:step.seconds,images:{character:who.length,product:goods.length,still:!!still},step:index}))>provider.limits.promptBytes)throw AppError.badRequest(`The wording for scene ${reel.scenes.indexOf(scene)+1} is too long for one clip. Shorten its visual direction, its movement or its lines.`);
    return request;
   });
   const waiting=useStills&&!found&&!!sceneStills.get(scene.id)?.newest;
-  return {scene,position:reel.scenes.indexOf(scene)+1,plan:p,hash:hashOf(scene),...(still?{still}:{}),...(found&&!still?{stillLeftOut:room?'size' as const:'room' as const}:{}),...(waiting?{stillNotApproved:true}:{}),requests};
+  return {scene,position:reel.scenes.indexOf(scene)+1,plan:p,hash:hashOf(scene),product:goods,...(product.length&&!goods.length?{productLeftOut:true}:{}),...(still?{still}:{}),...(found&&!still?{stillLeftOut:room?'size' as const:'room' as const}:{}),...(waiting?{stillNotApproved:true}:{}),requests};
  });
  const all=clips.flatMap(clip=>clip.requests),seconds=all.reduce((sum,r)=>sum+r.seconds,0);
  if(all.length>clipCaps.requests||seconds>clipCaps.seconds){
@@ -230,7 +234,7 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
  // A clip that was paid for must have somewhere to go.
  const needed=clips.reduce((sum,clip)=>sum+clip.requests.reduce((part,r)=>part+clipRoom(r.totalSeconds),0),0);
  if(await quotaRoom()<needed)throw new AppError(413,'QUOTA','Content storage has no room for the clips of this run. Choose fewer scenes, or free some storage first.');
- const hash=digest({actor:req.admin!.id,projectId,itemId,channel,storyboardRevision:reel.revision,resolution,clips:clips.map(clip=>[clip.scene.id,clip.hash,clip.still?.assetId??null]),useStills,unreviewedStills,transcript,
+ const hash=digest({actor:req.admin!.id,projectId,itemId,channel,storyboardRevision:reel.revision,resolution,clips:clips.map(clip=>[clip.scene.id,clip.hash,clip.still?.assetId??null,clip.product.length]),useStills,unreviewedStills,transcript,
   // The key the run will be sent with: replacing it after the confirmation is not what was confirmed.
   connection:connection?.addedAt??null,
   character:character?{id:character.id,revision:character.revision,references:character.references}:null,product:product.map(r=>r.assetId),provider:provider.id,model:provider.model,rates:provider.rates.readOn,
@@ -248,7 +252,7 @@ const rateWire=(provider:VideoProvider)=>({perSecondUsd:provider.rates.perSecond
 /** What a run would send and what it is expected to cost. It sends nothing and stores nothing. */
 export async function reelClipsEstimate(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
  const c=await clipsContext(req,projectId,itemId,channel,value),total=c.totals.estimateMicros+c.totals.transcriptMicros;
- const waiting=c.clips.filter(clip=>clip.stillNotApproved).map(clip=>clip.position),noStill=c.clips.filter(clip=>!clip.still&&!clip.stillLeftOut&&!clip.stillNotApproved).map(clip=>clip.position),unreviewed=c.clips.filter(clip=>clip.still&&!clip.still.approved).map(clip=>clip.position),leftOut=c.clips.filter(clip=>clip.stillLeftOut).map(clip=>clip.position);
+ const apart=c.clips.filter(clip=>clip.productLeftOut).map(clip=>clip.position),waiting=c.clips.filter(clip=>clip.stillNotApproved).map(clip=>clip.position),noStill=c.clips.filter(clip=>!clip.still&&!clip.stillLeftOut&&!clip.stillNotApproved).map(clip=>clip.position),unreviewed=c.clips.filter(clip=>clip.still&&!clip.still.approved).map(clip=>clip.position),leftOut=c.clips.filter(clip=>clip.stillLeftOut).map(clip=>clip.position);
  return {provider:providerWire(c.provider),connection:c.connection?{connected:true,tested:c.connection.tested}:{connected:false},
   clips:c.clips.map(clip=>({sceneId:clip.scene.id,position:clip.position,kind:clip.plan.kind,seconds:clip.requests.reduce((sum,r)=>sum+r.seconds,0),requests:clip.requests.map(r=>({step:r.step,seconds:r.seconds,images:r.images,estimateMicros:r.estimateMicros,...(r.transcriptMicros?{transcriptMicros:r.transcriptMicros}:{})})),
    takes:(c.takes.get(clip.scene.id)??[]).length,...(clip.still?{still:{assetId:clip.still.assetId,approved:clip.still.approved}}:{})})),
@@ -257,7 +261,7 @@ export async function reelClipsEstimate(req:PolicyRequest,projectId:string,itemI
   totals:{requests:c.totals.requests,seconds:c.totals.seconds,clipsMicros:c.totals.estimateMicros,transcriptMicros:c.totals.transcriptMicros,estimateMicros:total},
   rate:rateWire(c.provider),caps:clipCaps,useStills:c.useStills,unreviewedStills:c.unreviewedStills,transcript:c.transcript,
   ...(c.character?{character:{id:c.character.id,name:c.character.name,revision:c.character.revision}}:{}),...(c.product.length?{productAssetIds:c.product.map(r=>r.assetId)}:{}),
-  notices:{...(noStill.length?{noStill}:{}),...(unreviewed.length?{unreviewedStill:unreviewed}:{}),...(waiting.length?{stillNotApproved:waiting}:{}),...(leftOut.length?{stillLeftOut:leftOut}:{}),exactFirstFrame:c.provider.limits.exactFirstFrame},
+  notices:{...(noStill.length?{noStill}:{}),...(unreviewed.length?{unreviewedStill:unreviewed}:{}),...(waiting.length?{stillNotApproved:waiting}:{}),...(leftOut.length?{stillLeftOut:leftOut}:{}),...(apart.length?{productLeftOut:apart}:{}),exactFirstFrame:c.provider.limits.exactFirstFrame},
   storyboardRevision:c.reel.revision,contextToken:c.token};
 }
 const queueInput=z.object({eventId:z.string().uuid(),storyboardRevision:z.number().int().min(0),sceneIds:z.array(sceneKey).min(1).max(20),characterId:id.optional(),productAssetIds:z.array(id).max(clipProductLimit).optional(),
@@ -394,14 +398,14 @@ async function prepare(key:string):Promise<Job|null>{
   if(entry.step>0&&!(earlier?.state==='stored'&&earlier.interactionId))throw AppError.conflict('The take this step continues was not made, so there is nothing to continue.');
   const images:VideoImage[]=[];let made:MadeWith={product:[]};
   if(entry.step===0){
-   const who=c.who.length?await loadReferenceImages(req,c.who,run.projectId):[],goods=c.product.length?await loadReferenceImages(req,c.product,run.projectId):[];
+   const who=c.who.length?await loadReferenceImages(req,c.who,run.projectId):[],goods=clip.product.length?await loadReferenceImages(req,clip.product,run.projectId):[];
    const opening=clip.still?await imageBytes(run.projectId,run.itemId,clip.still.assetId,maxBytes):null;
    if(clip.still&&!opening)throw AppError.conflict(`The still for scene ${clip.position} could not be read. Check the cost again before generating.`);
    for(const image of [...who,...goods])images.push({mime:image.mime,bytes:image.bytes});
    if(opening)images.push({mime:opening.mime as VideoImage['mime'],bytes:opening.bytes});
-   made={...(c.character?{character:{id:c.character.id,revision:c.character.revision,assetIds:c.who.map(r=>r.assetId)}}:{}),product:c.product.map(r=>r.assetId),...(clip.still?{still:clip.still.assetId}:{})};
+   made={...(c.character?{character:{id:c.character.id,revision:c.character.revision,assetIds:c.who.map(r=>r.assetId)}}:{}),product:clip.product.map(r=>r.assetId),...(clip.still?{still:clip.still.assetId}:{})};
   }else made=(await records().findOne({kind:'take',_id:new mongoose.mongo.ObjectId(earlier!.takeId!)}) as Take|null)?.references??made;
-  const prompt=reelClipPrompt(clip.scene,clip.plan,c.promptData,{seconds:entry.seconds,images:{character:c.who.length,product:c.product.length,still:!!clip.still},step:entry.step});
+  const prompt=reelClipPrompt(clip.scene,clip.plan,c.promptData,{seconds:entry.seconds,images:{character:c.who.length,product:clip.product.length,still:!!clip.still},step:entry.step});
   // Recorded before anything can leave Maple, so an interrupted worker never looks like one that sent nothing. The claim
   // is on the entry's own state, so two workers cannot both send it. A worker that loses the claim leaves the run alone:
   // it belongs to the worker that won.

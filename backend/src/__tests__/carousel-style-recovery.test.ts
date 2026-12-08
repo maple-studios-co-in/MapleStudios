@@ -38,7 +38,7 @@ function legacy(manifest:Awaited<ReturnType<typeof snapshot>>,schema:number){
 
 it('authenticates both style namespaces in schema9 and detects consistent paired tampering',async()=>{
  await seedStyle();const manifest=await snapshot();
- expect(manifest.schema).toBe(12);
+ expect(manifest.schema).toBe(13);
  for(const name of studioStyleCollections)expect(manifest.evidence[name].count).toBe(1);
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});
  await database().collection('content_studio_styles').updateOne({_id:profile.id as never},{$set:{markdown:'Changed guidance'}});
