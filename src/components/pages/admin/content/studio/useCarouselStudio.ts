@@ -12,12 +12,14 @@ import { clampIllustrations, defaultImageChoice, fallbackImageChoice, illustrati
 import type { CopywritingSkills } from "../copywriting";
 import { renderSlide } from "../carousel-renderer";
 import { canRedo, canUndo, createHistory, record, redo, select, undo, type History } from "./editor-history";
-import { addSlide, changedSlide, duplicateSlide, maxSlides, minSlides, moveSlide, moveSlideById, removeSlide, stepSelection } from "./slide-ops";
+import { addSlide, changeEvery, changeOne, changedSlide, duplicateSlide, maxSlides, minSlides, moveBy, moveSlideById, removeKeepingSelection, stepSelection } from "./slide-ops";
 import { applyStyle, type StyleSample } from "./picker-data";
+import { copyLook } from "./editor-shell";
 import type { CarouselOptions, Estimate, GenerationRequest, Job, JobKind, MediaLoader, SavedVersion, Slide, Studio, StudioProps } from "./types";
 import { marketingProjectId } from "./types";
 
-export type GenerateStep = "make" | "cost" | "results";
+/** Which screen of the Generate dialog is open: the whole carousel, the copy or one illustration, or the results. */
+export type GenerateStep = "make" | "cost" | "part" | "results";
 export type StudioDialog = null | "generate" | "export";
 
 const sameSlides = (a: Slide[], b: Slide[]) => JSON.stringify(a) === JSON.stringify(b);
@@ -76,8 +78,6 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   const dropEstimate = useCallback(() => { setEstimate(null); setEstimateError(null); }, []);
   // What the server said when it refused a confirmation. Kept beside the confirm button while the cost is checked again, so the new figure does not appear unexplained.
   const [confirmRefusal, setConfirmRefusal] = useState<{ kind: JobKind; text: string } | null>(null);
-  // True while the person is on the copy-only or one-illustration path of the Generate dialog, which has its own cost check and confirmation.
-  const [partOnly, setPartOnly] = useState(false);
   // Whether the project keeps a slide's existing image in a new run. It decides how many slides can take a new illustration.
   const [reuseFirst, setReuseFirst] = useState(false);
   const [generationOptions, setGenerationOptions] = useState<CarouselOptions>({ slideCount: 5, imageCount: 0, styleId: "maple-retro-editorial" });
@@ -328,6 +328,18 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     const id = slide.id;
     commit((current) => ({ slides: current.map((s) => (s.id === id ? { ...s, ...patch } : s)) }), group ? `${group}:${id}` : undefined);
   }
+  /** Changes a slide by id, for the controls that sit on a slide other than the selected one. */
+  function changeSlide(id: string, patch: Partial<Slide>, group?: string) {
+    return commit((current) => ({ slides: changeOne(current, id, patch) }), group ? `${group}:${id}` : undefined);
+  }
+  /** The same change on every unprotected slide, as one undo step. */
+  function changeAll(patch: Partial<Slide>, group?: string) {
+    return commit((current) => ({ slides: changeEvery(current, patch) }), group ? `${group}:all` : undefined);
+  }
+  /** Gives every unprotected slide the colours, type and style choices of one slide. One undo step. */
+  function copyLookFrom(id: string) {
+    return commit((current) => ({ slides: copyLook(current, id) }));
+  }
   function selectSlide(id: string) {
     setHistory((current) => select(current, id));
     dropEstimate();
@@ -338,14 +350,10 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     selectSlide(next);
     return true;
   }
-  function reorder(offset: -1 | 1) {
-    if (!slide) return false;
-    const id = slide.id;
-    return commit((current) => {
-      const from = current.findIndex((s) => s.id === id);
-      const moved = moveSlide(current, from, from + offset);
-      return moved === current ? null : { slides: moved };
-    });
+  function reorder(offset: -1 | 1, id = slide?.id) {
+    if (!id) return false;
+    // The moved slide is the selection afterwards, whether it was moved by a key, a menu or a drag.
+    return commit((current) => moveBy(current, id, offset));
   }
   function moveTo(id: string, overId: string, half: "before" | "after") {
     commit((current) => {
@@ -353,9 +361,9 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
       return moved === current ? null : { slides: moved, selected: id };
     });
   }
-  function add() {
+  function add(afterId = selected) {
     const next = makeSlide();
-    return commit((current) => addSlide(current, next, selected));
+    return commit((current) => addSlide(current, next, afterId));
   }
   function duplicate(id = slide?.id) {
     if (!id) return false;
@@ -366,7 +374,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     if (!id || !editable || slides.length <= minSlides) return false;
     const position = slides.findIndex((s) => s.id === id);
     if (position < 0 || !window.confirm(`Remove slide ${position + 1}? You can undo this until you reload the deck.`)) return false;
-    return commit((current) => removeSlide(current, id));
+    return commit((current) => removeKeepingSelection(current, id, selected));
   }
   function applyStyleLook(sample: StyleSample, scope: "slide" | "deck") {
     const only = scope === "slide" ? slide?.id : undefined;
@@ -454,7 +462,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
         // The choices stay usable while a check runs. A figure for choices that have since changed is not shown; the check runs again for the new ones.
         if (kind === "carousel" && !sameRequest(asked, latestRequest.current)) return;
         setEstimate({ ...next, kind, ...(kind === "carousel" ? { options: currentRequest } : kind === "image" ? { imageOptions: imageRequest(imageChoice, chosenCharacter) } : {}), ...(slideId ? { slideId } : {}) });
-        if (kind === "carousel") setGenerateStep((step) => (step === "results" ? step : "cost"));
+        if (kind === "carousel") setGenerateStep((step) => (step === "results" || step === "part" ? step : "cost"));
       } catch (e) {
         // An estimate reserves nothing and changes nothing, so a refusal is kept beside the button that asked.
         setEstimateError({ kind, text: message(e) });
@@ -538,6 +546,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     setNotice(slidesToExport.length > 1 ? "Slide downloads started. Your browser may ask to allow multiple files." : "Slide download started.");
   }
   function exportImages(scope: "current" | "all") {
+    // Checked here as well as on each button, because more than one place can ask for a download.
+    if (!clean || !studio?.capabilities.export) return;
     if (scope === "current" && !slide) return;
     void run("export", () => raster(scope === "current" ? [slide!] : slides));
   }
@@ -696,8 +706,9 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   // It is not repeated after a refusal, nor for a request the editor already knows will be refused.
   const costCheckDue = costCheckIsDue({
     open: dialog === "generate", onResults: generateStep === "results", canGenerate, loaded: !!studio, defaultsLoading, stylesFailed: !!stylesError, hasStyle: !!generationOptions.styleId,
-    hasEstimate: !!estimate, refused: !!estimateError, clean: generationClean, busy: !!busy, pending: !!pending, running: hasRunningJob, locked,
-    overRoom: generationOptions.imageCount > room.free, partOnly,
+    // A cost for the copy or one illustration, left from the other screen, is not this screen's cost.
+    hasEstimate: estimate?.kind === "carousel", refused: estimateError?.kind === "carousel", clean: generationClean, busy: !!busy, pending: !!pending, running: hasRunningJob, locked,
+    overRoom: generationOptions.imageCount > room.free, partOnly: generateStep === "part",
   });
   useEffect(() => {
     if (!costCheckDue) return;
@@ -712,8 +723,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     // While the item is locked every control that checks `busy` is disabled too, in the workspace and in its dialogs.
     error, notice, busy: busy || (locked ? "item" : ""), setError, setNotice,
     canUndo: editable && canUndo(history), canRedo: editable && canRedo(history), undoEdit, redoEdit,
-    change, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
-    dialog, setDialog, generateStep, setGenerateStep, openGenerate, setLayouts, readyJob, runningJob, dismissResult, discardEdits, keepBoxed, boxedKept: !!studio && boxedKept.includes(studio.deck.deckId), setPartOnly,
+    change, changeSlide, changeAll, copyLookFrom, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
+    dialog, setDialog, generateStep, setGenerateStep, openGenerate, setLayouts, readyJob, runningJob, dismissResult, discardEdits, keepBoxed, boxedKept: !!studio && boxedKept.includes(studio.deck.deckId),
     styles, stylesError, defaultsLoading, generationOptions, setGeneration, imageChoice, setImageChoice, imageEstimateCurrent, characters, characterId: chosenCharacter, setCharacter, briefDraft, setBriefDraft,
     skillLibrary, skillChoice, setSkillChoice, activeSkills,
     estimate, estimateError, confirmRefusal, costCheckDue, resultStake: resultAtStake(jobs, studio?.deck.revision), illustrationRoom: room, estimateCurrent, requiredQuestion, getEstimate, queue, requestInProgress, hasRunningJob, hasReadyJob,

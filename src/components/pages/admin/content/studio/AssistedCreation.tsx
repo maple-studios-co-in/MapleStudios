@@ -14,10 +14,10 @@ import type { StudioController } from "./useCarouselStudio";
 
 /**
  * Copy for the unprotected slides (a storyboard) or one illustration for the selected slide.
- * Shown beside the slide's image settings and again in the Generate dialog, so it can be found from either.
+ * A screen of the Generate dialog. The cost and the confirmation are `PartConfirm`, pinned under it.
  */
 export function AssistedCreation({ s, className }: { s: StudioController; className?: string }) {
-  const { studio, slide, clean, busy, pending, estimate } = s;
+  const { studio, slide, clean, busy, pending } = s;
   if (!studio || !s.canGenerate) return null;
   // Why one image cannot be estimated for this slide right now, so the greyed button is never a puzzle.
   // A cover drawn from the other slides' pictures does not show an image of its own, so none is generated for it.
@@ -33,7 +33,7 @@ export function AssistedCreation({ s, className }: { s: StudioController; classN
         <h4 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary" aria-hidden="true" />Generate part of it</h4>
         <Badge variant={studio.deck.storyboardApproved && !s.dirty ? "secondary" : "outline"}>{studio.deck.storyboardApproved && !s.dirty ? "Copy approved" : "Copy not approved yet"}</Badge>
       </div>
-      <p className="text-xs leading-5 text-muted-foreground">New copy for the unprotected slides, or one illustration for this slide. Save, check the cost, then generate; you see the result before it changes anything. An illustration needs the copy approved first.</p>
+      <p className="text-xs leading-5 text-muted-foreground">New copy for the unprotected slides, or one illustration for slide {s.index + 1}. Check the cost, then confirm below; you see the result before it changes anything. An illustration needs the copy approved first.</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || s.requestInProgress("storyboard") || s.slides.every((value) => value.locked)} onClick={() => void s.getEstimate("storyboard")}>New copy: check the cost</Button>
         <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || studio.deck.storyboardApproved} onClick={s.approveStoryboard}><Check className="size-4" aria-hidden="true" />Approve the copy</Button>
@@ -50,23 +50,43 @@ export function AssistedCreation({ s, className }: { s: StudioController; classN
         )}
       </div>
       {imageBlocked && <p className="text-xs leading-5 text-muted-foreground">{imageBlocked}</p>}
-      {s.confirmRefusal && s.confirmRefusal.kind !== "carousel" && <p role="alert" className="text-xs leading-5 text-destructive">Nothing was started or set aside. {s.confirmRefusal.text}</p>}
-      {s.estimateError && s.estimateError.kind !== "carousel" && <p role="alert" className="text-xs leading-5 text-destructive">The cost could not be checked. {s.estimateError.text}</p>}
       {s.hasRunningJob && <p className="text-xs text-muted-foreground">A request of this kind is already running. Wait for it to finish, or cancel it under Results.</p>}
       {!clean && <p className="text-xs text-muted-foreground">Save your edits before checking a cost.</p>}
-      {estimate && estimate.kind !== "carousel" && !pending && (
-        <div className="space-y-3 rounded-lg bg-accent p-3 text-accent-foreground">
-          <p className="text-sm font-medium">{estimate.kind === "image" ? "One illustration" : "New slide copy"} · {estimate.model}</p>
-          <p className="text-xs leading-5">{estimate.reservationMicros === undefined
+    </section>
+  );
+}
+
+/**
+ * The cost and the one confirmation for new copy or one illustration, and anything the server refused.
+ * Shown pinned under the choices above, so the way forward is never at the end of what scrolls.
+ */
+export function PartConfirm({ s }: { s: StudioController }) {
+  const { studio, clean, busy, pending, estimate } = s;
+  if (!studio || !s.canGenerate) return null;
+  const part = estimate && estimate.kind !== "carousel" && !pending ? estimate : null;
+  const refused = s.confirmRefusal && s.confirmRefusal.kind !== "carousel" ? s.confirmRefusal.text : "";
+  const unchecked = s.estimateError && s.estimateError.kind !== "carousel" ? s.estimateError.text : "";
+  const lines = part ? [...imageEstimateLines(part.image, usd), characterEstimateLine(part.character)].filter(Boolean) : [];
+  return (
+    <div className="space-y-2 border-t bg-card p-4 sm:px-5">
+      {refused && <p role="alert" className="text-sm text-destructive">Nothing was started or set aside. {refused}</p>}
+      {unchecked && <p role="alert" className="text-sm text-destructive">The cost could not be checked. {unchecked}</p>}
+      {part && (
+        <div className="space-y-0.5 text-sm leading-6">
+          <p>{part.reservationMicros === undefined
             ? "Your role cannot see costs. Ask an owner to check this request."
-            : `Set aside for this: ${usd(estimate.reservationMicros)}. You are charged what it actually uses and the rest is released. It comes out of this project's budget.`}</p>
-          {imageEstimateLines(estimate.image, usd).map((line) => <p key={line} className="text-xs leading-5">{line}</p>)}
-          {characterEstimateLine(estimate.character) && <p className="text-xs leading-5">{characterEstimateLine(estimate.character)}</p>}
-          <Button size="sm" disabled={!!busy || !clean || !s.imageEstimateCurrent || estimate.reservationMicros === undefined || s.requestInProgress(estimate.kind, estimate.slideId)} onClick={() => void s.queue()}>
-            Generate {estimate.kind === "image" ? "illustration" : "copy"}{estimate.reservationMicros !== undefined ? ` · sets aside ${usd(estimate.reservationMicros)}` : ""}
-          </Button>
+            : <><span className="font-medium">{part.kind === "image" ? `One illustration for slide ${s.slides.findIndex((value) => value.id === part.slideId) + 1}` : "New slide copy"}.</span> Set aside from this project&apos;s budget: <strong>{usd(part.reservationMicros)}</strong>. Only what it uses is charged; the rest is released.</>}</p>
+          {lines.map((line) => <p key={line} className="text-xs leading-5 text-muted-foreground">{line}</p>)}
+          {!s.imageEstimateCurrent && <p role="status" className="text-xs leading-5 text-muted-foreground">You changed the size, quality or character, so this cost is out of date. Check it again above.</p>}
         </div>
       )}
-    </section>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="ghost" disabled={busy === "generation"} onClick={() => s.setDialog(null)}>Not now</Button>
+        {!part && !refused && !unchecked && <p className="min-w-0 flex-1 text-xs text-muted-foreground">Check a cost above to see what is set aside. Nothing is spent by checking.</p>}
+        <Button className="ml-auto max-sm:w-full" disabled={!part || !!busy || !clean || !s.imageEstimateCurrent || part.reservationMicros === undefined || s.requestInProgress(part.kind, part.slideId)} onClick={() => void s.queue()}>
+          <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : `Generate ${part?.kind === "image" ? "illustration" : part ? "copy" : "it"}${part && part.reservationMicros !== undefined ? ` · sets aside ${usd(part.reservationMicros)}` : ""}`}
+        </Button>
+      </div>
+    </div>
   );
 }

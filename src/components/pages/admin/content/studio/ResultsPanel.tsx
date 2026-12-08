@@ -16,7 +16,12 @@ const stateLabel: Record<Job["state"], string> = { queued: "Queued", running: "R
 /** Progress, the result gallery with Apply, and earlier saved versions. Nothing here changes the deck until Apply or Save. */
 const sentence = (text: string) => { const words = text.replace(/[_-]+/g, " ").trim(); return words ? words[0].toUpperCase() + words.slice(1) : ""; };
 
-export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts?: LayoutOption[] }) {
+/** The newest result that can still be used: made for the deck as it is saved now. Its "use" button is pinned under the list. */
+export function usableResult(s: StudioController) {
+  return s.jobs.find((job) => job.state === "generated" && !!job.result && (job.revision === undefined || job.revision === s.studio?.deck.revision));
+}
+
+export function ResultsPanel({ s, layouts = [], pinnedId }: { s: StudioController; layouts?: LayoutOption[]; /** The result whose button the dialog shows pinned, so its card does not repeat it. */ pinnedId?: string }) {
   const { studio, jobs, busy, pending, slides, allAssets } = s;
   if (!studio) return null;
   // Each gallery is a deck of its own: a collage cover in a result is made of that result's pictures.
@@ -40,6 +45,17 @@ export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts
                 <p className="text-sm font-medium">{jobKindLabel(job.kind)} <span className="text-xs font-normal text-muted-foreground">{job.cacheHit ? "· Reused result" : ""}</span></p>
                 <Badge variant={job.state === "generated" ? "secondary" : "outline"}>{job.cancelRequested ? "Cancellation requested" : stateLabel[job.state] ?? job.state}</Badge>
               </div>
+              {/* What can be done with a result comes first in its card, before the notes about it, so it is never under a long read. The newest usable one has its button pinned under the list instead. */}
+              {job.state === "generated" && job._id !== pinnedId && (
+                <Button size="sm" disabled={!(job.kind === "carousel" ? s.generationClean : s.clean) || !s.canApply || !!busy || !!pending || (job.revision !== undefined && job.revision !== studio.deck.revision)} onClick={() => s.applyJob(job)}>Use this result</Button>
+              )}
+              {/* Why the button above is greyed, in the same words as the line above the slides: never "save first". */}
+              {job.state === "generated" && job._id !== pinnedId && (job.revision === undefined || job.revision === studio.deck.revision) && resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict }) && (
+                <p className="text-xs leading-5 text-muted-foreground">{resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict })!.reason}</p>
+              )}
+              {["queued", "running"].includes(job.state) && s.canApply && (
+                <Button size="sm" variant="outline" disabled={!!busy || job.cancelRequested} onClick={() => s.cancelJob(job)}>Cancel request</Button>
+              )}
               {job.progress && (
                 <div className="space-y-1">
                   <p role="status" className="text-xs text-muted-foreground">{sentence(job.progress.stage)} · {job.progress.completedImages} of {job.progress.totalImages} illustrations</p>
@@ -96,16 +112,6 @@ export function ResultsPanel({ s, layouts = [] }: { s: StudioController; layouts
                     </div>
                   ))}
                 </CarouselResultPreview>
-              )}
-              {job.state === "generated" && (
-                <Button size="sm" disabled={!(job.kind === "carousel" ? s.generationClean : s.clean) || !s.canApply || !!busy || !!pending || (job.revision !== undefined && job.revision !== studio.deck.revision)} onClick={() => s.applyJob(job)}>Use this result</Button>
-              )}
-              {/* Why the button above is greyed, in the same words as the line above the slides: never "save first". */}
-              {job.state === "generated" && (job.revision === undefined || job.revision === studio.deck.revision) && resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict }) && (
-                <p className="text-xs leading-5 text-muted-foreground">{resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict })!.reason}</p>
-              )}
-              {["queued", "running"].includes(job.state) && s.canApply && (
-                <Button size="sm" variant="outline" disabled={!!busy || job.cancelRequested} onClick={() => s.cancelJob(job)}>Cancel request</Button>
               )}
             </article>
           ))}

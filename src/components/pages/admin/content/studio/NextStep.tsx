@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Check, Download, ImageIcon, PenLine, Save, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { warnBox } from "./editor-theme";
 import { resultBlock, whileRunning } from "./generate-flow";
 import { SlideCanvas } from "./SlideCanvas";
 import type { JobKind } from "./types";
@@ -16,7 +17,7 @@ const made: Record<JobKind, { ready: string; use: string }> = {
 const sentence = (text: string) => { const words = text.replace(/[_-]+/g, " ").trim(); return words ? words[0].toUpperCase() + words.slice(1) : "Working"; };
 
 function Bar({ tone = "plain", children }: { tone?: "plain" | "accent"; children: ReactNode }) {
-  return <section aria-label="Next step" className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3 py-2 ${tone === "accent" ? "border-primary/30 bg-accent/60" : "bg-card"}`}>{children}</section>;
+  return <section aria-label="Next step" className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3 py-1.5 ${tone === "accent" ? "border-primary/40 bg-accent/60" : "bg-card"}`}>{children}</section>;
 }
 
 /**
@@ -59,35 +60,37 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
     const checks = readyJob.quality?.warnings.length ?? 0;
     const shown = readyJob.kind === "image" ? readyJob.result.filter((value) => value.id === readyJob.slideId) : readyJob.result;
     return (
-      <section aria-label="Generated result" className="space-y-2 rounded-xl border border-primary/30 bg-accent/60 p-3">
+      <section aria-label="Generated result" className="space-y-2 rounded-xl border border-primary/40 bg-accent/60 px-3 py-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p role="status" className="min-w-0 flex-1 text-sm max-sm:basis-full">
+          {/* The result itself, small, beside the sentence about it: enough to recognise it. Details shows it large. */}
+          {readyJob.kind !== "storyboard" && shown.length > 0 && (
+            <ul className="flex shrink-0 gap-1 max-sm:hidden" aria-label="Generated slides">
+              {shown.slice(0, 6).map((value) => {
+                const position = readyJob.result!.findIndex((entry) => entry.id === value.id);
+                return (
+                  <li key={value.id} className="w-9 shrink-0 overflow-hidden rounded border bg-card">
+                    <SlideCanvas slide={value} index={position} total={readyJob.result!.length} asset={s.allAssets.find((asset) => asset.id === value.assetId)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={{ slides: readyJob.result!, assetFor: (entry) => s.allAssets.find((asset) => asset.id === entry.assetId) }} size="thumb" label={`Generated slide ${position + 1}: ${value.heading || "Untitled"}`} />
+                  </li>
+                );
+              })}
+              {shown.length > 6 && <li className="flex w-9 items-center justify-center text-xs tabular-nums text-muted-foreground">+{shown.length - 6}</li>}
+            </ul>
+          )}
+          <p role="status" className="min-w-0 flex-1 basis-64 text-sm max-sm:basis-full">
             <span className="font-medium">{words.ready}</span>{" "}
-            <span className="text-muted-foreground">{readyJob.kind === "carousel" ? `${readyJob.result.length} slides, shown here. ` : ""}Using it replaces {readyJob.kind === "image" ? "this slide's image" : "your unprotected slides"} and saves.{checks ? ` ${checks === 1 ? "One thing" : `${checks} things`} to check first, under details.` : ""}</span>
+            <span className="text-muted-foreground">{readyJob.kind === "carousel" ? `${readyJob.result.length} slides. ` : ""}Using it replaces {readyJob.kind === "image" ? "this slide's image" : "your unprotected slides"} and saves.{checks ? ` ${checks === 1 ? "One thing" : `${checks} things`} to check first, under details.` : ""}</span>
+            {readyJob.kind === "storyboard" && <span className="block truncate text-xs text-muted-foreground">{readyJob.result.map((value) => value.heading).filter(Boolean).join(" · ")}</span>}
           </p>
           {s.canApply && <Button type="button" size="sm" disabled={!!blocked || !!busy} onClick={() => s.applyJob(readyJob)}><Check className="size-4" aria-hidden="true" />{busy === "apply" ? "Using it…" : words.use}</Button>}
           <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("results")}>Details</Button>
           <Button type="button" size="sm" variant="ghost" title="It stays under Results" onClick={() => s.dismissResult(readyJob._id)}>Not now</Button>
         </div>
         {blocked && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber-500/40 bg-amber-50/70 p-2.5">
+          <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-2.5 ${warnBox}`}>
             <p role="status" className="min-w-0 flex-1 text-xs leading-5 max-sm:basis-full">{blocked.reason}</p>
             {blocked.action === "discard" && <Button type="button" size="sm" variant="outline" disabled={!!busy} onClick={() => { s.discardEdits(); }}>Discard my edits</Button>}
           </div>
         )}
-        {readyJob.kind !== "storyboard" && shown.length > 0 && (
-          <ul className="flex gap-2 overflow-x-auto pb-1" aria-label="Generated slides">
-            {shown.map((value) => {
-              const position = readyJob.result!.findIndex((entry) => entry.id === value.id);
-              return (
-                <li key={value.id} className="w-20 shrink-0 overflow-hidden rounded-md border bg-card sm:w-24">
-                  <SlideCanvas slide={value} index={position} total={readyJob.result!.length} asset={s.allAssets.find((asset) => asset.id === value.assetId)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={{ slides: readyJob.result!, assetFor: (entry) => s.allAssets.find((asset) => asset.id === entry.assetId) }} size="thumb" label={`Generated slide ${position + 1}: ${value.heading || "Untitled"}`} />
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {readyJob.kind === "storyboard" && <p className="line-clamp-2 text-xs text-muted-foreground">{readyJob.result.map((value) => value.heading).filter(Boolean).join(" · ")}</p>}
       </section>
     );
   }
@@ -103,7 +106,7 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
       <Bar tone="accent">
         <p className="min-w-0 flex-1 text-sm max-sm:basis-full">
           <span className="font-medium">Start with the two slides below.</span>{" "}
-          <span className="text-muted-foreground">Click the text on a slide to write, add a picture under Image, pick a layout under Design, then save. {noAi}</span>
+          <span className="text-muted-foreground">Click the text on a slide to write. Select a slide to pick its layout and add a picture in the panel, then save. {noAi}</span>
         </p>
         <Button type="button" size="sm" disabled={!s.mayEdit} onClick={onWrite}><PenLine className="size-4" aria-hidden="true" />Start writing</Button>
       </Bar>
@@ -123,7 +126,7 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
         <ImageIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
         <p className="min-w-0 flex-1 text-sm max-sm:basis-full"><span className="font-medium">{boxed === 1 ? "One slide has" : `${boxed} slides have`} a picture in a box between the text.</span> <span className="text-muted-foreground">It can fill the slide with the text on it. You can undo this.</span></p>
         <Button type="button" size="sm" disabled={!s.mayEdit} onClick={onTextOnImage}>Put the text on the image</Button>
-        <Button type="button" size="sm" variant="ghost" title="The offer stays in the inspector for each slide" onClick={s.keepBoxed}>Leave as it is</Button>
+        <Button type="button" size="sm" variant="ghost" title="The offer stays in the panel for each slide" onClick={s.keepBoxed}>Leave as it is</Button>
       </Bar>
     );
   }

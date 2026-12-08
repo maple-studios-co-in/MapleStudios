@@ -10,7 +10,8 @@ import { isAbort, queueRender, renderPriority } from "./render-queue";
 import { collageKey, withoutMedia } from "./layout-module";
 import type { DeckContext, MediaLoader, Slide } from "./types";
 
-const sizes = { full: [1080, 1350], thumb: [324, 405] } as const;
+// `mid` is for a slide shown small on the canvas: the same drawing, kept at a size that is still sharp there.
+const sizes = { full: [1080, 1350], mid: [648, 810], thumb: [324, 405] } as const;
 
 /**
  * Draws one slide with the shared renderer. Thumbnails keep a small bitmap; the full canvas keeps
@@ -113,10 +114,10 @@ export function SlideCanvas({ slide, index, total, asset, loadMedia, previewAllo
       />
       {loading && !drawn.current && (
         <div className="absolute inset-0 flex items-center justify-center rounded-[inherit] bg-muted text-xs text-muted-foreground" role="status">
-          {size === "full" ? "Rendering slide…" : <span className="sr-only">Rendering slide…</span>}
+          {size !== "thumb" ? "Rendering slide…" : <span className="sr-only">Rendering slide…</span>}
         </div>
       )}
-      {error && size === "full" && (
+      {error && size !== "thumb" && (
         <div className={cn("absolute flex items-center justify-center rounded-[inherit] p-5 text-center text-sm text-destructive", stale ? "inset-x-3 bottom-3 rounded-md border bg-background/95 p-3 shadow-sm" : "inset-0 border bg-background")} role="alert">
           {error}
         </div>

@@ -89,8 +89,8 @@ export const shortcuts: { keys: string; action: string }[] = [
   { keys: "Cmd/Ctrl + S", action: "Save the carousel" },
   { keys: "Cmd/Ctrl + D", action: "Duplicate the selected slide" },
   { keys: "↑ ↓ ← → or J / K", action: "Move between slides" },
-  { keys: "Alt + ↑ / ↓", action: "Move the selected slide earlier or later" },
+  { keys: "Alt + ← / →", action: "Move the selected slide earlier or later" },
   { keys: "Delete", action: "Remove the selected slide (asks first)" },
   { keys: "+ / − / 0", action: "Zoom in, zoom out, fit the canvas" },
-  { keys: "Esc", action: "Stop editing text, then leave full screen" },
+  { keys: "Esc", action: "Stop editing text, then step back out of the selection" },
 ];

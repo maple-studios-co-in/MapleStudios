@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadModule } from "./load-module.mjs";
-const { changedSlide, moveSlide, dropPosition, moveSlideById, selectionAfterDelete, removeSlide, duplicateSlide, addSlide, stepSelection, maxSlides } = loadModule("./slide-ops.ts", import.meta.url);
+const { changedSlide, moveSlide, dropPosition, moveSlideById, selectionAfterDelete, removeSlide, removeKeepingSelection, changeOne, changeEvery, moveBy, duplicateSlide, addSlide, stepSelection, maxSlides } = loadModule("./slide-ops.ts", import.meta.url);
 const deck = (count) => Array.from({ length: count }, (_, n) => ({ id: `s${n + 1}`, heading: `Slide ${n + 1}`, locked: n === 0, sourceIds: [`src${n}`] }));
 const ids = (slides) => slides.map((slide) => slide.id).join(" ");
 
@@ -80,4 +80,38 @@ test("undo and redo land on the slide they changed", () => {
   assert.equal(changedSlide(slides, slides.slice(0, 3)), "s3", "the new last slide when the last was removed");
   assert.equal(changedSlide(slides, [...slides].reverse()), null, "a reorder alone keeps the selection");
   assert.equal(changedSlide(slides, slides), null);
+});
+
+test("removing a slide other than the selected one leaves the selection where it was", () => {
+  const slides = deck(4);
+  // The selected slide itself: the selection moves to its neighbour, as before.
+  assert.equal(removeKeepingSelection(slides, "s2", "s2").selected, "s3");
+  // Another slide: the selection stays.
+  assert.deepEqual(removeKeepingSelection(slides, "s4", "s2"), { slides: slides.slice(0, 3), selected: "s2" });
+  assert.equal(removeKeepingSelection(slides, "s1", "s3").selected, "s3");
+  // A selection that names no slide falls back to the neighbour of the removed one.
+  assert.equal(removeKeepingSelection(slides, "s1", "gone").selected, "s2");
+  assert.equal(removeKeepingSelection(deck(2), "s1", "s2"), null);
+});
+
+test("a slide moved by a key or a menu becomes the selection, as one moved by dragging does", () => {
+  const slides = deck(3);
+  const later = moveBy(slides, "s1", 1);
+  assert.equal(ids(later.slides), "s2 s1 s3");
+  assert.equal(later.selected, "s1");
+  assert.equal(moveBy(slides, "s1", -1), null);
+  assert.equal(moveBy(slides, "s3", 1), null);
+  assert.equal(moveBy(slides, "missing", 1), null);
+});
+
+test("a change by id touches that slide only, and a change to every slide leaves protected ones alone", () => {
+  const slides = deck(3);
+  const one = changeOne(slides, "s2", { heading: "New" });
+  assert.equal(one[1].heading, "New");
+  assert.equal(one[0], slides[0]);
+  assert.equal(changeOne(slides, "missing", { heading: "New" }), slides);
+  const every = changeEvery(slides, { footer: "Maple" });
+  // The first slide of the fixture deck is protected.
+  assert.equal(every[0], slides[0]);
+  assert.deepEqual(every.slice(1).map((slide) => slide.footer), ["Maple", "Maple"]);
 });
