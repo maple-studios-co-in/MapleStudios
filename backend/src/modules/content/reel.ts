@@ -25,7 +25,7 @@ type StillsOverride={storyboardRevision:number;assetId:string;stills:Exclude<Sti
  * takes exist. It holds words a person wrote and IDs; the edit itself is built later and holds only IDs and numbers.
  */
 export type ReelRecipe={id:string;name:string;version:number;productId:string;productName:string;characterId?:string;setting:string;wording:Record<string,string>;productAssetIds:string[];/** The product's logo as a file of the item, drawn on the end card by Maple's renderer. */logo?:{assetId:string;mime:string;size:number};
- shots:{sceneId:string;label:string}[];reuse:{sceneId:string;shot:'product'|'scenery';label:string;/** The name a kept clip of this shot is filed under in the product's library. */key?:string}[];
+ shots:{sceneId:string;label:string;/** False for a shot that shows the place and not the product: the product's pictures are not sent with its clip. */product?:false}[];reuse:{sceneId:string;shot:'product'|'scenery';label:string;/** The name a kept clip of this shot is filed under in the product's library. */key?:string}[];
  cuts:{sceneId:string;kind:'take'|'card';fromMs:number;toMs:number;speed:number;text?:string;place?:'lower'|'upper'|'centre';join:'cut'|'dissolve';joinMs?:number}[];sound:'track'|'talking'|'none';talkingSceneId?:string;appliedBy:string;appliedAt:string};
 /**
  * The scenes of a reel that Maple draws itself when the video is put together: a card of the template the reel was started

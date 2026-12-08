@@ -195,6 +195,25 @@ describe('generating',()=>{
   // The take records what it was made with, so the edit and a later take can use the same.
   expect((await takes())[0]!.references).toEqual({character:{id:character.id,revision:character.revision,assetIds:candidates.slice(0,2).map(c=>c.assetId)},product:[product],still:stills[1]});
  });
+ it('sends a product\'s pictures only with the clips whose shot shows the product, and says which one goes without',async()=>{
+  // The reel was started from a template whose second scene shows the place alone.
+  const product=await put(picture(9)),other=await put(picture(8));
+  await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{'reels.instagram.template':{id:'product-ad-fast-cuts',shots:[{sceneId:'scene-1',label:'The product'},{sceneId:'scene-2',label:'The place, with nobody in it',product:false},{sceneId:'scene-3',label:'In use'}],cuts:[],reuse:[],productAssetIds:[product,other]}}} as never);
+  const quote=await estimate({productAssetIds:[product,other]});
+  expect(quote.clips.map(c=>[c.position,c.requests[0]!.images,c.requests[0]!.estimateMicros])).toEqual([[1,2,278016+2*1680],[2,0,278016],[3,2,278016+2*1680]]);
+  expect(quote.images).toEqual({character:0,product:2,most:6});expect(quote.notices).toEqual({noStill:[1,2,3],productLeftOut:[2],exactFirstFrame:false});
+  // The same choice without the template sends them with every clip, and is not the same confirmation.
+  expect((await estimate({sceneIds:['scene-2']})).notices).not.toHaveProperty('productLeftOut');
+  const run=await generate({productAssetIds:[product,other]});expect(run.state).toBe('generated');
+  const sent=posts().map(post=>post.body!.input);
+  expect(sent.map(input=>input.map(part=>part.type))).toEqual([['image','image','text'],['text'],['image','image','text']]);
+  expect(sent[0]!.slice(0,2).map(part=>part.data)).toEqual([picture(9).toString('base64'),picture(8).toString('base64')]);
+  // The place shot's wording does not speak of product pictures either, and the others do.
+  expect(sent[1]![0]!.text).not.toMatch(/reference pictures? of the product/);expect(sent[0]![2]!.text).toMatch(/The first 2 images are reference pictures of the product this video is about/);
+  // Each take records what it was really made with.
+  expect((await takes()).map(take=>[take.sceneId,take.references.product])).toEqual([['scene-1',[product,other]],['scene-2',[]],['scene-3',[product,other]]]);
+  expect((await wire()).scenes.map(row=>row.takes[0]!.madeWith.productAssetIds.length)).toEqual([2,0,2]);
+ });
  it('prefers the still in the approved strip to a newer one, and leaves the still out when asked',async()=>{
   const first=await makeStills();
   const strip=await composeReelStrip(req,marketingProject,itemId,channel);

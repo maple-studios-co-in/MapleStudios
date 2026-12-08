@@ -17,6 +17,7 @@ import {encrypt} from '../lib/crypto.js';
 import {saveReel,readReel} from '../modules/content/reel.js';
 import {reelClipsEstimate,reelClipsWire,reelClipPrompt,clipHash} from '../modules/content/reel-clips.js';
 import {reelEditWire} from '../modules/content/reel-edit.js';
+import {reelStillsWire,reelStillsEstimate} from '../modules/content/reel-stills.js';
 import {listProducts,createProduct,renameProduct,addProductImage,addProductClip,removeProductFile,productLimits} from '../modules/content/product-library.js';
 import {reelTemplates,reelTemplate,templateCost,fillTemplate,listReelTemplates,applyReelTemplate} from '../modules/content/reel-templates.js';
 import {createCharacter,characterSheetEstimate,queueCharacterSheet,processCharacterSheet,chooseCharacterReferences,setCharacterStatus,realPersonPhrase} from '../modules/content/studio-characters.js';
@@ -290,7 +291,13 @@ describe('starting a reel from a template',()=>{
   const made=await product('Hybrid sunscreen',2),result=await apply({templateId:'product-ad-fast-cuts',productId:made.id,wording:adWording});
   const quote=await reelClipsEstimate(req,marketingProject,itemId,channel,{productAssetIds:result.applied.productAssetIds});
   expect(quote.clips.map(c=>[c.sceneId,c.kind,c.seconds])).toEqual([[sid('reveal',made),'silent',4],[sid('detail',made),'silent',4],[sid('turn',made),'silent',4],[sid('place',made),'silent',3],[sid('pickup',made),'silent',4],[sid('use',made),'silent',4],[sid('person',made),'silent',4],[sid('hero',made),'silent',4]]);
-  expect(quote.totals).toMatchObject({requests:8,seconds:31});expect(quote.clips.every(c=>c.requests[0]!.images===2)).toBe(true);
+  // The product's two photos travel with every clip but the one of the place alone, which shows no product.
+  expect(quote.totals).toMatchObject({requests:8,seconds:31});expect(quote.clips.map(c=>c.requests[0]!.images)).toEqual([2,2,2,0,2,2,2,2]);expect(quote.notices.productLeftOut).toEqual([4]);
+  expect((await readReel(req,marketingProject,itemId,channel)).reels![channel]!.template!.shots.filter(shot=>shot.product===false).map(shot=>shot.sceneId)).toEqual([sid('place',made)]);
+  // No still is offered for the end card, which Maple draws: eight scenes may have one, and the ninth is marked.
+  const stills=await reelStillsWire(req,marketingProject,itemId,channel);
+  expect(stills.scenes.map(row=>'drawn'in row)).toEqual([false,false,false,false,false,false,false,false,true]);expect(stills.scenes[8]!.sceneId).toBe(sid('end',made));
+  expect((await reelStillsEstimate(req,marketingProject,itemId,channel,{})).stills.map(row=>row.position)).toEqual([1,2,3,4,5,6,7,8]);
   const reel=(await readReel(req,marketingProject,itemId,channel)).reels![channel]!,first=reel.scenes[0]!;
   const prompt=reelClipPrompt(first,clipPlanFor(first,reel.clipPlan),{title:'A sunscreen you will want to wear',look:reel.clipPlan!.look},{seconds:4,images:{character:0,product:2,still:false}});
   expect(prompt).toContain('an empty black void with nothing behind the subject');expect(prompt).toContain('No other maker\'s logo, name or lettering');expect(prompt).not.toContain('Hybrid');
