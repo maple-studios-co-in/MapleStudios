@@ -15,7 +15,7 @@ import {settings,marketingProject} from '../modules/content/automation.js';
 import {upload} from '../modules/content/assets.js';
 import {encrypt} from '../lib/crypto.js';
 import {saveReel,readReel} from '../modules/content/reel.js';
-import {reelClipsEstimate,reelClipsWire,reelClipPrompt} from '../modules/content/reel-clips.js';
+import {reelClipsEstimate,reelClipsWire,reelClipPrompt,clipHash} from '../modules/content/reel-clips.js';
 import {reelEditWire} from '../modules/content/reel-edit.js';
 import {listProducts,createProduct,renameProduct,addProductImage,addProductClip,removeProductFile,productLimits} from '../modules/content/product-library.js';
 import {reelTemplates,reelTemplate,templateCost,fillTemplate,listReelTemplates,applyReelTemplate} from '../modules/content/reel-templates.js';
@@ -38,12 +38,15 @@ const picture=(n:number,width=96,height=144)=>encodePng({width,height,data:new U
 let itemId:string;
 const put=async(bytes:Buffer,mime='image/png',to=itemId)=>{const body=Readable.from([bytes]) as unknown as Request;body.get=((name:string)=>name==='content-type'?mime:name==='content-length'?String(bytes.length):undefined) as Request['get'];return (await upload(body,marketingProject,to,async()=>{},{readAsMp4:true})).id;};
 /** A stored take of a scene, as the clip runner leaves one. */
-async function take(sceneId:string,seconds:number,over:{kind?:'silent'|'talking';audio?:boolean}={}){
- const audio=over.audio??false,assetId=await put(mp4({seconds,audio,fill:512+Math.floor(Math.random()*64)}),'video/mp4'),_id=new mongoose.mongo.ObjectId();
- await db().collection('content_reel_clips').insertOne({_id,kind:'take',projectId:marketingProject,itemId,channel,sceneId,assetId,storyboardRevision:1,clipHash:'a'.repeat(64),runId:'r',requestId:randomUUID(),provider:'gemini-omni-flash',model:'m',clipKind:over.kind??'silent',seconds,totalSeconds:seconds,step:0,
+async function take(sceneId:string,seconds:number,over:{kind?:'silent'|'talking';audio?:boolean;hash?:string;item?:string}={}){
+ const of=over.item??itemId,audio=over.audio??false,assetId=await put(mp4({seconds,audio,fill:512+Math.floor(Math.random()*64)}),'video/mp4',of),_id=new mongoose.mongo.ObjectId();
+ const reel=(await items().findOne({_id:new mongoose.mongo.ObjectId(of)}))!.reels![channel]!,scene=reel.scenes.find((one:ReelScene)=>one.id===sceneId);
+ const hash=over.hash??(scene?clipHash(scene,clipPlanFor(scene,reel.clipPlan),reel.clipPlan?.look):'a'.repeat(64));
+ await db().collection('content_reel_clips').insertOne({_id,kind:'take',projectId:marketingProject,itemId:of,channel,sceneId,assetId,storyboardRevision:reel.revision,clipHash:hash,runId:'r',requestId:randomUUID(),provider:'gemini-omni-flash',model:'m',clipKind:over.kind??'silent',seconds,totalSeconds:seconds,step:0,
   video:{durationMs:seconds*1000,width:720,height:1280,audio},checks:{shape:true,length:true},references:{product:[]},createdBy:owner,createdAt:new Date().toISOString()} as never);
  return {id:_id.toHexString(),assetId};
 }
+const pid='5'.repeat(24),sid=(key:string,of:{id:string})=>'t-'+key+'-'+of.id.slice(-6);
 const grant=(names:string[])=>names.map(g=>({resource:g.split('.')[0],action:g.split('.')[1],scope:'all'}));
 const product=async(name='Hybrid sunscreen',photos=1)=>{
  let made=(await createProduct(req,marketingProject,{name})).product;
@@ -118,14 +121,20 @@ describe('a project keeps its products: a name, photos, a logo and the clips alr
   // The file itself is left for the offline cleanup, as any file nothing names is.
   expect(await assets().countDocuments({itemId:made.id})).toBe(6);
  });
- it('keeps a stored take as a clip of the product when a person chooses to, and never a talking take',async()=>{
-  const made=await product(),silent=await take('scene-1',4),talking=await take('scene-2',10,{kind:'talking',audio:true});
-  const kept=(await addProductClip(req,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:silent.id,shot:'product',label:'Bar of light',key:'product-ad-fast-cuts:reveal'})).product;
-  expect(kept.clips).toEqual([{id:expect.any(String),assetId:expect.stringMatching(/^[a-f0-9]{24}$/),size:expect.any(Number),shot:'product',label:'Bar of light',key:'product-ad-fast-cuts:reveal',seconds:4,durationMs:4000,audio:false,addedAt:expect.any(String)}]);
+ it('keeps a stored take as a clip of the product when a person chooses to, and decides on the server what the clip is',async()=>{
+  const made=await product(),silent=await take('scene-1',4),talking=await take('scene-2',10,{kind:'talking',audio:true}),old=await take('scene-1',4,{hash:'b'.repeat(64)});
+  // A take of a reel that was not started from a template is kept as a clip with no shot of its own.
+  const kept=(await addProductClip(req,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:silent.id,label:'A shelf'})).product;
+  expect(kept.clips).toEqual([{id:expect.any(String),assetId:expect.stringMatching(/^[a-f0-9]{24}$/),size:expect.any(Number),shot:'other',label:'A shelf',seconds:4,durationMs:4000,audio:false,addedAt:expect.any(String)}]);
   expect(kept.clips[0]!.assetId).not.toBe(silent.assetId);expect(await assets().findOne({_id:new mongoose.mongo.ObjectId(kept.clips[0]!.assetId)})).toMatchObject({itemId:made.id,mime:'video/mp4'});
-  await expect(addProductClip(req,marketingProject,made.id,{revision:kept.revision,itemId,channel,takeId:talking.id,shot:'other',label:'Talking'})).rejects.toMatchObject({statusCode:400,message:expect.stringContaining('talking take')});
-  await expect(addProductClip(req,marketingProject,made.id,{revision:kept.revision,itemId,channel,takeId:'e'.repeat(24),shot:'product',label:'Missing'})).rejects.toMatchObject({statusCode:404});
-  for(const bad of [{shot:'presenter'},{label:''},{key:'no colon'},{key:'../etc:passwd'}])await expect(addProductClip(req,marketingProject,made.id,{revision:kept.revision,itemId,channel,takeId:silent.id,shot:'product',label:'x',...bad})).rejects.toThrow();
+  expect((await db().collection<{clips:{clipHash:string}[]}>('content_products').findOne({}))!.clips[0]!.clipHash).toMatch(/^[a-f0-9]{64}$/);
+  await expect(addProductClip(req,marketingProject,made.id,{revision:kept.revision,itemId,channel,takeId:talking.id})).rejects.toMatchObject({statusCode:400,message:expect.stringContaining('talking take')});
+  await expect(addProductClip(req,marketingProject,made.id,{revision:kept.revision,itemId,channel,takeId:'e'.repeat(24)})).rejects.toMatchObject({statusCode:404});
+  // A take whose scene or plan changed after it was made is not what the scene asks for any more, and is not kept.
+  await expect(addProductClip(req,marketingProject,made.id,{revision:kept.revision,itemId,channel,takeId:old.id})).rejects.toMatchObject({statusCode:409,message:expect.stringContaining('outdated')});
+  // What a clip is filed under is never taken from the request.
+  for(const bad of [{shot:'presenter'},{label:''},{key:'product-ad-fast-cuts:reveal'},{clipHash:'c'.repeat(64)}])await expect(addProductClip(req,marketingProject,made.id,{revision:kept.revision,itemId,channel,takeId:silent.id,...bad})).rejects.toThrow();
+  expect((await listProducts(req,marketingProject)).products[0]!.clips).toHaveLength(1);
  });
  it('is read by anyone who reads the project\'s content and changed only by someone who may change it',async()=>{
   const made=await product(),role=await AccessRole.create({name:'Reader',grants:grant(['content.read','content.download'])});
@@ -155,16 +164,16 @@ describe('a project keeps its products: a name, photos, a logo and the clips alr
   expect((await listProducts(member,marketingProject)).capabilities).toEqual({manage:true,add:false,download:true});
   const files=await assets().countDocuments({itemId:made.id});
   await expect(addProductImage(member,marketingProject,made.id,{revision:made.revision,itemId,assetId:source,as:'photo'})).rejects.toMatchObject({statusCode:403});
-  await expect(addProductClip(member,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:silent.id,shot:'product',label:'Bar of light'})).rejects.toMatchObject({statusCode:403});
+  await expect(addProductClip(member,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:silent.id})).rejects.toMatchObject({statusCode:403});
   expect(await assets().countDocuments({itemId:made.id})).toBe(files);
   // Keeping a take makes a copy of it, so it needs the download right on the reel the take is from, not only to read it.
   await give(['content.read','content.update','content.upload']);
-  await expect(addProductClip(member,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:silent.id,shot:'product',label:'Bar of light'})).rejects.toMatchObject({statusCode:403});
+  await expect(addProductClip(member,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:silent.id})).rejects.toMatchObject({statusCode:403});
   await expect(addProductImage(member,marketingProject,made.id,{revision:made.revision,itemId,assetId:source,as:'photo'})).rejects.toMatchObject({statusCode:403});
   expect(await assets().countDocuments({itemId:made.id})).toBe(files);
   await give(['content.read','content.download','content.update','content.upload']);
   made=(await addProductImage(member,marketingProject,made.id,{revision:made.revision,itemId,assetId:source,as:'photo'})).product;
-  made=(await addProductClip(member,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:silent.id,shot:'product',label:'Bar of light'})).product;
+  made=(await addProductClip(member,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:silent.id})).product;
   expect(made.photos).toHaveLength(2);expect(made.clips).toHaveLength(1);expect((await listProducts(member,marketingProject)).capabilities).toEqual({manage:true,add:true,download:true});
  });
  it('serves a product\'s file over its own route, to a reader, and nothing that is not the product\'s',async()=>{
@@ -198,41 +207,41 @@ describe('the two templates',()=>{
  });
  it('carry the wording that fixed the first videos, and none of it reads as a real person',()=>{
   for(const template of reelTemplates){
-   const filled=fillTemplate(template,{setting:'A bright terrace with green plants',wording:template.id==='presenter-talks'?talkWording:adWording,presenter:true});
+   const filled=fillTemplate(template,{setting:'A bright terrace with green plants',wording:template.id==='presenter-talks'?talkWording:adWording,presenter:true,productId:pid});
    for(const one of filled.scenes){expect(realPersonPhrase(one.visualDirection),one.id).toBeNull();expect(one.visualDirection).not.toMatch(/[{}]/);}
    expect(realPersonPhrase(template.look)).toBeNull();expect(template.look).toContain('No other maker\'s logo, name or lettering');
    // The name of the product is drawn by Maple and is in nothing a model is asked for.
-   for(const one of filled.scenes.filter(s=>s.id!=='t-end'))expect(one.visualDirection+one.narration).not.toContain('Hybrid Sunscreen');
+   for(const one of filled.scenes.filter(s=>s.id!=='t-end-555555'))expect(one.visualDirection+one.narration).not.toContain('Hybrid Sunscreen');
    // Every cut is inside the take it is cut from, and every shot is cut from at least once.
    for(const cut of template.cuts){const shot=template.shots.find(s=>s.key===cut.shot)!;expect(cut.from).toBeGreaterThanOrEqual(0);expect(cut.to).toBeLessThanOrEqual(shot.seconds);expect(cut.to-cut.from).toBeGreaterThanOrEqual(0.5);}
    expect(template.shots.every(shot=>template.cuts.some(cut=>cut.shot===shot.key))).toBe(true);
   }
-  const ad=fillTemplate(reelTemplate('product-ad-fast-cuts')!,{setting:'A bright terrace.',wording:adWording,presenter:false}),by=(key:string)=>ad.scenes.find(s=>s.id==='t-'+key)!.visualDirection;
+  const ad=fillTemplate(reelTemplate('product-ad-fast-cuts')!,{setting:'A bright terrace.',wording:adWording,presenter:false,productId:pid}),by=(key:string)=>ad.scenes.find(s=>s.id==='t-'+key+'-555555')!.visualDirection;
   for(const key of ['reveal','detail','turn','hero']){expect(by(key)).toContain('an empty black void with nothing behind the subject: no people, no figures, no silhouettes');expect(by(key)).toContain('Only one product in the frame');expect(by(key)).toMatch(/Keep the (upper|lower) third of the frame clean and uncluttered, because text is laid over it later\./);}
   for(const key of ['reveal','pickup','use','person','hero'])expect(by(key)).toContain('do not invent what any other side is');
   for(const key of ['pickup','use','person'])expect(by(key)).toContain('Hands only: no face and no body in the frame.');
   expect(by('place')).toBe('A bright terrace. A calm establishing shot of the place, with no people in it and no product. Natural light. Keep the upper third of the frame clean and uncluttered, because text is laid over it later.');
   expect(by('use')).toContain('with the product from the product reference pictures: squeezes a little cream onto two fingertips.');
   // With a presenter the same shot shows the presenter, not hands.
-  expect(fillTemplate(reelTemplate('product-ad-fast-cuts')!,{setting:'A terrace',wording:adWording,presenter:true}).scenes.find(s=>s.id==='t-person')!.visualDirection).toContain('Medium shot of the presenter holding the product');
+  expect(fillTemplate(reelTemplate('product-ad-fast-cuts')!,{setting:'A terrace',wording:adWording,presenter:true,productId:pid}).scenes.find(s=>s.id==='t-person-555555')!.visualDirection).toContain('Medium shot of the presenter holding the product');
  });
  it('fill a storyboard, a clip plan and a cut list from the blanks, and refuse blanks that are missing, too long or name a person',()=>{
-  const ad=reelTemplate('product-ad-fast-cuts')!,filled=fillTemplate(ad,{setting:'  A bright   terrace.  ',wording:{...adWording,hook:'  Sunscreen you will\n want to wear '},presenter:false});
+  const ad=reelTemplate('product-ad-fast-cuts')!,filled=fillTemplate(ad,{setting:'  A bright   terrace.  ',wording:{...adWording,hook:'  Sunscreen you will\n want to wear '},presenter:false,productId:pid});
   expect(filled.setting).toBe('A bright terrace');expect(filled.wording.hook).toBe('Sunscreen you will want to wear');
-  expect(filled.scenes.map(s=>[s.id,s.durationMs])).toEqual([['t-reveal',4000],['t-detail',4000],['t-turn',4000],['t-place',3000],['t-pickup',4000],['t-use',4000],['t-person',4000],['t-hero',4000],['t-end',2000]]);
+  expect(filled.scenes.map(s=>[s.id,s.durationMs])).toEqual([['t-reveal-555555',4000],['t-detail-555555',4000],['t-turn-555555',4000],['t-place-555555',3000],['t-pickup-555555',4000],['t-use-555555',4000],['t-person-555555',4000],['t-hero-555555',4000],['t-end-555555',2000]]);
   expect(filled.scenes[0]!.onScreenText).toBe('Sunscreen you will want to wear');expect(filled.scenes.at(-1)).toMatchObject({onScreenText:'Hybrid Sunscreen',visualDirection:expect.stringContaining('drawn by Maple, not generated')});
-  expect(filled.plan.scenes.at(-1)).toEqual({sceneId:'t-end',kind:'none'});expect(filled.plan.scenes[3]).toEqual({sceneId:'t-place',kind:'silent',seconds:3,motion:'A slow sideways drift.'});expect(filled.plan.look).toBe(ad.look);
-  expect(filled.cuts[0]).toEqual({sceneId:'t-reveal',kind:'take',fromMs:400,toMs:2000,speed:1,text:'Sunscreen you will want to wear',place:'upper',join:'cut'});
-  expect(filled.cuts.at(-1)).toEqual({sceneId:'t-end',kind:'card',fromMs:0,toMs:2000,speed:1,text:'Hybrid Sunscreen',place:'lower',join:'dissolve',joinMs:400});expect(filled.sound).toBe('track');expect(filled).not.toHaveProperty('talkingSceneId');
-  const talk=fillTemplate(reelTemplate('presenter-talks')!,{setting:'A sunlit room',wording:talkWording,presenter:true});
-  expect(talk.plan.scenes[0]).toEqual({sceneId:'t-talk',kind:'talking',motion:expect.any(String),voice:'A warm, clear, friendly voice at a natural, unhurried pace.',steps:[{seconds:15,lines:[talkWording.opening,talkWording.what,talkWording.why]},{seconds:10,lines:[talkWording.how,talkWording.close]}]});
-  expect(talk.scenes[0]!.narration).toBe([talkWording.opening,talkWording.what,talkWording.why,talkWording.how,talkWording.close].join(' '));expect(talk.talkingSceneId).toBe('t-talk');expect(talk.sound).toBe('talking');
+  expect(filled.plan.scenes.at(-1)).toEqual({sceneId:'t-end-555555',kind:'none'});expect(filled.plan.scenes[3]).toEqual({sceneId:'t-place-555555',kind:'silent',seconds:3,motion:'A slow sideways drift.'});expect(filled.plan.look).toBe(ad.look);
+  expect(filled.cuts[0]).toEqual({sceneId:'t-reveal-555555',kind:'take',fromMs:400,toMs:2000,speed:1,text:'Sunscreen you will want to wear',place:'upper',join:'cut'});
+  expect(filled.cuts.at(-1)).toEqual({sceneId:'t-end-555555',kind:'card',fromMs:0,toMs:2000,speed:1,text:'Hybrid Sunscreen',place:'lower',join:'dissolve',joinMs:400});expect(filled.sound).toBe('track');expect(filled).not.toHaveProperty('talkingSceneId');
+  const talk=fillTemplate(reelTemplate('presenter-talks')!,{setting:'A sunlit room',wording:talkWording,presenter:true,productId:pid});
+  expect(talk.plan.scenes[0]).toEqual({sceneId:'t-talk-555555',kind:'talking',motion:expect.any(String),voice:'A warm, clear, friendly voice at a natural, unhurried pace.',steps:[{seconds:15,lines:[talkWording.opening,talkWording.what,talkWording.why]},{seconds:10,lines:[talkWording.how,talkWording.close]}]});
+  expect(talk.scenes[0]!.narration).toBe([talkWording.opening,talkWording.what,talkWording.why,talkWording.how,talkWording.close].join(' '));expect(talk.talkingSceneId).toBe('t-talk-555555');expect(talk.sound).toBe('talking');
   // The talking take's cuts start where the video has got to, so the lips stay with the voice that runs under everything.
-  let at=0;for(const cut of talk.cuts){if(cut.sceneId==='t-talk')expect(cut.fromMs).toBe(at);at+=cut.toMs-cut.fromMs;}
-  const fill=(over:Record<string,unknown>)=>()=>fillTemplate(ad,{setting:'A terrace',wording:adWording,presenter:false,...over});
+  let at=0;for(const cut of talk.cuts){if(cut.sceneId==='t-talk-555555')expect(cut.fromMs).toBe(at);at+=cut.toMs-cut.fromMs;}
+  const fill=(over:Record<string,unknown>)=>()=>fillTemplate(ad,{setting:'A terrace',wording:adWording,presenter:false,productId:pid,...over});
   expect(fill({wording:{...adWording,hook:''}})).toThrow('Fill in “Opening line”.');expect(fill({wording:{...adWording,benefit1:'x'.repeat(33)}})).toThrow('up to 32 characters');expect(fill({wording:{...adWording,action:'does {setting}'}})).toThrow('braces');
   expect(fill({setting:' . '})).toThrow('Say where the video is set.');expect(fill({setting:'The terrace of Shah Rukh Khan'})).toThrow('may not name or describe a real person');expect(fill({wording:{...adWording,action:'smiles like Taylor Swift'}})).toThrow('may not name or describe a real person');
-  expect(()=>fillTemplate(reelTemplate('presenter-talks')!,{setting:'A room',wording:talkWording,presenter:false})).toThrow('needs a presenter');
+  expect(()=>fillTemplate(reelTemplate('presenter-talks')!,{setting:'A room',wording:talkWording,presenter:false,productId:pid})).toThrow('needs a presenter');
  });
 });
 
@@ -246,7 +255,7 @@ describe('starting a reel from a template',()=>{
   // At most three photos travel with a clip, so three are copied; they are the item's own files.
   expect(result.applied.productAssetIds).toHaveLength(3);expect(await assets().countDocuments({itemId,_id:{$in:result.applied.productAssetIds.map(one=>new mongoose.mongo.ObjectId(one))}})).toBe(3);
   const reel=(await readReel(req,marketingProject,itemId,channel)).reels![channel]!;
-  expect(reel.scenes.map(s=>s.id)).toEqual(['t-reveal','t-detail','t-turn','t-place','t-pickup','t-use','t-person','t-hero','t-end']);expect(reel.clipPlan!.scenes).toHaveLength(9);
+  expect(reel.scenes.map(s=>s.id)).toEqual([sid('reveal',made),sid('detail',made),sid('turn',made),sid('place',made),sid('pickup',made),sid('use',made),sid('person',made),sid('hero',made),sid('end',made)]);expect(reel.clipPlan!.scenes).toHaveLength(9);
   expect(reel.template).toMatchObject({id:'product-ad-fast-cuts',version:1,productId:made.id,productName:'Hybrid sunscreen',setting:'A bright terrace with green plants in late-morning sun',wording:adWording,productAssetIds:result.applied.productAssetIds,sound:'track',appliedBy:owner});expect(reel.template!.cuts).toHaveLength(15);expect(reel.template).not.toHaveProperty('characterId');
   expect((await stored()).revision).toBe(before+2);expect((await stored()).history.at(-1)).toMatchObject({action:'reel_template_apply',channel,actor:owner,reason:'Started from the template “Product ad, fast cuts to music”'});
   expect(fetchMock).not.toHaveBeenCalled();expect(await db().collection('content_reel_clip_runs').countDocuments()).toBe(0);expect(await db().collection('content_ai_calls').countDocuments()).toBe(0);
@@ -254,7 +263,7 @@ describe('starting a reel from a template',()=>{
   expect(reel.template).not.toHaveProperty('logo');
   // The clips screen is told what the template chose, and the edit screen gets the recipe.
   const clips=await reelClipsWire(req,marketingProject,itemId,channel);expect(clips.suggested).toEqual({productAssetIds:result.applied.productAssetIds});
-  expect(clips.library).toEqual({templateId:'product-ad-fast-cuts',productId:made.id,productName:'Hybrid sunscreen',shots:[['t-reveal','product'],['t-detail','product'],['t-turn','product'],['t-place','scenery'],['t-hero','product']].map(([sceneId,shot])=>({sceneId,shot,label:expect.any(String)}))});
+  expect(clips.library).toEqual({templateId:'product-ad-fast-cuts',productId:made.id,productName:'Hybrid sunscreen',shots:[['reveal','product'],['detail','product'],['turn','product'],['place','scenery'],['hero','product']].map(([key,shot])=>({sceneId:sid(key!,made),shot,label:expect.any(String),key:'product-ad-fast-cuts:'+key}))});
   expect((await reelEditWire(req,marketingProject,itemId,channel)).template).toMatchObject({id:'product-ad-fast-cuts',cuts:expect.any(Array)});
  });
  it('copies the product\'s logo into the item for the end card, as a file of the item the edit screen can read',async()=>{
@@ -273,7 +282,7 @@ describe('starting a reel from a template',()=>{
  it('leaves a reel that the ordinary estimate accepts as it is: eight clips, the product\'s photos with each, and the wording in what is sent',async()=>{
   const made=await product('Hybrid sunscreen',2),result=await apply({templateId:'product-ad-fast-cuts',productId:made.id,wording:adWording});
   const quote=await reelClipsEstimate(req,marketingProject,itemId,channel,{productAssetIds:result.applied.productAssetIds});
-  expect(quote.clips.map(c=>[c.sceneId,c.kind,c.seconds])).toEqual([['t-reveal','silent',4],['t-detail','silent',4],['t-turn','silent',4],['t-place','silent',3],['t-pickup','silent',4],['t-use','silent',4],['t-person','silent',4],['t-hero','silent',4]]);
+  expect(quote.clips.map(c=>[c.sceneId,c.kind,c.seconds])).toEqual([[sid('reveal',made),'silent',4],[sid('detail',made),'silent',4],[sid('turn',made),'silent',4],[sid('place',made),'silent',3],[sid('pickup',made),'silent',4],[sid('use',made),'silent',4],[sid('person',made),'silent',4],[sid('hero',made),'silent',4]]);
   expect(quote.totals).toMatchObject({requests:8,seconds:31});expect(quote.clips.every(c=>c.requests[0]!.images===2)).toBe(true);
   const reel=(await readReel(req,marketingProject,itemId,channel)).reels![channel]!,first=reel.scenes[0]!;
   const prompt=reelClipPrompt(first,clipPlanFor(first,reel.clipPlan),{title:'A sunscreen you will want to wear',look:reel.clipPlan!.look},{seconds:4,images:{character:0,product:2,still:false}});
@@ -288,30 +297,64 @@ describe('starting a reel from a template',()=>{
   expect((await readReel(req,marketingProject,itemId,channel)).reels![channel]!.scenes.map(s=>s.id)).toEqual(['scene-1','scene-2']);
   const approved=await figure.approve(),result=await apply({templateId:'presenter-talks',productId:made.id,characterId:approved.id,wording:talkWording});
   expect(result.applied).toMatchObject({scenes:5,toGenerate:{shots:4,seconds:38}});
-  const reel=(await readReel(req,marketingProject,itemId,channel)).reels![channel]!;expect(reel.template).toMatchObject({characterId:approved.id,sound:'talking',talkingSceneId:'t-talk'});
+  const reel=(await readReel(req,marketingProject,itemId,channel)).reels![channel]!;expect(reel.template).toMatchObject({characterId:approved.id,sound:'talking',talkingSceneId:sid('talk',made)});
   expect((await reelClipsWire(req,marketingProject,itemId,channel)).suggested).toEqual({characterId:approved.id,productAssetIds:result.applied.productAssetIds});
   const quote=await reelClipsEstimate(req,marketingProject,itemId,channel,{characterId:approved.id,productAssetIds:result.applied.productAssetIds});
-  expect(quote.clips[0]).toMatchObject({sceneId:'t-talk',kind:'talking',seconds:25});expect(quote.clips[0]!.requests.map(r=>r.seconds)).toEqual([15,10]);expect(quote.totals).toMatchObject({requests:5,seconds:38});
+  expect(quote.clips[0]).toMatchObject({sceneId:sid('talk',made),kind:'talking',seconds:25});expect(quote.clips[0]!.requests.map(r=>r.seconds)).toEqual([15,10]);expect(quote.totals).toMatchObject({requests:5,seconds:38});
  });
- it('fills a shot from the product\'s library when a clip was kept for it, so it is not generated again',async()=>{
-  let made=await product();const source=await take('scene-1',4),place=await take('scene-2',3);
-  made=(await addProductClip(req,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:source.id,shot:'product',label:'Bar of light',key:'product-ad-fast-cuts:reveal'})).product;
-  made=(await addProductClip(req,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:place.id,shot:'scenery',label:'Terrace',key:'product-ad-fast-cuts:place'})).product;
-  // A clip kept without naming a template's shot, and one kept for the other template, are not used.
-  made=(await addProductClip(req,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:source.id,shot:'product',label:'Loose'})).product;
-  made=(await addProductClip(req,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:source.id,shot:'product',label:'Other',key:'presenter-talks:still'})).product;
-  const result=await apply({templateId:'product-ad-fast-cuts',productId:made.id,wording:adWording});
+ it('fills a shot from the product\'s library only with a clip made for exactly that shot, and never copies it twice',async()=>{
+  let made=await product();const reelOf=async(id:string)=>(await readReel(req,marketingProject,id,channel)).reels![channel]!;
+  // The first video: started from the template, its takes made, and two of them kept for the product.
+  await apply({templateId:'product-ad-fast-cuts',productId:made.id,wording:adWording});
+  const reveal=await take(sid('reveal',made),4),place=await take(sid('place',made),3),hands=await take(sid('pickup',made),4);
+  made=(await addProductClip(req,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:reveal.id})).product;
+  made=(await addProductClip(req,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:place.id})).product;
+  // The server files each under the template's shot, with the shot's kind and name. A shot the template does not reuse has no shot of its own.
+  made=(await addProductClip(req,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:hands.id,shot:'product',label:'Mine'})).product;
+  expect(made.clips.map(c=>[c.shot,c.key,c.label])).toEqual([['product','product-ad-fast-cuts:reveal','A bar of light reveals the product'],['scenery','product-ad-fast-cuts:place','The place, with nobody in it'],['product',undefined,'Mine']]);
+  // A take that came from the library is not kept a second time.
+  const second=(await items().insertOne(createItem(marketingProject,{title:'The second video',format:'reel',channels:[channel]},owner))).insertedId.toHexString();
+  const start=(id:string,over:Record<string,unknown>={})=>applyReelTemplate(req,marketingProject,id,channel,{revision:0,templateId:'product-ad-fast-cuts',productId:made.id,setting:'A bright terrace with green plants in late-morning sun',wording:adWording,confirmed:true,...over});
+  const result=await start(second);
+  // The second video, in the same place: both shots are filled, and six clips are left to pay for.
   expect(result.applied.reused).toEqual(['reveal','place']);expect(result.applied.toGenerate).toEqual({shots:6,seconds:24});
   const rows=await db().collection('content_reel_clips').find({kind:'take',provider:'library'}).sort({_id:1}).toArray();
-  expect(rows.map(r=>[r.sceneId,r.totalSeconds,r.runId,r.clipKind])).toEqual([['t-reveal',4,'library:'+made.id,'silent'],['t-place',3,'library:'+made.id,'silent']]);
+  expect(rows.map(r=>[r.sceneId,r.totalSeconds,r.runId,r.clipKind,r.checks])).toEqual([[sid('reveal',made),4,'library:'+made.id,'silent',{shape:true,length:true}],[sid('place',made),3,'library:'+made.id,'silent',{shape:true,length:true}]]);
   // Each is a copy that belongs to the item, so a render reads the item's own file and the library is never read by one.
-  for(const row of rows)expect(await assets().findOne({_id:new mongoose.mongo.ObjectId(String(row.assetId))})).toMatchObject({itemId,mime:'video/mp4'});
-  const wire=await reelClipsWire(req,marketingProject,itemId,channel),reveal=wire.scenes.find(s=>s.sceneId==='t-reveal')!;
-  expect(reveal.takes).toHaveLength(1);expect(reveal.takes[0]).toMatchObject({outdated:false,seconds:4});
-  const quote=await reelClipsEstimate(req,marketingProject,itemId,channel,{productAssetIds:result.applied.productAssetIds});
-  // The ordinary estimate leaves out the two shots that already have a take: six clips and twenty-four seconds are left to pay for.
-  expect(quote.clips.map(c=>c.sceneId)).toEqual(['t-detail','t-turn','t-pickup','t-use','t-person','t-hero']);expect(quote.totals).toMatchObject({requests:6,seconds:24});
+  for(const row of rows)expect(await assets().findOne({_id:new mongoose.mongo.ObjectId(String(row.assetId))})).toMatchObject({itemId:second,mime:'video/mp4'});
+  const wire=await reelClipsWire(req,marketingProject,second,channel),filled=wire.scenes.find(s=>s.sceneId===sid('reveal',made))!;
+  expect(filled.takes).toHaveLength(1);expect(filled.takes[0]).toMatchObject({outdated:false,seconds:4,provider:'library'});
+  await expect(addProductClip(req,marketingProject,made.id,{revision:made.revision,itemId:second,channel,takeId:filled.takes[0]!.id})).rejects.toMatchObject({statusCode:400,message:expect.stringContaining('already kept')});
+  const quote=await reelClipsEstimate(req,marketingProject,second,channel,{productAssetIds:result.applied.productAssetIds});
+  expect(quote.clips.map(c=>c.sceneId)).toEqual(['detail','turn','pickup','use','person','hero'].map(key=>sid(key,made)));expect(quote.totals).toMatchObject({requests:6,seconds:24});
+  // Started again from the same template, the reel keeps the takes it has: nothing is copied a second time.
+  const videos=await assets().countDocuments({itemId:second,mime:'video/mp4'});
+  const again=await start(second,{revision:(await items().findOne({_id:new mongoose.mongo.ObjectId(second)}))!.revision});
+  expect(again.applied.reused).toEqual(['reveal','place']);expect(await assets().countDocuments({itemId:second,mime:'video/mp4'})).toBe(videos);expect(await db().collection('content_reel_clips').countDocuments({kind:'take',provider:'library',itemId:second})).toBe(2);
+  // A third video set somewhere else: the clip of the terrace is not that place, so only the product shot is filled.
+  const third=(await items().insertOne(createItem(marketingProject,{title:'The third video',format:'reel',channels:[channel]},owner))).insertedId.toHexString();
+  const elsewhere=await start(third,{setting:'A sunlit bathroom shelf'});
+  expect(elsewhere.applied.reused).toEqual(['reveal']);expect(elsewhere.applied.toGenerate).toEqual({shots:7,seconds:27});
+  expect((await reelOf(third)).scenes.find(s=>s.id===sid('place',made))!.visualDirection).toContain('A sunlit bathroom shelf');
   expect(fetchMock).not.toHaveBeenCalled();
+ });
+ it('gives a reel started again for another product scenes of its own, so the first product\'s takes and choices are not shown as theirs',async()=>{
+  const first=await product('Hybrid sunscreen'),other=await product('Night cream');
+  await apply({templateId:'product-ad-fast-cuts',productId:first.id,wording:adWording});
+  const shot=await take(sid('reveal',first),4);
+  await db().collection('content_reel_clips').insertOne({_id:new mongoose.mongo.ObjectId(),kind:'choice',projectId:marketingProject,itemId,channel,sceneId:sid('reveal',first),takeId:shot.id,chosenBy:owner,chosenAt:new Date().toISOString()} as never);
+  expect((await reelClipsWire(req,marketingProject,itemId,channel)).scenes[0]).toMatchObject({sceneId:sid('reveal',first),chosenTakeId:shot.id,takes:[{outdated:false}]});
+  // The same template, the same words, another product. The black-studio shot is asked for in the same words, so only the
+  // scene's own ID keeps the first product's take from standing in for the second's.
+  const again=await apply({templateId:'product-ad-fast-cuts',productId:other.id,wording:{...adWording,name:'Night Cream'}});
+  expect(again.applied.toGenerate).toEqual({shots:8,seconds:31});
+  const view=await reelClipsWire(req,marketingProject,itemId,channel);
+  expect(view.scenes.map(s=>s.sceneId)).toEqual(['reveal','detail','turn','place','pickup','use','person','hero','end'].map(key=>sid(key,other)));
+  expect(view.scenes.every(s=>s.takes.length===0&&!s.chosenTakeId)).toBe(true);
+  expect((await reelEditWire(req,marketingProject,itemId,channel)).takes.filter(t=>t.position!==null)).toEqual([]);
+  const quote=await reelClipsEstimate(req,marketingProject,itemId,channel,{productAssetIds:again.applied.productAssetIds});expect(quote.totals).toMatchObject({requests:8,seconds:31});
+  // The take is still stored; it is the first product's, and comes back with it.
+  expect(await db().collection('content_reel_clips').countDocuments({kind:'take',itemId})).toBe(1);
  });
  it('writes nothing while a backup or restore has writes paused, and takes its copies away again when a later step fails',async()=>{
   const made=await product('Hybrid sunscreen',2),images=()=>assets().countDocuments({itemId,mime:'image/png'}),quota=async()=>(await db().collection<{_id:string;bytes:number;reservations?:Record<string,number>}>('content_control').findOne({_id:'quota'}))!;

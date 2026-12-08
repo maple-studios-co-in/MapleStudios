@@ -16,8 +16,6 @@ export type Recipe={id:string;name:string;productName:string;logo?:{assetId:stri
 const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`;
 const money=(micros:number)=>micros<=0?'$0.00':micros<10000?'under $0.01':'$'+(micros/1000000).toFixed(2);
 const quoted=(labels:string[])=>labels.map(label=>`“${label}”`).join(labels.length===2?' and ':', ');
-/** The name a library clip is kept under so the same template can offer it again: the template and the shot. */
-export const libraryKey=(templateId:string,sceneId:string)=>`${templateId}:${sceneId.replace(/^t-/,'')}`;
 /** What a product's library holds, in a few words. */
 export function productLine(product:Pick<Product,'photos'|'logo'|'clips'>):string{
  return [plural(product.photos.length,'photo'),product.logo?'a logo':'no logo',plural(product.clips.length,'clip')].join(', ');

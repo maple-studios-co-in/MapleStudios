@@ -8,7 +8,7 @@ import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {contentApi,readAsset} from './api';
 import {message} from '../business/api';
-import {libraryKey,type Product} from './reel-template';
+import type {Product} from './reel-template';
 import {VideoConnectionCard} from '../settings/VideoConnection';
 import {activeClipRun,clipConfirmLabel,clipEstimateLines,clipEstimateQuery,clipProductLimit,clipRunBody,clipRunLine,clipSpentLine,clipsSummary,fromLibrary,libraryLine,openRequests,planBody,planDraft,planEntry,planLine,planProblem,speechLine,takeLine,takeMarks,
  type ClipKind,type ClipPlan,type ClipScene,type ClipTake,type ClipsEstimate,type ClipsView,type PlanDraft} from './reel-clips';
@@ -93,10 +93,10 @@ export function ReelClips({projectId,itemId,channel,onChanged,path,storyboardRev
   finally{setBusy(false);}
  }
  /** Keeps a take in the product's library, by a copy on the server, under the template shot it was made for. */
- const keepInLibrary=(scene:ClipScene,take:ClipTake,shot:{shot:'product'|'scenery';label:string})=>act(async()=>{
+ const keepInLibrary=(take:ClipTake)=>act(async()=>{
   const library=view!.library!,held=await contentApi<{products:Product[]}>(`/projects/${projectId}/products`),product=held.products.find(one=>one.id===library.productId);
   if(!product)throw Error('This product is no longer in the project’s library.');
-  await contentApi(`/projects/${projectId}/products/${product.id}/clips`,'POST',{revision:product.revision,itemId,channel,takeId:take.id,shot:shot.shot,label:shot.label,key:libraryKey(library.templateId,scene.sceneId)});
+  await contentApi(`/projects/${projectId}/products/${product.id}/clips`,'POST',{revision:product.revision,itemId,channel,takeId:take.id});
   setKept(current=>[...current,take.id]);setNotice(`Kept in the library of ${library.productName}. The next video for it from this template uses this clip instead of generating one.`);
  });
  async function savePlan(entry:ClipPlan|null){
@@ -174,7 +174,7 @@ export function ReelClips({projectId,itemId,channel,onChanged,path,storyboardRev
      :<Button type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" disabled={busy||locked} aria-label={`Use ${label.toLowerCase()}`} onClick={()=>void act(async()=>{await contentApi(`${base}/choose`,'POST',{sceneId:scene.sceneId,takeId:take.id});await load();})}><Check className="size-3.5"/>Use this take</Button>)}
     {reusable&&view.capabilities.plan&&take.kind==='silent'&&!take.outdated&&!fromLibrary(take)&&(kept.includes(take.id)
      ?<p className="text-xs text-muted-foreground">Kept for {view.library!.productName}</p>
-     :<Button type="button" size="sm" variant="ghost" className="h-auto min-h-8 w-full justify-start whitespace-normal px-2 py-1 text-left text-xs" disabled={busy||locked||!uploadsEnabled} aria-label={`Keep ${label.toLowerCase()} for ${view.library!.productName}`} onClick={()=>void keepInLibrary(scene,take,reusable)}><Package className="size-3.5"/>Keep for this product</Button>)}
+     :<Button type="button" size="sm" variant="ghost" className="h-auto min-h-8 w-full justify-start whitespace-normal px-2 py-1 text-left text-xs" disabled={busy||locked||!uploadsEnabled} aria-label={`Keep ${label.toLowerCase()} for ${view.library!.productName}`} onClick={()=>void keepInLibrary(take)}><Package className="size-3.5"/>Keep for this product</Button>)}
    </li>;})}</ul>}
   </li>)}</ol>}
   {view.capabilities.generate?<div className="flex flex-wrap items-center gap-2">

@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const compile = name => ts.transpileModule(readFileSync(new URL(name, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const loaded = { exports: {} }; new Function('module', 'exports', 'require', compile('./reel-template.ts'))(loaded, loaded.exports, name => { throw Error('Unexpected runtime import ' + name); });
-const { libraryKey, productLine, templateCost, templateLines, slotHint, blankProblems, applyBody, appliedLine, editFromRecipe, recipeNotice } = loaded.exports;
+const { productLine, templateCost, templateLines, slotHint, blankProblems, applyBody, appliedLine, editFromRecipe, recipeNotice } = loaded.exports;
 
 const slot = (key, label, max, use, required = true) => ({ key, label, max, example: '', use, required });
 const shot = (key, kind, seconds, over = {}) => ({ key, label: 'Shot ' + key, kind, seconds, estimateMicros: kind === 'card' ? 0 : seconds * 69504, cuts: 2, ...over });
@@ -16,8 +16,7 @@ const product = (over = {}) => ({ id: 'p'.repeat(24), name: 'Hybrid sunscreen', 
 const take = (sceneId, over = {}) => ({ id: 'take-' + sceneId, sceneId, position: 1, kind: 'silent', seconds: 4, durationMs: 4000, audio: false, chosen: true, assetId: 'asset-' + sceneId, mime: 'video/mp4', size: 2000000, ...over });
 const ids = () => { let n = 0; return () => 'c' + ++n; };
 
-test('a clip is kept in the library under the template and the shot it was made for', () => {
-  assert.equal(libraryKey('product-ad-fast-cuts', 't-reveal'), 'product-ad-fast-cuts:reveal');
+test('a product\'s library is described in a few words', () => {
   assert.equal(productLine(product()), '1 photo, no logo, 0 clips');
   assert.equal(productLine(product({ photos: [{}, {}], logo: {}, clips: [{}] })), '2 photos, a logo, 1 clip');
 });

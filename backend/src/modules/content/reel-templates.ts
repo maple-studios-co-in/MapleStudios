@@ -4,9 +4,9 @@ import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
 import {id,type channel as channelSchema} from './workflow.js';
 import {accessContext} from './studio.js';
 import {readReel,saveReel,saveReelTemplate,type ReelRecipe} from './reel.js';
-import {reelScenesSchema,reelClipPlanSchema,type ReelScene,type ReelClipPlan} from './reel-schema.js';
+import {reelScenesSchema,reelClipPlanSchema,clipPlanFor,type ReelScene,type ReelClipPlan} from './reel-schema.js';
 import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
-import {addLibraryTake} from './reel-clips.js';
+import {addLibraryTake,hasLibraryTake,clipHash} from './reel-clips.js';
 import {productOf,copyProductPhotos,copyProductClip,copyProductLogo} from './product-library.js';
 import {geminiOmniFlash,videoClipsEnabled,videoClipsOff} from './video-provider.js';
 import {uploadsEnabled,removeLocalAsset} from './assets.js';
@@ -83,8 +83,12 @@ export const reelTemplates:ReelTemplate[]=[
   cuts:[{shot:'talk',from:0,to:5.5},{shot:'hands',from:0.5,to:2.5},{shot:'talk',from:7.5,to:13},{shot:'using',from:0.5,to:3.5},{shot:'talk',from:16,to:20.5},{shot:'still',from:0.5,to:2.5},{shot:'talk',from:22.5,to:25},{shot:'end',from:0,to:2,join:'dissolve'}]},
 ];
 export const reelTemplate=(templateId:string)=>reelTemplates.find(template=>template.id===templateId);
-const sceneId=(key:string)=>'t-'+key;
-const libraryKey=(template:ReelTemplate,shot:Shot)=>template.id+':'+shot.key;
+/**
+ * The ID of a template's scene in a reel: the shot, and the product the reel was started for. A reel started again for
+ * another product therefore has scenes of its own, and the first product's takes and choices do not show as theirs.
+ */
+const sceneIdFor=(productId:string)=>(key:string)=>'t-'+key+'-'+productId.slice(-6);
+const libraryKey=(template:Pick<ReelTemplate,'id'>,shot:Pick<Shot,'key'>)=>template.id+':'+shot.key;
 /** How many seconds a template asks to be generated, and what that is expected to cost at the provider's published rate. */
 const shotCost=(shot:Shot)=>{
  if(shot.kind==='card')return {seconds:0,estimateMicros:0};
@@ -113,7 +117,8 @@ const applyInput=z.object({revision:z.number().int().min(0),templateId:z.string(
  * What a template makes of a reel for one set of blanks: the storyboard, the clip plan and the recipe. Nothing is read or
  * written here; the blanks are checked and filled in.
  */
-export function fillTemplate(template:ReelTemplate,blanks:{setting:string;wording:Record<string,string>;presenter:boolean}){
+export function fillTemplate(template:ReelTemplate,blanks:{setting:string;wording:Record<string,string>;presenter:boolean;productId:string}){
+ const sceneId=sceneIdFor(id.parse(blanks.productId));
  const wording:Record<string,string>={};
  for(const one of template.slots){
   const value=(blanks.wording[one.key]??'').replace(/\s+/g,' ').trim(),parsed=words(one.max).safeParse(value);
@@ -140,7 +145,7 @@ export function fillTemplate(template:ReelTemplate,blanks:{setting:string;wordin
  const cuts:ReelRecipe['cuts']=template.cuts.map(cut=>{const shot=template.shots.find(one=>one.key===cut.shot)!,text=cut.text?wording[cut.text]:shot.kind==='card'&&shot.text?wording[shot.text]:undefined;
   return {sceneId:sceneId(shot.key),kind:shot.kind==='card'?'card' as const:'take' as const,fromMs:Math.round(cut.from*1000),toMs:Math.round(cut.to*1000),speed:cut.speed??1,...(text?{text,place:cut.place??'lower'}:{}),join:cut.join??'cut',...(cut.join==='dissolve'?{joinMs:400}:{})};});
  const talking=template.shots.find(shot=>shot.kind==='talking');
- return {scenes:reelScenesSchema.parse(scenes),plan:reelClipPlanSchema.parse(plan),setting,wording,cuts,sound:template.sound,...(talking?{talkingSceneId:sceneId(talking.key)}:{})};
+ return {scenes:reelScenesSchema.parse(scenes),plan:reelClipPlanSchema.parse(plan),setting,wording,cuts,sound:template.sound,...(talking?{talkingSceneId:sceneId(talking.key)}:{}),sceneId};
 }
 /**
  * Starts a reel from a template. It replaces the reel's storyboard and clip plan, which is why it needs a confirmation.
@@ -161,7 +166,7 @@ export async function applyReelTemplate(req:PolicyRequest,projectId:string,itemI
  if(!product.photos.length)throw AppError.conflict('Add at least one photo of this product to the library first: the clips are made to match it.');
  // A presenter is an approved character of this project, and only that: no photo becomes a presenter here.
  const character=input.characterId?await resolveRunCharacter(req,projectId,input.characterId):undefined;
- const filled=fillTemplate(template,{setting:input.setting,wording:input.wording,presenter:!!character});
+ const filled=fillTemplate(template,{setting:input.setting,wording:input.wording,presenter:!!character,productId:product._id}),sceneId=filled.sceneId;
  // Everything that is written is written under the gate, so a backup never sees a copy half made, and nothing is copied
  // while a backup or a restore has writes paused. The storyboard is saved first: a save that is refused copies nothing.
  // A copy made for a step that then fails is taken away again, so a retry does not leave files behind on the quota.
@@ -172,14 +177,20 @@ export async function applyReelTemplate(req:PolicyRequest,projectId:string,itemI
    const saved=await saveReel(req,projectId,itemId,channel,input.revision,{scenes:filled.scenes});
    const productAssetIds=await copyProductPhotos(projectId,product,itemId,recheck,3,copy=>pending.add(copy)),logo=await copyProductLogo(projectId,product,itemId,recheck);
    if(logo)pending.add(logo.assetId);
-   const recipe:ReelRecipe={id:template.id,name:template.name,version:template.version,productId:product._id,productName:product.name,...(character?{characterId:character.id}:{}),setting:filled.setting,wording:filled.wording,productAssetIds,...(logo?{logo}:{}),shots:template.shots.map(shot=>({sceneId:sceneId(shot.key),label:shot.label})),reuse:template.shots.filter(shot=>shot.reuse).map(shot=>({sceneId:sceneId(shot.key),shot:shot.reuse!,label:shot.label})),cuts:filled.cuts,sound:filled.sound,...(filled.talkingSceneId?{talkingSceneId:filled.talkingSceneId}:{}),appliedBy:req.admin!.id,appliedAt:new Date().toISOString()};
+   const recipe:ReelRecipe={id:template.id,name:template.name,version:template.version,productId:product._id,productName:product.name,...(character?{characterId:character.id}:{}),setting:filled.setting,wording:filled.wording,productAssetIds,...(logo?{logo}:{}),shots:template.shots.map(shot=>({sceneId:sceneId(shot.key),label:shot.label})),reuse:template.shots.filter(shot=>shot.reuse).map(shot=>({sceneId:sceneId(shot.key),shot:shot.reuse!,label:shot.label,key:libraryKey(template,shot)})),cuts:filled.cuts,sound:filled.sound,...(filled.talkingSceneId?{talkingSceneId:filled.talkingSceneId}:{}),appliedBy:req.admin!.id,appliedAt:new Date().toISOString()};
    const wire=await saveReelTemplate(req,projectId,itemId,channel,saved.reel.revision,filled.plan,recipe);
    // The recipe names the photos and the logo now: they are the reel's.
    pending.clear();
    // Shots the library already holds a clip for are filled from it: the newest clip kept for this template's shot.
    const reel=(await readReel(req,projectId,itemId,channel)).reels![channel]!,reused:string[]=[];
    for(const shot of template.shots.filter(one=>one.reuse)){
-    const clip=[...product.clips].reverse().find(one=>one.key===libraryKey(template,shot));if(!clip)continue;
+    // A clip fills a shot only if it was made for exactly this shot: kept for this template's shot, from a take whose
+    // scene, plan and look were what this reel's are now. A scenery clip kept for another setting, or a clip kept before
+    // the template's wording changed, is not this shot and is left in the library.
+    const scene=reel.scenes.find(one=>one.id===sceneId(shot.key))!,hash=clipHash(scene,clipPlanFor(scene,reel.clipPlan),reel.clipPlan?.look);
+    const clip=[...product.clips].reverse().find(one=>one.key===libraryKey(template,shot)&&one.clipHash===hash);if(!clip)continue;
+    // A reel started again from the same template already has this clip as a take: it is not copied a second time.
+    if(await hasLibraryTake(projectId,itemId,channel,scene.id,clip.id)){reused.push(shot.key);continue;}
     const copy=await copyProductClip(projectId,product,clip,itemId,recheck);if(!copy)continue;
     pending.add(copy.id);
     await addLibraryTake(projectId,itemId,channel,reel,sceneId(shot.key),{assetId:copy.id,seconds:clip.seconds,video:clip.video,productId:product._id,clipId:clip.id},req.admin!.id);

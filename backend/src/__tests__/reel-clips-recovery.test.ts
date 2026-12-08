@@ -104,6 +104,18 @@ it('never reclaims a clip someone paid for, or a picture a take was made with, a
  await database().collection('content_reel_clips').deleteMany({kind:'take',sceneId:'scene-2'});
  expect((await reconcileOffline(database())).removed).toBe(0);expect(await database().collection('content_assets').countDocuments({_id:new mongoose.mongo.ObjectId(two.id)})).toBe(1);
 });
+it('treats a take that came from the product library as any take: authenticated, held to its video, never reclaimed',async()=>{
+ const {bytes}=await seed(),copied=await file('video/mp4',6),records=database().collection('content_reel_clips');
+ // No run made it: it was copied in from a product's library when a template was started, with no provider and no cost.
+ await records.insertOne({...take('scene-3',copied.id),runId:'library:'+'5'.repeat(24),requestId:'clip-id:'+'6'.repeat(8),provider:'library',model:''} as never);
+ await expect(verifyReelClips(database())).resolves.toBeUndefined();
+ const manifest=await snapshot();expect(manifest.evidence.content_reel_clips.count).toBe(4);
+ await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:3,bytes:bytes+copied.size});
+ expect((await reconcileOffline(database())).removed).toBe(0);expect(await database().collection('content_assets').countDocuments({_id:new mongoose.mongo.ObjectId(copied.id)})).toBe(1);
+ // Its video is held to the same rule: a take without its file is refused.
+ await database().collection('content_assets').deleteOne({_id:new mongoose.mongo.ObjectId(copied.id)});
+ await expect(verifyReelClips(database())).rejects.toThrow(/Invalid reel clip video/);
+});
 it('closes queued and running runs on restore so that nothing is sent again, and keeps finished ones and their takes',async()=>{
  await seed();const runs=database().collection('content_reel_clip_runs');
  await runs.insertMany([run('run:queued','queued',[entry('scene-3','pending'),entry('scene-4','pending')]),run('run:running','running',[entry('scene-5','sent'),entry('scene-6','pending')]),run('run:between','running',[entry('scene-7','stored',{assetId:(await file('video/mp4',7)).id}),entry('scene-8','pending')])]);

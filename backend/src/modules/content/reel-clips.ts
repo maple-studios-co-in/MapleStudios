@@ -657,9 +657,17 @@ export async function takesForEdit(projectId:string,itemId:string,channel:Channe
  return (rows.filter(row=>row.kind==='take') as Take[]).map(take=>({id:take._id.toHexString(),sceneId:take.sceneId,assetId:take.assetId,kind:take.clipKind,step:take.step,seconds:take.totalSeconds,durationMs:take.video.durationMs,width:take.video.width,height:take.video.height,audio:take.video.audio,createdAt:take.createdAt,chosen:chosen.get(take.sceneId)===take._id.toHexString()}));
 }
 /** One stored take of a reel, as the product library reads it before keeping a copy. */
-export async function takeForLibrary(projectId:string,itemId:string,channel:Channel,takeId:string){
+export async function takeForLibrary(projectId:string,itemId:string,channel:Channel,takeId:string,reel:{scenes:ReelScene[];clipPlan?:ReelClipPlan;revision:number}|undefined){
  const take=await records().findOne({kind:'take',_id:new mongoose.mongo.ObjectId(id.parse(takeId)),projectId,itemId,channel}) as Take|null;
- return take?{id:take._id.toHexString(),sceneId:take.sceneId,assetId:take.assetId,seconds:take.totalSeconds,video:take.video,kind:take.clipKind}:null;
+ if(!take)return null;
+ // Whether the take is still what its scene asks for, by the rule the clips screen marks a take outdated by.
+ const scene=reel?.scenes.find(one=>one.id===take.sceneId),stills=reel&&scene?(await stillsForClips(projectId,itemId,channel,reel as never)).get(scene.id):undefined;
+ const outdated=!reel||!scene||takeOutdated(take,clipHash(scene,clipPlanFor(scene,reel.clipPlan),reel.clipPlan?.look),stills);
+ return {id:take._id.toHexString(),sceneId:take.sceneId,assetId:take.assetId,seconds:take.totalSeconds,video:take.video,kind:take.clipKind,clipHash:take.clipHash,checks:take.checks,outdated,fromLibrary:take.provider==='library'};
+}
+/** Whether a scene already has a take that came from this clip of the product's library. */
+export async function hasLibraryTake(projectId:string,itemId:string,channel:Channel,sceneId:string,clipId:string){
+ return !!await records().findOne({kind:'take',projectId,itemId,channel,sceneId,provider:'library',requestId:{$regex:'^'+clipId.replace(/[^A-Za-z0-9-]/g,'')+':'}},{projection:{_id:1}});
 }
 /**
  * Makes a clip from the product library a take of a scene. The clip's file has already been copied into the item; this
@@ -670,7 +678,8 @@ export async function addLibraryTake(projectId:string,itemId:string,channel:Chan
  const scene=reel.scenes.find(one=>one.id===sceneId);if(!scene)throw AppError.badRequest('Choose a scene from the saved storyboard.');
  await ensureIndexes();
  const row:Take={_id:new mongoose.mongo.ObjectId(),kind:'take',projectId,itemId,channel,sceneId,assetId:clip.assetId,storyboardRevision:reel.revision,clipHash:clipHash(scene,clipPlanFor(scene,reel.clipPlan),reel.clipPlan?.look),runId:'library:'+clip.productId,requestId:clip.clipId+':'+randomUUID(),
-  provider:'library',model:'',clipKind:'silent',seconds:clip.seconds,totalSeconds:clip.seconds,step:0,video:clip.video,checks:{shape:clip.video.width*16===clip.video.height*9,length:true},references:{product:[]},createdBy:actor,createdAt:now()};
+  provider:'library',model:'',clipKind:'silent',seconds:clip.seconds,totalSeconds:clip.seconds,step:0,video:clip.video,// The same two checks a generated take gets: its shape, and its length against what was asked for.
+  checks:{shape:clip.video.width*16===clip.video.height*9,length:Math.abs(clip.video.durationMs-clip.seconds*1000)<=1500},references:{product:[]},createdBy:actor,createdAt:now()};
  await records().insertOne(row);
  return row._id.toHexString();
 }

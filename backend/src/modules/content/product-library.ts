@@ -27,7 +27,7 @@ type Channel=z.infer<typeof channelSchema>;
 export const productLimits={photos:6,clips:40,name:80,label:80} as const;
 export const clipShots=['product','scenery','other'] as const;
 type Image={assetId:string;mime:string;size:number;addedBy:string;addedAt:string};
-export type LibraryClip={id:string;assetId:string;size:number;shot:typeof clipShots[number];label:string;key?:string;seconds:number;video:{durationMs:number;width:number;height:number;audio:boolean};from:{itemId:string;channel:string;takeId:string};addedBy:string;addedAt:string};
+export type LibraryClip={id:string;assetId:string;size:number;shot:typeof clipShots[number];label:string;key?:string;/** What the take it was kept from was made from: its scene, plan and look. A shot is filled only by a clip made for exactly it. */clipHash?:string;seconds:number;video:{durationMs:number;width:number;height:number;audio:boolean};from:{itemId:string;channel:string;takeId:string};addedBy:string;addedAt:string};
 export type Product={_id:string;projectId:string;name:string;revision:number;photos:Image[];logo?:Image;clips:LibraryClip[];createdBy:string;createdAt:string;updatedAt:string};
 const products=()=>db().collection<Product>('content_products');
 const now=()=>new Date().toISOString();
@@ -113,10 +113,13 @@ export async function removeProductFile(req:PolicyRequest,projectId:string,produ
   });
  });
 }
-const clipInput=z.object({revision,itemId:id,channel:z.string().min(1).max(40),takeId:id,shot:z.enum(clipShots),label:z.string().trim().min(1).max(productLimits.label).refine(value=>!/\p{Cc}/u.test(value)),key:z.string().regex(/^[a-z0-9-]{1,60}:[a-z0-9-]{1,60}$/).optional()}).strict();
+const clipInput=z.object({revision,itemId:id,channel:z.string().min(1).max(40),takeId:id,shot:z.enum(clipShots).optional(),label:z.string().trim().min(1).max(productLimits.label).refine(value=>!/\p{Cc}/u.test(value)).optional()}).strict();
 /**
  * Keeps a stored take in the library as a clip of the product. A person chooses to, so a person has looked at it.
- * `key` names the template shot it was made for, so the same template can offer it again for this product.
+ * What the clip is, is decided here and never taken from the request: when the take is of a reel started from a template
+ * for this product, and its scene is a shot the template can reuse, the clip is filed under that shot, with the shot's
+ * kind and name. Any other take is kept as a clip with no shot of its own. A take that is outdated, or that came from the
+ * library itself, is not kept.
  */
 export async function addProductClip(req:PolicyRequest,projectId:string,productId:string,value:unknown){
  const input=clipInput.parse(value);
@@ -128,12 +131,15 @@ export async function addProductClip(req:PolicyRequest,projectId:string,productI
   // The take must be one of a reel this person can read, and whose files they may download: keeping it makes a copy of it.
   const source=await readReel(req,projectId,input.itemId,input.channel as Channel);
   await assertPermission(req,'content','download',accessContext(source,req.admin!.id));
-  const take=await takeForLibrary(projectId,input.itemId,input.channel as Channel,input.takeId);
+  const reel=source.reels?.[input.channel as Channel],take=await takeForLibrary(projectId,input.itemId,input.channel as Channel,input.takeId,reel);
   if(!take)throw AppError.notFound('Choose one of that reel\'s stored takes.');
   if(take.kind!=='silent')throw AppError.badRequest('A talking take is made for one script and is not kept as a product clip.');
+  if(take.fromLibrary)throw AppError.badRequest('This take came from the product library and is already kept there.');
+  if(take.outdated)throw AppError.conflict('This take is outdated: its scene, its plan or its still changed after it was made. Keep a current take.');
+  const shot=reel?.template?.productId===product._id?reel.template.reuse?.find(one=>one.sceneId===take.sceneId):undefined;
   const copy=await copyAsset(projectId,input.itemId,take.assetId,product._id,['video/mp4'],maxBytes,async()=>{await stores(req,projectId);await required(projectId,productId);},{readAsMp4:true});
   if(!copy)throw AppError.badRequest('That take\'s clip is no longer stored.');
-  const clip:LibraryClip={id:randomUUID(),assetId:copy.id,size:copy.size,shot:input.shot,label:input.label,...(input.key?{key:input.key}:{}),seconds:take.seconds,video:take.video,from:{itemId:input.itemId,channel:input.channel,takeId:take.id},addedBy:req.admin!.id,addedAt:now()};
+  const clip:LibraryClip={id:randomUUID(),assetId:copy.id,size:copy.size,shot:shot?.shot??input.shot??'other',label:input.label??shot?.label??'Clip',...(shot?.key?{key:shot.key}:{}),clipHash:take.clipHash,seconds:take.seconds,video:take.video,from:{itemId:input.itemId,channel:input.channel,takeId:take.id},addedBy:req.admin!.id,addedAt:now()};
   return change(req,projectId,productId,input.revision,current=>{current.clips.push(clip);});
  });
 }
