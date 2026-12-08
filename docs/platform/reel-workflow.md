@@ -183,3 +183,136 @@ The stills, the three strips, the drawn vase and two raw provider images are in 
 - The product-image picker and the rest of the screen have not been opened in a browser.
 - Whether a still generated this way is a good first frame for a video model is a phase 2 question: no video model has been called.
 
+
+## Clips generated from the storyboard, with a person's own video connection
+
+Built on 8 December 2026, after two videos were made by hand with Gemini Omni Flash that day. This is the first two parts of video in Maple: the connection and the clips. Assembly into a finished MP4, templates and the product library are not built.
+
+The rule that shapes everything here: **the money is the person's own.** A clip is made with one person's own API key and charged by the provider to that person's own account. Maple holds none of it, so nothing in this part reserves, holds or settles anything in Maple's budget, and there is no owner-only step.
+
+### The connection (part A)
+
+- A person adds their own Gemini API key in **My connections**, or on the clips screen the first time they need it. The key is tested with a call that costs nothing (a read of Google's models list) before it is saved. A key Google refuses, or one that cannot be tested because Google is unreachable, is not saved.
+- It is stored encrypted with the application key in `content_studio_settings` as `video-user:<person>`, beside the personal Figma connection. No part of it is ever sent back: not on the status route, not in a run, not in a take.
+- Only that person can add, replace, test or remove it. No route lets an owner or anyone else read, use or change another person's key, and there is no company key for video. Holding a key grants nothing: generating still needs the generation checks below.
+- The free test shows that Google accepts the key and whether `gemini-omni-1.2-flash` is listed for it. It cannot show whether the project is on the paid tier or has credit; the screen says so, and the first clip shows it.
+- Routes, all for a signed-in individual account acting on their own key: `GET`, `PUT { provider, apiKey }`, `POST /test`, `DELETE` on `/api/v1/content/studio/connectors/video`.
+
+### The clip plan
+
+How each scene becomes a clip is saved in the production record beside the storyboard (`reels.<channel>.clipPlan`), so saving it does not make a new storyboard revision or reopen the stills review. A scene with no entry is a silent clip of the scene's own length, within what one clip can be.
+
+- **silent**: one clip of 3 to 15 whole seconds with ambient sound only. Music and voice-over belong to the edit.
+- **talking**: a presenter speaks the lines to camera. Up to three steps of at most 15 seconds each and 30 seconds in all. Each step after the first continues the one before it, and the provider returns the whole video so far. Lines are written one to a line; Maple shares a step's seconds among its lines by their length.
+- **none**: no clip. For a text beat or an end card that Maple draws in the edit.
+- A plan can also carry movement wording for a scene, a voice description for a talking take, and one **look** for every clip of the reel. A template will fill all of these.
+
+### What is sent
+
+One request per silent scene and one per step of a talking scene, to `POST https://generativelanguage.googleapis.com/v1beta/interactions` with the person's key in the `x-goog-api-key` header: model `gemini-omni-1.2-flash`, 9:16, 720p, `store: true`, `delivery: "uri"`.
+
+- Up to six images travel with the first request of a scene, in this order: the character's reference images (at most three), the product images chosen from the item's own uploads (at most three), then the scene's still when there is room. The still is the one in the approved strip for the storyboard as it is saved now when there is one, otherwise the scene's newest still; an outdated or uncut still is not used. The estimate says when a still has not been reviewed, when a scene has none, and when it was left out for room.
+- The wording says which images are which, asks for no captions, logos, readable signs or interface text, and keeps the scene and the reel as data. With a character's or a product's images attached, nothing that describes the picture may name or describe a real person. Spoken lines are exempt from that check, because they name the product.
+- The provider decides how closely a clip starts from the still. It is not a guaranteed first frame, and the screen says so.
+
+### The estimate, and whose money it is
+
+`GET …/clips/estimate` sends nothing and stores nothing. It answers the requests, the seconds each and in total, the resolution, the published rate with the date it was read, the expected total, and the caps.
+
+- Rate, read on 8 December 2026 at `https://aistudio.google.com/docs/pricing`: $12 per million video output tokens and $1.50 per million input tokens. A second of 720p video is 5,792 tokens, about $0.07. An image is about 1,120 input tokens.
+- An extension is charged for its new seconds plus, as input, all the video already in the conversation. Seen on a real take that day: 15 s, then 10 s ($0.83), then 5 s ($0.70). The estimate uses the same arithmetic.
+- The transcript check of a talking take is a separate small request on the same key, estimated at 300 input tokens a second at $0.30 per million plus a little output: a few tenths of a cent.
+- Caps in this pass are constants: at most 12 requests and 90 seconds of video in one run. A larger choice is refused with how many scenes fit.
+- The screen says, before the confirmation: the charge is made by Google to the person's own Google account, the figure is Maple's estimate from the published rate, and Maple does not hold the money and cannot see the bill or refund it.
+
+### How a request can end
+
+A run is confirmed with the estimate's token. One request is made per scheduler step, inside the content write gate and never awaited by the scheduler, so a slow request holds up no other job. **Nothing is ever retried by itself**, and a run stops at the first request that does not end with a stored clip.
+
+| State | What happened | Charged |
+| --- | --- | --- |
+| `stored` | The clip is a take in Maple's storage. | Yes |
+| `unsent` | Refused inside Maple (the storyboard, plan or stills changed, the key was removed, a limit), or the connection to Google was never made. | No |
+| `no_balance` | HTTP 402: the prepaid balance cannot cover the request. The message says to add credit and that a shorter clip may still fit. | No |
+| `refused` | Google refused before generating: the key, the tier, a rate or spend limit, or the request. The message carries Google's status and words. | No |
+| `filtered` | Google's safety filter blocked the prompt, or the request completed without a video. | Unknown; the message says when Google reported output |
+| `failed` | Google answered with an error of its own, or reported the generation as failed. | Unknown; the message says so |
+| `lost` | The clip was generated but is not stored in Maple (the download failed, the file was not a video, or storage refused it). The provider's ID is kept. | Yes |
+| `uncertain` | The request may have reached Google and no answer came back, or the worker stopped while it was out. | Unknown |
+
+- For `lost`, and for `uncertain` when Google gave an ID, the run's own person can use **Look again**: Maple asks Google for the request by its ID, which sends nothing new and costs nothing, and stores the clip. Google keeps the file for 48 hours.
+- Otherwise that person records what their usage page in Google AI Studio shows (charged, not charged, could not find it), which closes the request. Only the person whose key sent it can do either.
+- The synchronous request gives no ID until it answers, so a request that times out has none. That is why `uncertain` cannot always be looked up.
+
+### Takes
+
+- A stored clip is a **take** of its scene: an ordinary private MP4 of the item, copied into Maple's storage the moment it exists, with its record in `content_reel_clips`. Takes are never overwritten; generating again adds one.
+- Before it is stored a clip is read as an MP4 (`mp4-lite.ts`, header boxes only, no ffprobe). One that is not a video is `lost`. One that is not 9:16, or not within a second and a half of the asked length, is stored and marked, because it was paid for.
+- A take records what it was made with (the character and its images, the product images, the still), the provider's ID, the reported tokens and their cost at the published rates, and for a talking take its lines and the take it continues. Every step of a talking take is its own take, so a failed extension loses nothing.
+- A take is **outdated** when its scene, its plan or the reel's look changed, or when the still it opened on is no longer the scene's still. It stays stored.
+- One take per scene is **chosen** by a person with the right to change the item. That choice is the approval of the clip: the screen asks the person to look for a logo or a detail that should not be there before choosing. Two clips made by hand showed another maker's logo on a generated phone, so nothing here assumes a clip is clean.
+- **Transcript check**: after a talking take is stored, the clip is sent to `gemini-flash-lite-latest` on the same key and the words heard are compared with the script, word by word. The take shows script and transcript side by side with what was said twice, not heard, or not in the script. It decides nothing, and a transcript that cannot be made is recorded beside the take without failing it.
+
+### Who may do what
+
+- **Read** the clips: anyone who can read the reel. They see takes, the chosen take and the runs, and nothing of any key.
+- **Estimate and generate**: the same people as a run of stills (`generation.run` in the one project generation is allowed for, `content.update` and `content.upload` on the item), each with their own video connection. Generation is still limited to Maple Studios Marketing; this part does not change that.
+- **Plan and choose a take**: `content.update` on the item.
+- **Look again or close a request**: only the person whose key sent it.
+- Everything is keyed by project, item and person, so a customer workspace can use it later without a change of shape.
+
+### Backup and recovery
+
+Backup manifests are now version 11 and authenticate `content_reel_clips` and `content_reel_clip_runs`; older manifests refuse a restore that holds such records. Verification holds every take to an existing creative of the same project and an MP4 filed under it, every chosen take to a take of its scene, and every run to its creative. Offline cleanup never reclaims a clip a take or a run names, or a picture a take was made with. A restored queued or running run is closed as uncertain and nothing is sent again. A person's key is in `content_studio_settings`, which backups already carry: it is restored encrypted and is readable only with the application key.
+
+### Routes
+
+All under `/api/v1/content/projects/:projectId/items/:itemId/reel/:channel/clips`.
+
+| Method and path | Who | What |
+| --- | --- | --- |
+| `GET` | `content.read` | Each scene with its plan, the still its clip opens on, its takes and the chosen one; the five latest runs; the provider, rate and caps; whether the caller holds a connection; what the caller may do. |
+| `PUT /plan` | `content.update` | `{ revision, plan: { look?, scenes: [{ sceneId, kind, seconds?, motion?, voice?, steps? }] } }`. Answers the reel as the other record saves do. |
+| `GET /estimate` | `generation.run`, `content.update`, `content.upload` | Query: `sceneIds` (default the scenes with no current take), `characterId`, `productAssetIds`, `useStills`, `transcript`. Sends and stores nothing. |
+| `POST /runs` | the same, and the caller's own connection | `{ eventId, storyboardRevision, sceneIds, useStills, transcript, characterId?, productAssetIds?, contextToken, confirmed: true }` → 202. |
+| `POST /choose` | `content.update` | `{ sceneId, takeId }`, or `takeId: null` to clear. |
+| `POST /resolve` | the person whose key sent the request | `{ runId, index, action: "look" \| "charged" \| "not_charged" \| "unknown" }`. |
+
+### The provider interface
+
+`video-provider.ts` is what the runner, the takes and the storage talk to: `validate`, `limits`, `rates`, `estimateMicros`, `costMicros`, `start`, `read`, `fetch` and an optional `transcribe`. Gemini Omni Flash is the only implementation. A second provider (Higgsfield's developer API is the one named) implements the same shape with its own per-person key; nothing else needs to know which provider a run used. The adapter never fetches an address a reply names: it takes the file's ID from it, only when the address is Google's own, and builds the download address itself. Redirects are followed by hand to Google's hosts only, and the key is sent only to the API host.
+
+### What the release server needs
+
+Nothing new is installed for the connection or the clips: no ffmpeg, no ffprobe, no new package. The server needs outbound HTTPS to `generativelanguage.googleapis.com`, and the existing private uploads and scheduler. Assembly will need a video tool on the server; that is not decided here.
+
+### Verified
+
+- `video-provider.test.ts` (22 tests, Google a stand-in): the request as sent, each way a request can end, waiting on a request without sending again, the download and its redirect rules, the estimate arithmetic against the real extension charges.
+- `video-connection.test.ts` (9): the free test, encrypted storage, nothing of the key sent back, a refused or untestable key not saved, one person's key never seen or used by another, over HTTP.
+- `mp4-lite.test.ts` (3) and `reel-clips.test.ts` (29): the estimate and its caps, confirmation, one request per step with the run's own key, what travels and in what order, the approved still preferred, every end state, lost and uncertain requests looked at again or closed by their own person only, a clip found after its plan changed stored as outdated, a stopped worker, talking takes in steps with the transcript check, the plan, outdated takes, the chosen take, access.
+- `reel-clips-recovery.test.ts` (5): backup, verification, cleanup and restore.
+- Frontend: `reel-clips.test.mjs` (9) and `video-connection.test.mjs` (4).
+- **Against Google, with calls that cost nothing** (8 December 2026, the owner's key loaded from the local settings file by path, never printed): the models read accepted the key and listed the model, and refused a made-up key with HTTP 400. A request made by hand earlier that day was read by its ID and its file downloaded through the adapter: 2,130,027 bytes, the same size as the hand-saved file, read as 720×1280, 4.0 s, with sound. The download did not redirect.
+- The MP4 reader was run over all 43 clips and edits from that day's hand runs and read every one.
+
+### Not verified
+
+- **No clip has been generated through Maple.** No paid request was made: the spending cap for this build had not been set. So the request as Maple builds it, the 402 and filter replies as Maple reads them, and the wording of the prompts are checked against the hand runs and Google's documentation, not against a live reply.
+- The transcript check sends the MP4 itself; the hand run sent extracted audio. Whether the small model transcribes a video part as well is not tested.
+- The clips screen and the connection card have not been opened in a browser.
+- Whether errors and blocked requests are billed is not stated in Google's documentation, so `filtered` and `failed` say that Maple cannot see it.
+
+### Not in this pass
+
+- A second provider. Cancelling a request in flight. Extending a take in a later run. More than one run per reel at a time. Saved, editable caps.
+- First-and-last-frame transitions, the edit, music and text overlays, templates and the product library (parts C, D and E).
+- An automatic check for another maker's logo. A cheap one would send one frame of each take to a small vision model on the same key and flag any lettering or mark that is not in the product images; it needs a frame, which needs a video tool on the server, so it belongs with assembly.
+
+### What needs a Terms and privacy update (written down, not applied)
+
+- Google is a new recipient for this feature. It receives what the person sends for a clip: the wording (the scene's visual direction, movement, look and spoken lines), the scene's still, the character's reference images and the product images. For the transcript check it receives the clip.
+- The request is made with the person's own key, under the person's own Google account and Google's paid-service terms. Maple is not a party to that charge and cannot see, hold or refund it.
+- Generated video carries Google's SynthID watermark.
+- Google keeps a stored request (it is sent with `store: true`, which extensions need) for the retention period set in the person's own Google project, and keeps the file for 48 hours.
+- A person should agree to this at the point of adding a key. The card says it in words today; a recorded consent needs the legal pages first.

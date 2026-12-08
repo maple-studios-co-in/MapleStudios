@@ -107,6 +107,24 @@ async function currentStills(projectId:string,itemId:string,channel:Channel){
  for(const row of rows)if(!bySceneId.has(row.sceneId))bySceneId.set(row.sceneId,row);
  return bySceneId;
 }
+/**
+ * The still each scene's clip starts from: the one in the approved strip for the storyboard as it is saved now when there is
+ * one, otherwise the scene's newest still. A still that is outdated, or that was kept uncut, is not used.
+ */
+export async function stillsForClips(projectId:string,itemId:string,channel:Channel,reel:{revision:number;scenes:ReelScene[];stills?:{storyboardRevision:number;assetId:string;status:string}[]}){
+ const found=new Map<string,{assetId:string;approved:boolean}>(),usable=(still:Still|undefined,scene:ReelScene)=>!!still&&still.sceneHash===sceneHash(scene)&&still.frame?.cropped!==false;
+ const last=reel.stills?.at(-1),strip=last&&last.status==='approved'&&last.storyboardRevision===reel.revision?await records().findOne({kind:'strip',projectId,itemId,channel,assetId:last.assetId}) as Strip|null:null;
+ const approved=strip?.stills.length?new Map((await records().find({kind:'still',projectId,itemId,channel,assetId:{$in:strip.stills.map(s=>s.assetId)}}).toArray() as Still[]).map(still=>[still.assetId,still])):new Map<string,Still>();
+ const current=await currentStills(projectId,itemId,channel);
+ for(const scene of reel.scenes){
+  const reviewed=approved.get(strip?.stills.find(s=>s.sceneId===scene.id)?.assetId??'');
+  if(usable(reviewed,scene))found.set(scene.id,{assetId:reviewed!.assetId,approved:true});
+  else if(usable(current.get(scene.id),scene))found.set(scene.id,{assetId:current.get(scene.id)!.assetId,approved:false});
+ }
+ return found;
+}
+/** The first shot of a scene, as its still and its clip read it. */
+export const openingShot=(scene:ReelScene)=>firstShot(scene);
 const usd=(micros:number)=>'$'+(micros/1000000).toFixed(2);
 /**
  * Everything a run of stills depends on, worked out the same way at the estimate, when it is queued and before every still

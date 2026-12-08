@@ -37,6 +37,35 @@ export const cueBuses=['voice','music','sfx'] as const;
 export const reelCuesSchema=z.array(z.object({timeMs:z.number().int().min(0).max(180000),name:z.string().trim().min(1).max(120),bus:z.enum(cueBuses).optional(),note:z.string().trim().min(1).max(240).optional()}).strict()).max(300);
 export type ReelCue=z.infer<typeof reelCuesSchema>[number];
 export const reelStyleNotesSchema=z.string().max(4000);
+/**
+ * How each scene becomes a clip. It sits in the production record beside the storyboard, so changing it does not make a new
+ * storyboard revision or reopen the stills review. A scene with no entry is a silent clip of the scene's own length.
+ * - silent: one clip with ambient sound only. Music and voice-over are added in the edit.
+ * - talking: a presenter speaks the lines to camera. Up to three steps of at most 15 seconds each; every step after the first
+ *   continues the one before it, to at most 30 seconds in all.
+ * - none: no clip is generated (a text beat or an end card that Maple draws).
+ */
+export const clipKinds=['silent','talking','none'] as const;
+export const clipSeconds={min:3,max:15,talkingTotal:30} as const;
+const clipStepSchema=z.object({seconds:z.number().int().min(clipSeconds.min).max(clipSeconds.max),lines:z.array(z.string().trim().min(1).max(300)).min(1).max(6)}).strict();
+export const reelClipSceneSchema=z.object({sceneId:key,kind:z.enum(clipKinds),seconds:z.number().int().min(clipSeconds.min).max(clipSeconds.max).optional(),motion:z.string().trim().max(600).optional(),voice:z.string().trim().max(300).optional(),steps:z.array(clipStepSchema).min(1).max(3).optional()}).strict().superRefine((c,ctx)=>{
+ const issue=(message:string)=>ctx.addIssue({code:z.ZodIssueCode.custom,message});
+ if(c.kind==='talking'){
+  if(!c.steps?.length)issue('A talking clip needs the lines to be spoken.');
+  else if(c.steps.reduce((sum,step)=>sum+step.seconds,0)>clipSeconds.talkingTotal)issue(`A talking clip is at most ${clipSeconds.talkingTotal} seconds in all.`);
+  if(c.seconds!==undefined)issue('A talking clip takes its length from its steps.');
+ }else if(c.steps||c.voice)issue('Only a talking clip has lines and a voice.');
+ if(c.kind==='none'&&(c.seconds!==undefined||c.motion))issue('A scene with no clip has no length or movement to set.');
+});
+export const reelClipPlanSchema=z.object({look:z.string().trim().max(800).optional(),scenes:z.array(reelClipSceneSchema).max(20).refine(rows=>new Set(rows.map(r=>r.sceneId)).size===rows.length,'Plan each scene once.')}).strict();
+export type ReelClipPlan=z.infer<typeof reelClipPlanSchema>;
+export type ReelClipScene=z.infer<typeof reelClipSceneSchema>;
+/** The plan a scene's clip is made to: its saved entry, or a silent clip of the scene's own length within what a clip can be. */
+export function clipPlanFor(scene:ReelScene,plan?:ReelClipPlan):ReelClipScene{
+ const saved=plan?.scenes.find(row=>row.sceneId===scene.id),own=Math.min(clipSeconds.max,Math.max(clipSeconds.min,Math.round(scene.durationMs/1000)));
+ if(!saved)return {sceneId:scene.id,kind:'silent',seconds:own};
+ return saved.kind==='silent'?{...saved,seconds:saved.seconds??own}:saved;
+}
 export const cueCsvSchema=z.string().min(1).max(60000);
 const flat=(s:string)=>s.replace(/[\p{Cc}\s]+/gu,' ').trim();
 /** Splits CSV text into rows of cells. Quoted cells may hold commas, doubled quotes and line breaks. */

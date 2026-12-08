@@ -9,6 +9,7 @@ import {Textarea} from '@/components/ui/textarea';
 import {contentApi,readAsset,uploadAsset} from './api';
 import {message} from '../business/api';
 import {ReelStills} from './ReelStills';
+import {ReelClips} from './ReelClips';
 import {cleanRegister,cueSheetProblem,cuesByScene,registerProblems,seconds,stillsLabels,type Reel,type ReelWire,type RegisterAsset} from './reel-plan';
 
 /**
@@ -58,6 +59,9 @@ export function ReelProduction({reel,viewerId,capabilities,projectId,path,locked
 
   <ReelStills projectId={projectId} path={path} storyboardRevision={reel.storyboardRevision} locked={locked} blocked={dirty} uploadsEnabled={uploadsEnabled}
    onSendStrip={assetId=>write(()=>contentApi<ReelWire>(path+'/stills','POST',{revision:reel.revision,assetId}),'Stills sent for review.')}/>
+
+  <ReelClips projectId={projectId} path={path} storyboardRevision={reel.storyboardRevision} revision={reel.revision} locked={locked} blocked={dirty} uploadsEnabled={uploadsEnabled}
+   onSavePlan={plan=>write(()=>contentApi<ReelWire>(path+'/clips/plan','PUT',{revision:reel.revision,plan}),'Clip plan saved.')}/>
 
   <div className={block}>
    <h4 className="text-sm font-semibold">Stills review</h4>

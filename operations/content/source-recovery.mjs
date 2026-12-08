@@ -105,6 +105,48 @@ export async function reelStillReferenced(db,asset){
  if(await db.collection('content_reel_stills').findOne({...scope,$or:[{assetId},{'stills.assetId':assetId},{'references.product':assetId}]},{projection:{_id:1}}))return true;
  return !!await db.collection('content_reel_still_runs').findOne({...scope,$or:[{'stills.assetId':assetId},{productAssetIds:assetId}]},{projection:{_id:1}});
 }
+/** Clips generated from a reel's storyboard with a person's own video connection: the takes, the chosen take of a scene, and the runs. */
+export const reelClipCollections=['content_reel_clips','content_reel_clip_runs'];
+const clipStates=['pending','sent','stored','unsent','no_balance','refused','filtered','failed','lost','uncertain'];
+/**
+ * A take is a video of the creative it was made for: every take must name an existing creative of the same project and an
+ * MP4 filed under it. A chosen take must be a take of the same scene of the same reel. A run must belong to such a creative,
+ * and each of its requests has a clip exactly when it was stored.
+ */
+export async function verifyReelClips(db){
+ const records=db.collection('content_reel_clips'),runs=db.collection('content_reel_clip_runs'),assets=db.collection('content_assets'),items=db.collection('content_items');
+ const parent=async(projectId,itemId)=>validId(projectId)&&validId(itemId)&&!!await items.findOne({_id:new ObjectId(itemId),projectId},{projection:{_id:1}});
+ const filed=async(projectId,itemId,assetId)=>validId(assetId)&&!!await assets.findOne({_id:new ObjectId(assetId),projectId,itemId,mime:'video/mp4'},{projection:{_id:1}});
+ const whole=value=>Number.isSafeInteger(value)&&value>=0,ids=(value,most)=>Array.isArray(value)&&value.length<=most&&value.every(validId);
+ for await(const record of records.find()){
+  if(!['take','choice'].includes(record.kind)||typeof record.channel!=='string'||!record.channel||typeof record.sceneId!=='string'||!record.sceneId)throw Error('Invalid reel clip record identity');
+  if(!await parent(record.projectId,record.itemId))throw Error('Missing parent creative for reel clip');
+  if(record.kind==='choice'){
+   if(!validId(record.takeId)||!await records.findOne({_id:new ObjectId(record.takeId),kind:'take',projectId:record.projectId,itemId:record.itemId,channel:record.channel,sceneId:record.sceneId},{projection:{_id:1}}))throw Error('Invalid reel clip choice');
+   continue;
+  }
+  if(!whole(record.storyboardRevision)||typeof record.clipHash!=='string'||!/^[a-f0-9]{64}$/.test(record.clipHash)||!['silent','talking'].includes(record.clipKind)||!whole(record.seconds)||!whole(record.totalSeconds)||!whole(record.step))throw Error('Invalid reel clip record identity');
+  if(!await filed(record.projectId,record.itemId,record.assetId))throw Error('Invalid reel clip video');
+  if(!record.video||!whole(record.video.durationMs)||!whole(record.video.width)||!whole(record.video.height))throw Error('Invalid reel clip video');
+  // What a take was made with names images by ID. One may since have been removed, so only the shape is held to.
+  const made=record.references;
+  if(!made||typeof made!=='object'||!ids(made.product,3)||(made.still!==undefined&&!validId(made.still))||(made.character!==undefined&&(!validId(made.character.id)||!ids(made.character.assetIds,3)))||(record.extends!==undefined&&!validId(record.extends)))throw Error('Invalid reel clip references');
+ }
+ for await(const run of runs.find()){
+  if(typeof run._id!=='string'||!run._id||typeof run.channel!=='string'||!validId(run.actor)||typeof run.provider!=='string'||!['queued','running','generated','failed','uncertain'].includes(run.state)||!Array.isArray(run.entries)||run.entries.length<1||run.entries.length>12)throw Error('Invalid reel clip run identity');
+  if(!await parent(run.projectId,run.itemId))throw Error('Missing parent creative for reel clip run');
+  for(const entry of run.entries){
+   if(!clipStates.includes(entry?.state)||typeof entry.sceneId!=='string'||(entry.state==='stored')!==(entry.assetId!==undefined))throw Error('Invalid reel clip run entry');
+   if(entry.assetId!==undefined&&!await filed(run.projectId,run.itemId,entry.assetId))throw Error('Invalid reel clip run video');
+  }
+ }
+}
+/** Whether a reel clip uses an asset: as a take, as the clip a run stored, or as a picture a take was made with. A clip someone paid for is never reclaimed as an orphan. */
+export async function reelClipReferenced(db,asset){
+ const assetId=String(asset._id),scope={projectId:asset.projectId,itemId:asset.itemId};
+ if(await db.collection('content_reel_clips').findOne({...scope,kind:'take',$or:[{assetId},{'references.product':assetId},{'references.still':assetId}]},{projection:{_id:1}}))return true;
+ return !!await db.collection('content_reel_clip_runs').findOne({...scope,$or:[{'entries.assetId':assetId},{productAssetIds:assetId}]},{projection:{_id:1}});
+}
 export async function validateSource(db,source){
  if(!validId(source._id)||!validId(source.projectId)||!validId(source.actorId)||source.referenceOnly!==true||!['document','url','visual'].includes(source.kind))throw Error('Invalid source import identity');
  if(!await db.collection('businessprojects').findOne({_id:new ObjectId(source.projectId)},{projection:{_id:1}}))throw Error('Missing parent project for source import');

@@ -6,7 +6,7 @@ import {readStudio,accessContext,type StudioItem} from './studio.js';
 import {assets,items,withWrite} from './storage.js';
 import {editVariant,type channel,type Variant} from './workflow.js';
 import type {z} from 'zod';
-import {reelScenesSchema,reelBeatsSchema,reelAssetsSchema,reelCuesSchema,reelStyleNotesSchema,checkBeats,parseCueCsv,sortCues,reelCredits,reelFlags,type ReelScene,type ReelBeat,type ReelAsset,type ReelCue,type StillsStatus} from './reel-schema.js';
+import {reelScenesSchema,reelBeatsSchema,reelAssetsSchema,reelCuesSchema,reelStyleNotesSchema,reelClipPlanSchema,checkBeats,parseCueCsv,sortCues,reelCredits,reelFlags,type ReelScene,type ReelBeat,type ReelAsset,type ReelCue,type ReelClipPlan,type StillsStatus} from './reel-schema.js';
 import {invalidateContentJobs} from './publishing.js';
 import {syncProductionTask} from './production.js';
 import {invalidateItemExamples} from './learning.js';
@@ -18,7 +18,7 @@ type StillsRound={round:number;storyboardRevision:number;assetId:string;status:'
 type StillsOverride={storyboardRevision:number;assetId:string;stills:Exclude<StillsStatus,'approved'>;by:string;at:string};
 // The storyboard (scenes and beats) is versioned. The production record beside it is not, so
 // importing a cue sheet or correcting a credit after the stills review does not reopen that review.
-type Reel=ReelVersion & {versions:ReelVersion[];assets?:ReelAsset[];cues?:ReelCue[];styleNotes?:string;stills?:StillsRound[];overrides?:StillsOverride[]};
+type Reel=ReelVersion & {versions:ReelVersion[];assets?:ReelAsset[];cues?:ReelCue[];styleNotes?:string;clipPlan?:ReelClipPlan;stills?:StillsRound[];overrides?:StillsOverride[]};
 type ReelItem=StudioItem & {reels?:Partial<Record<Channel,Reel>>};
 const reelItems=()=>items() as unknown as mongoose.mongo.Collection<ReelItem>;
 const scriptHash=(script:string)=>createHash('sha256').update(script).digest('hex');
@@ -60,7 +60,7 @@ export async function saveReel(req:PolicyRequest,projectId:string,itemId:string,
  const versions=[...(old?.versions??[]),...(old?[{revision:old.revision,scenes:old.scenes,...(old.beats?{beats:old.beats}:{}),sourceScriptHash:old.sourceScriptHash,updatedAt:old.updatedAt,updatedBy:old.updatedBy}]:[])].slice(-10);
  const now=new Date().toISOString();
  // The production record and every stills round are carried over; a new storyboard revision makes the last round outdated.
- const carried=old?Object.fromEntries(Object.entries({assets:old.assets,cues:old.cues,styleNotes:old.styleNotes,stills:old.stills,overrides:old.overrides}).filter(([,value])=>value!=null)):{};
+ const carried=old?Object.fromEntries(Object.entries({assets:old.assets,cues:old.cues,styleNotes:old.styleNotes,clipPlan:old.clipPlan,stills:old.stills,overrides:old.overrides}).filter(([,value])=>value!=null)):{};
  item.reels={...item.reels,[channel]:{...carried,revision:expected+1,scenes:parsed,beats,sourceScriptHash:restored?.sourceScriptHash??scriptHash(item.variants.find(v=>v.channel===channel)!.script),updatedAt:now,updatedBy:req.admin!.id,versions}};
  // Storyboard edits invalidate review, but never replace an approved render or its publication history.
  editVariant(variant,{});
@@ -107,6 +107,15 @@ export async function saveReelRecord(req:PolicyRequest,projectId:string,itemId:s
   if(input.cues)reel.cues=sortCues(reelCuesSchema.parse(input.cues));
   if(input.styleNotes!==undefined)reel.styleNotes=reelStyleNotesSchema.parse(input.styleNotes);
   return {event:'reel_record_edit'};
+ });
+}
+/** Saves how each scene becomes a clip. It is part of the production record: the storyboard and its stills review are left alone. */
+export async function saveReelClipPlan(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,expected:number,value:unknown){
+ const plan=reelClipPlanSchema.parse(value);
+ return changeReel(req,projectId,itemId,channel,expected,'update',({reel})=>{
+  if(plan.scenes.some(row=>!reel.scenes.some(scene=>scene.id===row.sceneId)))throw AppError.badRequest('Plan clips for scenes in the saved storyboard.');
+  reel.clipPlan=plan;
+  return {event:'reel_clip_plan_edit'};
  });
 }
 export async function importReelCues(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,expected:number,csv:string){

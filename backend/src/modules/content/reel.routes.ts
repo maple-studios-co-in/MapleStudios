@@ -3,7 +3,8 @@ import {z} from 'zod';
 import {AppError} from '../../lib/AppError.js';
 import {params} from './studio.js';
 import {id,revision,channel} from './workflow.js';
-import {readReel,reelWire,saveReel,saveReelRecord,importReelCues,requestStills,decideStills,attachFinalMp4,stillsStatus} from './reel.js';
+import {readReel,reelWire,saveReel,saveReelRecord,saveReelClipPlan,importReelCues,requestStills,decideStills,attachFinalMp4,stillsStatus} from './reel.js';
+import {reelClipsWire,reelClipsEstimate,queueReelClips,chooseReelClip,resolveReelClip} from './reel-clips.js';
 import {reelStillsWire,reelStillsEstimate,queueReelStills,reconcileReelStill,composeReelStrip} from './reel-stills.js';
 import {draftReel,reelScenesSchema,reelBeatsSchema,reelAssetsSchema,reelCuesSchema,reelStyleNotesSchema,cueCsvSchema,reelProductionPackage} from './reel-schema.js';
 export const reelRoutes=Router();
@@ -31,3 +32,15 @@ reelRoutes.get(generated+'/estimate',async(req,res)=>{const p=params(req),c=chan
 reelRoutes.post(generated+'/runs',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),run=await queueReelStills(req,p.projectId,p.itemId,c,req.body);res.status(202).json({run:{id:run._id,state:run.state}});});
 reelRoutes.post(generated+'/reconcile',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.json({run:await reconcileReelStill(req,p.projectId,p.itemId,c,req.body)});});
 reelRoutes.post(generated+'/strip',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);z.object({}).strict().parse(req.body??{});res.status(201).json(await composeReelStrip(req,p.projectId,p.itemId,c));});
+// Clips generated from the storyboard and its clip plan, each with the key of the person who confirmed the run. Reading follows the reel.
+// Estimating and generating are for the same people as a run of stills, and need that person's own video connection. The plan and the
+// choice of a take need the right to change the item. Looking again at a request, or closing it, is for the person whose key sent it.
+const clips=path+'/clips';
+const flag=z.enum(['true','false']).optional();
+reelRoutes.get(clips,async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.set('Cache-Control','private, no-store').json(await reelClipsWire(req,p.projectId,p.itemId,c));});
+reelRoutes.put(clips+'/plan',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,plan:z.unknown()}).strict().parse(req.body);res.json(await saveReelClipPlan(req,p.projectId,p.itemId,c,input.revision,input.plan));});
+reelRoutes.get(clips+'/estimate',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),q=z.object({sceneIds:z.unknown().optional(),characterId:z.string().optional(),productAssetIds:z.unknown().optional(),useStills:flag,transcript:flag}).strict().parse(req.query),sceneIds=listed(q.sceneIds),productAssetIds=listed(q.productAssetIds);
+ res.set('Cache-Control','private, no-store').json(await reelClipsEstimate(req,p.projectId,p.itemId,c,{...(sceneIds?{sceneIds}:{}),...(q.characterId?{characterId:q.characterId}:{}),...(productAssetIds?{productAssetIds}:{}),...(q.useStills?{useStills:q.useStills==='true'}:{}),...(q.transcript?{transcript:q.transcript==='true'}:{})}));});
+reelRoutes.post(clips+'/runs',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),run=await queueReelClips(req,p.projectId,p.itemId,c,req.body);res.status(202).json({run:{id:run._id,state:run.state}});});
+reelRoutes.post(clips+'/choose',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.json(await chooseReelClip(req,p.projectId,p.itemId,c,req.body));});
+reelRoutes.post(clips+'/resolve',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.json(await resolveReelClip(req,p.projectId,p.itemId,c,req.body));});

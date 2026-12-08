@@ -638,3 +638,16 @@ The owner's direction on 8 December 2026: the first template is a client product
 - **Provider-neutral clips.** Each still is its own stored 864×1536 PNG with its scene, storyboard revision and scene fingerprint, and its record now keeps what it was made with: the character and its images, the product images, the earlier still and the style. Either provider can be given the still as a first frame with the same references. Maple has no signed, short-lived link for a provider that wants a URL instead of an upload.
 - **A template needs its own look.** The stills take the project's default carousel style, which in Maple Studios Marketing is a halftone illustration. A product ad wants a photographic look.
 - **Generation is still limited to Maple Studios Marketing.** A client pilot needs the owner to widen that. Nothing here changes it.
+
+## 13. Video: a person's own connection, and clips for a reel
+
+Built on 8 December 2026. The full description, with what was and was not verified, is in `docs/platform/reel-workflow.md` under "Clips generated from the storyboard, with a person's own video connection". This section is what another part of Maple needs to rely on.
+
+- **Money.** A clip is charged by the provider to the account of the person who confirmed the run. Nothing is held or settled in Maple's budget, `content_ai_calls` has no row for a clip, and no owner step exists. Costs shown are Maple's estimate from the provider's published rates and the tokens it reports.
+- **Keys.** `videoKeyOf(person, provider)` in `video-connection.ts` is the only way to a key, and the clip runner calls it only with the run's own person. There is no company key for video and no route that returns any part of a key.
+- **Provider interface.** `video-provider.ts`: `validate`, `limits`, `rates`, `estimateMicros`, `costMicros`, `start`, `read`, `fetch`, optional `transcribe`. A failure is a `VideoProviderError` with one of `unsent`, `no_balance`, `refused`, `filtered`, `failed`, `uncertain`. Nothing retries.
+- **Plan.** `reels.<channel>.clipPlan = { look?, scenes: [{ sceneId, kind: "silent" | "talking" | "none", seconds?, motion?, voice?, steps?: [{ seconds, lines }] }] }`, in the production record. `clipPlanFor(scene, plan)` gives the plan a scene's clip is made to. A template fills this and the storyboard.
+- **Takes.** `content_reel_clips` holds `kind: "take"` rows (the stored MP4's `assetId`, `sceneId`, `storyboardRevision`, `clipHash`, `seconds`, `totalSeconds`, `step`, `extends`, `video`, `checks`, `references`, `speech`, `usage`, `costMicros`) and one `kind: "choice"` row per scene (`takeId`, `chosenBy`, `chosenAt`). An edit should take each scene's chosen take, and treat a scene planned as `none` as one Maple draws.
+- **Runs.** `content_reel_clip_runs`, one open run per reel, one entry per request. The entry states are the provider's failures plus `pending`, `sent`, `stored` and `lost`.
+- **What assembly will need that is not here:** a frame from a take (for a logo check and for a first-and-last-frame transition), the length of a take as played (the header's figure is stored as `video.durationMs`), and a place for the edit itself.
+
