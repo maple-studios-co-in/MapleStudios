@@ -13,8 +13,8 @@ import {Project} from '../modules/business/business.model.js';
 import {items,assets,db} from '../modules/content/storage.js';
 import {createItem} from '../modules/content/workflow.js';
 import {marketingProject} from '../modules/content/automation.js';
-import {upload} from '../modules/content/assets.js';
-import {saveReel} from '../modules/content/reel.js';
+import {upload,holdForAttach,attachHoldMs} from '../modules/content/assets.js';
+import {saveReel,attachFinalMp4} from '../modules/content/reel.js';
 import {reelEditWire,saveReelEdit,queueReelRender,processReelRender,recoverReelRenders,sweepRenderFolders,renderArguments,openOptions,workFormat,type WorkFile,cutLengthMs,editLimits,renderTiming,reelEditSchema,addReelTrack,confirmReelTrackRights,findReelTrackBeats,imageProblem,imageEnd,shapeProblem,cutImageProblem,renderTicket} from '../modules/content/reel-edit.js';
 import {readAudio} from '../modules/content/audio-lite.js';
 import {estimateBeats} from '../modules/content/beat-lite.js';
@@ -343,6 +343,103 @@ describe('a render',()=>{
   await db().collection('content_reel_renders').insertMany(Array.from({length:14},(_,n)=>({_id:'failed:'+n as never,projectId:marketingProject,itemId,channel,actor:owner,editRevision:1,editHash:'x',plan:{cuts:[],totalMs:1,inputBytes:1},state:'failed',error:'x',createdAt:new Date(Date.now()-100000+n).toISOString()})));
   const last=await queue(revision);await processReelRender(last._id,{run});
   expect(await db().collection('content_reel_renders').countDocuments({itemId,state:'failed'})).toBe(10);expect(await db().collection('content_reel_renders').countDocuments({itemId,state:'rendered'})).toBe(4);
+ });
+ /** Renders held in remote storage, as production stores them: the file's record names its remote copies and Maple's own database holds no bytes. */
+ function remoteRenders(revision:number){
+  const {run}=standIn(),made:string[]=[],files:string[]=[],oid=(value:string)=>new mongoose.mongo.ObjectId(value);
+  const quota=async()=>(await db().collection<{_id:string;bytes:number;reservations?:Record<string,number>;archiving?:Record<string,number>}>('content_control').findOne({_id:'quota'}))!;
+  const sizes=async(filter:Record<string,unknown>={})=>(await assets().find({itemId,...filter}).toArray()).reduce((sum,asset)=>sum+asset.size,0);
+  const render=async(remote=true)=>{
+   const queued=await queue(revision);await processReelRender(queued._id,{run});const done=await renderOf(queued._id);expect(done.state).toBe('rendered');made.push(queued._id);files.push(done.assetId);
+   if(remote){
+    await assets().updateOne({_id:oid(done.assetId)},{$set:{storage:'r2',r2:{key:'assets/'+done.assetId,bucket:'private',endpoint:'https://remote.test'},r2Recovery:{key:'backups/media/'+done.assetId+'.enc',bucket:'private',endpoint:'https://remote.test',size:done.size+36,sha256:'0'.repeat(64)}}});
+    await db().collection('content_media.chunks').deleteMany({files_id:oid(done.assetId)});await db().collection('content_media.files').deleteOne({_id:oid(done.assetId)});
+   }
+   await new Promise(resolve=>setTimeout(resolve,5));return done;
+  };
+  return {made,files,oid,quota,sizes,render,file:(n:number)=>assets().findOne({_id:oid(files[n]!)})};
+ }
+ it('archives an older finished video held in remote storage: its file and recovery copy stay, and it is no longer counted, offered, served or attachable',async()=>{
+  vi.stubEnv('CONTENT_WORKSPACE_ENABLED','true');
+  const {revision}=await ready(),{made,files,quota,sizes,render,file}=remoteRenders(revision);
+  for(let n=0;n<3;n++)await render();
+  expect(await quota()).toMatchObject({bytes:await sizes()});expect((await wire()).renders.map(r=>r.id)).toEqual([made[2],made[1],made[0]]);
+  // The fourth render drops the first. Its record and its file's record are kept and marked; nothing remote is touched.
+  await render();
+  const first=await renderOf(made[0]!);
+  expect(first).toMatchObject({state:'rendered',assetId:files[0],archived:{at:expect.any(String),size:first.size}});expect(first).not.toHaveProperty('archiving');expect(first).not.toHaveProperty('removal');
+  expect(await file(0)).toMatchObject({storage:'r2',r2:{key:'assets/'+files[0]},r2Recovery:{key:'backups/media/'+files[0]+'.enc'},archivedRender:{renderId:made[0],at:expect.any(Date)}});
+  // The quota is every stored byte of the item but that video's, exactly, with nothing held and no step left open.
+  expect(first.size).toBeGreaterThan(0);expect((await quota()).bytes).toBe(await sizes()-first.size);expect((await quota()).bytes).toBe(await sizes({archivedRender:{$exists:false}}));
+  expect((await quota()).reservations??{}).toEqual({});expect((await quota()).archiving??{}).toEqual({});
+  // It is not offered as a render, and nothing is said to be waiting.
+  const view=await wire();expect(view.renders.map(r=>r.id)).toEqual([made[3],made[2],made[1]]);expect(view.waiting).toEqual({count:0,bytes:0,remote:false});
+  // It is not served.
+  const token=signAccessToken({sub:owner,email:'owner@test.com',role:'owner',ver:0}),app=createApp();
+  expect((await request(app).get(`/api/v1/content/projects/${marketingProject}/assets/${files[0]}`).auth(token,{type:'bearer'})).status).toBe(404);
+  // It cannot be attached as the final video, or put on the draft with other files.
+  const item=(await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!;
+  await expect(attachFinalMp4(req,marketingProject,itemId,channel,item.revision,{assetId:files[0]!,acknowledgeUnapprovedStills:true})).rejects.toMatchObject({statusCode:404,message:'Choose an MP4 uploaded to this creative.'});
+  const refused=await request(app).put(`/api/v1/content/projects/${marketingProject}/items/${itemId}/variants/${channel}`).auth(token,{type:'bearer'}).send({revision:item.revision,variantRevision:item.variants[0]!.revision,assets:[files[0]]});
+  expect([refused.status,refused.body.error??refused.body.message],JSON.stringify(refused.body)).toEqual([400,'Choose assets uploaded to this item.']);
+  expect((await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!.variants[0]!.assets).toEqual([]);
+  // One that is kept can be attached, and an attached one is never archived however many renders follow.
+  await attachFinalMp4(req,marketingProject,itemId,channel,item.revision,{assetId:files[1]!,acknowledgeUnapprovedStills:true});
+  await render();await render();
+  expect(await renderOf(made[1]!)).not.toHaveProperty('archived');expect(await file(1)).not.toHaveProperty('archivedRender');
+  // The third went the way of the first, and the first was not taken off the quota a second time.
+  const third=await renderOf(made[2]!);expect(third).toMatchObject({archived:{size:third.size}});
+  expect((await quota()).bytes).toBe(await sizes()-first.size-third.size);expect(await db().collection('content_reel_renders').countDocuments({itemId,archived:{$exists:true}})).toBe(2);
+  expect((await wire()).renders.map(r=>r.id)).toEqual([made[5],made[4],made[3],made[1]]);
+  // Nothing about it changes when the server looks for unfinished work.
+  const before=await quota();await recoverReelRenders();expect(await quota()).toEqual(before);expect(await renderOf(made[0]!)).toEqual(first);
+ });
+ it('does not archive a video that a save is about to attach, and deletes rather than archives one stored in its own database',async()=>{
+  const {revision}=await ready(),{made,files,oid,quota,sizes,render,file}=remoteRenders(revision);
+  for(let n=0;n<3;n++)await render();
+  // A save has just taken hold of the first video. The fourth render leaves it exactly as it is: kept, counted and offered.
+  expect(await holdForAttach(marketingProject,itemId,[files[0]!])).toBe(true);
+  await render();
+  expect(await renderOf(made[0]!)).not.toHaveProperty('archived');expect(await renderOf(made[0]!)).not.toHaveProperty('archiving');expect(await file(0)).not.toHaveProperty('archivedRender');
+  expect((await quota()).bytes).toBe(await sizes());expect((await quota()).archiving??{}).toEqual({});
+  // The hold runs out and nothing attached it: the next render archives it, with the second.
+  await assets().updateOne({_id:oid(files[0]!)},{$set:{attachHeldAt:new Date(Date.now()-attachHoldMs-1000)}});
+  await render();
+  const first=await renderOf(made[0]!),second=await renderOf(made[1]!);
+  expect(first).toMatchObject({archived:{size:first.size}});expect(second).toMatchObject({archived:{size:second.size}});expect((await quota()).bytes).toBe(await sizes()-first.size-second.size);
+  // An archived file is not held again, so nothing can attach it.
+  expect(await holdForAttach(marketingProject,itemId,[files[0]!])).toBe(false);expect(await holdForAttach(marketingProject,itemId,[files[4]!,files[0]!])).toBe(false);
+  // A render whose bytes are in Maple's own database is deleted when it is dropped, as before: nothing local is ever left uncounted.
+  await render(false);await render();await render();await render();
+  expect(await renderOf(made[5]!)).toBeNull();expect(await file(5)).toBeNull();
+  expect((await quota()).bytes).toBe(await sizes({archivedRender:{$exists:false}}));expect(await assets().countDocuments({itemId,archivedRender:{$exists:true},storage:{$ne:'r2'}})).toBe(0);
+ });
+ it('finishes archiving that was interrupted at any step, once, and undoes it for a video that turned out to be in use',async()=>{
+  const {revision}=await ready(),{made,files,oid,quota,sizes,render,file}=remoteRenders(revision);
+  for(let n=0;n<3;n++)await render();
+  const renders=db().collection('content_reel_renders'),control=db().collection<{_id:string}>('content_control'),total=await sizes(),size=async(n:number)=>(await renderOf(made[n]!)).size as number,at=new Date().toISOString();
+  const mark=(n:number)=>assets().updateOne({_id:oid(files[n]!)},{$set:{archivedRender:{renderId:made[n]!,at:new Date()}}});
+  // Stopped after the video was claimed: nothing is off the quota yet.
+  await renders.updateOne({_id:made[0] as never},{$set:{archiving:{at}}});await mark(0);
+  // Stopped after the bytes came off the quota, with the note of it.
+  await renders.updateOne({_id:made[1] as never},{$set:{archiving:{at}}});await mark(1);await control.updateOne({_id:'quota'},{$inc:{bytes:-await size(1)},$set:{['archiving.'+files[1]]:await size(1)}});
+  // Stopped after the render was marked archived: only the note is left.
+  await renders.updateOne({_id:made[2] as never},{$set:{archived:{at,size:await size(2)}}});await mark(2);await control.updateOne({_id:'quota'},{$inc:{bytes:-await size(2)},$set:{['archiving.'+files[2]]:await size(2)}});
+  await recoverReelRenders();
+  for(const n of [0,1,2]){expect(await renderOf(made[n]!)).toMatchObject({state:'rendered',archived:{size:await size(n)}});expect(await renderOf(made[n]!)).not.toHaveProperty('archiving');expect(await file(n)).toMatchObject({archivedRender:{renderId:made[n]}});}
+  expect(await quota()).toMatchObject({bytes:total-await size(0)-await size(1)-await size(2)});expect((await quota()).archiving).toEqual({});
+  // A second look changes nothing.
+  const settled=await quota();await recoverReelRenders();expect(await quota()).toEqual(settled);
+  // A video that was claimed and then found on a draft is given back: counted, unmarked, its render as it was.
+  await render();const fourth=await renderOf(made[3]!);
+  await renders.updateOne({_id:made[3] as never},{$set:{archiving:{at}}});await mark(3);
+  await items().updateOne({_id:oid(itemId)},{$set:{'variants.0.assets':[{id:files[3],mime:'video/mp4',size:fourth.size}]}});
+  const charged=(await quota()).bytes;await recoverReelRenders();
+  expect(await renderOf(made[3]!)).toEqual(fourth);expect(await file(3)).not.toHaveProperty('archivedRender');expect((await quota()).bytes).toBe(charged);
+  // A note left with no render to explain it is undone: the bytes go back on the quota.
+  await control.updateOne({_id:'quota'},{$inc:{bytes:-fourth.size},$set:{['archiving.'+files[3]]:fourth.size}});
+  await recoverReelRenders();
+  expect((await quota()).bytes).toBe(charged);expect((await quota()).archiving).toEqual({});expect(charged).toBe(await sizes({archivedRender:{$exists:false}}));
  });
  it('falls back to a hard cut when the build has no dissolve filter, and says so by what it renders',async()=>{
   assumeVideoTools({...tools,dissolve:false} as VideoTools);

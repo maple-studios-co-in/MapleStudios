@@ -10,8 +10,8 @@ import {AppError} from '../../lib/AppError.js';
 import {logger} from '../../lib/logger.js';
 import {registerTick} from '../../lib/scheduler.js';
 import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
-import {db,withWrite,assets,items,quotaRoom,reserve as reserveQuota,settle as releaseQuota} from './storage.js';
-import {upload,uploadsEnabled,saveAssetTo,assetBytes,validSignature,maxBytes,audioBytes,audioMimes,removeLocalAsset} from './assets.js';
+import {db,withWrite,assets,items,quotaRoom,reserve as reserveQuota,settle as releaseQuota,unchargeArchived,settleArchived,rechargeArchived,pendingArchives} from './storage.js';
+import {upload,uploadsEnabled,saveAssetTo,assetBytes,validSignature,maxBytes,audioBytes,audioMimes,removeLocalAsset,claimForArchive,releaseArchiveClaim} from './assets.js';
 import {imageDimensions} from './studio-provider.js';
 import {readAudio,AudioError} from './audio-lite.js';
 import {estimateBeats,type BeatEstimate} from './beat-lite.js';
@@ -63,7 +63,9 @@ type EditDoc={_id:string;projectId:string;itemId:string;channel:Channel;revision
 type Resolved={cuts:{id:string;kind:'take'|'image';assetId:string;inMs:number;outMs:number;speed:number;lengthMs:number;overlay?:{assetId:string;fadeMs:number};join:'cut'|'dissolve';joinMs:number}[];sound?:{assetId:string;startMs:number;kind?:'take'|'track'};totalMs:number;inputBytes:number};
 /** A sound track of an item: an MP3 or M4A the person uploaded, with its name and length, who said they may use it, and its beat when that was found. */
 type Track={_id:string;projectId:string;itemId:string;mime:string;size:number;name:string;durationMs:number;approximate:boolean;uploadedBy:string;uploadedAt:string;rights?:{by:string;at:string};beats?:(BeatEstimate&{at:string})|{error:string;at:string}};
-type Render={_id:string;projectId:string;itemId:string;channel:Channel;actor:string;editRevision:number;editHash:string;plan:Resolved;state:'queued'|'running'|'rendered'|'failed';assetId?:string;video?:{durationMs:number;width:number;height:number;audio:boolean};size?:number;error?:string;createdAt:string;startedAt?:string;finishedAt?:string;/** Set on an older finished video whose file could not be taken away: it waits, visibly, with its size. */removal?:{waiting:true;size:number;reason:'remote'|'failed';since:string}};
+type Render={_id:string;projectId:string;itemId:string;channel:Channel;actor:string;editRevision:number;editHash:string;plan:Resolved;state:'queued'|'running'|'rendered'|'failed';assetId?:string;video?:{durationMs:number;width:number;height:number;audio:boolean};size?:number;error?:string;createdAt:string;startedAt?:string;finishedAt?:string;/** Set on an older finished video whose file could not be taken away: it waits, visibly, with its size. */removal?:{waiting:true;size:number;reason:'remote'|'failed';since:string};
+ /** Set on a dropped render whose file is kept in remote storage for recovery only: not offered, not served, and not counted in the quota. */archived?:{at:string;size:number};
+ /** Set while a dropped render is being archived, so the work is found and finished if it is interrupted. */archiving?:{at:string}};
 const edits=()=>db().collection<EditDoc>('content_reel_edits');
 const renders=()=>db().collection<Render>('content_reel_renders');
 const tracks=()=>db().collection<Track>('content_reel_tracks');
@@ -304,7 +306,7 @@ const toolsWire=(tools:VideoTools)=>tools.available?{available:true as const,dis
 const trackWire=(track:Track,viewer:string)=>({assetId:track._id,name:track.name,mime:track.mime,size:track.size,durationMs:track.durationMs,approximate:track.approximate,
  rights:track.rights?{confirmed:true as const,at:track.rights.at,mine:track.rights.by===viewer}:{confirmed:false as const},
  ...(track.beats?{beats:'error'in track.beats?{found:false as const,reason:track.beats.error}:{found:true as const,bpm:track.beats.bpm,offsetMs:track.beats.offsetMs,confidence:track.beats.confidence,steady:track.beats.steady}}:{})});
-const renderWire=(render:Render)=>({id:render._id,state:render.state,editRevision:render.editRevision,seconds:render.plan.totalMs/1000,cuts:render.plan.cuts.length,...(render.assetId?{assetId:render.assetId,mime:'video/mp4',size:render.size}:{}),...(render.video?{video:render.video}:{}),...(render.error?{error:render.error}:{}),createdAt:render.createdAt,...(render.finishedAt?{finishedAt:render.finishedAt}:{})});
+const renderWire=(render:Render)=>({id:render._id,state:render.state,editRevision:render.editRevision,seconds:render.plan.totalMs/1000,cuts:render.plan.cuts.length,...(render.archived?{archived:true as const}:render.assetId?{assetId:render.assetId,mime:'video/mp4',size:render.size}:{}),...(render.video?{video:render.video}:{}),...(render.error?{error:render.error}:{}),createdAt:render.createdAt,...(render.finishedAt?{finishedAt:render.finishedAt}:{})});
 /** The edit of a reel as the screen shows it: what is saved, what it can be made from, the latest renders, and whether this server can render. */
 export async function reelEditWire(req:PolicyRequest,projectId:string,itemId:string,channel:Channel){
  const item=await readReel(req,projectId,itemId,channel),reel=item.reels?.[channel],ctx=accessContext(item,req.admin!.id),tools=await videoTools();
@@ -313,7 +315,7 @@ export async function reelEditWire(req:PolicyRequest,projectId:string,itemId:str
  const files=new Map((takes.length?await assets().find({_id:{$in:takes.map(take=>new mongoose.mongo.ObjectId(take.assetId))},projectId,itemId},{projection:{_id:1,mime:1,size:1}}).toArray():[]).map(asset=>[asset._id.toHexString(),asset]));
  const made=new Set([...(await db().collection<{assetId:string}>('content_reel_stills').find({projectId,itemId,kind:'strip'},{projection:{assetId:1}}).limit(200).toArray()).map(row=>row.assetId)]);
  const images=(await assets().find({projectId,itemId,mime:{$in:imageMimes},size:{$gt:0}},{projection:{_id:1,mime:1,size:1}}).sort({_id:-1}).limit(80).toArray()).filter(asset=>!made.has(asset._id.toHexString())).map(asset=>({assetId:asset._id.toHexString(),mime:asset.mime,size:asset.size}));
- const latest=await renders().find({projectId,itemId,channel}).sort({createdAt:-1}).limit(5).toArray();
+ const latest=await renders().find({projectId,itemId,channel,archived:{$exists:false}}).sort({createdAt:-1}).limit(5).toArray();
  const edit=await can(req,'content','update',ctx),uploads=await can(req,'content','upload',ctx);
  return {revision:item.revision,storyboardRevision:reel?.revision??null,tools:toolsWire(tools),limits:{cuts:editLimits.cuts,totalSeconds:editLimits.totalMs/1000,cutMinSeconds:editLimits.cutMinMs/1000,cutMaxSeconds:editLimits.cutMaxMs/1000,width:editLimits.width,height:editLimits.height,fps:editLimits.fps,outputBytes:editLimits.outputBytes,rendersKept},
   edit:saved?{revision:saved.revision,cuts:saved.cuts,sound:saved.sound,updatedAt:saved.updatedAt}:null,
@@ -438,6 +440,8 @@ export async function queueReelRender(req:PolicyRequest,projectId:string,itemId:
   await renders().createIndex({itemId:1,channel:1},{name:'reel_active_render',unique:true,partialFilterExpression:{state:{$in:['queued','running']}}});
   await renders().createIndex({projectId:1,itemId:1,channel:1,createdAt:-1},{name:'reel_renders_by_reel'});
   await renders().createIndex({state:1,createdAt:1},{name:'reel_renders_by_state'});
+  // The few renders part-way through being archived are looked for at every tick.
+  await renders().createIndex({archiving:1},{name:'reel_renders_archiving',sparse:true});
   // One render at a time for the whole server, whatever process claims it: only one row can be running.
   await renders().createIndex({state:1},{name:'reel_one_render_running',unique:true,partialFilterExpression:{state:'running'}});
   await expireRenders(new Date(),{itemId,channel});
@@ -553,33 +557,84 @@ export async function processReelRender(key:string,deps:{run:Runner}={run:runPro
 export const rendersKept=3;
 type Attached={variants?:{assets?:{id?:string}[];snapshot?:{assets?:{id?:string}[]};publications?:{snapshot?:{assets?:{id?:string}[]}}[]}[];history?:{snapshot?:{assets?:{id?:string}[]}}[]};
 /**
- * Takes away the older finished videos of a reel when a new one is stored: the newest few are kept, and so is any that is
+ * Drops the older finished videos of a reel when a new one is stored: the newest few are kept, and so is any that is
  * attached to a channel draft, an approved version or a publication, or that anything else names. Each is up to 25 MiB,
  * and without this they would fill the storage quota for everyone: about forty renders reach the default limit.
  *
- * A render that is not kept loses its file, its share of the quota and its record, here, under the write gate. Where the
- * file cannot be taken away, the record is kept and marked as waiting for removal, with its size, so it stays visible
- * and is tried again at the next render. That is the case for a file with a copy in remote storage: a remote original and
- * its recovery copy are kept while any retained backup names them, which only an operator can decide.
+ * What dropping means depends on where the file is, and either way it happens here, under the write gate:
+ *  - a file whose bytes are in Maple's own database is deleted, with its share of the quota and its record;
+ *  - a file held in remote storage is archived (`archiveRender`): the file and its recovery copy stay, because a retained
+ *    backup may name them and must still restore, but the render is no longer offered, the file is no longer served or
+ *    attachable, and its bytes come off the quota.
+ * A file that is in both places (a mirrored copy, from before remote storage was the only store) is left alone and marked
+ * as waiting, with its size, so it stays visible; so is one whose removal failed. Both are tried again at the next render.
  * Records of renders that failed are kept to the newest ten.
  */
 async function pruneRenders(projectId:string,itemId:string,channel:Channel){
- const older=await renders().find({projectId,itemId,channel,state:'rendered'}).sort({createdAt:-1}).skip(rendersKept).limit(200).toArray();
- if(older.length){
-  const item=await items().findOne({_id:new mongoose.mongo.ObjectId(itemId),projectId} as never) as Attached|null;
-  const attached=new Set([...(item?.variants??[]).flatMap(variant=>[...(variant.assets??[]),...(variant.snapshot?.assets??[]),...(variant.publications??[]).flatMap(publication=>publication.snapshot?.assets??[])]),...(item?.history??[]).flatMap(event=>event.snapshot?.assets??[])].map(asset=>asset.id));
-  for(const render of older){
-   if(!render.assetId){await renders().deleteOne({_id:render._id,state:'rendered'});continue;}
-   // Kept: attached to a draft, a version or a publication; or named by an edit, a take or another render.
-   if(attached.has(render.assetId)||await namedElsewhere(projectId,itemId,render._id,render.assetId)){if(render.removal)await renders().updateOne({_id:render._id},{$unset:{removal:''}});continue;}
-   let outcome:'removed'|'remote'|'missing'|'failed';
-   try{outcome=(await removeLocalAsset(projectId,itemId,render.assetId)).outcome;}catch(error){logger.warn({render:render._id,err:error},'reel render: an older video could not be removed');outcome='failed';}
-   if(outcome==='removed'||outcome==='missing')await renders().deleteOne({_id:render._id,state:'rendered'});
-   else await renders().updateOne({_id:render._id,state:'rendered'},{$set:{removal:{waiting:true,size:render.size??0,reason:outcome==='remote'?'remote':'failed',since:render.removal?.since??now()}}});
-  }
+ const older=await renders().find({projectId,itemId,channel,state:'rendered',archived:{$exists:false}}).sort({createdAt:-1}).skip(rendersKept).limit(200).toArray();
+ for(const render of older){
+  if(!render.assetId){await renders().deleteOne({_id:render._id,state:'rendered'});continue;}
+  // Kept: attached to a draft, a version or a publication; or named by an edit, a take or another render.
+  if(await renderKept(render)){if(render.removal)await renders().updateOne({_id:render._id},{$unset:{removal:''}});continue;}
+  let outcome:'archived'|'kept'|'held'|'removed'|'remote'|'missing'|'failed';
+  try{
+   const archive=await archiveRender(render);
+   outcome=archive==='local'?(await removeLocalAsset(projectId,itemId,render.assetId)).outcome:archive;
+  }catch(error){logger.warn({render:render._id,err:error},'reel render: an older video could not be dropped');outcome='failed';}
+  if(outcome==='removed'||outcome==='missing')await renders().deleteOne({_id:render._id,state:'rendered'});
+  else if(outcome==='remote'||outcome==='failed')await renders().updateOne({_id:render._id,state:'rendered',archived:{$exists:false}},{$set:{removal:{waiting:true,size:render.size??0,reason:outcome==='remote'?'remote':'failed',since:render.removal?.since??now()}}});
  }
  const stale=await renders().find({projectId,itemId,channel,state:'failed'},{projection:{_id:1}}).sort({createdAt:-1}).skip(10).limit(200).toArray();
  if(stale.length)await renders().deleteMany({_id:{$in:stale.map(render=>render._id)},state:'failed'});
+}
+/** Whether a finished video is still in use: attached to a draft, an approved version or a publication, or named by anything else. */
+async function renderKept(render:Render){
+ const item=await items().findOne({_id:new mongoose.mongo.ObjectId(render.itemId),projectId:render.projectId} as never) as Attached|null;
+ const attached=[...(item?.variants??[]).flatMap(variant=>[...(variant.assets??[]),...(variant.snapshot?.assets??[]),...(variant.publications??[]).flatMap(publication=>publication.snapshot?.assets??[])]),...(item?.history??[]).flatMap(event=>event.snapshot?.assets??[])];
+ return attached.some(asset=>asset.id===render.assetId)||await namedElsewhere(render.projectId,render.itemId,render._id,render.assetId!);
+}
+/**
+ * Archives one dropped render whose file is held in remote storage only. Callers hold the write gate.
+ *
+ * In order: the render is marked as being archived; the file is claimed, which from that moment stops it being served or
+ * attached; the item is read once more, and if the file is in use after all the claim is given up; the file's bytes come
+ * off the quota in one write that also notes the step; the render is marked archived; the note is removed. Every step
+ * can be repeated, so work that stops part-way is finished by `finishArchives` at the next tick. The backup tooling knows
+ * each of these steps (`archivedUncharged` in operations/content/source-recovery.mjs): the bytes are counted until the
+ * write that takes them off and not after it, so a backup taken between any two steps still adds up exactly.
+ *
+ * A save that attaches a file holds it first (`holdForAttach`), and a held file is not claimed. Together with the second
+ * look at the item, that leaves no order of events in which an archived file ends up on a draft.
+ */
+async function archiveRender(render:Render):Promise<'archived'|'kept'|'held'|'local'|'missing'>{
+ const assetId=render.assetId!,mine={_id:render._id,state:'rendered' as const};
+ await renders().updateOne(mine,{$set:{archiving:{at:render.archiving?.at??now()}}});
+ const claim=await claimForArchive(render.projectId,render.itemId,assetId,render._id);
+ if(claim.outcome!=='claimed'){await rechargeArchived(assetId);await renders().updateOne(mine,{$unset:{archiving:''}});return claim.outcome;}
+ if(await renderKept(render)){
+  await rechargeArchived(assetId);await releaseArchiveClaim(assetId,render._id);await renders().updateOne(mine,{$unset:{archiving:''}});
+  return 'kept';
+ }
+ await unchargeArchived(assetId,claim.size);
+ await renders().updateOne(mine,{$set:{archived:{at:now(),size:claim.size}},$unset:{archiving:'',removal:''}});
+ await settleArchived(assetId);
+ return 'archived';
+}
+/**
+ * Finishes archiving that was interrupted: every render still marked as being archived is taken through `archiveRender`
+ * again, and a quota note left without such a render is settled when its render is archived and undone when it is not.
+ * Callers hold the write gate.
+ */
+export async function finishArchives(){
+ for await(const render of renders().find({archiving:{$exists:true}})){
+  if(render.state==='rendered'&&render.assetId&&!render.archived)await archiveRender(render);
+  else await renders().updateOne({_id:render._id},{$unset:{archiving:''}});
+ }
+ for(const assetId of Object.keys(await pendingArchives())){
+  const render=await renders().findOne({assetId,state:'rendered'});
+  if(render?.archived)await settleArchived(assetId);
+  else{await rechargeArchived(assetId);if(render)await releaseArchiveClaim(assetId,render._id);}
+ }
 }
 /** Whether anything but its own render names a finished video: a saved edit, a take, or another render. */
 async function namedElsewhere(projectId:string,itemId:string,renderId:string,assetId:string){
@@ -598,7 +653,7 @@ async function expireRenders(at:Date,only:{itemId?:string;channel?:Channel}={}){
  }
 }
 export async function recoverReelRenders(at=new Date()){
- return withWrite(async()=>{if(await restoreBlocked())return;await expireRenders(at);});
+ return withWrite(async()=>{if(await restoreBlocked())return;await expireRenders(at);await finishArchives();});
 }
 /** Removes working folders that a stopped process left behind: only folders with this code's own name, older than any render can be. */
 export async function sweepRenderFolders(at=new Date()){

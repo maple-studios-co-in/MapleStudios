@@ -54,7 +54,7 @@ it('authenticates the takes, the chosen take and the runs in a backup, and detec
  const {bytes}=await seed();
  await expect(inspect(database())).resolves.toEqual({count:2,bytes});
  const manifest=await snapshot();
- expect(manifest.schema).toBe(12);expect(manifest.evidence.content_reel_clips.count).toBe(3);expect(manifest.evidence.content_reel_clip_runs.count).toBe(1);
+ expect(manifest.schema).toBe(13);expect(manifest.evidence.content_reel_clips.count).toBe(3);expect(manifest.evidence.content_reel_clip_runs.count).toBe(1);
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:2,bytes});
  // A different chosen take, or a run whose recorded cost was changed, is a different inventory.
  await database().collection('content_reel_clip_runs').updateOne({_id:'run:one' as never},{$set:{costMicros:1}});

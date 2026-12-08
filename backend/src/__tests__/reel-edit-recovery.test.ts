@@ -53,7 +53,7 @@ async function snapshot(){
 it('authenticates the edit and its renders in a backup, and detects tampering and loss',async()=>{
  const {bytes}=await seed();
  const manifest=await snapshot();
- expect(manifest.schema).toBe(12);expect(manifest.evidence.content_reel_edits.count).toBe(1);expect(manifest.evidence.content_reel_renders.count).toBe(1);expect(manifest.evidence.content_reel_tracks.count).toBe(1);
+ expect(manifest.schema).toBe(13);expect(manifest.evidence.content_reel_edits.count).toBe(1);expect(manifest.evidence.content_reel_renders.count).toBe(1);expect(manifest.evidence.content_reel_tracks.count).toBe(1);
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:4,bytes});
  await database().collection('content_reel_edits').updateOne({},{$set:{'cuts.0.outMs':2500}});
  await expect(verify(database(),manifest,database().databaseName)).rejects.toThrow(/inventory/);

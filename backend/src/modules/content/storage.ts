@@ -19,6 +19,14 @@ export type StoredAsset = Omit<Asset, "id"> & {
   r2?: { key: string; bucket: string; endpoint: string };
   storage?: "r2";
   r2Recovery?: RecoveryObject;
+  /**
+   * Set on the finished video of a render that was dropped from its reel while its file is in remote storage: the file
+   * and its recovery copy are kept, so every retained backup can still be restored, but the file is no longer served,
+   * can no longer be attached or used, and is not counted in the content quota. Names the render it belongs to.
+   */
+  archivedRender?: { renderId: string; at: Date };
+  /** When this file was last put on a draft. A file is not archived for a while after, so a save on its way is not undercut. */
+  attachHeldAt?: Date;
 };
 export const assets = () => db().collection<StoredAsset>("content_assets");
 export const bucket = () =>
@@ -72,6 +80,8 @@ type Quota = {
   _id: string;
   bytes: number;
   reservations?: Record<string, number>;
+  /** Archived files whose bytes have been taken off `bytes` and whose records are still being marked: asset ID to size. */
+  archiving?: Record<string, number>;
 };
 export async function reserve(ticket: string, bytes: number) {
   const q = db().collection<Quota>("content_control");
@@ -118,4 +128,26 @@ export async function settle(ticket: string, reserved: number, stored: number) {
       { _id: "quota", [key]: reserved },
       { $inc: { bytes: stored - reserved }, $unset: { [key]: "" } },
     );
+}
+/**
+ * Takes an archived file's bytes off the quota, and notes that it did in the same write, so that the step can be found
+ * and finished, or undone, exactly once if the work around it is interrupted. Does nothing when the note is already there.
+ */
+export async function unchargeArchived(assetId: string, size: number) {
+  const key = "archiving." + assetId;
+  await db().collection<Quota>("content_control").updateOne({ _id: "quota", [key]: { $exists: false } }, { $inc: { bytes: -size }, $set: { [key]: size } });
+}
+/** Removes the note once the archived file's records are marked. The bytes stay off the quota. */
+export async function settleArchived(assetId: string) {
+  await db().collection<Quota>("content_control").updateOne({ _id: "quota" }, { $unset: { ["archiving." + assetId]: "" } });
+}
+/** Puts an archived file's bytes back on the quota when its archiving did not go through. Does nothing without the note. */
+export async function rechargeArchived(assetId: string) {
+  const key = "archiving." + assetId, quota = await db().collection<Quota>("content_control").findOne({ _id: "quota" }), size = quota?.archiving?.[assetId];
+  if (size === undefined) return;
+  await db().collection<Quota>("content_control").updateOne({ _id: "quota", [key]: size }, { $inc: { bytes: size }, $unset: { [key]: "" } });
+}
+/** The archived files whose quota step is noted and not yet settled: asset ID to size. */
+export async function pendingArchives() {
+  return (await db().collection<Quota>("content_control").findOne({ _id: "quota" }))?.archiving ?? {};
 }

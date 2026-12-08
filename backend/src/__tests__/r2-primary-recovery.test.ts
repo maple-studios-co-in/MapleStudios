@@ -136,6 +136,7 @@ beforeEach(async () => {
     "content_control",
     "content_upload_sessions",
     "content_upload_chunks",
+    "content_reel_renders",
     "businessprojects",
   ])
     await db().collection(name).deleteMany({});
@@ -248,7 +249,7 @@ it("writes a schema9 metadata-only snapshot without reading R2 and rejects metad
     },
   });
   const manifest = JSON.parse(await readFile(path + ".manifest.json", "utf8"));
-  expect(manifest.schema).toBe(12);
+  expect(manifest.schema).toBe(13);
   expect(manifest.evidence.r2_media_references.count).toBe(1);
   expect(store.get).not.toHaveBeenCalled();
   await db()
@@ -344,4 +345,102 @@ it('verifies an R2 reference visual using its private source parent',async()=>{
  const actor='444444444444444444444444';await db().collection('content_items').deleteMany({});await db().collection('adminusers').insertOne({_id:new mongoose.mongo.ObjectId(actor)});
  await db().collection('content_source_imports').insertOne({_id:itemId as never,projectId,actorId:actor,kind:'visual',name:'Reference',mime:asset.mime,sha256:asset.sha256,referenceOnly:true,storedBytes:0,sections:[],revision:1,asset:{id:assetId,mime:asset.mime,size:asset.size,sha256:asset.sha256}});
  try{expect(await inspect(db(),{store,key,temporaryRoot:directory})).toEqual({count:1,bytes:asset.size});}finally{await db().collection('content_source_imports').deleteMany({});}
+});
+
+/**
+ * A dropped render whose video is held in remote storage is archived: the video and its recovery copy stay, verified as
+ * ever, and its bytes are not counted in the quota. Nothing else may be stored and not counted.
+ */
+const archivedAt='2026-12-08T00:00:00.000Z',renderId='reel-render:old',remote={store,key:undefined as unknown as Buffer,temporaryRoot:''};
+const control=()=>db().collection<{_id:string;bytes:number;reservations?:Record<string,number>;archiving?:Record<string,number>}>('content_control');
+const renderRow=(over:Record<string,unknown>={})=>({_id:renderId as never,projectId,itemId,channel:'instagram',actor:assetId,editRevision:1,editHash:'a'.repeat(64),plan:{cuts:[],totalMs:4000,inputBytes:1},state:'rendered',assetId,size:90,createdAt:archivedAt,...over});
+/** The fixture's one video as the video of an archived render: marked on both records, and off the quota. */
+async function archived(){
+ Object.assign(remote,{key,temporaryRoot:directory});
+ await db().collection('content_reel_renders').insertOne(renderRow({archived:{at:archivedAt,size:90}}));
+ await db().collection('content_assets').updateOne({_id:asset._id},{$set:{archivedRender:{renderId,at:new Date(archivedAt)}}});
+ await control().updateOne({_id:'quota'},{$set:{bytes:0}});
+}
+it('counts an archived render\'s video as stored and not charged, and still verifies both of its remote copies',async()=>{
+ expect(plain.length).toBe(90);
+ await archived();
+ await expect(inspect(db(),remote)).resolves.toEqual({count:1,bytes:0,archived:{count:1,bytes:90}});
+ expect(store.get.mock.calls.map(call=>call[0])).toEqual([asset.r2.key,asset.r2Recovery.key]);
+ // The backup still lists both remote objects, and a restore is checked against them.
+ const path=join(directory,'archived.gz');
+ await backup(db(),'mongodb://127.0.0.1:27017',path,{pauseMs:5000,dump:async(args:string[])=>{await writeFile(args.find(a=>a.startsWith('--archive='))!.slice(10),'fixture');}});
+ const manifest=JSON.parse(await readFile(path+'.manifest.json','utf8'));
+ expect(manifest.schema).toBe(13);expect(manifest.evidence.r2_media_references.count).toBe(1);expect(manifest.evidence.content_reel_renders.count).toBe(1);
+ await expect(verify(db(),manifest,db().databaseName,undefined,remote)).resolves.toEqual({count:1,bytes:0,archived:{count:1,bytes:90}});
+ // Either remote copy missing or damaged fails verification, exactly as for a video that is in use.
+ objects.delete(asset.r2Recovery.key);
+ await expect(verify(db(),manifest,db().databaseName,undefined,remote)).rejects.toThrow();
+ objects.set(asset.r2Recovery.key,encoded);objects.set(asset.r2.key,Buffer.concat([plain.subarray(0,89),Buffer.from([plain[89]!^1])]));
+ await expect(inspect(db(),remote)).rejects.toThrow();
+ objects.set(asset.r2.key,plain);
+ await expect(inspect(db(),remote)).resolves.toEqual({count:1,bytes:0,archived:{count:1,bytes:90}});
+ // A manifest from before this rule cannot vouch for an archived render.
+ await expect(verify(db(),{...manifest,schema:12},db().databaseName,undefined,remote)).rejects.toThrow(/Legacy backup does not authenticate archived renders/);
+});
+it('accepts nothing else as stored and not charged',async()=>{
+ await archived();
+ const assets=db().collection('content_assets'),renders=db().collection('content_reel_renders'),items=db().collection('content_items'),metadata={store,remoteVerification:'metadata'};
+ const mark={archivedRender:{renderId,at:new Date(archivedAt)}},ref={id:assetId,mime:'video/mp4',size:90,sha256:sha(plain)};
+ const local=new mongoose.mongo.ObjectId(),localBytes=Buffer.from('89504e470d0a1a0a0000000d49484452','hex');
+ const addLocal=async(over:Record<string,unknown>={})=>{const out=mediaBucket().openUploadStreamWithId(local,String(local));out.end(localBytes);await finished(out);await assets.insertOne({_id:local,projectId,itemId,mime:'image/png',size:16,sha256:sha(localBytes),createdAt:new Date(0),...over});};
+ const dropLocal=async()=>{await assets.deleteOne({_id:local});await db().collection('content_media.files').deleteMany({_id:local});await db().collection('content_media.chunks').deleteMany({files_id:local});};
+ const breaks:[string,()=>Promise<unknown>,RegExp,()=>Promise<unknown>][]=[
+  ['an archived video still counted in the quota',()=>control().updateOne({_id:'quota'},{$set:{bytes:90}}),/Quota does not match stored media/,()=>control().updateOne({_id:'quota'},{$set:{bytes:0}})],
+  ['a video marked archived whose render is not',()=>renders.updateOne({},{$unset:{archived:''}}),/Archived media lacks the render it was archived for/,()=>renders.updateOne({},{$set:{archived:{at:archivedAt,size:90}}})],
+  ['a video marked archived for a render that does not exist',()=>assets.updateOne({_id:asset._id},{$set:{'archivedRender.renderId':'reel-render:other'}}),/Invalid archived reel render/,()=>assets.updateOne({_id:asset._id},{$set:mark})],
+  ['an archived render whose video is not marked',()=>assets.updateOne({_id:asset._id},{$unset:{archivedRender:''}}),/Invalid archived reel render/,()=>assets.updateOne({_id:asset._id},{$set:mark})],
+  ['an archived render that records another size',()=>renders.updateOne({},{$set:{'archived.size':89}}),/Invalid archived reel render/,()=>renders.updateOne({},{$set:{'archived.size':90}})],
+  ['an archived render that is also waiting to be removed',()=>renders.updateOne({},{$set:{removal:{waiting:true,size:90,reason:'remote',since:archivedAt}}}),/Invalid archived reel render/,()=>renders.updateOne({},{$unset:{removal:''}})],
+  ['an archived render that is not finished',()=>renders.updateOne({},{$set:{state:'failed'},$unset:{assetId:''}}),/Invalid archived reel render/,()=>renders.updateOne({},{$set:{state:'rendered',assetId}})],
+  ['an archived video attached to a draft',()=>items.updateOne({},{$set:{'variants.0.assets':[ref]}}),/Archived media is still in use/,()=>items.updateOne({},{$set:{'variants.0.assets':[]}})],
+  ['an archived video named by another render',()=>renders.insertOne(renderRow({_id:'reel-render:second'})),/Archived media is still in use/,()=>renders.deleteOne({_id:'reel-render:second' as never})],
+  ['an archived video used as a take',()=>db().collection('content_reel_clips').insertOne({kind:'take',projectId,itemId,channel:'instagram',sceneId:'scene-1',assetId,storyboardRevision:1,clipHash:'a'.repeat(64),clipKind:'silent',seconds:4,totalSeconds:4,step:0,video:{durationMs:4000,width:720,height:1280,audio:false},references:{product:[]}}),/Archived media is still in use/,()=>db().collection('content_reel_clips').deleteMany({})],
+  ['a file in Maple\'s own database marked as archived',()=>addLocal({...mark}),/Invalid archived media/,dropLocal],
+  ['any other stored file left out of the quota',()=>addLocal(),/Quota does not match stored media/,dropLocal],
+  ['a note of bytes taken off the quota for a file that is not there',()=>control().updateOne({_id:'quota'},{$set:{archiving:{['f'.repeat(24)]:5}}}),/Quota note lacks the archived video it was written for/,()=>control().updateOne({_id:'quota'},{$unset:{archiving:''}})],
+  ['such a note for another size',()=>control().updateOne({_id:'quota'},{$set:{archiving:{[assetId]:89}}}),/Quota note lacks the archived video it was written for/,()=>control().updateOne({_id:'quota'},{$unset:{archiving:''}})],
+  ['a render that is both archived and being archived',()=>renders.updateOne({},{$set:{archiving:{at:archivedAt}}}),/Invalid reel render archive step/,()=>renders.updateOne({},{$unset:{archiving:''}})],
+ ];
+ for(const [what,change,message,undo] of breaks){
+  await change();
+  await expect(inspect(db(),metadata),what).rejects.toThrow(message);
+  await undo();
+  await expect(inspect(db(),metadata),what).resolves.toEqual({count:1,bytes:0,archived:{count:1,bytes:90}});
+ }
+});
+it('adds up at every step of archiving, so a backup taken between two of them verifies',async()=>{
+ await archived();
+ const assets=db().collection('content_assets'),renders=db().collection('content_reel_renders'),metadata={store,remoteVerification:'metadata'};
+ const set=async(state:{render:'archiving'|'archived';marked:boolean;note:boolean;bytes:number})=>{
+  await renders.updateOne({},state.render==='archived'?{$set:{archived:{at:archivedAt,size:90}},$unset:{archiving:''}}:{$set:{archiving:{at:archivedAt}},$unset:{archived:''}});
+  await assets.updateOne({_id:asset._id},state.marked?{$set:{archivedRender:{renderId,at:new Date(archivedAt)}}}:{$unset:{archivedRender:''}});
+  await control().updateOne({_id:'quota'},state.note?{$set:{bytes:state.bytes,archiving:{[assetId]:90}}}:{$set:{bytes:state.bytes},$unset:{archiving:''}});
+ };
+ const counted={count:1,bytes:90},uncounted={count:1,bytes:0,archived:{count:1,bytes:90}};
+ // The steps in order: the render is marked; the video is claimed; its bytes come off the quota with a note; the render is archived; the note goes.
+ await set({render:'archiving',marked:false,note:false,bytes:90});await expect(inspect(db(),metadata)).resolves.toEqual(counted);
+ await set({render:'archiving',marked:true,note:false,bytes:90});await expect(inspect(db(),metadata)).resolves.toEqual(counted);
+ await set({render:'archiving',marked:true,note:true,bytes:0});await expect(inspect(db(),metadata)).resolves.toEqual(uncounted);
+ await set({render:'archived',marked:true,note:true,bytes:0});await expect(inspect(db(),metadata)).resolves.toEqual(uncounted);
+ await set({render:'archived',marked:true,note:false,bytes:0});await expect(inspect(db(),metadata)).resolves.toEqual(uncounted);
+ // At no step is the other total accepted.
+ await set({render:'archiving',marked:true,note:false,bytes:0});await expect(inspect(db(),metadata)).rejects.toThrow(/Quota does not match stored media/);
+ await set({render:'archiving',marked:true,note:true,bytes:90});await expect(inspect(db(),metadata)).rejects.toThrow(/Quota does not match stored media/);
+ await set({render:'archiving',marked:false,note:false,bytes:0});await expect(inspect(db(),metadata)).rejects.toThrow(/Quota does not match stored media/);
+ // Offline, archiving that was interrupted is settled as not archived, and the video is counted again.
+ await set({render:'archiving',marked:true,note:true,bytes:0});
+ await reconcileOffline(db(),100,remote);
+ expect(await renders.findOne({})).not.toHaveProperty('archiving');expect(await renders.findOne({})).not.toHaveProperty('archived');expect(await assets.findOne({_id:asset._id})).not.toHaveProperty('archivedRender');
+ expect(await control().findOne({_id:'quota'})).toEqual({_id:'quota',bytes:90,reservations:{}});
+ await expect(inspect(db(),metadata)).resolves.toEqual(counted);
+ // A finished archive stays one, and the quota is rebuilt without its bytes.
+ await set({render:'archived',marked:true,note:false,bytes:12345});
+ await reconcileOffline(db(),100,remote);
+ expect(await control().findOne({_id:'quota'})).toEqual({_id:'quota',bytes:0,reservations:{}});
+ await expect(inspect(db(),metadata)).resolves.toEqual(uncounted);
 });

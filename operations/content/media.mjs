@@ -1,6 +1,6 @@
 import { verifyClientHandoffs } from './client-handoff-recovery.mjs';
 import { verifyProposalParents } from './proposal-recovery.mjs';
-import {studioCollections,studioStyleCollections,studioCharacterCollections,reelStillCollections,reelClipCollections,reelEditCollections,productCollections,workReservation,verifyProducts,productAssetParent,productAssetReferenced,reelTemplateReferenced,verifyStudioStyles,verifyStudioCharacters,verifyReelStills,verifyReelClips,verifyReelEdits,reelStillReferenced,reelClipReferenced,reelEditReferenced,sourceExtractionBytes,sourceAssetParent,characterAssetParent,characterAssetReferenced,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
+import {studioCollections,studioStyleCollections,studioCharacterCollections,reelStillCollections,reelClipCollections,reelEditCollections,productCollections,workReservation,verifyProducts,productAssetParent,productAssetReferenced,reelTemplateReferenced,verifyStudioStyles,verifyStudioCharacters,verifyReelStills,verifyReelClips,verifyReelEdits,reelStillReferenced,reelClipReferenced,reelEditReferenced,archivedUncharged,verifyArchivingNotes,archivedNamedByEdit,sourceExtractionBytes,sourceAssetParent,characterAssetParent,characterAssetReferenced,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
 // Run with the repository's installed backend dependencies.
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -34,6 +34,24 @@ const refs = (item) => [
   ]),
   ...item.history.flatMap((event) => event.snapshot?.assets ?? []),
 ];
+/**
+ * Whether anything names an archived video besides the render it was archived for. An archived video is not counted in
+ * the quota, so it may not be in use anywhere: not on a draft, a version or a publication, and not in any record of its creative.
+ */
+async function archivedInUse(db, asset) {
+  const item = ObjectId.isValid(asset.itemId)
+    ? await db.collection("content_items").findOne({ _id: new ObjectId(asset.itemId), projectId: asset.projectId })
+    : null;
+  return (
+    !item ||
+    refs(item).some((r) => r.id === String(asset._id)) ||
+    (await studioAssetReferenced(db, asset, item)) ||
+    (await reelStillReferenced(db, asset)) ||
+    (await reelClipReferenced(db, asset)) ||
+    (await archivedNamedByEdit(db, asset)) ||
+    reelTemplateReferenced(item, asset)
+  );
+}
 async function verifyReferences(db) {
   await verifyStudioStyles(db);
   await verifyStudioCharacters(db);
@@ -157,6 +175,10 @@ export async function inspect(db, options = {}) {
   const bucket = new GridFSBucket(db, { bucketName: "content_media" });
   let bytes = await sourceExtractionBytes(db),
     count = 0;
+  // Stored and verified like any other file, but not counted in the quota: the videos of archived renders, and nothing else.
+  const archived = { count: 0, bytes: 0 };
+  const quota = await db.collection("content_control").findOne({ _id: "quota" });
+  await verifyArchivingNotes(db, quota);
   let remoteStore = options.store;
   try {
     for await (const asset of db.collection("content_assets").find()) {
@@ -177,10 +199,17 @@ export async function inspect(db, options = {}) {
           remoteStore ??= await openRecoveryStore();
           await verifyR2Asset(asset, { ...options, store: remoteStore });
         }
-        bytes += asset.size;
+        if (await archivedUncharged(db, asset, quota)) {
+          if (await archivedInUse(db, asset))
+            throw Error("Archived media is still in use " + asset._id);
+          archived.bytes += asset.size;
+          archived.count++;
+        } else bytes += asset.size;
         count++;
         continue;
       }
+      if (asset.archivedRender !== undefined)
+        throw Error("Invalid archived media " + asset._id);
       const file = await db
         .collection("content_media.files")
         .findOne({ _id: asset._id });
@@ -220,9 +249,6 @@ export async function inspect(db, options = {}) {
       ])
       .next();
     if (orphan) throw Error("Interrupted upload left orphan chunks");
-    const quota = await db
-      .collection("content_control")
-      .findOne({ _id: "quota" });
     const reservations = quota?.reservations ?? {};
     let reserved = 0;
     for (const [ticket, amount] of Object.entries(reservations)) {
@@ -299,7 +325,7 @@ export async function inspect(db, options = {}) {
       .findOne({ _id: "gate" });
     if (gate?.active?.length)
       throw Error("Unfinished content writes require offline reconciliation");
-    return { count, bytes };
+    return { count, bytes, ...(archived.count ? { archived } : {}) };
   } finally {
     if (remoteStore && !options.store) remoteStore.close();
   }
@@ -378,7 +404,7 @@ export async function verify(
 ) {
   if (
     !manifest ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(manifest.schema) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(manifest.schema) ||
     !manifest.backupId ||
     !expectedSource ||
     manifest.sourceDatabase !== expectedSource
@@ -415,6 +441,8 @@ export async function verify(
   if(manifest.schema < 11)for(const name of reelClipCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate reel clip records");
   if(manifest.schema < 12)for(const name of reelEditCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate reel edit records");
   if(manifest.schema < 12)for(const name of productCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate product library records");
+  // Schema 13 adds no collection. It is the first whose tooling knows that an archived render's video is stored and not counted.
+  if(manifest.schema < 13 && ((await db.collection("content_assets").countDocuments({archivedRender:{$exists:true}})) || (await db.collection("content_reel_renders").countDocuments({$or:[{archived:{$exists:true}},{archiving:{$exists:true}}]}))))throw Error("Legacy backup does not authenticate archived renders");
   const result = await inspect(db, {
     ...options,
     remoteVerification: "metadata",
@@ -530,7 +558,7 @@ export async function backup(
       archive = join(temp, "backup.gz");
     await writeFile(config, JSON.stringify({ uri }), { mode: 0o600 });
     const manifest = {
-      schema: 12,
+      schema: 13,
       backupId: token,
       sourceDatabase: db.databaseName,
       createdAt: new Date().toISOString(),
@@ -711,14 +739,34 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
     await db.collection("content_reel_renders").updateMany({state:{$in:["queued","running"]}},{$set:{state:"failed",finishedAt,error:"Restored or interrupted render. Render again."}});
   }
   await db.collection("content_upload_chunks").deleteMany({});
+  // Archiving that was interrupted is settled as not archived: the video is an ordinary stored file again and is counted.
+  // A video stays archived only when its render is archived for exactly its size, it is held in remote storage, and
+  // nothing else names it. The live application archives a dropped render again when the next one is stored.
+  const renders = db.collection("content_reel_renders");
+  for await (const render of renders.find({ archiving: { $exists: true } })) {
+    if (ObjectId.isValid(render.assetId)) await assets.updateOne({ _id: new ObjectId(render.assetId), "archivedRender.renderId": render._id }, { $unset: { archivedRender: "" } });
+    await renders.updateOne({ _id: render._id }, { $unset: { archiving: "" } });
+  }
+  for await (const asset of assets.find({ archivedRender: { $exists: true } })) {
+    const render = await renders.findOne({ _id: asset.archivedRender?.renderId, projectId: asset.projectId, itemId: asset.itemId, state: "rendered", assetId: String(asset._id), "archived.size": asset.size });
+    if (!render || asset.storage !== "r2" || asset.mime !== "video/mp4" || (await archivedInUse(db, asset))) {
+      await assets.updateOne({ _id: asset._id }, { $unset: { archivedRender: "" } });
+      if (render) await renders.updateOne({ _id: render._id }, { $unset: { archived: "" } });
+    }
+  }
+  for await (const render of renders.find({ archived: { $exists: true } })) {
+    if (!ObjectId.isValid(render.assetId) || !(await assets.findOne({ _id: new ObjectId(render.assetId), "archivedRender.renderId": render._id }, { projection: { _id: 1 } })))
+      await renders.updateOne({ _id: render._id }, { $unset: { archived: "" } });
+  }
+  // The quota is every stored byte except the videos of archived renders, which are kept for recovery and not counted.
   const total = await assets
-    .aggregate([{ $group: { _id: null, bytes: { $sum: "$size" } } }])
+    .aggregate([{ $match: { archivedRender: { $exists: false } } }, { $group: { _id: null, bytes: { $sum: "$size" } } }])
     .next();
   await db
     .collection("content_control")
     .updateOne(
       { _id: "quota" },
-      { $set: { bytes: (total?.bytes ?? 0)+sourceBytes, reservations: {} } },
+      { $set: { bytes: (total?.bytes ?? 0)+sourceBytes, reservations: {} }, $unset: { archiving: "" } },
       { upsert: true },
     );
   await db
