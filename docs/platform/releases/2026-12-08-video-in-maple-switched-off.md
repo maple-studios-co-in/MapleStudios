@@ -44,3 +44,16 @@ The owner installed Ubuntu's `ffmpeg 7:6.1.1-3ubuntu5` on 8 December (libx264, a
 ## Evidence and rollback
 
 Receipt: `/home/deploy/private/video-a29e4e82/`. Bundle, scripts and logs: `/home/deploy/private/video-release/`. Previous builds: `.next-before-a29e4e82` and `backend/dist-before-a29e4e82`. Rolling back means stopping both services, restoring those two directories, checking out `c716bef` and restarting. A backup taken by this release has manifest schema 12, which the previous release's tooling (schema 9) refuses: keep this release's `operations/content` for backups and restores after a rollback, or restore from a backup taken before 09:23 UTC on 8 December.
+
+## Follow-up release, 09:31 UTC: the privacy notice names OpenAI for images
+
+Deployed at `9ea23796009863e9b9289736566a34eb857542be` (frontend only; previous `a29e4e8`; the API was not restarted). Wording approved by the owner in session.
+
+The notice said prompts and references go to "the configured AI provider, currently Anthropic", while illustrations, character reference images and reel stills go to OpenAI. It now names Anthropic for writing and OpenAI for images, says that chosen reference images travel with an image request, and is dated 8 December 2026. The Terms are unchanged at version 1.3.
+
+Checked: type-check and lint locally; on the server the frontend tests and the production build; routes and both access checks; the new sentence and date read from the served page over public HTTPS; pages return 200 and all three services are online.
+
+Also approved the same day and not yet applied: Terms 1.4 and the privacy paragraph for video clips on a person's own Google key, with "Maple gives no other user, owners included, a way to use or see it" in place of the draft's stronger wording. They are saved as a patch in the untracked `artifacts/pending-wording/terms-1-4-video-clips.patch` and go out together with `CONTENT_VIDEO_CLIPS_ENABLED`, after the rule for archived renders is built.
+
+Receipt: `/home/deploy/private/privacy-openai-9ea23796/`. Scripts and logs: `/home/deploy/private/privacy-openai-release/`. Rollback: restore `.next-before-9ea23796` and check out `a29e4e8`.
+
