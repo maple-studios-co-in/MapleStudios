@@ -11,6 +11,7 @@ import {invalidateContentJobs} from './publishing.js';
 import {syncProductionTask} from './production.js';
 import {invalidateItemExamples} from './learning.js';
 import {withEditorialMutation} from './references.js';
+import {videoClipsEnabled} from './video-provider.js';
 type Channel=z.infer<typeof channel>;
 type ReelVersion={revision:number;scenes:ReelScene[];beats?:ReelBeat[];sourceScriptHash:string;updatedAt:string;updatedBy:string};
 /** One review of a stills strip. Rounds are appended and never rewritten after a decision. */
@@ -48,6 +49,8 @@ export async function reelWire(req:PolicyRequest,item:ReelItem,channel:Channel){
   // The template the reel was last started from, with the blanks as they were filled, so the same ones can be offered again.
   ...(reel?.template?{template:{id:reel.template.id,name:reel.template.name,productId:reel.template.productId,productName:reel.template.productName,...(reel.template.characterId?{characterId:reel.template.characterId}:{}),setting:reel.template.setting,wording:reel.template.wording,appliedAt:reel.template.appliedAt}}:{})},
   viewerId:req.admin!.id,
+  // What this server has switched on, so a screen can leave out what cannot be used here.
+  features:{videoClips:videoClipsEnabled()},
   capabilities:{edit:await can(req,'content','update',ctx),export:await can(req,'content','download',ctx),review:await can(req,'content','review',ctx),upload:await can(req,'content','upload',ctx)}};
 }
 type Wire=Awaited<ReturnType<typeof reelWire>>;

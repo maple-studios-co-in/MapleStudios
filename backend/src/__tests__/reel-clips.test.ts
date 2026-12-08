@@ -772,3 +772,35 @@ describe('wording and comparison',()=>{
   expect(prompt).not.toMatch(/reference picture|opening frame/);
  });
 });
+
+describe('where generating video is not switched on for the server',()=>{
+ const off=/Generating video with your own provider account is not switched on for this workspace yet\./;
+ it('estimates, queues and sends nothing, and says so in one sentence',async()=>{
+  // A run confirmed while it was on, then the server is switched off before the request is prepared.
+  const queued=await queue({sceneIds:['scene-1']});
+  vi.stubEnv('CONTENT_VIDEO_CLIPS_ENABLED','');
+  await expect(estimate()).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(off)});
+  await expect(queueReelClips(req,marketingProject,itemId,channel,{eventId:randomUUID(),storyboardRevision:1,sceneIds:['scene-2'],useStills:true,transcript:true,contextToken:'a'.repeat(64),confirmed:true})).rejects.toMatchObject({statusCode:409});
+  const done=await work(queued._id);
+  expect(done).toMatchObject({state:'failed',entries:[{state:'unsent',error:expect.stringMatching(off)}]});
+  expect(google.sent).toEqual([]);expect((await db().collection('content_control').findOne({_id:'quota' as never}))?.reservations??{}).toEqual({});
+ });
+ it('shows the clips already made, lets a take be chosen, and offers nothing that would send anything',async()=>{
+  const made=await generate({sceneIds:['scene-1']});expect(made.state).toBe('generated');
+  google.download=()=>new Response('gone',{status:503});const lost=await generate({sceneIds:['scene-2']});expect(lost.entries[0].state).toBe('lost');
+  const sent=google.sent.length;
+  vi.stubEnv('CONTENT_VIDEO_CLIPS_ENABLED','');
+  const view=await wire();
+  expect(view.enabled).toBe(false);expect(view.capabilities).toEqual({generate:false,reason:expect.stringMatching(off),plan:false,choose:true});expect(view).not.toHaveProperty('productCandidates');
+  expect(view.scenes[0]!.takes).toHaveLength(1);
+  await chooseReelClip(req,marketingProject,itemId,channel,{sceneId:'scene-1',takeId:view.scenes[0]!.takes[0]!.id});expect((await wire()).scenes[0]!.chosenTakeId).toBe(view.scenes[0]!.takes[0]!.id);
+  // Asking the provider again for a clip by its ID is sending too. What a person's usage page shows can still be recorded.
+  await expect(resolveReelClip(req,marketingProject,itemId,channel,{runId:lost._id,index:0,action:'look'})).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(off)});
+  expect((await resolveReelClip(req,marketingProject,itemId,channel,{runId:lost._id,index:0,action:'charged'})).run.entries[0]).toMatchObject({state:'failed'});
+  expect(google.sent.length).toBe(sent);
+  // The reel says what the server has switched on, so the screens can leave out what cannot be used.
+  const token=signAccessToken({sub:owner,email:'owner@test.com',role:'owner',ver:0}),reel=()=>request(createApp()).get(`/api/v1/content/projects/${marketingProject}/items/${itemId}/reel/${channel}`).auth(token,{type:'bearer'});
+  expect((await reel()).body.features).toEqual({videoClips:false});
+  vi.stubEnv('CONTENT_VIDEO_CLIPS_ENABLED','true');expect((await reel()).body.features).toEqual({videoClips:true});
+ });
+});

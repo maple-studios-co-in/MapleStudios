@@ -21,7 +21,7 @@ import {clipPlanFor,clipResolutions,type ClipResolution,type ReelScene,type Reel
 import {stillsForClips,openingShot,storePaid,type SceneStills} from './reel-stills.js';
 import {readMp4,Mp4Error} from './mp4-lite.js';
 import {videoConnectionOf,videoKeyOf,sweepVideoConnections} from './video-connection.js';
-import {geminiOmniFlash,videoProvider,VideoProviderError,type VideoImage,type VideoProvider,type VideoUsage} from './video-provider.js';
+import {geminiOmniFlash,videoProvider,videoClipsEnabled,videoClipsOff,VideoProviderError,type VideoImage,type VideoProvider,type VideoUsage} from './video-provider.js';
 /**
  * Clips for a reel, generated from its saved storyboard and its clip plan: one request per silent scene, and one request
  * per step of a talking scene, each step continuing the one before it.
@@ -153,6 +153,8 @@ type Planned={scene:ReelScene;position:number;plan:ReelClipScene;hash:string;sti
  */
 async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
  if(await restoreBlocked())throw AppError.conflict('Studio generation is paused by a backup or restore. Complete recovery before continuing.');
+ // Switched off for the server, nothing is estimated, queued or sent. A run queued before it was switched off stops here, unsent.
+ if(!videoClipsEnabled())throw AppError.conflict(videoClipsOff);
  // The same people as a carousel generation and a run of stills: generation.run in the one project generation is allowed
  // for, with the right to change this item and add files to it.
  assertScope(id.parse(projectId));await assertPermission(req,'generation','run',{projectId});
@@ -528,8 +530,9 @@ export async function reelClipsWire(req:PolicyRequest,projectId:string,itemId:st
  // The five latest runs, and every older run that still has a request someone must look at again or close.
  const latest=await runs().find({projectId,itemId,channel}).sort({createdAt:-1}).limit(5).toArray(),recent=[...latest,...await runs().find({projectId,itemId,channel,'entries.state':{$in:['uncertain','lost']},_id:{$nin:latest.map(run=>run._id)}}).sort({createdAt:-1}).limit(50).toArray()];
  const connection=await videoConnectionOf(viewer),provider=(connection?videoProvider(connection.provider):undefined)??geminiOmniFlash;
- let generate=false,reason:string|undefined;
- try{assertScope(projectId);generate=await can(req,'generation','run',{projectId})&&await can(req,'content','update',ctx)&&await can(req,'content','upload',ctx);if(!generate)reason='Generating clips needs the right to run generation in Maple Studios Marketing and to change this item and add files to it.';}
+ let generate=false,reason:string|undefined;const enabled=videoClipsEnabled();
+ if(!enabled)reason=videoClipsOff;
+ else try{assertScope(projectId);generate=await can(req,'generation','run',{projectId})&&await can(req,'content','update',ctx)&&await can(req,'content','upload',ctx);if(!generate)reason='Generating clips needs the right to run generation in Maple Studios Marketing and to change this item and add files to it.';}
  catch{reason='Generating with AI is available for Maple Studios Marketing only.';}
  const edit=await can(req,'content','update',ctx),costs=await can(req,'generation','costs',{projectId});
  return {storyboardRevision:reel?.revision??null,revision:item.revision,provider:providerWire(provider),rate:rateWire(provider),caps:clipCaps,limits:{minSeconds:provider.limits.minSeconds,maxSeconds:provider.limits.maxSeconds,images:provider.limits.images,exactFirstFrame:provider.limits.exactFirstFrame},
@@ -544,7 +547,8 @@ export async function reelClipsWire(req:PolicyRequest,projectId:string,itemId:st
   // What the template the reel was started from chose, and which of its shots are worth keeping for the product's next video.
   ...(reel?.template?{suggested:{...(reel.template.characterId?{characterId:reel.template.characterId}:{}),productAssetIds:reel.template.productAssetIds},
    library:{templateId:reel.template.id,productId:reel.template.productId,productName:reel.template.productName,shots:reel.template.reuse??[]}}:{}),
-  capabilities:{generate,...(reason?{reason}:{}),plan:edit,choose:edit}};
+  // Switched off, nothing is generated or planned here; takes already stored can still be chosen.
+  enabled,capabilities:{generate,...(reason?{reason}:{}),plan:edit&&enabled,choose:edit}};
 }
 /** The item's own uploaded images of a type and size a reference may be. Stills and strips generated here are left out. Metadata only. */
 async function productCandidates(projectId:string,itemId:string){
@@ -588,6 +592,8 @@ export async function resolveReelClip(req:PolicyRequest,projectId:string,itemId:
   if(!run||!entry||run.state==='queued'||run.state==='running'||!(entry.state==='uncertain'||entry.state==='lost'))throw AppError.conflict('Only a request whose clip is not stored and whose run has ended can be looked at again or closed.');
   if(run.actor!==req.admin!.id)throw AppError.forbidden('Only the person whose key sent this request can look at it again or close it.');
   const free={$or:[{[`${path}.looking`]:{$exists:false}},{[`${path}.looking`]:{$lt:new Date(Date.now()-lookForMs).toISOString()}}]};
+  // Looking again asks the provider with the person's key. Switched off, that is not done; what their usage page shows can still be recorded.
+  if(input.action==='look'&&!videoClipsEnabled())throw AppError.conflict(videoClipsOff);
   if(input.action!=='look'){
    const closed=await runs().updateOne({_id:run._id,[`${path}.state`]:entry.state,...free},{$set:{[`${path}.state`]:'failed',[`${path}.closed`]:{outcome:input.action,by:req.admin!.id,at:now()},
     [`${path}.error`]:`Closed on ${now().slice(0,10)}: ${input.action==='charged'?'the provider\'s usage shows it was charged':input.action==='not_charged'?'the provider\'s usage shows it was not charged':'it could not be found in the provider\'s usage'}. It has no clip in Maple.`}});

@@ -8,7 +8,7 @@ import {reelScenesSchema,reelClipPlanSchema,type ReelScene,type ReelClipPlan} fr
 import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
 import {addLibraryTake} from './reel-clips.js';
 import {productOf,copyProductPhotos,copyProductClip,copyProductLogo} from './product-library.js';
-import {geminiOmniFlash} from './video-provider.js';
+import {geminiOmniFlash,videoClipsEnabled,videoClipsOff} from './video-provider.js';
 import {uploadsEnabled} from './assets.js';
 /**
  * Templates for a reel: a shot list a person fills a few blanks in.
@@ -102,7 +102,8 @@ const templateWire=(template:ReelTemplate)=>{
 /** The templates there are, for anyone who can read the project's content. */
 export async function listReelTemplates(req:PolicyRequest,projectId:string){
  await assertPermission(req,'content','read',{projectId:id.parse(projectId)});
- return {templates:reelTemplates.map(templateWire)};
+ // A template exists to plan clips. Where clips are switched off, none is offered.
+ return {enabled:videoClipsEnabled(),templates:videoClipsEnabled()?reelTemplates.map(templateWire):[]};
 }
 const words=(max:number)=>z.string().max(max).refine(value=>!/[\p{Cc}{}]/u.test(value),'Text has no line breaks, control characters or braces.');
 const applyInput=z.object({revision:z.number().int().min(0),templateId:z.string().max(80),productId:id,characterId:id.optional(),setting:words(200),wording:z.record(z.string().regex(/^[a-z0-9]{1,24}$/),z.string().max(400)),confirmed:z.unknown().optional()}).strict();
@@ -146,6 +147,7 @@ export function fillTemplate(template:ReelTemplate,blanks:{setting:string;wordin
  */
 export async function applyReelTemplate(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
  const input=applyInput.parse(value),template=reelTemplate(input.templateId);
+ if(!videoClipsEnabled())throw AppError.conflict(videoClipsOff);
  if(!template)throw AppError.badRequest('Choose one of the templates.');
  if(input.confirmed!==true)throw AppError.badRequest('Confirm that the template may replace this reel\'s storyboard and clip plan.');
  const item=await readReel(req,projectId,itemId,channel,'update');

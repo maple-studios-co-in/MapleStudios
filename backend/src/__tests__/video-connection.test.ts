@@ -123,4 +123,16 @@ describe('over HTTP',()=>{
   const removed=await request(app).delete('/api/v1/content/studio/connectors/video').auth(token(maker,'member','maker@test.com'),{type:'bearer'});
   expect(removed.status).toBe(200);expect(await row(maker)).toBeNull();
  });
+ it('takes and tests no key where generating video is not switched on, and still lets a saved key be removed',async()=>{
+  fetchMock.mockResolvedValueOnce(models());await save(makerReq);const calls=fetchMock.mock.calls.length;
+  vi.stubEnv('CONTENT_VIDEO_CLIPS_ENABLED','');
+  const off=/not switched on for this workspace yet/;
+  expect(await videoConnectionStatus(makerReq)).toMatchObject({enabled:false,connection:{provider:'gemini-omni-flash'}});
+  await expect(save(ownerReq)).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(off)});
+  await expect(testVideoConnection(makerReq)).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(off)});
+  // Nothing was sent to the provider by either, and nothing was stored for the owner.
+  expect(fetchMock.mock.calls.length).toBe(calls);expect(await row(owner)).toBeNull();
+  expect((await removeVideoConnection(makerReq)).connection).toBeNull();expect(await row(maker)).toBeNull();
+  vi.stubEnv('CONTENT_VIDEO_CLIPS_ENABLED','true');expect((await videoConnectionStatus(makerReq)).enabled).toBe(true);
+ });
 });

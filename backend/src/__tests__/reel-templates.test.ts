@@ -310,6 +310,16 @@ describe('starting a reel from a template',()=>{
   const result=await apply({templateId:'product-ad-fast-cuts',productId:made.id,wording:adWording},member);
   expect(result.applied.mayGenerate).toBe(false);expect((await readReel(req,marketingProject,itemId,channel)).reels![channel]!.template).toMatchObject({appliedBy:maker});
  });
+ it('is not offered where generating video is not switched on, because a template exists to plan clips',async()=>{
+  const made=await product();
+  vi.stubEnv('CONTENT_VIDEO_CLIPS_ENABLED','');
+  expect(await listReelTemplates(req,marketingProject)).toEqual({enabled:false,templates:[]});
+  await expect(apply({templateId:'product-ad-fast-cuts',productId:made.id,wording:adWording})).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(/not switched on for this workspace yet/)});
+  expect((await stored()).revision).toBe(1);expect(await assets().countDocuments({itemId,mime:'image/png'})).toBe(1);
+  // The library itself sends nothing anywhere and stays readable.
+  expect((await listProducts(req,marketingProject)).products).toHaveLength(1);
+  vi.stubEnv('CONTENT_VIDEO_CLIPS_ENABLED','true');expect((await listReelTemplates(req,marketingProject)).enabled).toBe(true);
+ });
  it('is reached over its route, with the templates listed beside it',async()=>{
   const made=await product(),token=signAccessToken({sub:owner,email:'owner@test.com',role:'owner',ver:0});
   const list=await request(createApp()).get(`/api/v1/content/projects/${marketingProject}/reel-templates`).auth(token,{type:'bearer'});

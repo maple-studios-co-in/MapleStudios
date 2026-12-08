@@ -1,7 +1,7 @@
 /** Shapes and wording for a person's own video connection. The server decides; this says it in words. */
 export type VideoProviderInfo={id:string;name:string;model:string;account:string;rate:{perSecondUsd:number;readOn:string;source:string}};
 export type VideoConnection={provider:string;providerName:string;account:string;addedAt:string;testedAt:string;test:{ok:boolean;modelListed?:boolean;note:string}};
-export type VideoConnectionView={providers:VideoProviderInfo[];connection:VideoConnection|null};
+export type VideoConnectionView={/** False where the server has not switched video generation on: no key can be added or tested there. */enabled?:boolean;providers:VideoProviderInfo[];connection:VideoConnection|null};
 const day=(iso:string)=>{const at=new Date(iso);return Number.isNaN(at.getTime())?'':at.toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});};
 /** The word on the card's badge. */
 export function connectionBadge(view:VideoConnectionView|undefined,loading:boolean):string{

@@ -30,6 +30,15 @@ export type VideoFailure='unsent'|'no_balance'|'refused'|'filtered'|'failed'|'un
 export class VideoProviderError extends Error{
  constructor(public kind:VideoFailure,message:string,public detail:{httpStatus?:number;code?:string;interactionId?:string;usage?:VideoUsage}={}){super(message);this.name='VideoProviderError';}
 }
+/**
+ * Whether generating video with a person's own provider account is switched on for this server. It is off unless the
+ * environment says otherwise, because it sends a person's wording and images to a company Maple did not send them to
+ * before, and that needs the owner's word and the Terms to say so first. Off, nothing is sent: no key can be added or
+ * tested, no clip estimated, queued or sent, no request looked for again, no transcript asked for, and the templates that
+ * exist to plan clips are not offered. Clips already stored stay, and can still be chosen, edited and rendered.
+ */
+export const videoClipsEnabled=()=>process.env.CONTENT_VIDEO_CLIPS_ENABLED==='true';
+export const videoClipsOff='Generating video with your own provider account is not switched on for this workspace yet.';
 export type VideoProvider={
  id:string;name:string;model:string;
  /** Whose account is charged, in words for the screen. */

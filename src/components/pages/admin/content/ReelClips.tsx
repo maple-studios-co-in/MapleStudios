@@ -102,6 +102,8 @@ export function ReelClips({projectId,itemId,channel,path,storyboardRevision,revi
   finally{setBusy(false);}
  }
  if(!view)return <div className={block}><h4 className="text-sm font-semibold">Clips</h4>{error?<p role="alert" className="text-sm text-destructive">{error}</p>:<p role="status" className="text-sm text-muted-foreground">Loading the clips…</p>}</div>;
+ // Where video generation is not switched on, the clips of a reel are shown only if it has some: there is nothing else to do here.
+ if(view.enabled===false&&!view.scenes.some(scene=>scene.takes.length))return null;
  const summary=clipsSummary(view),position=(sceneId:string)=>view.scenes.find(s=>s.sceneId===sceneId)?.position,latest=view.runs[0],open_=openRequests(view);
  const mayGenerate=view.capabilities.generate&&!locked&&!blocked&&!running&&uploadsEnabled,mayPlan=view.capabilities.plan&&!locked&&!blocked&&!running;
  const target=panel?.sceneIds?.length===1?position(panel.sceneIds[0]!):undefined,problem=draft?planProblem(draft,view.limits):'';
@@ -127,8 +129,8 @@ export function ReelClips({projectId,itemId,channel,path,storyboardRevision,revi
  </div>;
  return <div className={block}>
   <h4 className="text-sm font-semibold">Clips</h4>
-  <p className="text-sm text-muted-foreground">{summary.line}</p>
-  <p className="text-xs text-muted-foreground">Each scene gets a clip made by {view.provider.name} with your own API key, at about ${view.rate.perSecondUsd.toFixed(2)} a second of video on {view.provider.account}. Every generation adds a take; nothing is replaced. Choosing a take is your approval of that clip: look at it for a logo or a detail that should not be there before you choose it.</p>
+  <p className="text-sm text-muted-foreground">{view.enabled===false?'These clips were generated earlier. Generating video with your own provider account is not switched on for this workspace yet; the takes can still be chosen and used in the edit.':summary.line}</p>
+  {view.enabled!==false&&<p className="text-xs text-muted-foreground">Each scene gets a clip made by {view.provider.name} with your own API key, at about ${view.rate.perSecondUsd.toFixed(2)} a second of video on {view.provider.account}. Every generation adds a take; nothing is replaced. Choosing a take is your approval of that clip: look at it for a logo or a detail that should not be there before you choose it.</p>}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
   {view.capabilities.generate&&!view.connection.connected&&<VideoConnectionCard compact onChange={next=>{if(!!next.connection!==view.connection.connected)void load();}}/>}
   {view.capabilities.generate&&view.connection.connected&&view.connection.tested===false&&<p role="status" className="text-sm text-amber-700 dark:text-amber-300">Google refused your key the last time it was tested. Check it in My connections before generating.</p>}

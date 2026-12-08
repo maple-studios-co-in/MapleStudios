@@ -4,7 +4,7 @@ import {encrypt,decrypt} from '../../lib/crypto.js';
 import {AdminUser} from '../auth/admin.model.js';
 import type {PolicyRequest} from '../access/policy.js';
 import {db,withWrite} from './storage.js';
-import {videoProvider,videoProviders,type VideoProvider} from './video-provider.js';
+import {videoProvider,videoProviders,videoClipsEnabled,videoClipsOff,type VideoProvider} from './video-provider.js';
 /**
  * A person's own video connection: one API key of their own, for one video provider.
  *
@@ -41,7 +41,7 @@ const testNote=(provider:VideoProvider,test:Row['test'])=>!test.ok?test.message?
  :`Google accepted this key and lists ${provider.model} for it. The test is free and cannot show whether the project is on the paid tier or has credit; the first clip shows that.`;
 const wire=(row:Row|null)=>{
  const provider=row?videoProvider(row.provider):undefined;
- return {providers:providersWire(),connection:row&&provider?{provider:row.provider,providerName:provider.name,account:provider.account,addedAt:row.addedAt,testedAt:row.testedAt,test:{ok:row.test.ok,...(row.test.modelListed!==undefined?{modelListed:row.test.modelListed}:{}),note:testNote(provider,row.test)}}:null};
+ return {enabled:videoClipsEnabled(),providers:providersWire(),connection:row&&provider?{provider:row.provider,providerName:provider.name,account:provider.account,addedAt:row.addedAt,testedAt:row.testedAt,test:{ok:row.test.ok,...(row.test.modelListed!==undefined?{modelListed:row.test.modelListed}:{}),note:testNote(provider,row.test)}}:null};
 };
 export async function videoConnectionStatus(req:PolicyRequest){const who=await actor(req);return wire(await rows().findOne({_id:rowKey(who),kind:'video-connection'}));}
 const saveInput=z.object({provider:z.string().refine(v=>!!videoProvider(v),'Choose a video provider Maple supports.'),
@@ -53,6 +53,8 @@ const saveInput=z.object({provider:z.string().refine(v=>!!videoProvider(v),'Choo
  */
 export async function saveVideoConnection(req:PolicyRequest,value:unknown){
  const who=await actor(req),input=saveInput.parse(value),provider=videoProvider(input.provider)!;
+ // Switched off, no key is taken and none is sent anywhere to be tested. A key saved earlier can still be removed.
+ if(!videoClipsEnabled())throw AppError.conflict(videoClipsOff);
  const tested=await provider.validate(input.apiKey);
  if(!tested.ok)throw tested.reason==='refused'?AppError.badRequest(tested.message+' The key was not saved.'):AppError.unavailable(tested.message+' The key was not saved.');
  return withWrite(async()=>{
@@ -65,6 +67,7 @@ export async function saveVideoConnection(req:PolicyRequest,value:unknown){
 /** Tests the saved key again with the same free call. A refusal is recorded and the key is kept, for its owner to replace or remove. */
 export async function testVideoConnection(req:PolicyRequest){
  const who=await actor(req),row=await rows().findOne({_id:rowKey(who),kind:'video-connection'}),provider=row?videoProvider(row.provider):undefined;
+ if(!videoClipsEnabled())throw AppError.conflict(videoClipsOff);
  if(!row||!provider)throw AppError.conflict('Add your video connection first.');
  const stored=open(who,row.keyEnc);
  if(!stored)throw AppError.conflict('Your saved key cannot be read. Add your API key again.');
