@@ -79,7 +79,7 @@ afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();vi.restoreAllMocks();});
 
 describe('a project keeps its products: a name, photos, a logo and the clips already made',()=>{
  it('starts empty, is named, renamed, and guards every change with the revision the person saw',async()=>{
-  expect(await listProducts(req,marketingProject)).toEqual({products:[],limits:productLimits,capabilities:{manage:true}});
+  expect(await listProducts(req,marketingProject)).toEqual({products:[],limits:productLimits,capabilities:{manage:true,add:true,download:true}});
   const made=(await createProduct(req,marketingProject,{name:'  Hybrid sunscreen  '})).product;
   expect(made).toEqual({id:expect.stringMatching(/^[a-f0-9]{24}$/),name:'Hybrid sunscreen',revision:1,photos:[],clips:[],updatedAt:expect.any(String)});
   expect((await renameProduct(req,marketingProject,made.id,{revision:1,name:'Hybrid sunscreen SPF 50'})).product).toMatchObject({name:'Hybrid sunscreen SPF 50',revision:2});
@@ -131,14 +131,41 @@ describe('a project keeps its products: a name, photos, a logo and the clips alr
   const made=await product(),role=await AccessRole.create({name:'Reader',grants:grant(['content.read','content.download'])});
   await expect(listProducts(member,marketingProject)).rejects.toMatchObject({statusCode:403});
   await AdminUser.updateOne({_id:maker},{$set:{accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
-  expect(await listProducts(member,marketingProject)).toMatchObject({products:[{id:made.id}],capabilities:{manage:false}});
+  expect(await listProducts(member,marketingProject)).toMatchObject({products:[{id:made.id}],capabilities:{manage:false,add:false,download:true}});
   await expect(listProducts(member,other)).rejects.toMatchObject({statusCode:403});
   await expect(createProduct(member,marketingProject,{name:'Mine'})).rejects.toMatchObject({statusCode:403});
   await expect(renameProduct(member,marketingProject,made.id,{revision:made.revision,name:'Mine'})).rejects.toMatchObject({statusCode:403});
   await expect(removeProductFile(member,marketingProject,made.id,{revision:made.revision,assetId:made.photos[0]!.assetId})).rejects.toMatchObject({statusCode:403});
   await AccessRole.updateOne({_id:role._id},{$set:{grants:grant(['content.read','content.update','content.download'])}});
   expect((await renameProduct(member,marketingProject,made.id,{revision:made.revision,name:'Renamed'})).product.name).toBe('Renamed');
-  expect((await listProducts(member,marketingProject)).capabilities).toEqual({manage:true});
+  expect((await listProducts(member,marketingProject)).capabilities).toEqual({manage:true,add:false,download:true});
+ });
+ it('fetches a product\'s file only with the right to download, and stores one only with the right to add files',async()=>{
+  let made=await product();const silent=await take('scene-1',4),source=await put(picture(6));
+  const role=await AccessRole.create({name:'Reader',grants:grant(['content.read'])}),give=(names:string[])=>AccessRole.updateOne({_id:role._id},{$set:{grants:grant(names)}});
+  await AdminUser.updateOne({_id:maker},{$set:{accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
+  const token=signAccessToken({sub:maker,email:'maker@test.com',role:'member',ver:0}),file=()=>request(createApp()).get(`/api/v1/content/projects/${marketingProject}/products/${made.id}/files/${made.photos[0]!.assetId}`).auth(token,{type:'bearer'});
+  // Reading the library is not fetching its files: that needs the download right, as it does for a creative's file.
+  expect(await listProducts(member,marketingProject)).toMatchObject({capabilities:{manage:false,add:false,download:false}});
+  expect((await file()).status).toBe(403);
+  await give(['content.read','content.download']);
+  expect((await file()).status).toBe(200);expect((await listProducts(member,marketingProject)).capabilities).toEqual({manage:false,add:false,download:true});
+  // Changing the library is not adding a file to it: keeping a photo or a clip stores bytes and needs the right to add files.
+  await give(['content.read','content.download','content.update']);
+  expect((await listProducts(member,marketingProject)).capabilities).toEqual({manage:true,add:false,download:true});
+  const files=await assets().countDocuments({itemId:made.id});
+  await expect(addProductImage(member,marketingProject,made.id,{revision:made.revision,itemId,assetId:source,as:'photo'})).rejects.toMatchObject({statusCode:403});
+  await expect(addProductClip(member,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:silent.id,shot:'product',label:'Bar of light'})).rejects.toMatchObject({statusCode:403});
+  expect(await assets().countDocuments({itemId:made.id})).toBe(files);
+  // Keeping a take makes a copy of it, so it needs the download right on the reel the take is from, not only to read it.
+  await give(['content.read','content.update','content.upload']);
+  await expect(addProductClip(member,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:silent.id,shot:'product',label:'Bar of light'})).rejects.toMatchObject({statusCode:403});
+  await expect(addProductImage(member,marketingProject,made.id,{revision:made.revision,itemId,assetId:source,as:'photo'})).rejects.toMatchObject({statusCode:403});
+  expect(await assets().countDocuments({itemId:made.id})).toBe(files);
+  await give(['content.read','content.download','content.update','content.upload']);
+  made=(await addProductImage(member,marketingProject,made.id,{revision:made.revision,itemId,assetId:source,as:'photo'})).product;
+  made=(await addProductClip(member,marketingProject,made.id,{revision:made.revision,itemId,channel,takeId:silent.id,shot:'product',label:'Bar of light'})).product;
+  expect(made.photos).toHaveLength(2);expect(made.clips).toHaveLength(1);expect((await listProducts(member,marketingProject)).capabilities).toEqual({manage:true,add:true,download:true});
  });
  it('serves a product\'s file over its own route, to a reader, and nothing that is not the product\'s',async()=>{
   const made=await product(),token=signAccessToken({sub:owner,email:'owner@test.com',role:'owner',ver:0}),base=`/api/v1/content/projects/${marketingProject}/products`;

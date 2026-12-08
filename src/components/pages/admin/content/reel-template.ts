@@ -6,7 +6,7 @@ export type Template={id:string;version:number;name:string;description:string;pr
 export type ProductFile={assetId:string;mime:string;size:number};
 export type ProductClip={id:string;assetId:string;size:number;shot:'product'|'scenery'|'other';label:string;key?:string;seconds:number;durationMs:number;audio:boolean;addedAt:string};
 export type Product={id:string;name:string;revision:number;photos:ProductFile[];logo?:ProductFile;clips:ProductClip[];updatedAt:string};
-export type ProductsView={products:Product[];limits:{photos:number;clips:number;name:number;label:number};capabilities:{manage:boolean}};
+export type ProductsView={products:Product[];limits:{photos:number;clips:number;name:number;label:number};capabilities:{manage:boolean;/** May keep a new photo, logo or clip: that stores a file. */add?:boolean;/** May fetch the library's files. */download?:boolean}};
 /** The template a reel was last started from, with the blanks as they were filled. */
 export type AppliedTemplate={id:string;name:string;productId:string;productName:string;characterId?:string;setting:string;wording:Record<string,string>;appliedAt:string};
 /** What the server says a template did to a reel. */

@@ -10,6 +10,7 @@ import {id,type channel as channelSchema} from './workflow.js';
 import {assertReferences} from './studio-references.js';
 import {referenceImageBounds} from './studio-settings.js';
 import {readReel} from './reel.js';
+import {accessContext} from './studio.js';
 import {takeForLibrary} from './reel-clips.js';
 /**
  * The product library of a project: for each product its name, its photos, its logo and the clips already made of it.
@@ -35,6 +36,10 @@ const name=z.string().trim().min(1).max(productLimits.name).refine(value=>!/\p{C
 const revision=z.number().int().min(1);
 const reads=(req:PolicyRequest,projectId:string)=>assertPermission(req,'content','read',{projectId});
 const writes=(req:PolicyRequest,projectId:string)=>assertPermission(req,'content','update',{projectId});
+/** Keeping a file in the library stores bytes, so it asks what every other path that stores a file asks: the right to add files. */
+const stores=async(req:PolicyRequest,projectId:string)=>{await writes(req,projectId);await assertPermission(req,'content','upload',{projectId});};
+/** A product's file is fetched under the rule for any stored file: the right to read the content and the right to download it. */
+const fetches=async(req:PolicyRequest,projectId:string)=>{await reads(req,projectId);await assertPermission(req,'content','download',{projectId});};
 const wire=(product:Product)=>({id:product._id,name:product.name,revision:product.revision,photos:product.photos.map(photo=>({assetId:photo.assetId,mime:photo.mime,size:photo.size})),...(product.logo?{logo:{assetId:product.logo.assetId,mime:product.logo.mime,size:product.logo.size}}:{}),
  clips:product.clips.map(clip=>({id:clip.id,assetId:clip.assetId,size:clip.size,shot:clip.shot,label:clip.label,...(clip.key?{key:clip.key}:{}),seconds:clip.seconds,durationMs:clip.video.durationMs,audio:clip.video.audio,addedAt:clip.addedAt})),updatedAt:product.updatedAt});
 export type ProductWire=ReturnType<typeof wire>;
@@ -56,7 +61,8 @@ async function change(req:PolicyRequest,projectId:string,productId:string,expect
 export async function listProducts(req:PolicyRequest,projectId:string){
  await reads(req,id.parse(projectId));
  const rows=await products().find({projectId}).sort({name:1}).limit(200).toArray();
- return {products:rows.map(wire),limits:productLimits,capabilities:{manage:await can(req,'content','update',{projectId})}};
+ const manage=await can(req,'content','update',{projectId});
+ return {products:rows.map(wire),limits:productLimits,capabilities:{manage,add:manage&&await can(req,'content','upload',{projectId}),download:await can(req,'content','download',{projectId})}};
 }
 export async function createProduct(req:PolicyRequest,projectId:string,value:unknown){
  const input=z.object({name}).strict().parse(value);
@@ -80,7 +86,7 @@ const imageInput=z.object({revision,itemId:id,assetId:id,as:z.enum(['photo','log
 export async function addProductImage(req:PolicyRequest,projectId:string,productId:string,value:unknown){
  const input=imageInput.parse(value);
  return withWrite(async()=>{
-  await writes(req,id.parse(projectId));
+  await stores(req,id.parse(projectId));
   const product=await required(projectId,productId);
   if(product.revision!==input.revision)throw AppError.conflict('This product changed. Reload before changing it.');
   if(input.as==='photo'&&product.photos.length>=productLimits.photos)throw AppError.conflict(`A product keeps up to ${productLimits.photos} photos. Remove one first.`);
@@ -88,7 +94,7 @@ export async function addProductImage(req:PolicyRequest,projectId:string,product
   await assertReferences(req,[{projectId,assetId:input.assetId}],projectId,{pixels:true});
   const source=await assets().findOne({_id:new mongoose.mongo.ObjectId(input.assetId),projectId,itemId:input.itemId},{projection:{_id:1}});
   if(!source)throw AppError.badRequest('Choose an image uploaded to that item.');
-  const copy=await copyAsset(projectId,input.itemId,input.assetId,product._id,imageMimes,referenceImageBounds.bytes,async()=>{await writes(req,projectId);await required(projectId,productId);});
+  const copy=await copyAsset(projectId,input.itemId,input.assetId,product._id,imageMimes,referenceImageBounds.bytes,async()=>{await stores(req,projectId);await required(projectId,productId);});
   if(!copy)throw AppError.badRequest('That image cannot be kept as a product image.');
   const image:Image={assetId:copy.id,mime:copy.mime,size:copy.size,addedBy:req.admin!.id,addedAt:now()};
   return change(req,projectId,productId,input.revision,current=>{if(input.as==='logo')current.logo=image;else current.photos.push(image);});
@@ -115,16 +121,17 @@ const clipInput=z.object({revision,itemId:id,channel:z.string().min(1).max(40),t
 export async function addProductClip(req:PolicyRequest,projectId:string,productId:string,value:unknown){
  const input=clipInput.parse(value);
  return withWrite(async()=>{
-  await writes(req,id.parse(projectId));
+  await stores(req,id.parse(projectId));
   const product=await required(projectId,productId);
   if(product.revision!==input.revision)throw AppError.conflict('This product changed. Reload before changing it.');
   if(product.clips.length>=productLimits.clips)throw AppError.conflict(`A product keeps up to ${productLimits.clips} clips. Remove one first.`);
-  // The take must be one of a reel this person can read.
-  await readReel(req,projectId,input.itemId,input.channel as Channel);
+  // The take must be one of a reel this person can read, and whose files they may download: keeping it makes a copy of it.
+  const source=await readReel(req,projectId,input.itemId,input.channel as Channel);
+  await assertPermission(req,'content','download',accessContext(source,req.admin!.id));
   const take=await takeForLibrary(projectId,input.itemId,input.channel as Channel,input.takeId);
   if(!take)throw AppError.notFound('Choose one of that reel\'s stored takes.');
   if(take.kind!=='silent')throw AppError.badRequest('A talking take is made for one script and is not kept as a product clip.');
-  const copy=await copyAsset(projectId,input.itemId,take.assetId,product._id,['video/mp4'],maxBytes,async()=>{await writes(req,projectId);await required(projectId,productId);},{readAsMp4:true});
+  const copy=await copyAsset(projectId,input.itemId,take.assetId,product._id,['video/mp4'],maxBytes,async()=>{await stores(req,projectId);await required(projectId,productId);},{readAsMp4:true});
   if(!copy)throw AppError.badRequest('That take\'s clip is no longer stored.');
   const clip:LibraryClip={id:randomUUID(),assetId:copy.id,size:copy.size,shot:input.shot,label:input.label,...(input.key?{key:input.key}:{}),seconds:take.seconds,video:take.video,from:{itemId:input.itemId,channel:input.channel,takeId:take.id},addedBy:req.admin!.id,addedAt:now()};
   return change(req,projectId,productId,input.revision,current=>{current.clips.push(clip);});
@@ -133,7 +140,7 @@ export async function addProductClip(req:PolicyRequest,projectId:string,productI
 /** Sends one of a product's files to someone who may read the project's content. */
 export async function sendProductFile(req:PolicyRequest,res:Response,projectId:string,productId:string,assetId:string){
  const allowed=async()=>{
-  await reads(req,id.parse(projectId));
+  await fetches(req,id.parse(projectId));
   const product=await required(projectId,productId),key=id.parse(assetId);
   if(![...product.photos,...product.clips,...(product.logo?[product.logo]:[])].some(file=>file.assetId===key))throw AppError.notFound();
   if(!await assets().findOne({_id:new mongoose.mongo.ObjectId(key),projectId,itemId:product._id},{projection:{_id:1}}))throw AppError.notFound();
