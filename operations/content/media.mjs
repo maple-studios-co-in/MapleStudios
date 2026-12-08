@@ -671,19 +671,27 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
   if(hasStudioRecovery){
     await db.collection("content_studio_jobs").updateMany({state:{$in:["queued","running","generated"]}},{$set:{state:"uncertain",finishedAt:new Date().toISOString(),error:"Restored or interrupted generation. Reconcile provider usage before creating a new request."}});
     await db.collection("content_studio_admission").deleteMany({});
-    // Nothing more is sent for a restored or interrupted sheet. A candidate that had been sent has no known outcome; its stored candidates stay usable.
-    const finishedAt=new Date().toISOString(),note="Restored or interrupted reference-image generation. Reconcile provider usage before generating again.";
-    for await(const sheet of db.collection("content_studio_character_sheets").find({state:{$in:["queued","running"]}}))
-      await db.collection("content_studio_character_sheets").updateOne({_id:sheet._id},{$set:{state:"uncertain",finishedAt,error:note,candidates:(sheet.candidates??[]).map(c=>c.state==="sent"?{...c,state:"uncertain",error:note}:c)}});
-    // The same for a run of reel stills: nothing more is sent, a still that had been sent has no known outcome, and the stills it stored stay.
+    // Nothing more is sent for a restored or interrupted sheet, run of stills or run of clips. A request that was out has no
+    // known outcome, so the run stays uncertain until someone closes that request. A run with nothing out has nothing to
+    // close: it ends as generated when it stored something and as failed when it did not, and what it stored stays usable.
+    const finishedAt=new Date().toISOString();
+    const closed=(entries,note)=>{const list=entries??[],out=list.some(e=>e.state==="sent");return {state:out?"uncertain":list.some(e=>e.state==="stored")?"generated":"failed",entries:list.map(e=>e.state==="sent"?{...e,state:"uncertain",error:note}:e)};};
+    const note="Restored or interrupted reference-image generation. Reconcile provider usage before generating again.";
+    for await(const sheet of db.collection("content_studio_character_sheets").find({state:{$in:["queued","running"]}})){
+      const end=closed(sheet.candidates,note);
+      await db.collection("content_studio_character_sheets").updateOne({_id:sheet._id},{$set:{state:end.state,finishedAt,error:note,candidates:end.entries}});
+    }
     const stillsNote="Restored or interrupted stills generation. Reconcile provider usage before generating again.";
-    for await(const run of db.collection("content_reel_still_runs").find({state:{$in:["queued","running"]}}))
-      await db.collection("content_reel_still_runs").updateOne({_id:run._id},{$set:{state:"uncertain",finishedAt,error:stillsNote,stills:(run.stills??[]).map(s=>s.state==="sent"?{...s,state:"uncertain",error:stillsNote}:s)}});
-    // And for a run of reel clips, which spends a person's own money: a restored run is closed and never sent again. A request
-    // that was out has no known outcome; one not yet sent stays unsent, and the takes the run stored stay.
+    for await(const run of db.collection("content_reel_still_runs").find({state:{$in:["queued","running"]}})){
+      const end=closed(run.stills,stillsNote);
+      await db.collection("content_reel_still_runs").updateOne({_id:run._id},{$set:{state:end.state,finishedAt,error:stillsNote,stills:end.entries}});
+    }
+    // A run of reel clips spends a person's own money, so the same holds: a restored run is closed and never sent again.
     const clipsNote="Restored or interrupted clip generation. Nothing more was sent. Check your usage with the video provider before generating again.";
-    for await(const run of db.collection("content_reel_clip_runs").find({state:{$in:["queued","running"]}}))
-      await db.collection("content_reel_clip_runs").updateOne({_id:run._id},{$set:{state:"uncertain",finishedAt,error:clipsNote,entries:(run.entries??[]).map(e=>e.state==="sent"?{...e,state:"uncertain",error:clipsNote}:e)}});
+    for await(const run of db.collection("content_reel_clip_runs").find({state:{$in:["queued","running"]}})){
+      const end=closed(run.entries,clipsNote);
+      await db.collection("content_reel_clip_runs").updateOne({_id:run._id},{$set:{state:end.state,finishedAt,error:clipsNote,entries:end.entries}});
+    }
   }
   await db.collection("content_upload_chunks").deleteMany({});
   const total = await assets

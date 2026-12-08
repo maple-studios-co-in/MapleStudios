@@ -106,19 +106,20 @@ it('never reclaims a clip someone paid for, or a picture a take was made with, a
 });
 it('closes queued and running runs on restore so that nothing is sent again, and keeps finished ones and their takes',async()=>{
  await seed();const runs=database().collection('content_reel_clip_runs');
- await runs.insertMany([run('run:queued','queued',[entry('scene-3','pending'),entry('scene-4','pending')]),run('run:running','running',[entry('scene-5','sent'),entry('scene-6','pending')]),run('run:between','running',[entry('scene-7','pending')])]);
+ await runs.insertMany([run('run:queued','queued',[entry('scene-3','pending'),entry('scene-4','pending')]),run('run:running','running',[entry('scene-5','sent'),entry('scene-6','pending')]),run('run:between','running',[entry('scene-7','stored',{assetId:(await file('video/mp4',7)).id}),entry('scene-8','pending')])]);
  // Without the operator's confirmation that every writer is stopped, nothing is touched.
  await expect(reconcileOffline(database())).rejects.toThrow(/offline/i);
  expect((await runs.findOne({_id:'run:queued' as never}))?.state).toBe('queued');
  expect((await reconcileOffline(database(),100,{offlineConfirmed:true})).removed).toBe(0);
  const after=Object.fromEntries((await runs.find().toArray()).map(row=>[String(row._id),row]));
- expect(after['run:queued']).toMatchObject({state:'uncertain',error:expect.stringMatching(/Restored or interrupted clip generation\. Nothing more was sent\. Check your usage with the video provider/)});
+ // A run with nothing out has nothing to close: failed when it stored nothing, generated when it did. Only a request that was out is uncertain.
+ expect(after['run:queued']).toMatchObject({state:'failed',error:expect.stringMatching(/Restored or interrupted clip generation\. Nothing more was sent\. Check your usage with the video provider/)});
  expect(after['run:queued']!.entries.map((e:{state:string})=>e.state)).toEqual(['pending','pending']);
- expect(after['run:running']!.entries.map((e:{state:string})=>e.state)).toEqual(['uncertain','pending']);expect(after['run:between']!.state).toBe('uncertain');
+ expect(after['run:running']).toMatchObject({state:'uncertain'});expect(after['run:running']!.entries.map((e:{state:string})=>e.state)).toEqual(['uncertain','pending']);expect(after['run:between']!.state).toBe('generated');
  expect(after['run:one']!.state).toBe('generated');expect(after['run:one']!.error).toBeUndefined();
  // The application's worker only steps a queued or running run, so none of these can be sent again; the takes are all still there.
  expect(await runs.countDocuments({state:{$in:['queued','running']}})).toBe(0);expect(await database().collection('content_reel_clips').countDocuments()).toBe(3);
- await expect(inspect(database())).resolves.toMatchObject({count:2});
+ await expect(inspect(database())).resolves.toMatchObject({count:3});
 });
 it('does not accept clip records under a manifest that cannot authenticate them',async()=>{
  const manifest=await snapshot();manifest.schema=10;for(const name of reelClipCollections)delete manifest.evidence[name];

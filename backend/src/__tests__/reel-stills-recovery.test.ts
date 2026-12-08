@@ -106,18 +106,20 @@ it('never reclaims a paid still as an orphan, whatever its age, and still reclai
 });
 it('closes queued and running runs on restore so that nothing is sent again, and keeps finished ones and their stills',async()=>{
  await seed();const runs=database().collection('content_reel_still_runs'),base={projectId,itemId,channel,storyboardRevision:1,actor:owner,tokenVersion:0,imageQuality:'low',anchor:true,acknowledgeStrip:false,contextHash:'a'.repeat(64),reservationMicros:900000,model:'m',createdAt:now};
- await runs.insertMany([{...base,_id:'run:queued' as never,state:'queued',stills:[{sceneId:'scene-3',requestId:'q1',state:'pending',holdMicros:410000},{sceneId:'scene-4',requestId:'q2',state:'pending',holdMicros:490000}]},{...base,_id:'run:running' as never,state:'running',stills:[{sceneId:'scene-5',requestId:'s1',state:'sent',holdMicros:410000},{sceneId:'scene-6',requestId:'s2',state:'pending',holdMicros:490000}]}]);
+ await runs.insertMany([{...base,_id:'run:queued' as never,state:'queued',stills:[{sceneId:'scene-3',requestId:'q1',state:'pending',holdMicros:410000},{sceneId:'scene-4',requestId:'q2',state:'pending',holdMicros:490000}]},{...base,_id:'run:running' as never,state:'running',stills:[{sceneId:'scene-5',requestId:'s1',state:'sent',holdMicros:410000},{sceneId:'scene-6',requestId:'s2',state:'pending',holdMicros:490000}]},
+  {...base,_id:'run:between' as never,state:'running',stills:[{sceneId:'scene-7',requestId:'b1',state:'stored',holdMicros:410000,assetId:(await image(new Date(0),'h')).id,costMicros:200},{sceneId:'scene-8',requestId:'b2',state:'pending',holdMicros:490000}]}]);
  // Without the operator's confirmation that every writer is stopped, nothing is touched.
  await expect(reconcileOffline(database())).rejects.toThrow(/offline/i);
  expect((await runs.findOne({_id:'run:queued' as never}))?.state).toBe('queued');
  expect((await reconcileOffline(database(),100,{offlineConfirmed:true})).removed).toBe(0);
  const after=Object.fromEntries((await runs.find().toArray()).map(run=>[String(run._id),run]));
- expect(after['run:queued']).toMatchObject({state:'uncertain',error:expect.stringMatching(/Restored or interrupted stills generation/)});expect(after['run:queued']!.stills.map((s:{state:string})=>s.state)).toEqual(['pending','pending']);
+ // A run with nothing out has nothing to close: failed when it stored nothing, generated when it did. Only a request that was out is uncertain.
+ expect(after['run:queued']).toMatchObject({state:'failed',error:expect.stringMatching(/Restored or interrupted stills generation/)});expect(after['run:between']).toMatchObject({state:'generated'});expect(after['run:between']!.stills.map((s:{state:string})=>s.state)).toEqual(['stored','pending']);expect(after['run:queued']!.stills.map((s:{state:string})=>s.state)).toEqual(['pending','pending']);
  expect(after['run:running']!.state).toBe('uncertain');expect(after['run:running']!.stills.map((s:{state:string})=>s.state)).toEqual(['uncertain','pending']);
  expect(after['run:one']!.state).toBe('generated');expect(after['run:one']!.error).toBeUndefined();
  // The application's worker only ever claims a queued run, so none of these can be picked up again; the stills are all still there.
  expect(await runs.countDocuments({state:{$in:['queued','running']}})).toBe(0);expect(await database().collection('content_reel_stills').countDocuments()).toBe(3);
- await expect(inspect(database())).resolves.toMatchObject({count:3});
+ await expect(inspect(database())).resolves.toMatchObject({count:4});
 });
 it('does not accept still records under a manifest that cannot authenticate them',async()=>{
  const manifest=await snapshot();manifest.schema=9;for(const name of [...reelStillCollections,'content_reel_clips','content_reel_clip_runs'])delete manifest.evidence[name];

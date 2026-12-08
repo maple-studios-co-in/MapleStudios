@@ -112,7 +112,8 @@ it('quarantines queued and running sheets on restore so that nothing is sent aga
  expect((await sheets.findOne({_id:'sheet:queued' as never}))?.state).toBe('queued');
  expect((await reconcileOffline(database(),100,{offlineConfirmed:true})).removed).toBe(0);
  const after=Object.fromEntries((await sheets.find().toArray()).map(s=>[String(s._id),s]));
- expect(after['sheet:queued']).toMatchObject({state:'uncertain',error:expect.stringMatching(/Restored or interrupted reference-image generation/)});expect(after['sheet:queued']!.candidates.map((c:{state:string})=>c.state)).toEqual(['pending','pending']);
+ // A sheet with nothing out has nothing to close: it ends as failed. Only one with a request out stays uncertain.
+ expect(after['sheet:queued']).toMatchObject({state:'failed',error:expect.stringMatching(/Restored or interrupted reference-image generation/)});expect(after['sheet:queued']!.candidates.map((c:{state:string})=>c.state)).toEqual(['pending','pending']);
  expect(after['sheet:running']!.state).toBe('uncertain');expect(after['sheet:running']!.candidates.map((c:{state:string})=>c.state)).toEqual(['uncertain','pending']);
  expect(after['sheet:'+owner+':one']!.state).toBe('generated');expect(after['sheet:'+owner+':one']!.error).toBeUndefined();
  expect((await database().collection('content_control').findOne({_id:'gate' as never}))?.lastBackup).toBe('reconciled');

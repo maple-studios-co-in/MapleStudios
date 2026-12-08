@@ -184,6 +184,22 @@ The stills, the three strips, the drawn vase and two raw provider images are in 
 - Whether a still generated this way is a good first frame for a video model is a phase 2 question: no video model has been called.
 
 
+### Changes after an independent review (8 December 2026)
+
+- **The confirmation of a strip in review is not part of what is confirmed.** The screen checks the cost first and sends `acknowledgeStrip` with the confirmation; the token no longer changes with it, so generating while a strip is waiting or approved works from the screen.
+- **A paid still is not lost to a change made while its request was out.** After the provider has been paid, only two things stop the still being stored: the item is gone, or the run was closed. A storyboard, style or setting that changed in the meantime does not: the still is stored with the scene it was made from, shows as outdated if that scene changed, and the next still's check stops the run. A brief storage failure is tried again twice, because trying again spends nothing.
+- **A run is refused when the storage quota has no room for its stills**, at the cost check and at the confirmation, allowing 8 MiB a still.
+- **One confirmed figure cannot pay twice.** The token now covers the current still of each scene in the run and the still the others follow, so once those stills exist, or that still changes, the same token is refused. The run keeps a separate context hash for the worker. The screen makes the request ID when the cost check arrives, so a second click is the same request.
+- **A request with no known outcome never drops off the screen.** Every run in that state is sent with the five latest runs, whatever its age.
+- **Recording a charge** is bounded by what the budget's own record set aside, and is refused when there is no such record (nothing is set aside, so there is nothing to charge against; the request can still be closed as not charged).
+- **A cap refusal carries its figures only for people who may see costs.** A refusal the worker stores on a run, which every reader of the reel sees, never carries them.
+- **A queued run that no worker picks up is closed after 15 minutes** as failed with nothing sent, by the worker's recovery and when the next run of that reel is queued, so a reel is never locked by a run that will not start.
+- **On restore**, a queued run, or a running one with nothing out, ends as failed (or generated when it stored something) instead of uncertain, because it has nothing to close. Character sheets and clip runs follow the same rule.
+- **The newest still of each scene is found by scene**, not from the newest 400 rows, and the stills and their runs have indexes for how they are read.
+- **A run of stills is started by the scheduler and not waited for**, so it no longer delays the other scheduled jobs. The PNG encoder no longer makes an array for every byte. Decoding and encoding still run in the API process (about half a second a still); moving them out would take a worker process or thread with its own database connection and the write gate, which is not built.
+- **Screen:** each request with no known outcome has its own charge field; every repeated button names its scene; product thumbnails are fetched when the options are opened.
+- Not changed: a queued run cannot be cancelled by hand (it expires instead).
+
 ## Clips generated from the storyboard, with a person's own video connection
 
 Built on 8 December 2026, after two videos were made by hand with Gemini Omni Flash that day. This is the first two parts of video in Maple: the connection and the clips. Assembly into a finished MP4, templates and the product library are not built.

@@ -37,7 +37,13 @@ export function ReelStills({projectId,path,storyboardRevision,locked,blocked,upl
  // The cost check: which scenes it is for (none named means every scene without a current still), and what it found.
  const [panel,setPanel]=useState<{sceneIds?:string[]}|null>(null),[estimate,setEstimate]=useState<StillsEstimate|null>(null),[checking,setChecking]=useState(false),[refusal,setRefusal]=useState('');
  const [quality,setQuality]=useState('low'),[characterId,setCharacterId]=useState(''),[products,setProducts]=useState<string[]>([]),[anchor,setAnchor]=useState(true),[acknowledged,setAcknowledged]=useState(false);
- const [characters,setCharacters]=useState<CharacterOption[]|null>(null),[busy,setBusy]=useState(false),[charged,setCharged]=useState('');
+ const [characters,setCharacters]=useState<CharacterOption[]|null>(null),[busy,setBusy]=useState(false);
+ // What was typed as charged, kept apart for each request with no known outcome.
+ const [charged,setCharged]=useState<Record<string,string>>({});
+ // The ID of the request a cost check will confirm, made when the check arrives: a second click is the same request, not a second run.
+ const [eventId,setEventId]=useState('');
+ // Product thumbnails are private files of up to 4 MiB each: they are fetched when the options are opened, not before.
+ const [optionsOpen,setOptionsOpen]=useState(false);
  const sequence=useRef(0);
  const load=useCallback(async()=>{try{setView(await contentApi<StillsView>(base));setError('');}catch(e){setError(message(e));}},[base]);
  useEffect(()=>{void load();},[load,storyboardRevision]);
@@ -46,7 +52,7 @@ export function ReelStills({projectId,path,storyboardRevision,locked,blocked,upl
  useEffect(()=>{if(!running)return;const timer=window.setInterval(()=>{void load();},4000);return()=>window.clearInterval(timer);},[running,load]);
  const check=useCallback(async(target:{sceneIds?:string[]},choice:{quality:string;characterId:string;products:string[];anchor:boolean})=>{
   const turn=++sequence.current;setChecking(true);setRefusal('');
-  try{const found=await contentApi<StillsEstimate>(`${base}/estimate?${estimateQuery({sceneIds:target.sceneIds,imageQuality:choice.quality,characterId:choice.characterId||undefined,productAssetIds:choice.products,anchor:choice.anchor})}`);if(turn===sequence.current)setEstimate(found);}
+  try{const found=await contentApi<StillsEstimate>(`${base}/estimate?${estimateQuery({sceneIds:target.sceneIds,imageQuality:choice.quality,characterId:choice.characterId||undefined,productAssetIds:choice.products,anchor:choice.anchor})}`);if(turn===sequence.current){setEstimate(found);setEventId(crypto.randomUUID());}}
   catch(e){if(turn===sequence.current){setEstimate(null);setRefusal(message(e));}}
   finally{if(turn===sequence.current)setChecking(false);}
  },[base]);
@@ -58,7 +64,7 @@ export function ReelStills({projectId,path,storyboardRevision,locked,blocked,upl
  const choose=(patch:{quality?:string;characterId?:string;products?:string[];anchor?:boolean})=>{const next={quality:patch.quality??quality,characterId:patch.characterId??characterId,products:patch.products??products,anchor:patch.anchor??anchor};setQuality(next.quality);setCharacterId(next.characterId);setProducts(next.products);setAnchor(next.anchor);if(panel)void check(panel,next);};
  async function generate(){
   if(!estimate)return;setBusy(true);setRefusal('');
-  try{await contentApi(`${base}/runs`,'POST',runBody(estimate,crypto.randomUUID(),acknowledged));setPanel(null);setEstimate(null);setNotice('Generating. The stills appear here as each one is made.');await load();}
+  try{await contentApi(`${base}/runs`,'POST',runBody(estimate,eventId||crypto.randomUUID(),acknowledged));setPanel(null);setEstimate(null);setNotice('Generating. The stills appear here as each one is made.');await load();}
   catch(e){setRefusal(message(e));}
   finally{setBusy(false);}
  }
@@ -69,10 +75,10 @@ export function ReelStills({projectId,path,storyboardRevision,locked,blocked,upl
   finally{setBusy(false);}
  }
  async function reconcile(runId:string,sceneId:string,outcome:'not_charged'|'charged',holdMicros?:number){
-  const costMicros=outcome==='charged'?Math.round(Number(charged)*1000000):undefined;
+  const typed=charged[runId+sceneId]??'',costMicros=outcome==='charged'?Math.round(Number(typed)*1000000):undefined;
   if(outcome==='charged'&&(!Number.isFinite(costMicros)||costMicros!<0||(holdMicros!==undefined&&costMicros!>holdMicros))){setError(`Enter what the provider charged for this request, in dollars, up to ${holdMicros!==undefined?money(holdMicros):'the amount that was set aside'}.`);return;}
   setBusy(true);setError('');
-  try{await contentApi(`${base}/reconcile`,'POST',{runId,sceneId,outcome,...(costMicros!==undefined?{costMicros}:{})});setCharged('');setNotice('Recorded.');await load();}
+  try{await contentApi(`${base}/reconcile`,'POST',{runId,sceneId,outcome,...(costMicros!==undefined?{costMicros}:{})});setCharged(current=>{const next={...current};delete next[runId+sceneId];return next;});setNotice('Recorded.');await load();}
   catch(e){setError(message(e));}
   finally{setBusy(false);}
  }
@@ -85,19 +91,19 @@ export function ReelStills({projectId,path,storyboardRevision,locked,blocked,upl
   <p className="text-xs text-muted-foreground">One still is generated for each scene, from its visual direction, in the reel&apos;s vertical frame (9:16). Each still is kept with its scene, so it can later be the first frame of that scene&apos;s clip.</p>
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
   {latest&&<p role="status" className={`text-sm ${latest.state==='failed'||latest.state==='uncertain'?'text-amber-700 dark:text-amber-300':'text-muted-foreground'}`}>{runLine(latest,position)}{latest.costMicros!==undefined&&latest.state!=='queued'&&latest.state!=='running'?` Charged so far for this run: ${money(latest.costMicros)}.`:''}</p>}
-  {open_.map(item=><div key={item.runId+item.sceneId} className="space-y-2 rounded-md border border-amber-300 p-2 text-sm">
+  {open_.map((item,n)=><div key={item.runId+item.sceneId} className="space-y-2 rounded-md border border-amber-300 p-2 text-sm">
    <p>Scene {position(item.sceneId)??'removed'}: the request was sent but its outcome is not known{item.holdMicros!==undefined?`, so ${money(item.holdMicros)} stays set aside`:''}.{view.capabilities.reconcile?' Check the image provider\u2019s usage page, then record what happened.':''}</p>
    {view.capabilities.reconcile?<div className="flex flex-wrap items-end gap-2">
-    <Button type="button" size="sm" variant="outline" disabled={busy} onClick={()=>void reconcile(item.runId,item.sceneId,'not_charged')}>It was not charged</Button>
-    <label htmlFor={`${field}-charged`} className="grid gap-1 text-xs">Charged, in dollars<Input id={`${field}-charged`} inputMode="decimal" className="h-8 w-28" value={charged} onChange={e=>setCharged(e.target.value)} placeholder="0.04"/></label>
-    <Button type="button" size="sm" variant="outline" disabled={busy||!charged.trim()} onClick={()=>void reconcile(item.runId,item.sceneId,'charged',item.holdMicros)}>Record the charge</Button>
+    <Button type="button" size="sm" variant="outline" disabled={busy} aria-label={`Scene ${position(item.sceneId)??'removed'} was not charged`} onClick={()=>void reconcile(item.runId,item.sceneId,'not_charged')}>It was not charged</Button>
+    <label htmlFor={`${field}-charged-${n}`} className="grid gap-1 text-xs">Charged for scene {position(item.sceneId)??'removed'}, in dollars<Input id={`${field}-charged-${n}`} inputMode="decimal" className="h-8 w-28" value={charged[item.runId+item.sceneId]??''} onChange={e=>setCharged(current=>({...current,[item.runId+item.sceneId]:e.target.value}))} placeholder="0.04"/></label>
+    <Button type="button" size="sm" variant="outline" disabled={busy||!(charged[item.runId+item.sceneId]??'').trim()} aria-label={`Record the charge for scene ${position(item.sceneId)??'removed'}`} onClick={()=>void reconcile(item.runId,item.sceneId,'charged',item.holdMicros)}>Record the charge</Button>
    </div>:<p className="text-xs text-muted-foreground">An organisation owner records what happened.</p>}
   </div>)}
   {view.scenes.length>0&&<ol className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{view.scenes.map(scene=>{const marks=stillMarks(scene.still,view.review);return <li key={scene.sceneId} className="space-y-1">
    {scene.still?<Still projectId={projectId} file={scene.still} alt={`Still for scene ${scene.position}`}/>:<div className="flex aspect-[9/16] items-center justify-center rounded-md border border-dashed bg-muted/40 p-2 text-center text-xs text-muted-foreground">No still yet</div>}
    <p className="text-xs font-medium">Scene {scene.position}</p>
    {scene.still&&marks.map(mark=><p key={mark} className={`text-xs ${mark==='Approved'?'text-muted-foreground':'text-amber-700 dark:text-amber-300'}`}>{mark}</p>)}
-   {view.capabilities.generate&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayGenerate} onClick={()=>open({sceneIds:[scene.sceneId]})}><RefreshCw className="size-3.5"/>{scene.still?'Generate again':'Generate this still'}</Button>}
+   {view.capabilities.generate&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayGenerate} aria-label={scene.still?`Generate the still for scene ${scene.position} again`:`Generate the still for scene ${scene.position}`} onClick={()=>open({sceneIds:[scene.sceneId]})}><RefreshCw className="size-3.5"/>{scene.still?'Generate again':'Generate this still'}</Button>}
   </li>;})}</ol>}
   {view.capabilities.generate?<div className="flex flex-wrap items-center gap-2">
    {summary.todo.length>0&&<Button type="button" size="sm" disabled={!mayGenerate} onClick={()=>open({})}><Sparkles className="size-4"/>Generate stills with AI</Button>}
@@ -112,13 +118,13 @@ export function ReelStills({projectId,path,storyboardRevision,locked,blocked,upl
     <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">What it costs</p><ul className="mt-1 list-disc space-y-1 pl-5 text-sm">{estimateLines(estimate).map(line=><li key={line}>{line}</li>)}</ul></div>
     {estimate.reviewNotice&&<label className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><input type="checkbox" className="mt-1" checked={acknowledged} onChange={e=>setAcknowledged(e.target.checked)}/><span>{estimate.reviewNotice} Generate anyway.</span></label>}
    </>}
-   <details className="text-sm"><summary className="cursor-pointer">More options</summary><div className="mt-2 grid gap-3 sm:grid-cols-2">
+   <details className="text-sm" onToggle={e=>setOptionsOpen(e.currentTarget.open)}><summary className="cursor-pointer">More options</summary><div className="mt-2 grid gap-3 sm:grid-cols-2">
     <label htmlFor={`${field}-quality`} className="grid gap-1">Quality<select id={`${field}-quality`} className="rounded-md border bg-background p-2" value={quality} onChange={e=>choose({quality:e.target.value})}>{stillQualities.map(q=><option key={q.id} value={q.id}>{q.label}</option>)}</select></label>
     <label htmlFor={`${field}-character`} className="grid gap-1">Character<select id={`${field}-character`} className="rounded-md border bg-background p-2" value={characterId} onChange={e=>choose({characterId:e.target.value})}><option value="">No character</option>{(characters??[]).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     <label className="flex items-start gap-2 sm:col-span-2"><input type="checkbox" className="mt-1" checked={anchor} onChange={e=>choose({anchor:e.target.checked})}/><span>Send the first still with the ones after it, so the scenes share one look. Sets aside a little more for each later still.</span></label>
     <fieldset className="grid gap-2 sm:col-span-2"><legend className="text-sm">Product images (up to {productImageLimit})</legend>
      <p className="text-xs text-muted-foreground">Choose pictures of the product from the images uploaded to this item. The product is then drawn to match them. Each one sets aside a little more for every still.</p>
-     {view.productCandidates?.length?<ul className="flex flex-wrap gap-3">{view.productCandidates.map((image,n)=>{const chosen=products.includes(image.assetId);return <li key={image.assetId} className="w-20 space-y-1">
+     {!optionsOpen?null:view.productCandidates?.length?<ul className="flex flex-wrap gap-3">{view.productCandidates.map((image,n)=>{const chosen=products.includes(image.assetId);return <li key={image.assetId} className="w-20 space-y-1">
       <Still projectId={projectId} file={image} alt={`Uploaded image ${n+1}`}/>
       <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={chosen} disabled={!chosen&&products.length>=productImageLimit} onChange={e=>choose({products:e.target.checked?[...products,image.assetId]:products.filter(id=>id!==image.assetId)})}/>Use image {n+1}</label>
      </li>;})}</ul>:<p className="text-xs text-muted-foreground">No uploaded image on this item can be used yet. Upload a PNG, JPEG or WebP of 4 MiB or less to the item first.</p>}

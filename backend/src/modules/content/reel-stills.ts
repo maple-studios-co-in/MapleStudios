@@ -12,7 +12,7 @@ import {ProviderResultError} from './automation-provider.js';
 import {normalizeGeneration} from './generation-settings.js';
 import {calls} from './generation-budget.js';
 import {releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
-import {db,withWrite,assets} from './storage.js';
+import {db,withWrite,assets,items,quotaRoom} from './storage.js';
 import {upload,uploadsEnabled,imageBytes} from './assets.js';
 import {id,type channel as channelSchema} from './workflow.js';
 import {accessContext} from './studio.js';
@@ -46,7 +46,8 @@ export const REEL_FRAME={ratio:[9,16] as const,size:'portrait' as const,pixels:'
 export const reelStillLimit=20;
 type Entry={sceneId:string;requestId:string;state:'pending'|'sent'|'stored'|'unsent'|'failed'|'uncertain';holdMicros:number;assetId?:string;error?:string;costMicros?:number};
 type Run={_id:string;projectId:string;itemId:string;channel:Channel;storyboardRevision:number;actor:string;tokenVersion:number;state:'queued'|'running'|'generated'|'failed'|'uncertain';
- imageQuality:ImageOptions['quality'];anchor:boolean;characterId?:string;character?:{id:string;revision:number;name:string};productAssetIds?:string[];acknowledgeStrip:boolean;stills:Entry[];contextHash:string;reservationMicros:number;model:string;
+ /** What the person confirmed: the context and the stills as they stood. `contextHash` is the part the worker holds every still to. */
+ token?:string;imageQuality:ImageOptions['quality'];anchor:boolean;characterId?:string;character?:{id:string;revision:number;name:string};productAssetIds?:string[];acknowledgeStrip:boolean;stills:Entry[];contextHash:string;reservationMicros:number;model:string;
  costMicros?:number;error?:string;createdAt:string;startedAt?:string;heartbeatAt?:string;finishedAt?:string};
 /**
  * What one still was made with, so a later step (a video model taking the still as its first frame) can be given the same
@@ -103,9 +104,31 @@ export type ReelStillOptions=z.infer<typeof optionsSchema>;
 const owner=(req:PolicyRequest)=>ownerSettings(req as Request);
 /** The newest still of each scene. */
 async function currentStills(projectId:string,itemId:string,channel:Channel){
- const rows=await records().find({kind:'still',projectId,itemId,channel}).sort({_id:-1}).limit(400).toArray() as Still[],bySceneId=new Map<string,Still>();
- for(const row of rows)if(!bySceneId.has(row.sceneId))bySceneId.set(row.sceneId,row);
- return bySceneId;
+ const rows=await records().aggregate<{_id:string;still:Still}>([{$match:{kind:'still',projectId,itemId,channel}},{$sort:{_id:-1}},{$group:{_id:'$sceneId',still:{$first:'$$ROOT'}}}]).toArray();
+ return new Map(rows.map(row=>[row._id,row.still]));
+}
+/** The indexes the stills and their runs are read by. Asked for when a run is queued; creating one that exists costs nothing. */
+async function ensureIndexes(){
+ await records().createIndex({projectId:1,itemId:1,channel:1,kind:1,_id:-1},{name:'reel_stills_by_reel'});
+ await runs().createIndex({projectId:1,itemId:1,channel:1,createdAt:-1},{name:'reel_still_runs_by_reel'});
+ await runs().createIndex({state:1,createdAt:1},{name:'reel_still_runs_by_state'});
+ // Database uniqueness closes the read-before-insert race: one run of stills per reel at a time.
+ await runs().createIndex({itemId:1,channel:1},{name:'reel_active_still_run',unique:true,partialFilterExpression:{state:{$in:['queued','running']}}});
+}
+/** The most one stored still is allowed for when a run is checked against the storage quota. */
+const stillRoom=8*1024*1024;
+/** A queued run that no worker picked up is closed after this long, so a reel is never locked by a run that will not start. */
+const queuedForMs=15*60000;
+const neverStarted='This run was never started, so nothing was sent or set aside. Generate again.';
+/**
+ * Stores something that has already been paid for. A brief storage failure is tried again, twice, because trying again
+ * spends nothing; a refusal (a full quota, a bad file) is not.
+ */
+export async function storePaid<T>(work:()=>Promise<T>):Promise<T>{
+ for(let attempt=0;;attempt++){
+  try{return await work();}
+  catch(error){if(attempt>=2||(error instanceof AppError&&error.statusCode<500))throw error;await new Promise(resolve=>setTimeout(resolve,300*(attempt+1)));}
+ }
 }
 /**
  * The still each scene's clip starts from: the one in the approved strip for the storyboard as it is saved now when there is
@@ -130,7 +153,7 @@ const usd=(micros:number)=>'$'+(micros/1000000).toFixed(2);
  * Everything a run of stills depends on, worked out the same way at the estimate, when it is queued and before every still
  * is sent. It refuses before anything is reserved: scope, the person, the storyboard, the settings, the character, the cap.
  */
-async function stillsContext(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
+async function stillsContext(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown,mode:{figures?:boolean}={}){
  if(await restoreBlocked())throw AppError.conflict('Studio generation is paused by a backup or restore. Complete recovery before continuing.');
  // The same people as a carousel generation: generation.run in the one project generation is allowed for, with the right to
  // change this item and add images to it. No owner check of its own.
@@ -181,16 +204,24 @@ async function stillsContext(req:PolicyRequest,projectId:string,itemId:string,ch
  const holds=targets.map((_,n)=>imageHoldMicros(image,references(anchor&&(!!earlier||n>0)))),total=holds.reduce((sum,hold)=>sum+hold,0),cap=Math.round(generation.perRunUsd*1000000);
  if(total>cap){
   let fit=0,sum=0;for(const hold of holds){if(sum+hold>cap)break;sum+=hold;fit++;}
-  throw AppError.conflict(`Stills for ${targets.length} scene${targets.length===1?'':'s'} would set aside ${usd(total)}, which is more than the saved per-run cap of ${usd(cap)}. ${fit?`${fit} fit${fit===1?'s':''} in one run: choose fewer scenes and generate the rest in a second run.`:'Not even one fits: lower the image quality or raise the cap in Settings.'}`);
+  // The figures are for people who may see costs. A worker's refusal is kept on the run, which every reader of the reel sees, so it never carries them.
+  const figures=mode.figures??await can(req,'generation','costs',{projectId});
+  throw AppError.conflict(`Stills for ${targets.length} scene${targets.length===1?'':'s'} ${figures?`would set aside ${usd(total)}, which is more than the saved per-run cap of ${usd(cap)}`:'are more than the saved per-run cap allows'}. ${fit?`${fit} fit${fit===1?'s':''} in one run: choose fewer scenes and generate the rest in a second run.`:'Not even one fits: lower the image quality or raise the cap in Settings.'}`);
  }
+ // A still that was paid for must have somewhere to go.
+ const space=await quotaRoom();
+ if(space<targets.length*stillRoom){const fit=Math.max(0,Math.floor(space/stillRoom));throw new AppError(413,'QUOTA',`Content storage has room for ${fit} more still${fit===1?'':'s'}, and this run would make ${targets.length}. ${fit?'Choose fewer scenes, or free some storage first.':'Free some storage before generating.'}`);}
  const preferences={brand:creative.profile.brand.name,voice:creative.profile.brand.voice,imageTreatment:creative.profile.defaults.imageTreatment,guidance:creative.guidance};
  const promptData={title:item.title,styleNotes:reel.styleNotes,style,preferences,...(character?{character:{name:character.name,description:character.description}}:{})};
  // Checked now with the most references a still of this run can carry, so a prompt cannot outgrow its limit after money is held.
  for(const scene of targets)reelStillPrompt(scene,reel.scenes.indexOf(scene)+1,reel.scenes.length,promptData,{references:references(anchor),character:who.length,product:product.length,earlier:anchor});
- const hash=digest({actor:req.admin!.id,projectId,itemId,channel,storyboardRevision:reel.revision,scenes:targets.map(scene=>[scene.id,sceneHash(scene)]),image,anchor,acknowledgeStrip:!!options.acknowledgeStrip,
+ const hash=digest({actor:req.admin!.id,projectId,itemId,channel,storyboardRevision:reel.revision,scenes:targets.map(scene=>[scene.id,sceneHash(scene)]),image,anchor,
   character:character?{id:character.id,revision:character.revision,references:character.references}:null,product:product.map(r=>r.assetId),style:{id:style.id,revision:style.revision},styleReferences:styleReferences.usable,
   title:item.title,styleNotes:reel.styleNotes??'',creativeRevision:creative.revision,model:ic.imageModel,imageRevision:ic.revision,settingsRevision:config.revision});
- return {item,reel,options,targets,stills,isOutdated,image,character,product,style,styleReferences,who,anchor,earlier,holds,total,review,promptData,model:ic.imageModel,hash};
+ // What a person confirms is the context together with the stills as they stand: once a run has made its stills, or the
+ // still the others follow has changed, the same figure cannot be confirmed again.
+ const token=digest({hash,stills:targets.map(scene=>[scene.id,stills.get(scene.id)?.assetId??null]),earlier:earlier?.assetId??null});
+ return {item,reel,options,targets,stills,isOutdated,image,character,product,style,styleReferences,who,anchor,earlier,holds,total,review,promptData,model:ic.imageModel,hash,token};
 }
 type Context=Awaited<ReturnType<typeof stillsContext>>;
 /** The reference images one still travels with, the prompt that describes them, and a record of them: the character's, then the product's, then an earlier still, then the style's. */
@@ -211,7 +242,7 @@ export async function reelStillsEstimate(req:PolicyRequest,projectId:string,item
   image:{size:c.image.size,quality:c.image.quality,pixels:imageSizes[c.image.size],frame:REEL_FRAME.pixels,count:c.targets.length,references:Math.min(referenceImageLimit,c.who.length+c.product.length+c.styleReferences.usable.length),earlierStill:c.anchor,
    ...(c.character?{characterReferences:c.who.length}:{}),...(c.product.length?{productReferences:c.product.length}:{}),...(c.styleReferences.skipped?{referencesSkipped:c.styleReferences.skipped}:{}),...(costs?{holdMicros:Math.max(...c.holds),totalHoldMicros:c.total}:{})},
   ...(costs?{reservationMicros:c.total}:{}),...(c.character?{character:{id:c.character.id,name:c.character.name,revision:c.character.revision,references:c.character.references.length}}:{}),...(c.product.length?{productAssetIds:c.product.map(r=>r.assetId)}:{}),
-  style:{id:c.style.id,name:c.style.name,revision:c.style.revision},model:c.model,storyboardRevision:c.reel.revision,...(c.review?{reviewNotice:c.review}:{}),contextToken:c.hash};
+  style:{id:c.style.id,name:c.style.name,revision:c.style.revision},model:c.model,storyboardRevision:c.reel.revision,...(c.review?{reviewNotice:c.review}:{}),contextToken:c.token};
 }
 const queueInput=z.object({eventId:z.string().uuid(),storyboardRevision:z.number().int().min(0),sceneIds:z.array(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)).min(1).max(reelStillLimit),imageQuality:z.enum(imageQualities),characterId:id.optional(),productAssetIds:z.array(id).max(referenceImageLimit).optional(),anchor:z.boolean(),
  acknowledgeStrip:z.boolean().optional(),contextToken:z.string().regex(/^[a-f0-9]{64}$/),confirmed:z.unknown().optional()}).strict();
@@ -225,15 +256,16 @@ export async function queueReelStills(req:PolicyRequest,projectId:string,itemId:
   const c=await stillsContext(req,projectId,itemId,channel,options);
   if(c.product.length)await assertReferences(req,c.product,projectId,{pixels:true});
   const key='reel-stills:'+req.admin!.id+':'+input.eventId,old=await runs().findOne({_id:key});
-  if(old){if(old.projectId!==projectId||old.itemId!==itemId||old.channel!==channel||old.contextHash!==input.contextToken)throw AppError.conflict('This request ID was already used.');return old;}
+  if(old){if(old.projectId!==projectId||old.itemId!==itemId||old.channel!==channel||(old.token??old.contextHash)!==input.contextToken)throw AppError.conflict('This request ID was already used.');return old;}
   if(c.reel.revision!==input.storyboardRevision)throw AppError.conflict('The storyboard changed. Check the cost again before generating.');
-  if(c.hash!==input.contextToken)throw AppError.conflict('The storyboard, the style or the settings changed. Check the cost again before generating.');
+  if(c.token!==input.contextToken)throw AppError.conflict('The storyboard, the stills, the style or the settings changed. Check the cost again before generating.');
   if(c.review&&!input.acknowledgeStrip)throw new AppError(409,'STILLS_STRIP_IN_REVIEW',c.review+' Confirm to generate them anyway.');
-  // Database uniqueness closes the read-before-insert race: one run of stills per reel at a time.
-  await runs().createIndex({itemId:1,channel:1},{name:'reel_active_still_run',unique:true,partialFilterExpression:{state:{$in:['queued','running']}}});
+  await ensureIndexes();
+  // A run of this reel that was queued and never picked up no longer holds the reel.
+  await expireQueued(new Date(),{itemId,channel});
   const row:Run={_id:key,projectId,itemId,channel,storyboardRevision:c.reel.revision,actor:req.admin!.id,tokenVersion:req.admin!.tokenVersion??0,state:'queued',imageQuality:c.image.quality,anchor:c.anchor,
    ...(c.character?{characterId:c.character.id,character:{id:c.character.id,revision:c.character.revision,name:c.character.name}}:{}),...(c.product.length?{productAssetIds:c.product.map(r=>r.assetId)}:{}),acknowledgeStrip:!!input.acknowledgeStrip,
-   stills:c.targets.map((scene,n)=>({sceneId:scene.id,requestId:randomUUID(),state:'pending' as const,holdMicros:c.holds[n]!})),contextHash:c.hash,reservationMicros:c.total,model:c.model,createdAt:new Date().toISOString()};
+   stills:c.targets.map((scene,n)=>({sceneId:scene.id,requestId:randomUUID(),state:'pending' as const,holdMicros:c.holds[n]!})),contextHash:c.hash,token:c.token,reservationMicros:c.total,model:c.model,createdAt:new Date().toISOString()};
   try{await runs().insertOne(row);return row;}
   catch(error){
    if(!(error instanceof Error&&'code'in error&&error.code===11000))throw error;
@@ -268,7 +300,7 @@ async function runReelStills(key:string,deps:{generateImage:typeof generateImage
  try{
   const req=await actorRequest(run);
   const check=async()=>{
-   const c=await stillsContext(req,run.projectId,run.itemId,run.channel,optionsOf(run));
+   const c=await stillsContext(req,run.projectId,run.itemId,run.channel,optionsOf(run),{figures:false});
    if(c.hash!==run.contextHash||c.reel.revision!==run.storyboardRevision)throw AppError.conflict('The storyboard, the style or the settings changed. Check the cost again before generating.');
    if(!await runs().findOne({_id:key,state:'running'}))throw AppError.conflict('Generating stills was interrupted.');
    return c;
@@ -284,8 +316,14 @@ async function runReelStills(key:string,deps:{generateImage:typeof generateImage
     paid=await generateReferencedImage(req,{projectId:run.projectId,requestId:entry.requestId,prompt:request.prompt,references:request.references,size:REEL_FRAME.size,quality:run.imageQuality},{generateImage:(...args)=>{sent=true;return deps.generateImage(...args);},beforeSend:async()=>{await check();}});
     await mark(index,{costMicros:paid.costMicros});
     const framed=frameStill(paid.bytes);
-    // Stored as an ordinary private image of the item, so it is read, backed up and counted like any other.
-    const asset=await upload(stream(framed.bytes),run.projectId,run.itemId,async()=>{await check();});
+    // Stored as an ordinary private image of the item, so it is read, backed up and counted like any other. The image is
+    // paid for by now, so only two things can still stop it: the item is gone, or this run was closed. A storyboard or a
+    // setting that changed while the request was out does not: the still is kept with the scene it was made from, shows
+    // as outdated if that scene changed, and the next still's check stops the run.
+    const asset=await storePaid(()=>upload(stream(framed.bytes),run.projectId,run.itemId,async()=>{
+     if(!await items().findOne({_id:new mongoose.mongo.ObjectId(run.itemId),projectId:run.projectId,deleted:{$ne:true}} as never,{projection:{_id:1}}))throw AppError.notFound('The item this still was made for is gone.');
+     if(!await runs().findOne({_id:key,state:'running'},{projection:{_id:1}}))throw AppError.conflict('Generating stills was interrupted.');
+    }));
     const row:Still={_id:new mongoose.mongo.ObjectId(),kind:'still',projectId:run.projectId,itemId:run.itemId,channel:run.channel,sceneId:entry.sceneId,assetId:asset.id,storyboardRevision:run.storyboardRevision,sceneHash:sceneHash(scene),runId:key,model:run.model,imageQuality:run.imageQuality,frame:framed.frame,references:request.madeWith,createdBy:run.actor,createdAt:now()};
     await records().insertOne(row);
     await mark(index,{state:'stored',assetId:asset.id});
@@ -316,7 +354,12 @@ export async function recoverReelStills(now=new Date()){
   if(await restoreBlocked())return;
   const stale=await runs().find({state:'running',heartbeatAt:{$lt:new Date(now.getTime()-10*60000).toISOString()}}).limit(20).toArray();
   for(const run of stale)await finishRun(run._id,'The worker stopped before this run finished. Nothing more was sent.');
+  await expireQueued(now);
  });
+}
+/** Closes runs that were queued and never started. Nothing was sent or set aside for them. A worker's claim and this cannot both win. */
+async function expireQueued(now:Date,only:{itemId?:string;channel?:Channel}={}){
+ await runs().updateMany({state:'queued',createdAt:{$lt:new Date(now.getTime()-queuedForMs).toISOString()},...only},{$set:{state:'failed',finishedAt:now.toISOString(),error:neverStarted}});
 }
 const runWire=(run:Run,costs:boolean)=>({id:run._id,state:run.state,storyboardRevision:run.storyboardRevision,imageQuality:run.imageQuality,...(run.character?{character:run.character}:{}),
  stills:run.stills.map(s=>({sceneId:s.sceneId,state:s.state,...(s.assetId?{assetId:s.assetId}:{}),...(s.error?{error:s.error}:{}),...(costs?{holdMicros:s.holdMicros,...(s.costMicros!==undefined?{costMicros:s.costMicros}:{})}:{})})),
@@ -332,7 +375,8 @@ export async function reelStillsWire(req:PolicyRequest,projectId:string,itemId:s
  // The strip a reviewer last looked at for the storyboard as it is saved now, when Maple composed it: its stills are the reviewed ones.
  const last=reel?.stills?.at(-1),strip=last&&last.storyboardRevision===reel!.revision?await records().findOne({kind:'strip',projectId,itemId,channel,assetId:last.assetId}) as Strip|null:null;
  const seen=new Set(strip?.stills.map(s=>s.assetId)??[]);
- const recent=await runs().find({projectId,itemId,channel}).sort({createdAt:-1}).limit(5).toArray();
+ // The five latest runs, and every older run that still has a request with no known outcome: its hold stays until someone closes it.
+ const latest=await runs().find({projectId,itemId,channel}).sort({createdAt:-1}).limit(5).toArray(),recent=[...latest,...await runs().find({projectId,itemId,channel,state:'uncertain',_id:{$nin:latest.map(run=>run._id)}}).sort({createdAt:-1}).limit(50).toArray()];
  let generate=false,reason:string|undefined;
  try{assertScope(projectId);generate=await can(req,'generation','run',{projectId})&&await can(req,'content','update',ctx)&&await can(req,'content','upload',ctx);if(!generate)reason='Generating stills needs the right to run generation in Maple Studios Marketing and to change this item and add images to it.';}
  catch{reason='Generating with AI is available for Maple Studios Marketing only.';}
@@ -367,7 +411,10 @@ export async function reconcileReelStill(req:PolicyRequest,projectId:string,item
   const jobId='studio:'+run.actor+':reference:'+entry.requestId,receipt=await calls().findOne({_id:jobId+':0:generation'});
   let cost=0;
   if(input.outcome==='charged'){
-   if(input.costMicros===undefined||input.costMicros>entry.holdMicros)throw AppError.badRequest('Enter what the provider charged for this request, up to the amount that was held.');
+   // The budget's own record says what was set aside for this request. With no record nothing was, and a charge has nowhere to go.
+   if(!receipt)throw AppError.conflict('No budget record was made for this request, so nothing is set aside for it and a charge cannot be recorded here. Close it as not charged, and note the provider\'s charge outside Maple.');
+   const most=receipt.state==='reserved'?receipt.reservedMicros:entry.holdMicros;
+   if(input.costMicros===undefined||input.costMicros>most)throw AppError.badRequest(`Enter what the provider charged for this request, up to the ${usd(most)} that was set aside.`);
    cost=input.costMicros;
    if(receipt?.state==='reserved')await settleStudioCall(receipt,cost,{reconciledBy:req.admin!.id,manual:true});
    else if(receipt?.state==='settled')cost=receipt.costMicros??0;
@@ -409,4 +456,13 @@ export async function composeReelStrip(req:PolicyRequest,projectId:string,itemId
   return {strip:{assetId:asset.id,mime:asset.mime,size:asset.size,storyboardRevision:reel.revision,scenes:row.stills.length}};
  });
 }
-registerTick('content-reel-stills',async()=>{if(process.env.CONTENT_WORKSPACE_ENABLED!=='true'||await restoreBlocked())return;await recoverReelStills();const run=await runs().findOne({state:'queued'},{sort:{createdAt:1}});if(run)await processReelStills(run._id);});
+// A run is started here and not waited for: the scheduler is shared, and a run of twenty stills takes minutes that the
+// other jobs (campaign sends, publishing) must not lose. One run at a time in this process.
+let working=false;
+registerTick('content-reel-stills',async()=>{
+ if(process.env.CONTENT_WORKSPACE_ENABLED!=='true'||await restoreBlocked())return;
+ await recoverReelStills();
+ if(working)return;
+ const run=await runs().findOne({state:'queued'},{sort:{createdAt:1}});if(!run)return;
+ working=true;void processReelStills(run._id).catch(()=>{}).finally(()=>{working=false;});
+});

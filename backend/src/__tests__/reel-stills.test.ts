@@ -13,7 +13,8 @@ import {imageBytes,upload} from '../modules/content/assets.js';
 import {Readable} from 'node:stream';
 import type {Request} from 'express';
 import {saveReel,requestStills,decideStills,readReel,stillsStatus} from '../modules/content/reel.js';
-import {reelStillsEstimate,queueReelStills,processReelStills,recoverReelStills,reelStillsWire,reconcileReelStill,composeReelStrip,reelStillPrompt,frameStill,sceneHash,REEL_FRAME} from '../modules/content/reel-stills.js';
+import {reelStillsEstimate,queueReelStills,processReelStills,recoverReelStills,reelStillsWire,reconcileReelStill,composeReelStrip,reelStillPrompt,frameStill,sceneHash,storePaid,REEL_FRAME} from '../modules/content/reel-stills.js';
+import {AppError} from '../lib/AppError.js';
 import {decodePng,encodePng,sheetLayout,pngSize,type Picture} from '../modules/content/png-lite.js';
 import type {ReelScene} from '../modules/content/reel-schema.js';
 import type {ReferenceImage} from '../modules/content/studio-provider.js';
@@ -178,7 +179,7 @@ describe('a run makes one stored still per scene',()=>{
   expect((await receipts()).map(r=>r.state).sort()).toEqual(['reserved','settled']);
   // Someone who is not an owner cannot close it; an owner can, and the hold is released.
   await expect(reconcileReelStill(member,marketingProject,itemId,channel,{runId:run._id,sceneId:'scene-2',outcome:'not_charged'})).rejects.toMatchObject({statusCode:403});
-  await expect(reconcileReelStill(req,marketingProject,itemId,channel,{runId:run._id,sceneId:'scene-2',outcome:'charged',costMicros:999999})).rejects.toThrow(/up to the amount that was held/);
+  await expect(reconcileReelStill(req,marketingProject,itemId,channel,{runId:run._id,sceneId:'scene-2',outcome:'charged',costMicros:999999})).rejects.toThrow(/up to the \$0\.49 that was set aside/);
   const closed=await reconcileReelStill(req,marketingProject,itemId,channel,{runId:run._id,sceneId:'scene-2',outcome:'not_charged'});
   expect(closed.state).toBe('generated');expect(closed.stills[1]).toMatchObject({state:'failed',error:expect.stringMatching(/recorded this request as not charged/)});
   expect((await receipts()).every(r=>r.state==='settled')).toBe(true);
@@ -391,5 +392,143 @@ describe('the prompt',()=>{
   expect(sceneHash(scene(1))).toBe(sceneHash(scene(1,{durationMs:9000,startsOn:'word',beatId:'b'})));expect(sceneHash(scene(1))).not.toBe(sceneHash(scene(1,{onScreenText:'Changed'})));
   expect(sceneHash(scene(1,{shots:[{id:'a',startMs:0,description:'One'}]}))).not.toBe(sceneHash(scene(1,{shots:[{id:'a',startMs:0,description:'Two'}]})));
   expect(()=>reelStillPrompt(scene(1,{visualDirection:'界'.repeat(2000)}),1,1,{title:'T',styleNotes:'界'.repeat(1500),preferences:{voice:'界'.repeat(2500),imageTreatment:'mixed',guidance:[]}})).toThrow(/too large/);
+ });
+});
+
+describe('what an independent review of the stills found',()=>{
+ const body=(quote:Awaited<ReturnType<typeof estimate>>,extra:Record<string,unknown>={})=>({eventId:randomUUID(),storyboardRevision:quote.storyboardRevision,sceneIds:quote.stills.map(s=>s.sceneId),imageQuality:quote.image.quality,anchor:quote.image.earlierStill,contextToken:quote.contextToken,confirmed:true,...extra});
+ const ask=(value:Record<string,unknown>,as=req)=>queueReelStills(as,marketingProject,itemId,channel,value);
+ it('lets the screen check the cost first and confirm afterwards while a strip is waiting for review',async()=>{
+  await generate();
+  const strip=await composeReelStrip(req,marketingProject,itemId,channel);
+  await requestStills(req,marketingProject,itemId,channel,(await stored()).revision,strip.strip.assetId);
+  // The screen asks for the cost without the confirmation, then sends the confirmation with the same token.
+  const quote=await estimate({sceneIds:['scene-1']});
+  expect(quote.reviewNotice).toMatch(/waiting for review/);
+  await expect(ask(body(quote))).rejects.toMatchObject({statusCode:409,code:'STILLS_STRIP_IN_REVIEW'});
+  const run=await ask(body(quote,{acknowledgeStrip:true}));
+  expect(run).toMatchObject({state:'queued',acknowledgeStrip:true});
+  // Checking the cost with the confirmation already ticked gives the same token: it is a confirmation, not part of what is confirmed.
+  await db().collection('content_reel_still_runs').deleteMany({});
+  expect((await estimate({sceneIds:['scene-1'],acknowledgeStrip:true})).contextToken).toBe(quote.contextToken);
+ });
+ it('keeps a still that was paid for when the storyboard changes while its request is out, marks it outdated and stops the run',async()=>{
+  let n=0;const paint=vi.fn(async()=>{
+   // A collaborator saves the storyboard while the provider is working on the first still.
+   if(++n===1)await saveReel(req,marketingProject,itemId,channel,1,{scenes:[scene(1,{visualDirection:'A different room altogether'}),scene(2),scene(3)]});
+   return {bytes:shot(n),costMicros:200,usage:{input_tokens:10,output_tokens:5},model:'test'};});
+  const {run}=await generate({},paint as never);
+  expect(paint).toHaveBeenCalledTimes(1);
+  expect(run.stills.map((s:{state:string})=>s.state)).toEqual(['stored','unsent','pending']);expect(run.state).toBe('generated');expect(run.error).toMatch(/changed\. Check the cost again/);
+  // The still is stored with the scene it was made from, so it shows as outdated against the scene as it is now.
+  const rows=await stillRows();expect(rows).toHaveLength(1);expect(rows[0]!.sceneHash).toBe(sceneHash(scene(1)));
+  expect((await wire()).scenes[0]!.still).toMatchObject({assetId:rows[0]!.assetId,outdated:true});
+  expect((await receipts()).map(r=>[r.state,r.costMicros])).toEqual([['settled',200]]);
+ });
+ it('refuses a run the storage quota has no room for, at the cost check and at the confirmation, before anything is paid for',async()=>{
+  const quote=await estimate();
+  vi.stubEnv('CONTENT_QUOTA_BYTES',String(20*1024*1024));
+  await expect(estimate()).rejects.toMatchObject({statusCode:413,code:'QUOTA',message:'Content storage has room for 2 more stills, and this run would make 3. Choose fewer scenes, or free some storage first.'});
+  await expect(ask(body(quote))).rejects.toMatchObject({statusCode:413});
+  expect((await estimate({sceneIds:['scene-1','scene-2']})).image.count).toBe(2);
+  vi.stubEnv('CONTENT_QUOTA_BYTES',String(1024));
+  await expect(estimate({sceneIds:['scene-1']})).rejects.toMatchObject({statusCode:413,message:expect.stringMatching(/room for 0 more stills.*Free some storage before generating/)});
+  expect(await receipts()).toEqual([]);expect(await db().collection('content_reel_still_runs').countDocuments()).toBe(0);
+ });
+ it('tries a brief storage failure again for something already paid for, and never a refusal',async()=>{
+  let calls=0;
+  await expect(storePaid(async()=>{if(++calls<3)throw new Error('connection reset');return 'stored';})).resolves.toBe('stored');expect(calls).toBe(3);
+  calls=0;await expect(storePaid(async()=>{calls++;throw new AppError(413,'QUOTA','Content storage quota reached.');})).rejects.toMatchObject({statusCode:413});expect(calls).toBe(1);
+  calls=0;await expect(storePaid(async()=>{calls++;throw new Error('still down');})).rejects.toThrow('still down');expect(calls).toBe(3);
+ });
+ it('does not let one confirmed figure pay for the same stills twice',async()=>{
+  const quote=await estimate(),first=body(quote),paint=painter();
+  const run=await ask(first);await processReelStills(run._id,{generateImage:paint as never});
+  expect((await runOf(run._id)).state).toBe('generated');expect(paint).toHaveBeenCalledTimes(3);
+  // A second tab, or a click after a lost reply, confirms the same figure again: refused, because those stills now exist.
+  await expect(ask({...first,eventId:randomUUID()})).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(/the stills, the style or the settings changed\. Check the cost again/)});
+  // The very same request again is the same run, not a new one.
+  expect((await ask(first))._id).toBe(run._id);
+  expect(await db().collection('content_reel_still_runs').countDocuments()).toBe(1);expect(paint).toHaveBeenCalledTimes(3);
+  // A still the others follow that appeared after the cost check also needs a new check, because it changes what is set aside.
+  await db().collection('content_reel_still_runs').deleteMany({});await db().collection('content_reel_stills').deleteMany({});
+  const alone=await estimate({sceneIds:['scene-2']});expect(alone.image.totalHoldMicros).toBe(410000);
+  await generate({sceneIds:['scene-1']});
+  await expect(ask(body(alone))).rejects.toMatchObject({statusCode:409});
+  expect((await estimate({sceneIds:['scene-2']})).image.totalHoldMicros).toBe(490000);
+ });
+ it('always shows a run with a request whose outcome is not known, however many runs came after it',async()=>{
+  let n=0;const flaky=vi.fn(async()=>{if(++n===1)throw new Error('socket hang up');return {bytes:shot(n),costMicros:200,usage:{},model:'test'};});
+  const open=await queue({sceneIds:['scene-1']});await processReelStills(open._id,{generateImage:flaky as never});
+  expect((await runOf(open._id)).state).toBe('uncertain');
+  const later=Array.from({length:6},(_,i)=>({_id:'reel-stills:later:'+i,projectId:marketingProject,itemId,channel,storyboardRevision:1,actor:owner,tokenVersion:0,state:'failed',imageQuality:'low',anchor:true,acknowledgeStrip:false,stills:[{sceneId:'scene-2',requestId:'r'+i,state:'unsent',holdMicros:410000}],contextHash:'a'.repeat(64),reservationMicros:410000,model:'m',createdAt:new Date(Date.now()+60000*(i+1)).toISOString()}));
+  await db().collection('content_reel_still_runs').insertMany(later as never[]);
+  const view=await wire();
+  expect(view.runs).toHaveLength(6);expect(view.runs.slice(0,5).every(run=>run.id.startsWith('reel-stills:later:'))).toBe(true);expect(view.runs[5]).toMatchObject({id:open._id,state:'uncertain'});
+ });
+ it('records a charge against what the budget set aside, settles that record, and refuses a charge with no record',async()=>{
+  const fail=()=>vi.fn(async()=>{throw new Error('socket hang up');});
+  const one=await queue({sceneIds:['scene-1']});await processReelStills(one._id,{generateImage:fail() as never});
+  const receipt=(await receipts())[0]!;expect(receipt).toMatchObject({state:'reserved',reservedMicros:410000});
+  // The run's entry says more was held than the budget's own record set aside: the record is the limit.
+  await db().collection('content_reel_still_runs').updateOne({_id:one._id as never},{$set:{'stills.0.holdMicros':900000}});
+  const close=(runId:string,sceneId:string,value:Record<string,unknown>)=>reconcileReelStill(req,marketingProject,itemId,channel,{runId,sceneId,...value});
+  await expect(close(one._id,'scene-1',{outcome:'charged',costMicros:500000})).rejects.toThrow(/up to the \$0\.41 that was set aside/);
+  const closed=await close(one._id,'scene-1',{outcome:'charged',costMicros:250000});
+  expect(closed).toMatchObject({state:'failed',costMicros:250000});
+  expect((await receipts())[0]).toMatchObject({state:'settled',costMicros:250000});
+  // With no record in the budget nothing is set aside, so there is nothing to charge against; it can still be closed.
+  const two=await queue({sceneIds:['scene-2']});await processReelStills(two._id,{generateImage:fail() as never});
+  await db().collection('content_ai_calls').deleteMany({state:'reserved'});
+  await expect(close(two._id,'scene-2',{outcome:'charged',costMicros:1000})).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(/No budget record was made for this request/)});
+  expect((await close(two._id,'scene-2',{outcome:'not_charged'})).state).toBe('failed');
+ });
+ it('keeps the figures of a cap refusal from people who may not see costs, and from the run every reader sees',async()=>{
+  const grant=(names:string[])=>names.map(g=>({resource:g.split('.')[0],action:g.split('.')[1],scope:'all'}));
+  const role=await AccessRole.create({name:'Maker',grants:grant(['generation.run','content.read','content.update','content.upload','content.download'])});
+  await AdminUser.updateOne({_id:maker},{$set:{accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
+  await settings().updateOne({_id:marketingProject},{$set:{generation:{perRunUsd:1}}});
+  const refused=await estimate({},member).catch(error=>error as AppError);
+  expect(refused).toMatchObject({statusCode:409,message:'Stills for 3 scenes are more than the saved per-run cap allows. 2 fit in one run: choose fewer scenes and generate the rest in a second run.'});
+  await expect(estimate()).rejects.toThrow(/would set aside \$1\.39, which is more than the saved per-run cap of \$1\.00/);
+  // A cap lowered after a run was confirmed stops the run with words that carry no figure, because the run is shown to every reader.
+  await settings().updateOne({_id:marketingProject},{$set:{generation:{perRunUsd:5}}});
+  const run=await queue();
+  await db().collection('content_ai_settings').updateOne({_id:marketingProject as never},{$set:{generation:{perRunUsd:1}}});
+  const paint=painter();await processReelStills(run._id,{generateImage:paint as never});
+  const stopped=await runOf(run._id);expect(paint).not.toHaveBeenCalled();expect(stopped.state).toBe('failed');expect(JSON.stringify(stopped)).not.toMatch(/\$\d/);
+ });
+ it('does not let a run that was never started lock the reel',async()=>{
+  const stuck=await queue({sceneIds:['scene-1']});
+  await expect(queue({sceneIds:['scene-2']})).rejects.toThrow(/already being generated/);
+  await db().collection('content_reel_still_runs').updateOne({_id:stuck._id as never},{$set:{createdAt:new Date(Date.now()-16*60000).toISOString()}});
+  const next=await queue({sceneIds:['scene-2']});
+  expect(await runOf(stuck._id)).toMatchObject({state:'failed',error:'This run was never started, so nothing was sent or set aside. Generate again.'});
+  expect(next.state).toBe('queued');
+  // The worker's own recovery closes one too, and a run it has closed is never started.
+  await db().collection('content_reel_still_runs').updateOne({_id:next._id as never},{$set:{createdAt:new Date(Date.now()-16*60000).toISOString()}});
+  await recoverReelStills();
+  const paint=painter();await processReelStills(next._id,{generateImage:paint as never});
+  expect((await runOf(next._id)).state).toBe('failed');expect(paint).not.toHaveBeenCalled();expect(await receipts()).toEqual([]);
+ });
+ it('sends nothing while a backup or restore holds the gate, or once the person who confirmed the run is no longer active',async()=>{
+  const run=await queue({sceneIds:['scene-1']}),paint=painter();
+  await db().collection('content_control').updateOne({_id:'gate' as never},{$set:{lastBackup:'in_progress'}},{upsert:true});
+  await expect(estimate()).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(/paused by a backup or restore/)});
+  await processReelStills(run._id,{generateImage:paint as never});
+  expect((await runOf(run._id)).state).toBe('queued');expect(paint).not.toHaveBeenCalled();
+  await db().collection('content_control').updateOne({_id:'gate' as never},{$set:{lastBackup:'reconciled'}});
+  await AdminUser.updateOne({_id:owner},{$set:{active:false}});
+  await processReelStills(run._id,{generateImage:paint as never});
+  const stopped=await runOf(run._id);
+  expect(stopped.state).toBe('failed');expect(stopped.stills[0].state).toBe('unsent');expect(paint).not.toHaveBeenCalled();expect(await receipts()).toEqual([]);
+ });
+ it('finds a scene\'s still however many newer stills the reel has',async()=>{
+  await generate({sceneIds:['scene-1']});
+  const first=(await stillRows())[0]!;
+  // More than four hundred newer stills of other scenes, as a long-lived reel would gather.
+  await db().collection('content_reel_stills').insertMany(Array.from({length:450},(_,i)=>({kind:'still',projectId:marketingProject,itemId,channel,sceneId:'scene-'+(2+i%2),assetId:first.assetId,storyboardRevision:1,sceneHash:'b'.repeat(64),runId:'r',model:'m',imageQuality:'low',frame:{width:81,height:144,cropped:true},createdBy:owner,createdAt:new Date().toISOString()})));
+  expect((await wire()).scenes[0]!.still).toMatchObject({assetId:first.assetId,outdated:false});
+  expect((await estimate()).stills.map(s=>s.sceneId)).toEqual(['scene-2','scene-3']);
  });
 });

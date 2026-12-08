@@ -65,16 +65,18 @@ const chunk=(name:string,body:Buffer)=>{const head=Buffer.alloc(8);head.writeUIn
 export function encodePng(picture:Picture):Buffer{
  const {width,height,data}=picture,stride=width*3;
  if(!width||!height||width>PNG_LIMITS.side||height>PNG_LIMITS.side||data.length!==stride*height)throw new Error('The picture to write is not a whole image.');
- const raw=Buffer.alloc((stride+1)*height),trial=[new Uint8Array(stride),new Uint8Array(stride),new Uint8Array(stride),new Uint8Array(stride),new Uint8Array(stride)];
+ const raw=Buffer.alloc((stride+1)*height),t0=new Uint8Array(stride),t1=new Uint8Array(stride),t2=new Uint8Array(stride),t3=new Uint8Array(stride),t4=new Uint8Array(stride),trial=[t0,t1,t2,t3,t4];
  for(let y=0;y<height;y++){
-  const sums=[0,0,0,0,0],row=y*stride;
+  const row=y*stride;let s0=0,s1=0,s2=0,s3=0,s4=0;
   for(let x=0;x<stride;x++){
    const value=data[row+x]!,left=x>=3?data[row+x-3]!:0,up=y?data[row+x-stride]!:0,corner=y&&x>=3?data[row+x-stride-3]!:0;
    const p=left+up-corner,a=Math.abs(p-left),b=Math.abs(p-up),c=Math.abs(p-corner),paeth=a<=b&&a<=c?left:b<=c?up:corner;
-   const out=[value,(value-left)&255,(value-up)&255,(value-((left+up)>>1))&255,(value-paeth)&255];
-   for(let f=0;f<5;f++){const v=out[f]!;trial[f]![x]=v;sums[f]!+=v<128?v:256-v;}
+   // The five filters of this byte, written straight into their rows: no array is made per byte.
+   const sub=(value-left)&255,above=(value-up)&255,average=(value-((left+up)>>1))&255,predicted=(value-paeth)&255;
+   t0[x]=value;t1[x]=sub;t2[x]=above;t3[x]=average;t4[x]=predicted;
+   s0+=value<128?value:256-value;s1+=sub<128?sub:256-sub;s2+=above<128?above:256-above;s3+=average<128?average:256-average;s4+=predicted<128?predicted:256-predicted;
   }
-  let best=0;for(let f=1;f<5;f++)if(sums[f]!<sums[best]!)best=f;
+  const sums=[s0,s1,s2,s3,s4];let best=0;for(let f=1;f<5;f++)if(sums[f]!<sums[best]!)best=f;
   raw[y*(stride+1)]=best;raw.set(trial[best]!,y*(stride+1)+1);
  }
  const header=Buffer.alloc(13);header.writeUInt32BE(width,0);header.writeUInt32BE(height,4);header[8]=8;header[9]=2;
