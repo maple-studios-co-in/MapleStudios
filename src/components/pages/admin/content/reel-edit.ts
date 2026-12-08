@@ -65,6 +65,8 @@ export function renderLine(render:EditRender):string{
  if(render.state==='rendered')return `Ready: ${made}${render.size?`, ${(render.size/1048576).toFixed(1)} MB`:''}.`;
  return `The video was not made. ${render.error??'Render again.'}`;
 }
+/** Whether attaching a finished video still waits for the tick: the stills are not approved and the person has not said to attach anyway. */
+export const attachNeedsTick=(stillsApproved:boolean,acknowledged:boolean)=>!stillsApproved&&!acknowledged;
 export const activeRender=(view:Pick<EditView,'renders'>)=>view.renders.find(render=>render.state==='queued'||render.state==='running');
 /** Whether the saved edit has a finished render, so it can be attached without rendering again. */
 export const readyRender=(view:Pick<EditView,'renders'|'edit'>)=>view.renders.find(render=>render.state==='rendered'&&render.assetId&&render.editRevision===view.edit?.revision);

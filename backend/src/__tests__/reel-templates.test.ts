@@ -211,7 +211,9 @@ describe('the two templates',()=>{
    for(const one of filled.scenes){expect(realPersonPhrase(one.visualDirection),one.id).toBeNull();expect(one.visualDirection).not.toMatch(/[{}]/);}
    expect(realPersonPhrase(template.look)).toBeNull();expect(template.look).toContain('No other maker\'s logo, name or lettering');
    // The name of the product is drawn by Maple and is in nothing a model is asked for.
-   for(const one of filled.scenes.filter(s=>s.id!=='t-end-555555'))expect(one.visualDirection+one.narration).not.toContain('Hybrid Sunscreen');
+   // Nor is it in the storyboard's on-screen text, which is sent to the image model as scene data when stills are generated: the end card's words are in the cut list only.
+   for(const one of filled.scenes)expect(one.visualDirection+one.narration+one.onScreenText).not.toContain('Hybrid Sunscreen');
+   expect(filled.scenes.at(-1)!.onScreenText).toBe('');expect(filled.cuts.at(-1)).toMatchObject({kind:'card',text:'Hybrid Sunscreen'});
    // Every cut is inside the take it is cut from, and every shot is cut from at least once.
    for(const cut of template.cuts){const shot=template.shots.find(s=>s.key===cut.shot)!;expect(cut.from).toBeGreaterThanOrEqual(0);expect(cut.to).toBeLessThanOrEqual(shot.seconds);expect(cut.to-cut.from).toBeGreaterThanOrEqual(0.5);}
    expect(template.shots.every(shot=>template.cuts.some(cut=>cut.shot===shot.key))).toBe(true);
@@ -229,7 +231,7 @@ describe('the two templates',()=>{
   const ad=reelTemplate('product-ad-fast-cuts')!,filled=fillTemplate(ad,{setting:'  A bright   terrace.  ',wording:{...adWording,hook:'  Sunscreen you will\n want to wear '},presenter:false,productId:pid});
   expect(filled.setting).toBe('A bright terrace');expect(filled.wording.hook).toBe('Sunscreen you will want to wear');
   expect(filled.scenes.map(s=>[s.id,s.durationMs])).toEqual([['t-reveal-555555',4000],['t-detail-555555',4000],['t-turn-555555',4000],['t-place-555555',3000],['t-pickup-555555',4000],['t-use-555555',4000],['t-person-555555',4000],['t-hero-555555',4000],['t-end-555555',2000]]);
-  expect(filled.scenes[0]!.onScreenText).toBe('Sunscreen you will want to wear');expect(filled.scenes.at(-1)).toMatchObject({onScreenText:'Hybrid Sunscreen',visualDirection:expect.stringContaining('drawn by Maple, not generated')});
+  expect(filled.scenes[0]!.onScreenText).toBe('Sunscreen you will want to wear');expect(filled.scenes.at(-1)).toMatchObject({onScreenText:'',visualDirection:expect.stringContaining('drawn by Maple, not generated')});
   expect(filled.plan.scenes.at(-1)).toEqual({sceneId:'t-end-555555',kind:'none'});expect(filled.plan.scenes[3]).toEqual({sceneId:'t-place-555555',kind:'silent',seconds:3,motion:'A slow sideways drift.'});expect(filled.plan.look).toBe(ad.look);
   expect(filled.cuts[0]).toEqual({sceneId:'t-reveal-555555',kind:'take',fromMs:400,toMs:2000,speed:1,text:'Sunscreen you will want to wear',place:'upper',join:'cut'});
   expect(filled.cuts.at(-1)).toEqual({sceneId:'t-end-555555',kind:'card',fromMs:0,toMs:2000,speed:1,text:'Hybrid Sunscreen',place:'lower',join:'dissolve',joinMs:400});expect(filled.sound).toBe('track');expect(filled).not.toHaveProperty('talkingSceneId');
@@ -242,6 +244,11 @@ describe('the two templates',()=>{
   expect(fill({wording:{...adWording,hook:''}})).toThrow('Fill in “Opening line”.');expect(fill({wording:{...adWording,benefit1:'x'.repeat(33)}})).toThrow('up to 32 characters');expect(fill({wording:{...adWording,action:'does {setting}'}})).toThrow('braces');
   expect(fill({setting:' . '})).toThrow('Say where the video is set.');expect(fill({setting:'The terrace of Shah Rukh Khan'})).toThrow('may not name or describe a real person');expect(fill({wording:{...adWording,action:'smiles like Taylor Swift'}})).toThrow('may not name or describe a real person');
   expect(()=>fillTemplate(reelTemplate('presenter-talks')!,{setting:'A room',wording:talkWording,presenter:false,productId:pid})).toThrow('needs a presenter');
+  // The words Maple draws are held to the same rule as the words a model is sent: they are written into the storyboard.
+  expect(fill({wording:{...adWording,closing:'As worn by Taylor Swift'}})).toThrow('“Closing line” may not name or describe a real person');
+  // What a person typed is put in as it is, dollar signs and all.
+  const odd=fillTemplate(ad,{setting:'A terrace $& with $$ and $\' signs',wording:{...adWording,action:'pays $1 and $& for it'},presenter:false,productId:pid});
+  expect(odd.scenes.find(s=>s.id==='t-place-555555')!.visualDirection).toMatch(/^A terrace \$& with \$\$ and \$' signs\. A calm establishing shot/);expect(odd.scenes.find(s=>s.id==='t-use-555555')!.visualDirection).toContain('with the product from the product reference pictures: pays $1 and $& for it.');
  });
 });
 

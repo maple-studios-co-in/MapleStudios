@@ -6,7 +6,7 @@ import ts from 'typescript';
 const compile = name => ts.transpileModule(readFileSync(new URL(name, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const load = (name, require) => { const loaded = { exports: {} }; new Function('module', 'exports', 'require', compile(name))(loaded, loaded.exports, require); return loaded.exports; };
 const renderer = load('./reel-renderer.ts', () => { throw Error('Unexpected runtime import'); });
-const { cutMs, editMs, editFromChosen, sourceLine, editProblems, editBody, renderLine, activeRender, readyRender, missingLine, drawOverlay, drawCard, trackMime, trackProblem, trackLine, beatLine, snapToBeat } = load('./reel-edit.ts', name => { if (name === './reel-renderer') return renderer; throw Error('Unexpected runtime import ' + name); });
+const { cutMs, editMs, editFromChosen, sourceLine, editProblems, editBody, renderLine, activeRender, attachNeedsTick, readyRender, missingLine, drawOverlay, drawCard, trackMime, trackProblem, trackLine, beatLine, snapToBeat } = load('./reel-edit.ts', name => { if (name === './reel-renderer') return renderer; throw Error('Unexpected runtime import ' + name); });
 
 const limits = { cuts: 60, totalSeconds: 180, cutMinSeconds: 0.3, cutMaxSeconds: 30, width: 1080, height: 1920, fps: 30, outputBytes: 26214400 };
 const take = (n, over = {}) => ({ id: 't' + n, sceneId: 'scene-' + n, position: n, kind: 'silent', seconds: 4, durationMs: 4032, audio: true, chosen: true, assetId: 'a' + n, mime: 'video/mp4', size: 2000000, ...over });
@@ -65,6 +65,8 @@ test('a render is described where it stands, and a finished one of the saved edi
   const view = { edit: { revision: 3 }, renders: [render({ id: 'r2', state: 'running' }), render(), render({ id: 'r0', editRevision: 2 })] };
   assert.equal(activeRender(view).id, 'r2'); assert.equal(readyRender(view).id, 'r1');
   assert.equal(readyRender({ edit: { revision: 4 }, renders: view.renders }), undefined);
+  // Attaching past unapproved stills waits for the tick; approved stills need none.
+  assert.equal(attachNeedsTick(false, false), true); assert.equal(attachNeedsTick(false, true), false); assert.equal(attachNeedsTick(true, false), false);
 });
 
 test('text is drawn by Maple onto a clear frame, inside the margins, and refused when it does not fit', () => {

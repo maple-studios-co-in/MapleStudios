@@ -8,7 +8,7 @@ import {contentApi,readAsset,uploadAsset} from './api';
 import {message} from '../business/api';
 import {sessionFetch} from '@/lib/admin/session-client';
 import {requireTeamSuccess} from '../team/api';
-import {activeRender,beatLine,cutMs,drawCard,drawOverlay,editBody,editFromChosen,editMs,editProblems,editSpeeds,missingLine,overlayPlaces,readyRender,renderLine,snapToBeat,sourceLine,trackLine,trackMime,trackProblem,
+import {activeRender,attachNeedsTick,beatLine,cutMs,drawCard,drawOverlay,editBody,editFromChosen,editMs,editProblems,editSpeeds,missingLine,overlayPlaces,readyRender,renderLine,snapToBeat,sourceLine,trackLine,trackMime,trackProblem,
  type CardLogo,type EditCut,type EditRender,type EditSound,type EditTrack,type EditView,type OverlayPlace} from './reel-edit';
 import {editFromRecipe,recipeNotice} from './reel-template';
 
@@ -49,6 +49,9 @@ export function ReelEdit({projectId,itemId,path,revision,refresh,clipsOffered,lo
  useEffect(()=>{void load();},[load,revision,refresh]);
  useEffect(()=>{if(view&&!dirty){setCuts(view.edit?.cuts??null);setSound(view.edit?.sound??{kind:'none'});}},[view,dirty]);
  const running=view?activeRender(view):undefined;
+ // The tick is for one finished video. When another becomes the one on offer, it is asked for again.
+ const offered=view?readyRender(view)?.id:undefined;
+ useEffect(()=>{setAcknowledged(false);},[offered]);
  useEffect(()=>{if(!running)return;const timer=window.setInterval(()=>{void load();},4000);return()=>window.clearInterval(timer);},[running,load]);
  async function act(work:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await work();}catch(e){setError(message(e));}finally{setBusy(false);}}
  if(!view)return <div className={block}><h4 className="text-sm font-semibold">Edit and render</h4>{error?<p role="alert" className="text-sm text-destructive">{error}</p>:<p role="status" className="text-sm text-muted-foreground">Loading the edit…</p>}</div>;
@@ -181,7 +184,7 @@ export function ReelEdit({projectId,itemId,path,revision,refresh,clipsOffered,lo
    <Rendered projectId={projectId} render={ready}/>
    {view.capabilities.edit&&<div className="space-y-2">
     {!stillsApproved&&<label className="flex max-w-md items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><input type="checkbox" className="mt-1" checked={acknowledged} disabled={busy||locked||blocked||dirty} onChange={e=>setAcknowledged(e.target.checked)}/><span>Stills are not approved for this storyboard. Attach the final MP4 anyway; my name and the time are recorded as an override.</span></label>}
-    <Button type="button" size="sm" disabled={busy||locked||blocked||dirty||(!stillsApproved&&!acknowledged)} onClick={()=>void act(async()=>{if(await onAttachFinal(ready.assetId!)){setAcknowledged(false);setNotice('The finished video is attached to the channel draft as its final MP4.');}})}>Attach it as the final MP4</Button></div>}
+    <Button type="button" size="sm" disabled={busy||locked||blocked||dirty||attachNeedsTick(stillsApproved,acknowledged)} onClick={()=>void act(async()=>{if(await onAttachFinal(ready.assetId!)){setAcknowledged(false);setNotice('The finished video is attached to the channel draft as its final MP4.');}})}>Attach it as the final MP4</Button></div>}
   </div>}
  </div>;
 }

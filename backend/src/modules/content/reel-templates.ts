@@ -130,13 +130,17 @@ export function fillTemplate(template:ReelTemplate,blanks:{setting:string;wordin
  if(!setting)throw AppError.badRequest('Say where the video is set.');
  if(template.presenter==='required'&&!blanks.presenter)throw AppError.badRequest('This template needs a presenter. Choose an approved character.');
  // Whatever a model will be asked for, or asked to say, may not name or describe a real person. The words Maple draws are not sent to a model.
- for(const [label,text] of [['The setting',setting],...template.slots.filter(one=>one.use!=='drawn').map(one=>[`“${one.label}”`,wording[one.key]??''])] as [string,string][]){const hit=text?realPersonPhrase(text):null;if(hit)throw AppError.badRequest(`${label} may not name or describe a real person or an existing character. Remove “${hit.slice(0,60)}”.`);}
- const fill=(text:string)=>text.replaceAll('{setting}',setting).replaceAll('{action}',wording.action??'');
+ // The words Maple draws are held to it too: they are written into the storyboard, which other parts of Maple read.
+ for(const [label,text] of [['The setting',setting],...template.slots.map(one=>[`“${one.label}”`,wording[one.key]??''])] as [string,string][]){const hit=text?realPersonPhrase(text):null;if(hit)throw AppError.badRequest(`${label} may not name or describe a real person or an existing character. Remove “${hit.slice(0,60)}”.`);}
+ // What a person typed is put in as it is: a replacement given as text would read `$&` and its kin as instructions.
+ const fill=(text:string)=>text.replaceAll('{setting}',()=>setting).replaceAll('{action}',()=>wording.action??'');
  const scenes:ReelScene[]=[],plan:ReelClipPlan={look:template.look,scenes:[]};
  for(const shot of template.shots){
   const cuts=template.cuts.filter(cut=>cut.shot===shot.key),texts=[...cuts.map(cut=>cut.text),shot.text].filter((key):key is string=>!!key).map(key=>wording[key]??'').filter(Boolean);
   const lines=(shot.steps??[]).flatMap(step=>step.lines.map(key=>wording[key]??'').filter(Boolean));
-  scenes.push({id:sceneId(shot.key),durationMs:Math.min(30000,Math.max(500,shot.seconds*1000)),onScreenText:texts.join(' / ').slice(0,240),narration:lines.join(' ').slice(0,2000),
+  // A card's words are in the cut list, where Maple draws them, and not in the storyboard: a storyboard's on-screen text is
+  // sent to the image model as scene data when stills are generated, and the product's name is never sent to a model.
+  scenes.push({id:sceneId(shot.key),durationMs:Math.min(30000,Math.max(500,shot.seconds*1000)),onScreenText:shot.kind==='card'?'':texts.join(' / ').slice(0,240),narration:lines.join(' ').slice(0,2000),
    visualDirection:shot.kind==='card'?'A card drawn by Maple, not generated: the text set large on a plain dark ground.':fill(!blanks.presenter&&shot.withoutPresenter?shot.withoutPresenter:shot.direction??'')});
   if(shot.kind==='card')plan.scenes.push({sceneId:sceneId(shot.key),kind:'none'});
   else if(shot.steps)plan.scenes.push({sceneId:sceneId(shot.key),kind:'talking',...(shot.motion?{motion:shot.motion}:{}),voice:wording.voice||'A warm, clear, friendly voice at a natural, unhurried pace.',steps:shot.steps.map(step=>({seconds:step.seconds,lines:step.lines.map(key=>wording[key]??'').filter(Boolean)}))});

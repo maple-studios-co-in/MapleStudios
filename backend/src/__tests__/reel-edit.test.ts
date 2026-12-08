@@ -53,15 +53,17 @@ const queue=(revision:number,as=req)=>queueReelRender(as,marketingProject,itemId
 const renderOf=async(id:string)=>(await db().collection('content_reel_renders').findOne({_id:id as never}))!;
 const wire=(as=req)=>reelEditWire(as,marketingProject,itemId,channel);
 /** A stand-in for the video tool: records how it was run, and writes what the tool would have written. */
-function standIn(result:{code?:number;timedOut?:boolean;output?:(seconds:number)=>Buffer|null}={}){
- const calls:{file:string;args:string[];options:RunOptions;folder:string[]}[]=[];
+function standIn(result:{code?:number;timedOut?:boolean;output?:(seconds:number)=>Buffer|null;undecodable?:boolean}={}){
+ const calls:{file:string;args:string[];options:RunOptions;folder:string[]}[]=[],probes:string[][]=[];
  const run:Runner=async(file,args,options)=>{
+  // Before a render each image is decoded once on its own: those runs write nothing and are kept apart from the render's.
+  if(args.at(-1)==='-'){probes.push(args);return {code:result.undecodable?1:0,signal:null,stdout:'',stderr:'',timedOut:false};}
   calls.push({file,args,options,folder:await readdir(options.cwd!)});
   const seconds=Number(args[args.indexOf('-t',args.indexOf('-filter_complex'))+1]),bytes=result.output?result.output(seconds):mp4({seconds,width:1080,height:1920,fill:4096});
   if(bytes&&!result.timedOut&&!result.code)await writeFile(args.at(-1)!,bytes);
   return {code:result.timedOut?null:result.code??0,signal:result.timedOut?'SIGKILL':null,stdout:'',stderr:result.code?'Error opening input file /tmp/secret-looking-path':'',timedOut:!!result.timedOut};
  };
- return {run,calls};
+ return {run,calls,probes};
 }
 const leftovers=async()=>(await readdir(staging)).filter(name=>name.startsWith('maple-render-'));
 const timing={...renderTiming};
@@ -206,7 +208,7 @@ describe('what the video tool is given',()=>{
   const video=['-protocol_whitelist','file','-f','mov','-max_pixels',String(4160*4160),'-threads','1'],still=(format:string)=>['-protocol_whitelist','file','-f',format,'-max_pixels',String(1144*1984),'-threads','1'];
   const args=renderArguments({cuts:[{id:'1',kind:'take',assetId:'A',inMs:500,outMs:3500,speed:2,lengthMs:1500,join:'cut',joinMs:0},{id:'2',kind:'image',assetId:'B',inMs:0,outMs:2000,speed:1,lengthMs:2000,overlay:{assetId:'O',fadeMs:300},join:'dissolve',joinMs:400},{id:'3',kind:'take',assetId:'A',inMs:0,outMs:1000,speed:1,lengthMs:1000,join:'cut',joinMs:0}],sound:{assetId:'A',startMs:250},totalMs:4100,inputBytes:1},files,'/work/output.mp4');
   // Every input is opened from a local file, by the reader for its kind, with a ceiling on its pixels and one decoding thread.
-  expect(args).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-xerror','-filter_complex_threads','2',
+  expect(args).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-filter_complex_threads','2',
    '-ss','0.500','-t','3.000',...video,'-i','/work/source-0','-loop','1','-framerate','30','-t','2.000',...still('jpeg_pipe'),'-i','/work/source-1','-loop','1','-framerate','30','-t','2.000',...still('png_pipe'),'-i','/work/source-2','-ss','0.000','-t','1.000',...video,'-i','/work/source-0','-ss','0.250','-t','4.100',...video,'-i','/work/source-0',
    '-filter_complex',[
     '[0:v]setpts=(PTS-STARTPTS)/2.000,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,trim=duration=1.500,setpts=PTS-STARTPTS[c0]',
@@ -246,7 +248,7 @@ describe('a render',()=>{
   expect(calls).toHaveLength(1);
   const [call]=calls;
   expect(call!.file).toBe('/usr/bin/ffmpeg');expect(call!.options).toMatchObject({timeoutMs:600000,lowPriority:true});expect(call!.options.cwd!.startsWith(staging+'/maple-render-')).toBe(true);
-  expect(call!.args.slice(0,8)).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-xerror','-filter_complex_threads','2']);expect(call!.args.filter(arg=>arg==='-i').length).toBe(call!.args.filter(arg=>arg==='-protocol_whitelist').length);expect(call!.args.at(-1)).toBe(join(call!.options.cwd!,'output.mp4'));
+  expect(call!.args.slice(0,7)).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-filter_complex_threads','2']);expect(call!.args).not.toContain('-xerror');expect(call!.args.filter(arg=>arg==='-i').length).toBe(call!.args.filter(arg=>arg==='-protocol_whitelist').length);expect(call!.args.at(-1)).toBe(join(call!.options.cwd!,'output.mp4'));
   // Three distinct files were copied in, named by position: nothing from the item's title or anyone's words.
   expect(call!.folder.sort()).toEqual(['source-0','source-1','source-2']);
   expect(call!.args.filter(arg=>arg.startsWith('/')).every(arg=>/\/maple-render-[a-f0-9]{24}\/(source-\d+|output\.mp4)$/.test(arg))).toBe(true);
@@ -302,6 +304,18 @@ describe('a render',()=>{
   await assets().deleteOne({_id:new mongoose.mongo.ObjectId(a.assetId)});
   await processReelRender(first._id,{run});
   expect(await renderOf(first._id)).toMatchObject({state:'failed',error:'A file this edit uses is no longer stored. Save the edit again, then render.'});expect(calls).toHaveLength(0);expect(await leftovers()).toEqual([]);
+ });
+ it('decodes each image once on its own before the render, and does not start a render with one the tool cannot decode',async()=>{
+  const {revision}=await ready(),good=standIn(),first=await queue(revision);
+  await processReelRender(first._id,{run:good.run});
+  expect((await renderOf(first._id)).state).toBe('rendered');
+  // One image in this edit (used as a card and as an overlay): one probe, of one frame, with the same reader and ceiling, stopping at the first error.
+  expect(good.probes).toHaveLength(1);
+  expect(good.probes[0]!.slice(0,5)).toEqual(['-nostdin','-hide_banner','-loglevel','error','-xerror']);expect(good.probes[0]!.join(' ')).toMatch(/-protocol_whitelist file -f png_pipe -max_pixels \d+ -threads 1 -i \S+\/source-\d+ -frames:v 1 -f null -$/);expect(good.probes[0]).not.toContain('-loop');
+  const bad=standIn({undecodable:true}),second=await queue(revision);
+  await processReelRender(second._id,{run:bad.run});
+  expect(await renderOf(second._id)).toMatchObject({state:'failed',error:'An image this edit uses could not be decoded by the video tool, so the video was not started. Save the edit again, then render.'});
+  expect(bad.calls).toHaveLength(0);expect(await leftovers()).toEqual([]);expect((await db().collection('content_control').findOne({_id:'quota' as never}))?.reservations??{}).toEqual({});
  });
  it('keeps the three newest finished videos of a reel and any that is attached, and deletes older ones, file and quota and all',async()=>{
   const {revision}=await ready(),{run}=standIn(),made:string[]=[],files:string[]=[];
@@ -499,7 +513,7 @@ describe('the beat of a track',()=>{
   const found=await findReelTrackBeats(req,marketingProject,itemId,channel,{assetId:one.assetId},{run});
   expect(found.track.beats).toMatchObject({found:true,steady:true});expect(Math.abs((found.track.beats as {bpm:number}).bpm-120)).toBeLessThan(0.3);
   expect(seen).toHaveLength(1);expect(seen[0]!.options).toMatchObject({timeoutMs:60000,lowPriority:true});
-  expect(seen[0]!.args.slice(0,12)).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-xerror','-protocol_whitelist','file','-f','mp3','-threads','1']);expect(seen[0]!.args.slice(12,13)).toEqual(['-i']);expect(seen[0]!.args.slice(14,-1)).toEqual(['-vn','-ac','1','-ar','11025','-t','180','-threads','1','-f','s16le']);
+  expect(seen[0]!.args.slice(0,11)).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-protocol_whitelist','file','-f','mp3','-threads','1']);expect(seen[0]!.args).not.toContain('-xerror');expect(seen[0]!.args.slice(11,12)).toEqual(['-i']);expect(seen[0]!.args.slice(13,-1)).toEqual(['-vn','-ac','1','-ar','11025','-t','180','-threads','1','-f','s16le']);
   expect(seen[0]!.args.filter(arg=>arg.startsWith('/')).every(arg=>/\/maple-render-[a-f0-9]{24}\/(source-0|samples\.pcm)$/.test(arg))).toBe(true);
   expect(await leftovers()).toEqual([]);
   // One beat is looked for at a time in a process: a second request while one runs is refused, and can be made again afterwards.
@@ -561,6 +575,22 @@ describe.skipIf(!local)('a real render with the ffmpeg on this machine',()=>{
    const stored=Buffer.concat(chunks);expect(readMp4(stored)).toMatchObject({width:1080,height:1920,video:true,audio:true});expect(stored.length).toBe(done.size);expect(stored.length).toBeLessThan(editLimits.outputBytes);
    expect(await leftovers()).toEqual([]);
    if(process.env.REEL_EDIT_KEEP)await writeFile(process.env.REEL_EDIT_KEEP,stored);
+   // MP3s made by a real encoder, as people will bring them: whole, and with the last frame cut short as a download that stopped early leaves one.
+   // Neither fails the beat search or the render; a damaged last packet is not a reason to refuse the whole video.
+   await make(['-f','lavfi','-i',"aevalsrc=exprs='0.8*sin(2*PI*880*t)*lt(mod(t\\,0.5)\\,0.03)':s=44100:d=12",'-c:a','libmp3lame','-b:a','128k','beat.mp3']);
+   const whole=await readFile(join(scratch,'beat.mp3')),cutShort=whole.subarray(0,whole.length-137);let editRevision=withMusic.edit.revision;
+   for(const [name,bytes] of [['whole.mp3',whole],['cut-short.mp3',cutShort]] as [string,Buffer][]){
+    const id=await put(bytes,'audio/mpeg'),track=await addReelTrack(req,marketingProject,itemId,channel,{assetId:id,name});
+    expect(track.track.mime,name).toBe('audio/mpeg');expect(Math.abs(track.track.durationMs-12000),name).toBeLessThan(400);
+    await confirmReelTrackRights(req,marketingProject,itemId,channel,{assetId:id,confirmed:true});
+    const heard=(await findReelTrackBeats(req,marketingProject,itemId,channel,{assetId:id})).track.beats as {found:boolean;bpm:number;steady:boolean};
+    expect(heard.found,name+' '+JSON.stringify(heard)).toBe(true);expect(Math.abs(heard.bpm-120),name).toBeLessThan(0.6);
+    const edited=await save({cuts:[cut(1,{kind:'take',takeId:one.id},{outMs:2000}),cut(2,{kind:'take',takeId:two.id},{outMs:2000})],sound:{kind:'asset',assetId:id,startMs:name==='cut-short.mp3'?9000:0}},editRevision);editRevision=edited.edit.revision;
+    const rendering=await queue(editRevision);await processReelRender(rendering._id);
+    const result=await renderOf(rendering._id);expect(result.state,name+' '+result.error).toBe('rendered');expect(result.video,name).toMatchObject({width:1080,height:1920,audio:true});
+   }
+   // Four videos were made for this reel by now; the first has gone, file and all, and nothing is left in the staging path.
+   expect(await db().collection('content_reel_renders').findOne({_id:queued._id as never})).toBeNull();expect(await leftovers()).toEqual([]);
   }finally{await rm(scratch,{recursive:true,force:true});}
  },120000);
  // Run by hand with REEL_EDIT_REAL_TAKES set to a folder of generated takes: whole-take cuts of real clips, whose headers

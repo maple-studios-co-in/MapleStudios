@@ -288,8 +288,10 @@ export function renderArguments(plan:Resolved,files:Map<string,WorkFile>,output:
  const kbps=Math.max(600,Math.min(6000,Math.floor(editLimits.outputBytes*0.85*8/(plan.totalMs/1000)/1000)-(plan.sound?160:0)));
  // The server is shared: the filter graph and the encoder each get two threads, and each input's decoder one. A thread
  // count before the first input would limit only that input's decoder.
- // It stops at the first error: an input it cannot decode is not retried for as long as the render is allowed to run.
- return ['-nostdin','-hide_banner','-loglevel','error','-y','-xerror','-filter_complex_threads',String(editLimits.threads),...inputs,'-filter_complex',graph.join(';'),...maps,
+ // It is not told to stop at the first error: one damaged packet in a real-world sound file, such as an MP3 whose last
+ // frame is cut short, would then fail the whole video. What that flag was for, an image that cannot be decoded and is
+ // retried under the loop for as long as the render may run, is settled before this: each image is decoded once first.
+ return ['-nostdin','-hide_banner','-loglevel','error','-y','-filter_complex_threads',String(editLimits.threads),...inputs,'-filter_complex',graph.join(';'),...maps,
   '-threads',String(editLimits.threads),'-c:v','libx264','-preset','veryfast','-crf','21','-maxrate',kbps+'k','-bufsize',kbps*2+'k','-pix_fmt','yuv420p','-r',String(fps),
   ...(plan.sound?['-c:a','aac','-b:a','160k','-ar','48000','-ac','2']:['-an']),'-movflags','+faststart','-t',total,'-fs',String(editLimits.outputBytes),'-f','mp4',output];
 }
@@ -380,7 +382,7 @@ export async function findReelTrackBeats(req:PolicyRequest,projectId:string,item
   await mkdir(folder,{mode:0o700});
   const source=join(folder,'source-0'),samples=join(folder,'samples.pcm'),rate=11025;
   if(!await saveAssetTo(projectId,itemId,track._id,source,audioBytes,audioMimes))throw new AudioError('The sound track is no longer stored.');
-  const result=await deps.run(tools.path,['-nostdin','-hide_banner','-loglevel','error','-y','-xerror',...openOptions({path:source,format:workFormat(track.mime)==='mp3'?'mp3':'mov'}),'-i',source,'-vn','-ac','1','-ar',String(rate),'-t',String(beatSeconds),'-threads','1','-f','s16le',samples],{timeoutMs:60000,cwd:folder,lowPriority:true,keep:2048});
+  const result=await deps.run(tools.path,['-nostdin','-hide_banner','-loglevel','error','-y',...openOptions({path:source,format:workFormat(track.mime)==='mp3'?'mp3':'mov'}),'-i',source,'-vn','-ac','1','-ar',String(rate),'-t',String(beatSeconds),'-threads','1','-f','s16le',samples],{timeoutMs:60000,cwd:folder,lowPriority:true,keep:2048});
   if(result.timedOut||result.code!==0)throw new AudioError('The video tool could not read this track.');
   const raw=await readFile(samples),found=estimateBeats(new Int16Array(raw.buffer,raw.byteOffset,Math.floor(raw.length/2)),rate);
   beats=found?{...found,at:now()}:{error:'No beat was found in this track.',at:now()};
@@ -507,6 +509,13 @@ export async function processReelRender(key:string,deps:{run:Runner}={run:runPro
     if(asPicture)throw refuse('a sound file was given as a picture');
     try{if(!validSignature(saved.mime,bytes.subarray(0,16)))throw new AudioError('wrong kind');readAudio(saved.mime,bytes);}catch(error){if(error instanceof AudioError)throw refuse('a sound track could not be read');throw error;}
    }
+  }
+  // Each image is decoded once, alone and without the loop, before the render: an image the tool cannot decode fails here
+  // in a moment, where under the loop it would be tried again until the render's time ran out.
+  for(const file of new Set(files.values())){
+   if(file.format!=='png_pipe'&&file.format!=='jpeg_pipe')continue;
+   const probe=await deps.run(tools.path,['-nostdin','-hide_banner','-loglevel','error','-xerror',...openOptions(file),'-i',file.path,'-frames:v','1','-f','null','-'],{timeoutMs:20000,cwd:folder,lowPriority:true,keep:1024});
+   if(probe.timedOut||probe.code!==0)throw new AppError(409,'SOURCE','An image this edit uses could not be decoded by the video tool, so the video was not started. Save the edit again, then render.');
   }
   const output=join(folder,'output.mp4'),result=await deps.run(tools.path,renderArguments(render.plan,files,output),{timeoutMs:editLimits.wallMs,cwd:folder,lowPriority:true,keep:4096});
   if(result.timedOut)throw new AppError(504,'TIME',`Putting this video together took longer than ${editLimits.wallMs/60000} minutes and was stopped. Shorten the edit.`);
