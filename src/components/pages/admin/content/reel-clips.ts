@@ -10,7 +10,7 @@ export type ClipEntryState='pending'|'sent'|'stored'|'unsent'|'no_balance'|'refu
 export type ClipEntry={index:number;sceneId:string;step:number;steps:number;kind:'silent'|'talking';seconds:number;state:ClipEntryState;estimateMicros:number;takeId?:string;costMicros?:number;error?:string;canLookAgain?:boolean;closed?:string};
 export type ClipRun={id:string;state:'queued'|'running'|'generated'|'failed'|'uncertain';storyboardRevision:number;provider:string;resolution?:string;mine:boolean;entries:ClipEntry[];estimateMicros:number;costMicros?:number;error?:string;createdAt:string;finishedAt?:string};
 export type ClipRate={perSecondUsd:number;outputPerMillionUsd:number;inputPerMillionUsd:number;outputTokensPerSecond:number;readOn:string;source:string};
-export type ClipProvider={id:string;name:string;model:string;account:string};
+export type ClipProvider={id:string;name:string;model:string;account:string;limitsNote?:string};
 export type ClipsView={storyboardRevision:number|null;revision:number;provider:ClipProvider;rate:ClipRate;caps:{requests:number;seconds:number};limits:{minSeconds:number;maxSeconds:number;images:number;exactFirstFrame:boolean};connection:{connected:boolean;tested?:boolean};
  plan:{look:string;resolution?:string;resolutions?:string[];saved:ClipPlan[]};scenes:ClipScene[];runs:ClipRun[];productCandidates?:{assetId:string;mime:string;size:number}[];capabilities:{generate:boolean;reason?:string;plan:boolean;choose:boolean}};
 export type ClipsEstimate={provider:ClipProvider;connection:{connected:boolean;tested?:boolean};clips:{sceneId:string;position:number;kind:'silent'|'talking';seconds:number;requests:{step:number;seconds:number;images:number;estimateMicros:number;transcriptMicros?:number}[];takes:number;still?:{assetId:string;approved:boolean}}[];
@@ -85,6 +85,7 @@ export function clipEstimateLines(estimate:ClipsEstimate):string[]{
  if(notices.noStill?.length&&estimate.useStills)lines.push(`${notices.noStill.length===1?'Scene':'Scenes'} ${list(notices.noStill)} ${notices.noStill.length===1?'has':'have'} no current still, so ${notices.noStill.length===1?'its clip is':'their clips are'} made from the wording alone.`);
  if(notices.stillLeftOut?.length)lines.push(`The still is left out for ${notices.stillLeftOut.length===1?'scene':'scenes'} ${list(notices.stillLeftOut)}: a clip travels with at most ${estimate.images.most} images, within a size limit.`);
  lines.push(`About ${clipMoney(totals.estimateMicros)} in all, charged by Google to ${provider.account}. This is Maple's estimate from the published rate. Maple does not hold this money and cannot see your bill or refund it.`);
+ if(provider.limitsNote)lines.push(provider.limitsNote);
  lines.push('Every clip that is generated is charged by Google, whether or not you choose it. A request that Google blocks, or that fails, is normally not charged, but Maple cannot confirm that.');
  return lines;
 }

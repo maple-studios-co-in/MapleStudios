@@ -223,7 +223,7 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
  const token=digest({hash,takes:clips.map(clip=>[clip.scene.id,(takes.get(clip.scene.id)??[])[0]?._id.toHexString()??null])});
  return {item,reel,plan,options,clips,takes,character,product,who,useStills,transcript,provider,connection,promptData,resolution,hash,token,totals:{requests:all.length,seconds,estimateMicros:all.reduce((sum,r)=>sum+r.estimateMicros,0),transcriptMicros:all.reduce((sum,r)=>sum+r.transcriptMicros,0)}};
 }
-const providerWire=(provider:VideoProvider)=>({id:provider.id,name:provider.name,model:provider.model,account:provider.account});
+const providerWire=(provider:VideoProvider)=>({id:provider.id,name:provider.name,model:provider.model,account:provider.account,limitsNote:provider.limitsNote});
 const rateWire=(provider:VideoProvider)=>({perSecondUsd:provider.rates.perSecondUsd,outputPerMillionUsd:provider.rates.outputPerMillionUsd,inputPerMillionUsd:provider.rates.inputPerMillionUsd,outputTokensPerSecond:provider.rates.outputTokensPerSecond,readOn:provider.rates.readOn,source:provider.rates.source});
 /** What a run would send and what it is expected to cost. It sends nothing and stores nothing. */
 export async function reelClipsEstimate(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){

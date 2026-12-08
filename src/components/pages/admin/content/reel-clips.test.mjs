@@ -14,7 +14,7 @@ const scene = (n, over = {}) => ({ sceneId: 'scene-' + n, position: n, plan: { s
 const entry = (index, over = {}) => ({ index, sceneId: 'scene-' + (index + 1), step: 0, steps: 1, kind: 'silent', seconds: 4, state: 'stored', estimateMicros: 278016, ...over });
 const run = (over = {}) => ({ id: 'r1', state: 'generated', storyboardRevision: 1, provider: 'gemini-omni-flash', mine: true, entries: [entry(0), entry(1), entry(2)], estimateMicros: 834048, createdAt: '2026-12-08T00:00:00.000Z', ...over });
 const rate = { perSecondUsd: 0.07, outputPerMillionUsd: 12, inputPerMillionUsd: 1.5, outputTokensPerSecond: 5792, readOn: '2026-12-08', source: 'https://aistudio.google.com/docs/pricing' };
-const provider = { id: 'gemini-omni-flash', name: 'Gemini Omni Flash', model: 'gemini-omni-1.2-flash', account: 'your own Google account' };
+const provider = { id: 'gemini-omni-flash', name: 'Gemini Omni Flash', model: 'gemini-omni-1.2-flash', account: 'your own Google account', limitsNote: 'Google limits this model for your whole Google project.' };
 const estimate = (over = {}) => ({ provider, connection: { connected: true, tested: true }, clips: [1, 2, 3].map(n => ({ sceneId: 'scene-' + n, position: n, kind: 'silent', seconds: 4, requests: [{ step: 0, seconds: 4, images: 0, estimateMicros: 278016 }], takes: 0 })), images: { character: 0, product: 0, most: 6 }, video: { resolution: '720p', aspect: '9:16' },
   totals: { requests: 3, seconds: 12, clipsMicros: 834048, transcriptMicros: 0, estimateMicros: 834048 }, rate, caps: { requests: 12, seconds: 90 }, useStills: true, transcript: true, notices: { noStill: [1, 2, 3], exactFirstFrame: false }, storyboardRevision: 1, contextToken: 'a'.repeat(64), ...over });
 
@@ -73,7 +73,8 @@ test('the cost check says the seconds, the published rate, the total and whose m
   assert.equal(lines[0], '3 requests for scenes 1, 2 and 3: 12 seconds of video at 720p, 9:16.');
   assert.equal(lines[1], 'Gemini Omni Flash charges $12 per million output tokens, and a second of video is 5,792 tokens: about $0.07 a second (Google\'s published rate, read on 8 December 2026). 12 seconds come to about $0.83, with the images and earlier video that travel with them.');
   assert.equal(lines[2], 'Scenes 1, 2 and 3 have no current still, so their clips are made from the wording alone.');
-  assert.equal(lines.at(-2), 'About $0.83 in all, charged by Google to your own Google account. This is Maple\'s estimate from the published rate. Maple does not hold this money and cannot see your bill or refund it.');
+  assert.equal(lines.at(-2), 'Google limits this model for your whole Google project.');
+  assert.equal(lines.at(-3), 'About $0.83 in all, charged by Google to your own Google account. This is Maple\'s estimate from the published rate. Maple does not hold this money and cannot see your bill or refund it.');
   assert.equal(lines.at(-1), 'Every clip that is generated is charged by Google, whether or not you choose it. A request that Google blocks, or that fails, is normally not charged, but Maple cannot confirm that.');
   assert.equal(clipConfirmLabel(estimate()), 'Generate 3 clips · about $0.83 on your Google account');
 });

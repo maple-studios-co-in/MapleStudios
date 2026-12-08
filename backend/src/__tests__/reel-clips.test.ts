@@ -99,7 +99,7 @@ afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();vi.restoreAllMocks();Obj
 describe('the estimate comes first and sends nothing',()=>{
  it('says the clips, the seconds, the published rate and the total, and whose money it is',async()=>{
   const quote=await estimate();
-  expect(quote.provider).toEqual({id:'gemini-omni-flash',name:'Gemini Omni Flash',model:'gemini-omni-1.2-flash',account:'your own Google account'});
+  expect(quote.provider).toEqual({id:'gemini-omni-flash',name:'Gemini Omni Flash',model:'gemini-omni-1.2-flash',account:'your own Google account',limitsNote:expect.stringMatching(/40 requests a day and 8 a minute.*not charged and is not sent again by Maple/)});
   expect(quote.clips).toEqual([1,2,3].map(n=>({sceneId:'scene-'+n,position:n,kind:'silent',seconds:4,requests:[{step:0,seconds:4,images:0,estimateMicros:278016}],takes:0})));
   expect(quote.totals).toEqual({requests:3,seconds:12,clipsMicros:834048,transcriptMicros:0,estimateMicros:834048});
   expect(quote.rate).toEqual({perSecondUsd:0.07,outputPerMillionUsd:12,inputPerMillionUsd:1.5,outputTokensPerSecond:5792,readOn:'2026-12-08',source:'https://aistudio.google.com/docs/pricing'});

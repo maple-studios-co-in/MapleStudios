@@ -34,6 +34,8 @@ export type VideoProvider={
  id:string;name:string;model:string;
  /** Whose account is charged, in words for the screen. */
  account:string;
+ /** The provider's own limits on the person's account that a run can meet, in words for the estimate. */
+ limitsNote:string;
  limits:{minSeconds:number;maxSeconds:number;images:number;characterImages:number;resolution:'720p';aspect:'9:16';extends:boolean;
   /** Whether an image sent as the opening frame is guaranteed to be the first frame. */
   exactFirstFrame:boolean;imageBytes:number;promptBytes:number};
@@ -122,6 +124,8 @@ async function settled(key:string,first:Interaction):Promise<VideoResult>{
 }
 export const geminiOmniFlash:VideoProvider={
  id:'gemini-omni-flash',name:'Gemini Omni Flash',model:MODEL,account:'your own Google account',
+ // The daily figure is from a real refusal on 8 December 2026 ("limit: 40 requests per day on Tier 1"); the per-minute one from Google's rate-limit page.
+ limitsNote:'Google limits this model for your whole Google project. On its first paid tier that is 40 requests a day and 8 a minute (seen on 8 December 2026). A request Google refuses for a limit is not charged and is not sent again by Maple: generate again when the limit resets.',
  limits:{minSeconds:3,maxSeconds:15,images:6,characterImages:3,resolution:'720p',aspect:'9:16',extends:true,exactFirstFrame:false,imageBytes:14*1024*1024,promptBytes:12000},
  rates:{readOn:'2026-12-08',source:'https://aistudio.google.com/docs/pricing',outputPerMillionUsd:12,inputPerMillionUsd:1.5,outputTokensPerSecond:5792,inputTokensPerImage:1120,perSecondUsd:0.07},
  async validate(key){

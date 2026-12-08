@@ -239,6 +239,7 @@ One request per silent scene and one per step of a talking scene, to `POST https
 - Rate, read on 8 December 2026 at `https://aistudio.google.com/docs/pricing`: $12 per million video output tokens and $1.50 per million input tokens. A second of 720p video is 5,792 tokens, about $0.07. An image is about 1,120 input tokens.
 - An extension is charged for its new seconds plus, as input, all the video already in the conversation. Seen on a real take that day: 15 s, then 10 s ($0.83), then 5 s ($0.70). The estimate uses the same arithmetic.
 - The transcript check of a talking take is a separate small request on the same key, estimated at 300 input tokens a second at $0.30 per million plus a little output: a few tenths of a cent.
+- **Google's own limits.** The estimate says that Google limits this model for the person's whole Google project: on its first paid tier, 40 requests a day and 8 a minute. A request refused for a limit is not charged and is never sent again by Maple.
 - Caps in this pass are constants: at most 12 requests and 90 seconds of video in one run. A larger choice is refused with how many scenes fit.
 - The screen says, before the confirmation: the charge is made by Google to the person's own Google account, the figure is Maple's estimate from the published rate, and Maple does not hold the money and cannot see the bill or refund it. It also says that every clip generated is charged whether or not it is chosen, and that a blocked or failed request is normally not charged but Maple cannot confirm it.
 - **One confirmed figure cannot pay twice.** The token covers the context and the newest take of each scene in the run, so once the run has made its takes the same token is refused; the screen makes the request ID when the cost check arrives, so a second click is the same request. The run keeps a separate context hash for the worker.
@@ -335,6 +336,8 @@ What it showed:
 - The estimate was within a fifth of one per cent of the charge each time.
 - The transcript check works with the MP4 itself, so the server needs no ffmpeg for it. It used 518 tokens for five seconds, about a third of what the estimate allows.
 - No clip showed text, a logo or an interface. That is three clips; the hand runs showed a stray logo twice in about forty.
+
+A second test the same day (a talking take in two steps) was refused by Google on its first request with HTTP 429: "Rate limit exceeded for model gemini-omni-1.2-flash (limit: 40 requests per day on Tier 1)", with the time until the limit resets. Nothing was charged. Maple marked the request `refused` with Google's words, stopped the run and never sent the second step. So a refusal for a limit is verified live. It also shows that a 32-cut ad with takes does not fit in one day on that tier.
 
 ### Not verified
 
