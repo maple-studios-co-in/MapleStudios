@@ -183,7 +183,7 @@ describe('what the video tool is given',()=>{
     '[1:v]setpts=(PTS-STARTPTS)/1.000,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,trim=duration=2.000,setpts=PTS-STARTPTS[c1]',
     '[2:v]scale=1080:1920,format=rgba,fade=t=in:st=0:d=0.300:alpha=1,fade=t=out:st=1.700:d=0.300:alpha=1[o1]','[c1][o1]overlay=0:0:shortest=1,format=yuv420p[c1o]',
     '[3:v]setpts=(PTS-STARTPTS)/1.000,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,trim=duration=1.000,setpts=PTS-STARTPTS[c2]',
-    '[c0][c1o]xfade=transition=fade:duration=0.400:offset=1.100[j1]','[j1][c2]concat=n=2:v=1:a=0[j2]',
+    '[c0][c1o]xfade=transition=fade:duration=0.400:offset=1.100[j1]','[j1][c2]concat=n=2:v=1:a=0,fps=30[j2]',
     '[4:a]atrim=duration=4.100,asetpts=PTS-STARTPTS,aresample=48000,afade=t=out:st=3.800:d=0.300[sound]'].join(';'),
    '-map','[j2]','-map','[sound]','-c:v','libx264','-preset','veryfast','-crf','21','-maxrate','6000k','-bufsize','12000k','-pix_fmt','yuv420p','-r','30','-c:a','aac','-b:a','160k','-ar','48000','-ac','2',
    '-movflags','+faststart','-t','4.100','-fs',String(25*1024*1024),'-f','mp4','/work/output.mp4']);
@@ -478,6 +478,33 @@ describe.skipIf(!local)('a real render with the ffmpeg on this machine',()=>{
    const stored=Buffer.concat(chunks);expect(readMp4(stored)).toMatchObject({width:1080,height:1920,video:true,audio:true});expect(stored.length).toBe(done.size);expect(stored.length).toBeLessThan(editLimits.outputBytes);
    expect(await leftovers()).toEqual([]);
    if(process.env.REEL_EDIT_KEEP)await writeFile(process.env.REEL_EDIT_KEEP,stored);
+  }finally{await rm(scratch,{recursive:true,force:true});}
+ },120000);
+ it('joins hard cuts and then dissolves into an end card, the ordinary shape of an ad',async()=>{
+  forgetVideoTools();vi.stubEnv('CONTENT_FFMPEG_PATH',local!);
+  const found=await videoTools();
+  expect(found.available,JSON.stringify(found)).toBe(true);
+  if(!found.available||!found.dissolve)return;
+  const scratch=await mkdtemp(join(tmpdir(),'reel-edit-real-'));
+  try{
+   const make=async(args:string[])=>{const done=await runProgram(local!,['-nostdin','-hide_banner','-loglevel','error','-y',...args],{timeoutMs:60000,cwd:scratch});expect(done.code,done.stderr).toBe(0);};
+   await make(['-f','lavfi','-i','testsrc2=size=720x1280:rate=24:duration=3','-c:v','libx264','-pix_fmt','yuv420p','one.mp4']);
+   await make(['-f','lavfi','-i','smptebars=size=720x1280:rate=30:duration=3','-c:v','libx264','-pix_fmt','yuv420p','two.mp4']);
+   await make(['-f','lavfi','-i','color=c=0x200906:size=1080x1920','-frames:v','1','card.png']);
+   const one=await take('scene-1',3,{audio:false,bytes:await readFile(join(scratch,'one.mp4'))}),two=await take('scene-2',3,{audio:false,bytes:await readFile(join(scratch,'two.mp4'))}),card=await put(await readFile(join(scratch,'card.png')),'image/png');
+   // Cut, cut, cut, then a dissolve into the card; and a dissolve in the middle with hard cuts on both sides of it.
+   const shapes=[
+    {cuts:[cut(1,{kind:'take',takeId:one.id},{outMs:1500}),cut(2,{kind:'take',takeId:two.id},{outMs:1500}),cut(3,{kind:'take',takeId:one.id},{inMs:1500,outMs:2500}),cut(4,{kind:'image',assetId:card},{outMs:2000,join:'dissolve',joinMs:400})],ms:5600},
+    {cuts:[cut(1,{kind:'take',takeId:one.id},{outMs:1500}),cut(2,{kind:'take',takeId:two.id},{outMs:1500,join:'dissolve',joinMs:400}),cut(3,{kind:'take',takeId:one.id},{inMs:1500,outMs:2500}),cut(4,{kind:'take',takeId:two.id},{inMs:1500,outMs:2500,join:'dissolve',joinMs:300}),cut(5,{kind:'image',assetId:card},{outMs:1500})],ms:5800}];
+   let revision=0;
+   for(const shape of shapes){
+    const saved=await save({cuts:shape.cuts,sound:{kind:'none'}},revision);revision=saved.edit.revision;
+    const queued=await queue(revision);expect(queued.plan.totalMs).toBe(shape.ms);
+    await processReelRender(queued._id);
+    const done=await renderOf(queued._id);
+    expect(done.state,done.error).toBe('rendered');expect(done.video).toMatchObject({width:1080,height:1920,audio:false});expect(Math.abs(done.video.durationMs-shape.ms)).toBeLessThanOrEqual(200);
+   }
+   expect(await leftovers()).toEqual([]);
   }finally{await rm(scratch,{recursive:true,force:true});}
  },120000);
 });

@@ -181,7 +181,9 @@ export function renderArguments(plan:Resolved,files:Map<string,string>,output:st
  for(let index=1;index<joined.length;index++){
   const cut=plan.cuts[index]!,next=joined[index]!,out=`j${index}`;
   if(cut.join==='dissolve'&&cut.joinMs){graph.push(`[${label}][${next.label}]xfade=transition=fade:duration=${seconds(cut.joinMs)}:offset=${seconds(lengthMs-cut.joinMs)}[${out}]`);lengthMs+=next.lengthMs-cut.joinMs;}
-  else{graph.push(`[${label}][${next.label}]concat=n=2:v=1:a=0[${out}]`);lengthMs+=next.lengthMs;}
+  // A concatenation answers in a timebase of its own, and a cross-fade refuses two inputs whose timebases differ. Every cut
+  // is already at the reel's frame rate, so the joined picture is put back on it: a dissolve can then follow a hard cut.
+  else{graph.push(`[${label}][${next.label}]concat=n=2:v=1:a=0,fps=${fps}[${out}]`);lengthMs+=next.lengthMs;}
   label=out;
  }
  const total=seconds(plan.totalMs),maps=['-map',`[${label}]`];
