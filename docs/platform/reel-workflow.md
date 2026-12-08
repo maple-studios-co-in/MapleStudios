@@ -318,12 +318,30 @@ Nothing new is installed for the connection or the clips: no ffmpeg, no ffprobe,
 - **Against Google, with calls that cost nothing** (8 December 2026, the owner's key loaded from the local settings file by path, never printed): the models read accepted the key and listed the model, and refused a made-up key with HTTP 400. A request made by hand earlier that day was read by its ID and its file downloaded through the adapter: 2,130,027 bytes, the same size as the hand-saved file, read as 720×1280, 4.0 s, with sound. The download did not redirect.
 - The MP4 reader was run over all 43 clips and edits from that day's hand runs and read every one.
 
+### Local run with a real key (8 December 2026)
+
+Three clips were generated through Maple's own code on the owner's Mac, with the owner's own Gemini key loaded from the local settings file by path, a local database and synthetic data. The owner set a cap of $10 for this build's paid Gemini calls and approved this first test in the session. The key was added through the product's own connection path for the length of each command and removed again.
+
+| Clip | Estimate | Charged (reported tokens at published rates) | Time | Result |
+| --- | --- | --- | --- | --- |
+| 3 s silent, no images | $0.2085 | $0.2089 (17,376 output, 249 input tokens) | 28.5 s | Stored: 720×1280, 3.03 s, with sound |
+| 4 s silent, one product picture | $0.2797 | $0.2802 (23,168 output, 1,432 input) | 26.1 s | Stored: 720×1280, 4.03 s. The vase matches the drawn reference in shape, band, colours and base |
+| 5 s talking take, with the transcript check | $0.3492 | $0.3480 (28,960 output, 352 input), plus 518 tokens for the transcript | 31.9 s, and 2.8 s for the transcript | Stored: 720×1280, 5.04 s. The words heard matched the script exactly |
+
+Total: **$0.8373** of the $10 cap (three clips $0.8371, the transcript about $0.0002).
+
+What it showed:
+- The request Maple builds is accepted as sent, the file is ready on the second read, the download does not redirect, and each clip is stored as a take with the right shape and length.
+- The estimate was within a fifth of one per cent of the charge each time.
+- The transcript check works with the MP4 itself, so the server needs no ffmpeg for it. It used 518 tokens for five seconds, about a third of what the estimate allows.
+- No clip showed text, a logo or an interface. That is three clips; the hand runs showed a stray logo twice in about forty.
+
 ### Not verified
 
-- **No clip has been generated through Maple.** No paid request was made: the spending cap for this build had not been set. So the request as Maple builds it, the 402 and filter replies as Maple reads them, and the wording of the prompts are checked against the hand runs and Google's documentation, not against a live reply.
-- The transcript check sends the MP4 itself; the hand run sent extracted audio. Whether the small model transcribes a video part as well is not tested.
+- An extension through Maple (the second and third steps of a talking take), a clip that opens on a still, and a clip with a character's images have not been generated through Maple. The hand runs did each of these with the same request shape.
+- A 402, a filtered request and a failed request have not been met live through Maple; their handling is tested against the reply seen by hand (402) and against stand-ins.
 - The clips screen and the connection card have not been opened in a browser.
-- Whether errors and blocked requests are billed is not stated in Google's documentation, so `filtered` and `failed` say that Maple cannot see it.
+- Whether errors and blocked requests are billed is not stated in Google's documentation.
 
 ### Not in this pass
 
