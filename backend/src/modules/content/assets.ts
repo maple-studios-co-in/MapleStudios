@@ -321,14 +321,16 @@ export async function removeLocalAsset(projectId: string, itemId: string, assetI
 /** How long a file stays held after it was last put on a draft. Far longer than any save takes. */
 export const attachHoldMs = 10 * 60000;
 /**
- * Holds stored files of an item for a moment because a save is about to put them on a draft: none of them is archived
- * until the hold has run out, by which time the save is long finished and can be seen. False when one of them is not
- * stored under this item or is already archived, in which case nothing may be attached.
+ * Holds stored files of an item for a moment because a save is about to name them (on a draft, or on a slide): none of
+ * them is archived until the hold has run out, by which time the save is long finished and can be seen. False when one of
+ * them is not stored under this item or is already archived, in which case nothing may name it.
+ *
+ * The time is the database's own, here and where the hold is read, so two servers whose clocks differ agree on it.
  */
 export async function holdForAttach(projectId: string, itemId: string, assetIds: string[]) {
   const ids = [...new Set(assetIds)].map((value) => new mongoose.mongo.ObjectId(id.parse(value)));
   if (!ids.length) return true;
-  const held = await assets().updateMany({ _id: { $in: ids }, projectId, itemId, archivedRender: { $exists: false } }, { $set: { attachHeldAt: new Date() } });
+  const held = await assets().updateMany({ _id: { $in: ids }, projectId, itemId, archivedRender: { $exists: false } }, [{ $set: { attachHeldAt: "$$NOW" } }]);
   return held.matchedCount === ids.length;
 }
 /**
@@ -342,31 +344,34 @@ export async function remoteVideo(projectId: string, itemId: string, assetId: st
 }
 /**
  * Marks the finished video of a dropped render as archived, when its bytes are held in remote storage only. The mark is
- * the claim: from here the file is not served and cannot be attached. Callers hold the write gate, and look at the item
- * after the claim to see that nothing names the file. Marking a file that is already marked for the same render is the
- * same claim again.
+ * the claim: from here the file is not served and cannot be named by a save. Callers hold the write gate, and look at the
+ * item after the claim to see that nothing names the file.
  *
- * "held" is a file a save put on a draft a moment ago, or is about to, or one that is marked for another render.
+ * The mark carries the value of the quota's note it is made under (`n`). A file already marked under the same note is the
+ * same claim again; one marked under any other note is not this worker's, and is "held". So is a file a save took hold
+ * of a moment ago.
  */
-export async function claimForArchive(projectId: string, itemId: string, assetId: string, renderId: string): Promise<{ outcome: "claimed"; size: number } | { outcome: "local" | "missing" | "held" }> {
+export async function claimForArchive(projectId: string, itemId: string, assetId: string, renderId: string, n: string): Promise<{ outcome: "claimed"; size: number } | { outcome: "local" | "missing" | "held" }> {
   const _id = new mongoose.mongo.ObjectId(id.parse(assetId));
   const asset = await assets().findOne({ _id, projectId, itemId });
   if (!asset) return { outcome: "missing" };
   if (asset.storage !== "r2" || !asset.r2Recovery || asset.mime !== "video/mp4") return { outcome: "local" };
-  if (asset.archivedRender) return asset.archivedRender.renderId === renderId ? { outcome: "claimed", size: asset.size } : { outcome: "held" };
-  const fresh = new Date(Date.now() - attachHoldMs);
+  if (asset.archivedRender) return asset.archivedRender.n === n ? { outcome: "claimed", size: asset.size } : { outcome: "held" };
   const claimed = await assets().updateOne(
-    { _id, projectId, itemId, storage: "r2", archivedRender: { $exists: false }, $or: [{ attachHeldAt: { $exists: false } }, { attachHeldAt: { $lt: fresh } }] },
-    { $set: { archivedRender: { renderId, at: new Date() } } },
+    { _id, projectId, itemId, storage: "r2", archivedRender: { $exists: false }, $expr: { $or: [{ $eq: [{ $type: "$attachHeldAt" }, "missing"] }, { $lt: ["$attachHeldAt", { $subtract: ["$$NOW", attachHoldMs] }] }] } },
+    [{ $set: { archivedRender: { renderId: { $literal: renderId }, n: { $literal: n }, at: "$$NOW" } } }],
   );
   if (claimed.modifiedCount) return { outcome: "claimed", size: asset.size };
-  // Not marked by this write: marked for this render by another worker in the same moment, or held.
+  // Not marked by this write: marked under this note by another worker in the same moment, or held.
   const now = await assets().findOne({ _id, projectId, itemId });
-  return now?.archivedRender?.renderId === renderId ? { outcome: "claimed", size: now.size } : { outcome: "held" };
+  return now?.archivedRender?.n === n ? { outcome: "claimed", size: now.size } : { outcome: "held" };
 }
-/** Takes the archived mark off again: the file is an ordinary stored file of its item, counted in the quota as before. */
-export async function releaseArchiveClaim(assetId: string, renderId: string) {
-  await assets().updateOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), "archivedRender.renderId": renderId }, { $unset: { archivedRender: "" } });
+/**
+ * Takes off the archived mark that was made under one note, and no other: the file is an ordinary stored file of its item
+ * again, counted in the quota as before. A mark made under a later note for the same render is left alone.
+ */
+export async function releaseArchiveClaim(assetId: string, n: string) {
+  await assets().updateOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), "archivedRender.n": n }, { $unset: { archivedRender: "" } });
 }
 /**
  * Copies one stored file to another parent in the same project: a new private asset with the same bytes and type.

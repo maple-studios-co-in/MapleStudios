@@ -552,7 +552,6 @@ export async function processReelRender(key:string,deps:{run:Runner}={run:runPro
 }
 /** How many finished videos of one reel are kept, besides any that is attached to a draft. */
 export const rendersKept=3;
-type Attached={variants?:{assets?:{id?:string}[];snapshot?:{assets?:{id?:string}[]};publications?:{snapshot?:{assets?:{id?:string}[]}}[]}[];history?:{snapshot?:{assets?:{id?:string}[]}}[]};
 /**
  * Drops the older finished videos of a reel when a new one is stored: the newest few are kept, and so is any that is
  * attached to a channel draft, an approved version or a publication, or that anything else names. Each is up to 25 MiB,
@@ -572,7 +571,7 @@ async function pruneRenders(projectId:string,itemId:string,channel:Channel){
  for(const render of older){
   if(!render.assetId){await renders().deleteOne({_id:render._id,state:'rendered'});continue;}
   // Kept: attached to a draft, a version or a publication; or named by an edit, a take or another render.
-  if(await renderKept(render)){if(render.removal)await renders().updateOne({_id:render._id},{$unset:{removal:''}});continue;}
+  if(await assetInUse(projectId,itemId,render.assetId,render._id)){if(render.removal)await renders().updateOne({_id:render._id},{$unset:{removal:''}});continue;}
   let outcome:'archived'|'kept'|'removed'|'remote'|'missing'|'failed';
   try{
    const archive=await archiveRender(render);
@@ -584,11 +583,34 @@ async function pruneRenders(projectId:string,itemId:string,channel:Channel){
  const stale=await renders().find({projectId,itemId,channel,state:'failed'},{projection:{_id:1}}).sort({createdAt:-1}).skip(10).limit(200).toArray();
  if(stale.length)await renders().deleteMany({_id:{$in:stale.map(render=>render._id)},state:'failed'});
 }
-/** Whether a finished video is still in use: attached to a draft, an approved version or a publication, or named by anything else. */
-async function renderKept(render:Render){
- const item=await items().findOne({_id:new mongoose.mongo.ObjectId(render.itemId),projectId:render.projectId} as never) as Attached|null;
- const attached=[...(item?.variants??[]).flatMap(variant=>[...(variant.assets??[]),...(variant.snapshot?.assets??[]),...(variant.publications??[]).flatMap(publication=>publication.snapshot?.assets??[])]),...(item?.history??[]).flatMap(event=>event.snapshot?.assets??[])];
- return attached.some(asset=>asset.id===render.assetId)||await namedElsewhere(render.projectId,render.itemId,render._id,render.assetId!);
+type Named={variants?:{assets?:{id?:string}[];snapshot?:{assets?:{id?:string}[]};publications?:{snapshot?:{assets?:{id?:string}[]}}[]}[];history?:{snapshot?:{assets?:{id?:string}[]}}[];
+ studio?:{slides?:{assetId?:string}[];versions?:{slides?:{assetId?:string}[]}[]};reels?:Record<string,{template?:{productAssetIds?:string[];logo?:{assetId?:string}}}|undefined>};
+/**
+ * Whether anything names a stored file of an item, besides the one render it is the finished video of. A file that is
+ * named is in use: it is kept, and it is never archived.
+ *
+ * This is the application's side of one rule that the backup tooling holds too (`archivedInUse` in
+ * operations/content/media.mjs), and the two look in the same places, which a test checks one by one: a channel draft, an
+ * approved version, a publication or a history entry; a slide of the item's deck or of one of its kept versions; the
+ * result of a generation job; the template a reel was started from; a still, a strip or a stills run; a take or a clip
+ * run; another render; a sound track; a saved edit. An item that cannot be found counts as in use.
+ */
+export async function assetInUse(projectId:string,itemId:string,assetId:string,ownRenderId?:string){
+ const item=await items().findOne({_id:new mongoose.mongo.ObjectId(itemId),projectId} as never) as Named|null;
+ if(!item)return true;
+ const attached=[...(item.variants??[]).flatMap(variant=>[...(variant.assets??[]),...(variant.snapshot?.assets??[]),...(variant.publications??[]).flatMap(publication=>publication.snapshot?.assets??[])]),...(item.history??[]).flatMap(event=>event.snapshot?.assets??[])];
+ if(attached.some(asset=>asset.id===assetId))return true;
+ if([...(item.studio?.slides??[]),...(item.studio?.versions??[]).flatMap(version=>version.slides??[])].some(slide=>slide.assetId===assetId))return true;
+ if(Object.values(item.reels??{}).some(reel=>reel?.template?.productAssetIds?.includes(assetId)||reel?.template?.logo?.assetId===assetId))return true;
+ const scope={projectId,itemId},found=(name:string,filter:Record<string,unknown>)=>db().collection(name).findOne({...scope,...filter},{projection:{_id:1}});
+ if(await found('content_studio_jobs',{'result.assetId':assetId}))return true;
+ if(await found('content_reel_stills',{$or:[{assetId},{'stills.assetId':assetId},{'references.product':assetId}]}))return true;
+ if(await found('content_reel_still_runs',{$or:[{'stills.assetId':assetId},{productAssetIds:assetId}]}))return true;
+ if(await found('content_reel_clips',{kind:'take',$or:[{assetId},{'references.product':assetId},{'references.still':assetId}]}))return true;
+ if(await found('content_reel_clip_runs',{$or:[{'entries.assetId':assetId},{productAssetIds:assetId}]}))return true;
+ if(await found('content_reel_renders',{assetId,...(ownRenderId?{_id:{$ne:ownRenderId}}:{})}))return true;
+ if(await found('content_reel_tracks',{_id:assetId}))return true;
+ return !!await found('content_reel_edits',{$or:[{'sound.assetId':assetId},{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId}]});
 }
 /**
  * Archives one dropped render whose file is held in remote storage only. Callers hold the write gate.
@@ -616,8 +638,12 @@ async function archiveRender(render:Render):Promise<'archived'|'kept'|'local'|'m
  * is taken off the quota a second time. The render is always read after the note, and a render is marked archived before
  * its note is removed, so such a note is always recognised.
  *
- * A save that attaches a file holds it first (`holdForAttach`), and a held file is not marked. Once a file is marked no
+ * A save that names a file holds it first (`holdForAttach`), and a held file is not marked. Once a file is marked no
  * new save can name it, so the look at the item after marking is final.
+ *
+ * The mark on the file carries the note's own value, and is taken off only by that value. A worker that was held up
+ * therefore cannot take off the mark of a later, finished archive, and one that marked a file after its note had gone
+ * takes its own mark off again.
  */
 async function driveArchive(assetId:string):Promise<'archived'|'kept'>{
  for(let turn=0;turn<8;turn++){
@@ -627,14 +653,18 @@ async function driveArchive(assetId:string):Promise<'archived'|'kept'>{
   if(note.phase==='claimed'){
    if(render?.archived){await endArchive(assetId,note);continue;}
    const live=!!render&&render.state==='rendered'&&render.assetId===assetId;
-   const claim=live?await claimForArchive(render.projectId,render.itemId,assetId,render._id):null;
-   if(claim?.outcome!=='claimed'||claim.size!==note.size||await renderKept(render!))await abortArchive(assetId,note);
-   else await unchargeArchive(assetId,note);
+   const claim=live?await claimForArchive(render.projectId,render.itemId,assetId,render._id,note.n):null;
+   const go=claim?.outcome==='claimed'&&claim.size===note.size&&!await assetInUse(render!.projectId,render!.itemId,assetId,render!._id);
+   const moved=go?await unchargeArchive(assetId,note):await abortArchive(assetId,note);
+   // This worker marked the file and then found the note was no longer its to move. If the note has gone, or is another
+   // one, and the render was not archived by it, the mark has nothing behind it: it comes off. A mark is only ever taken
+   // off by the value it was made under, so a later note's mark is not touched.
+   if(!moved&&claim?.outcome==='claimed'&&(await archiveNotes())[assetId]?.n!==note.n&&!(await renders().findOne({_id:note.renderId},{projection:{archived:1}}))?.archived)await releaseArchiveClaim(assetId,note.n);
   }else if(note.phase==='uncharged'){
    await renders().updateOne({_id:note.renderId,state:'rendered',archived:{$exists:false}},{$set:{archived:{at:now(),size:note.size}},$unset:{removal:''}});
    await endArchive(assetId,note);
   }else{
-   await releaseArchiveClaim(assetId,note.renderId);
+   await releaseArchiveClaim(assetId,note.n);
    await endArchive(assetId,note);
   }
  }
@@ -643,12 +673,32 @@ async function driveArchive(assetId:string):Promise<'archived'|'kept'>{
 /** Finishes any archiving that was interrupted, from the notes on the quota. Callers hold the write gate. */
 export async function finishArchives(){
  for(const assetId of Object.keys(await archiveNotes()))await driveArchive(assetId).catch(error=>{logger.warn({asset:assetId,err:error},'reel render: archiving could not be finished');});
+ if(Date.now()-repairedAt>archiveTiming.repairMs){repairedAt=Date.now();await repairArchives().catch(error=>{logger.warn({err:error},'reel render: archived renders could not be looked over');});}
 }
-/** Whether anything but its own render names a finished video: a saved edit, a take, or another render. */
-async function namedElsewhere(projectId:string,itemId:string,renderId:string,assetId:string){
- if(await renders().findOne({projectId,itemId,assetId,_id:{$ne:renderId}},{projection:{_id:1}}))return true;
- if(await edits().findOne({projectId,itemId,$or:[{'sound.assetId':assetId},{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId}]},{projection:{_id:1}}))return true;
- return !!await db().collection('content_reel_clips').findOne({projectId,itemId,assetId},{projection:{_id:1}});
+/** How often the archived renders are looked over for what no note explains. Tests shorten it. */
+export const archiveTiming={repairMs:10*60000};
+let repairedAt=0;
+/**
+ * Puts right two things that no note on the quota would lead to, at a process's first tick and every ten minutes after.
+ *
+ * An archived render that is also marked as waiting to be removed: a version of Maple from before archiving, run for a
+ * while after a rollback, marks one that way at the next render of its reel. An archived render waits for nothing.
+ *
+ * A file that carries the archived mark while no note is open for it and its render is not archived: a worker that
+ * stopped between marking the file and finding that its note had gone. Nothing was taken off the quota under such a
+ * mark, so it comes off, by the value it was made under. The note is read after the mark and the render after the note,
+ * and a render is marked archived before its note is removed, so a file being archived at this moment is never touched.
+ */
+export async function repairArchives(){
+ await renders().updateMany({archived:{$exists:true},removal:{$exists:true}},{$unset:{removal:''}});
+ const loose=await assets().aggregate<{_id:mongoose.mongo.ObjectId;archivedRender:{renderId:string;n:string}}>([{$match:{archivedRender:{$exists:true}}},
+  {$lookup:{from:'content_reel_renders',localField:'archivedRender.renderId',foreignField:'_id',as:'render'}},{$match:{'render.archived':{$exists:false}}},{$limit:200},{$project:{archivedRender:1}}]).toArray();
+ for(const asset of loose){
+  const assetId=asset._id.toHexString();
+  if((await archiveNotes())[assetId])continue;
+  if((await renders().findOne({_id:asset.archivedRender.renderId},{projection:{archived:1}}))?.archived)continue;
+  await releaseArchiveClaim(assetId,asset.archivedRender.n);
+ }
 }
 /** How a write waits for the gate after a render. Tests shorten it. */
 export const renderTiming={gateTries:180,gatePollMs:5000};

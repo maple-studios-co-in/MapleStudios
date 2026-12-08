@@ -205,22 +205,25 @@ export async function reelEditReferenced(db,asset){
 export async function archivedUncharged(db,asset,quota){
  const mark=asset.archivedRender,assetId=String(asset._id),note=quota?.archiving?.[assetId];
  if(mark===undefined)return false;
- if(asset.storage!=='r2'||asset.mime!=='video/mp4'||typeof mark?.renderId!=='string'||!mark.renderId||!(mark.at instanceof Date))throw Error('Invalid archived media '+assetId);
+ // Only a finished video of a render can be archived: an MP4 no larger than one render may be, held in remote storage with
+ // its recovery copy, and marked under a note's value for a render.
+ if(asset.storage!=='r2'||!asset.r2Recovery||asset.mime!=='video/mp4'||!Number.isSafeInteger(asset.size)||asset.size<1||asset.size>25*MiB||typeof mark?.renderId!=='string'||!mark.renderId||typeof mark.n!=='string'||!mark.n||!(mark.at instanceof Date))throw Error('Invalid archived media '+assetId);
  const render=await db.collection('content_reel_renders').findOne({_id:mark.renderId,projectId:asset.projectId,itemId:asset.itemId,state:'rendered',assetId});
- if(!render)throw Error('Archived media lacks the render it was archived for '+assetId);
+ // The render recorded the size of its video when it stored it, and that is the size of this file.
+ if(!render||render.size!==asset.size)throw Error('Archived media lacks the render it was archived for '+assetId);
  if(render.archived!==undefined){if(render.archived.size!==asset.size)throw Error('Archived media lacks the render it was archived for '+assetId);return true;}
- if(note?.renderId!==mark.renderId)throw Error('Archived media lacks the render it was archived for '+assetId);
+ if(note?.renderId!==mark.renderId||note.n!==mark.n)throw Error('Archived media lacks the render it was archived for '+assetId);
  return note.phase==='uncharged';
 }
 /**
  * Every note of archiving in progress is one of the three there are, and names a video held in remote storage, of exactly
- * the size it says, and a render. Once it says the bytes are off the quota, the video must carry the mark for that render.
+ * the size it says, and a render. Once it says the bytes are off the quota, the video must carry the mark made under that very note.
  */
 export async function verifyArchivingNotes(db,quota){
  for(const [assetId,note] of Object.entries(quota?.archiving??{})){
   if(!validId(assetId)||!['claimed','uncharged','aborting'].includes(note?.phase)||typeof note.n!=='string'||!note.n||typeof note.renderId!=='string'||!note.renderId||!Number.isSafeInteger(note.size)||note.size<1)throw Error('Invalid quota note of an archived video');
   const asset=await db.collection('content_assets').findOne({_id:new ObjectId(assetId),size:note.size,storage:'r2',mime:'video/mp4'},{projection:{archivedRender:1}});
-  if(!asset||(note.phase==='uncharged'&&asset.archivedRender?.renderId!==note.renderId))throw Error('Quota note lacks the archived video it was written for');
+  if(!asset||(note.phase==='uncharged'&&(asset.archivedRender?.renderId!==note.renderId||asset.archivedRender.n!==note.n)))throw Error('Quota note lacks the archived video it was written for');
  }
 }
 /** Whether anything but its own render names an archived video inside its creative's reel records: another render, a saved edit, or a sound track. */

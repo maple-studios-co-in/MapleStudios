@@ -13,9 +13,11 @@ import {Project} from '../modules/business/business.model.js';
 import {items,assets,db} from '../modules/content/storage.js';
 import {createItem} from '../modules/content/workflow.js';
 import {marketingProject} from '../modules/content/automation.js';
-import {upload,holdForAttach,attachHoldMs} from '../modules/content/assets.js';
+import {upload,download,assetBytes,saveAssetTo,holdForAttach,attachHoldMs,releaseArchiveClaim} from '../modules/content/assets.js';
+import {saveDeck} from '../modules/content/studio.js';
+import {archivedInUse} from '../../../operations/content/media.mjs';
 import {saveReel,attachFinalMp4} from '../modules/content/reel.js';
-import {reelEditWire,saveReelEdit,queueReelRender,processReelRender,recoverReelRenders,sweepRenderFolders,renderArguments,openOptions,workFormat,type WorkFile,cutLengthMs,editLimits,renderTiming,reelEditSchema,addReelTrack,confirmReelTrackRights,findReelTrackBeats,imageProblem,imageEnd,shapeProblem,cutImageProblem,renderTicket} from '../modules/content/reel-edit.js';
+import {reelEditWire,saveReelEdit,queueReelRender,processReelRender,recoverReelRenders,sweepRenderFolders,assetInUse,repairArchives,archiveTiming,renderArguments,openOptions,workFormat,type WorkFile,cutLengthMs,editLimits,renderTiming,reelEditSchema,addReelTrack,confirmReelTrackRights,findReelTrackBeats,imageProblem,imageEnd,shapeProblem,cutImageProblem,renderTicket} from '../modules/content/reel-edit.js';
 import {readAudio} from '../modules/content/audio-lite.js';
 import {estimateBeats} from '../modules/content/beat-lite.js';
 import request from 'supertest';
@@ -368,7 +370,7 @@ describe('a render',()=>{
   await render();
   const first=await renderOf(made[0]!);
   expect(first).toMatchObject({state:'rendered',assetId:files[0],archived:{at:expect.any(String),size:first.size}});expect(first).not.toHaveProperty('archiving');expect(first).not.toHaveProperty('removal');
-  expect(await file(0)).toMatchObject({storage:'r2',r2:{key:'assets/'+files[0]},r2Recovery:{key:'backups/media/'+files[0]+'.enc'},archivedRender:{renderId:made[0],at:expect.any(Date)}});
+  expect(await file(0)).toMatchObject({storage:'r2',r2:{key:'assets/'+files[0]},r2Recovery:{key:'backups/media/'+files[0]+'.enc'},archivedRender:{renderId:made[0],n:expect.stringMatching(/^[a-f0-9-]{36}$/),at:expect.any(Date)}});
   // The quota is every stored byte of the item but that video's, exactly, with nothing held and no step left open.
   expect(first.size).toBeGreaterThan(0);expect((await quota()).bytes).toBe(await sizes()-first.size);expect((await quota()).bytes).toBe(await sizes({archivedRender:{$exists:false}}));
   expect((await quota()).reservations??{}).toEqual({});expect((await quota()).archiving??{}).toEqual({});
@@ -419,14 +421,14 @@ describe('a render',()=>{
   for(let n=0;n<4;n++)await render();
   // The fourth render archived the first. The other three are set up as archiving that stopped part-way.
   const control=db().collection<{_id:string}>('content_control'),total=await sizes(),size=async(n:number)=>(await renderOf(made[n]!)).size as number;
-  const mark=(n:number)=>assets().updateOne({_id:oid(files[n]!)},{$set:{archivedRender:{renderId:made[n]!,at:new Date()}}});
-  const note=async(n:number,phase:string)=>control.updateOne({_id:'quota'},{$set:{['archiving.'+files[n]]:{phase,n:randomUUID(),size:await size(n),renderId:made[n]}}});
+  const mark=(n:number,under:string)=>assets().updateOne({_id:oid(files[n]!)},{$set:{archivedRender:{renderId:made[n]!,n:under,at:new Date()}}});
+  const note=async(n:number,phase:string)=>{const value=randomUUID();await control.updateOne({_id:'quota'},{$set:{['archiving.'+files[n]]:{phase,n:value,size:await size(n),renderId:made[n]}}});return value;};
   // Stopped after the note was written: the video is not marked yet, and nothing is off the quota.
   await note(1,'claimed');
   // Stopped after the video was marked.
-  await note(2,'claimed');await mark(2);
+  await mark(2,await note(2,'claimed'));
   // Stopped after the bytes came off the quota.
-  await note(3,'uncharged');await mark(3);await control.updateOne({_id:'quota'},{$inc:{bytes:-await size(3)}});
+  await mark(3,await note(3,'uncharged'));await control.updateOne({_id:'quota'},{$inc:{bytes:-await size(3)}});
   // Several workers find the unfinished work in the same moment. The bytes of each video come off exactly once.
   await Promise.all([recoverReelRenders(),recoverReelRenders(),recoverReelRenders(),recoverReelRenders()]);
   for(const n of [0,1,2,3]){expect(await renderOf(made[n]!)).toMatchObject({state:'rendered',archived:{size:await size(n)}});expect(await file(n)).toMatchObject({archivedRender:{renderId:made[n]}});}
@@ -441,16 +443,135 @@ describe('a render',()=>{
   expect(await quota()).toEqual(settled);expect(await file(2)).toMatchObject({archivedRender:{renderId:made[2]}});
   // A video that was marked and then found on a draft is given back: counted, unmarked, its render as it was.
   await render();const fifth=await renderOf(made[4]!);
-  await note(4,'claimed');await mark(4);
+  await mark(4,await note(4,'claimed'));
   await items().updateOne({_id:oid(itemId)},{$set:{'variants.0.assets':[{id:files[4],mime:'video/mp4',size:fifth.size}]}});
   const charged=(await quota()).bytes;await Promise.all([recoverReelRenders(),recoverReelRenders()]);
   expect(await renderOf(made[4]!)).toEqual(fifth);expect(await file(4)).not.toHaveProperty('archivedRender');expect((await quota()).bytes).toBe(charged);expect((await quota()).archiving).toEqual({});
   // Stopped while giving one up: the mark comes off, and the bytes were never taken.
-  await note(4,'aborting');await mark(4);await recoverReelRenders();
+  await mark(4,await note(4,'aborting'));await recoverReelRenders();
   expect(await file(4)).not.toHaveProperty('archivedRender');expect((await quota()).bytes).toBe(charged);expect((await quota()).archiving).toEqual({});expect(charged).toBe(await sizes({archivedRender:{$exists:false}}));
   // A note for a render that is gone is given up too.
   await control.updateOne({_id:'quota'},{$set:{['archiving.'+files[4]]:{phase:'claimed',n:randomUUID(),size:fifth.size,renderId:'reel-render:gone'}}});await recoverReelRenders();
   expect((await quota()).bytes).toBe(charged);expect((await quota()).archiving).toEqual({});expect(await file(4)).not.toHaveProperty('archivedRender');
+ });
+ it('takes a mark off a file only by the note it was made under, and clears one that no note explains',async()=>{
+  const {revision}=await ready(),{made,files,oid,quota,sizes,render,file}=remoteRenders(revision);
+  for(let n=0;n<4;n++)await render();
+  const control=db().collection<{_id:string}>('content_control'),settled=await quota(),under=(await file(0))!.archivedRender!.n;
+  // A worker that was held up while giving up an earlier attempt comes back after the archive was finished under a later
+  // note. Its write names the earlier note, so the finished archive keeps its mark.
+  await releaseArchiveClaim(files[0]!,randomUUID());
+  expect(await file(0)).toMatchObject({archivedRender:{renderId:made[0],n:under}});expect(await quota()).toEqual(settled);
+  // A worker marked a file after its note had been given up and removed: a mark with no note and no archived render.
+  // Nothing came off the quota under it. It is found when the archived renders are next looked over, and taken off.
+  const stale=randomUUID();await assets().updateOne({_id:oid(files[1]!)},{$set:{archivedRender:{renderId:made[1]!,n:stale,at:new Date()}}});
+  await repairArchives();
+  expect(await file(1)).not.toHaveProperty('archivedRender');expect(await file(0)).toMatchObject({archivedRender:{n:under}});expect(await quota()).toEqual(settled);
+  // While such a mark is still there, a new attempt for the same render does not adopt it: it gives up, the mark is
+  // cleared, and the attempt after that goes through. The bytes come off once.
+  await assets().updateOne({_id:oid(files[1]!)},{$set:{archivedRender:{renderId:made[1]!,n:stale,at:new Date()}}});
+  await control.updateOne({_id:'quota'},{$set:{['archiving.'+files[1]]:{phase:'claimed',n:randomUUID(),size:(await renderOf(made[1]!)).size,renderId:made[1]}}});
+  Object.assign(archiveTiming,{repairMs:0});
+  try{
+   await recoverReelRenders();
+   expect(await file(1)).not.toHaveProperty('archivedRender');expect(await renderOf(made[1]!)).not.toHaveProperty('archived');expect(await quota()).toEqual(settled);
+   // An archived render that a version of Maple from before archiving marked as waiting to be removed waits for nothing again.
+   await db().collection('content_reel_renders').updateOne({_id:made[0] as never},{$set:{removal:{waiting:true,size:1,reason:'remote',since:new Date().toISOString()}}});
+   await recoverReelRenders();
+   expect(await renderOf(made[0]!)).not.toHaveProperty('removal');expect(await renderOf(made[0]!)).toMatchObject({archived:{size:(await renderOf(made[0]!)).size}});
+  }finally{Object.assign(archiveTiming,{repairMs:10*60000});}
+  expect((await quota()).bytes).toBe(await sizes({archivedRender:{$exists:false}}));
+ });
+ it('never archives a video that a slide of the item\'s deck shows, and never lets a slide show an archived one',async()=>{
+  const {revision}=await ready(),{made,files,quota,sizes,render,file}=remoteRenders(revision);
+  await render();
+  const plain={heading:'The finished video',body:'',visualPrompt:'',background:'#101010',textColor:'#ffffff',locked:false,sourceIds:[]},slide=(assetId:string)=>[{id:'s1',type:'video' as const,...plain,assetId},{id:'s2',type:'image' as const,...plain}];
+  // The first render's video is put on a slide of the deck. Three more renders follow: it is in use, so it stays.
+  let deck=await saveDeck(req,marketingProject,itemId,(await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!.revision,slide(files[0]!));
+  for(let n=0;n<3;n++)await render();
+  expect(await renderOf(made[0]!)).not.toHaveProperty('archived');expect(await file(0)).not.toHaveProperty('archivedRender');expect((await quota()).bytes).toBe(await sizes());expect((await quota()).archiving??{}).toEqual({});
+  // The slide is changed to another render's video. The first is still shown by the deck's kept earlier version, so it still stays.
+  deck=await saveDeck(req,marketingProject,itemId,deck.deck.revision,slide(files[3]!));
+  await render();
+  expect(await renderOf(made[0]!)).not.toHaveProperty('archived');expect(await assetInUse(marketingProject,itemId,files[0]!,made[0])).toBe(true);
+  // The second render was on no slide and no draft: it was archived, and it cannot be put on a slide now.
+  expect(await renderOf(made[1]!)).toMatchObject({archived:{size:(await renderOf(made[1]!)).size}});
+  await expect(saveDeck(req,marketingProject,itemId,deck.deck.revision,slide(files[1]!))).rejects.toMatchObject({statusCode:404,message:'Choose an asset uploaded to this creative.'});
+  expect((await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!.revision).toBe(deck.deck.revision);
+  expect((await quota()).bytes).toBe(await sizes({archivedRender:{$exists:false}}));
+  // Putting a video on a slide takes hold of it, as attaching it does.
+  expect((await file(3))!.attachHeldAt).toBeInstanceOf(Date);
+ });
+ it('agrees with the backup tooling, place by place, on what it means for a stored video to be in use',async()=>{
+  const {revision}=await ready(),{made,files,render}=remoteRenders(revision);
+  await render();
+  const assetId=files[0]!,_id=new mongoose.mongo.ObjectId(itemId),ref={id:assetId,mime:'video/mp4',size:1},scope={projectId:marketingProject,itemId},other=new mongoose.mongo.ObjectId().toHexString();
+  const record=async()=>({...(await assets().findOne({_id:new mongoose.mongo.ObjectId(assetId)}))!,archivedRender:{renderId:made[0]!,n:'n',at:new Date()}});
+  const both=async()=>[await assetInUse(marketingProject,itemId,assetId,made[0]),await archivedInUse(db(),await record())];
+  const item=(set:Record<string,unknown>)=>[()=>items().updateOne({_id},{$set:set} as never),()=>items().updateOne({_id},{$unset:Object.fromEntries(Object.keys(set).map(key=>[key,'']))} as never)] as const;
+  const row=(name:string,doc:Record<string,unknown>)=>[()=>db().collection(name).insertOne({...scope,...doc} as never),()=>db().collection(name).deleteMany({marker:'parity'})] as const;
+  const variantsBefore=(await items().findOne({_id}))!.variants,restore=()=>items().updateOne({_id},{$set:{variants:variantsBefore}} as never);
+  const places:[string,()=>Promise<unknown>,()=>Promise<unknown>][]=[
+   ['a channel draft',()=>items().updateOne({_id},{$set:{'variants.0.assets':[ref]}} as never),restore],
+   ['a version sent for review',()=>items().updateOne({_id},{$set:{'variants.0.snapshot':{assets:[ref]}}} as never),restore],
+   ['a publication',()=>items().updateOne({_id},{$set:{'variants.0.publications':[{snapshot:{assets:[ref]}}]}} as never),restore],
+   ['a history entry',()=>items().updateOne({_id},{$push:{history:{action:'submit',snapshot:{assets:[ref]}}}} as never),()=>items().updateOne({_id},{$pull:{history:{action:'submit'}}} as never)],
+   ['a slide of the deck',...item({studio:{slides:[{id:'s',type:'video',assetId}],versions:[]}})],
+   ['a slide of a kept version of the deck',...item({studio:{slides:[],versions:[{revision:1,slides:[{id:'s',type:'video',assetId}]}]}})],
+   ['the result of a generation job',...row('content_studio_jobs',{marker:'parity',result:[{id:'s',assetId}]})],
+   ['the photos of the template a reel was started from',...item({'reels.instagram.template':{productAssetIds:[assetId]}})],
+   ['the logo of that template',...item({'reels.instagram.template':{productAssetIds:[],logo:{assetId}}})],
+   ['a still',...row('content_reel_stills',{marker:'parity',kind:'still',assetId})],
+   ['a strip',...row('content_reel_stills',{marker:'parity',kind:'strip',assetId:other,stills:[{sceneId:'scene-1',assetId}]})],
+   ['a product picture a still was made with',...row('content_reel_stills',{marker:'parity',kind:'still',assetId:other,references:{product:[assetId]}})],
+   ['an image a stills run stored',...row('content_reel_still_runs',{marker:'parity',stills:[{assetId}]})],
+   ['a product picture of a stills run',...row('content_reel_still_runs',{marker:'parity',productAssetIds:[assetId]})],
+   ['a take',...row('content_reel_clips',{marker:'parity',kind:'take',assetId})],
+   ['a product picture a take was made with',...row('content_reel_clips',{marker:'parity',kind:'take',assetId:other,references:{product:[assetId]}})],
+   ['the still a take opened on',...row('content_reel_clips',{marker:'parity',kind:'take',assetId:other,references:{product:[],still:assetId}})],
+   ['a clip a run stored',...row('content_reel_clip_runs',{marker:'parity',entries:[{assetId}]})],
+   ['a product picture of a clip run',...row('content_reel_clip_runs',{marker:'parity',productAssetIds:[assetId]})],
+   ['another render',...row('content_reel_renders',{_id:'reel-render:parity',marker:'parity',state:'rendered',assetId})],
+   ['a sound track',...row('content_reel_tracks',{_id:assetId,marker:'parity'})],
+   ['the sound of a saved edit',...row('content_reel_edits',{_id:'parity-edit',marker:'parity',cuts:[],sound:{kind:'asset',assetId}})],
+   ['a card of a saved edit',...row('content_reel_edits',{_id:'parity-edit',marker:'parity',cuts:[{source:{kind:'image',assetId}}],sound:{kind:'none'}})],
+   ['an overlay of a saved edit',...row('content_reel_edits',{_id:'parity-edit',marker:'parity',cuts:[{source:{kind:'take',takeId:other},overlay:{assetId}}],sound:{kind:'none'}})],
+  ];
+  // Named by nothing but its own render, it is in use for neither.
+  await db().collection('content_reel_edits').deleteMany({});
+  expect(await both()).toEqual([false,false]);
+  for(const [what,name,forget] of places){
+   await name();expect(await both(),what).toEqual([true,true]);
+   await forget();expect(await both(),what+', taken away again').toEqual([false,false]);
+  }
+  // A file of an item that cannot be found is never archived.
+  expect(await assetInUse(marketingProject,other,assetId,made[0])).toBe(true);
+ });
+ it('lets a save and the archiving of the same video run at once, and never leaves an archived video on a draft',async()=>{
+  const {revision}=await ready(),{files,quota,sizes,render,file}=remoteRenders(revision);
+  for(const wait of [0,3,12,40]){
+   // Three renders more, so the oldest unarchived one is due to be dropped by the next. That next render and a request to
+   // attach the oldest start together, the request a little later each round.
+   for(let n=0;n<3;n++)await render();
+   const oldest=files.length-3,item=(await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!;
+   const attach=new Promise(resolve=>setTimeout(resolve,wait)).then(()=>attachFinalMp4(req,marketingProject,itemId,channel,item.revision,{assetId:files[oldest]!,acknowledgeUnapprovedStills:true})).then(()=>'attached' as const,(error:{statusCode?:number})=>error.statusCode);
+   const [answer]=await Promise.all([attach,render()]);
+   const attached=(await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!.variants[0]!.assets.some(asset=>asset.id===files[oldest]),archivedNow=!!(await file(oldest))!.archivedRender;
+   // One or the other, and the answer the person got says which.
+   expect([attached,archivedNow],'wait '+wait).not.toEqual([true,true]);expect(attached).toBe(answer==='attached');if(archivedNow)expect(answer).toBe(404);
+   expect((await quota()).bytes).toBe(await sizes({archivedRender:{$exists:false}}));expect((await quota()).archiving??{}).toEqual({});
+  }
+ });
+ it('does not hand over an archived file by any way a stored file is read',async()=>{
+  const {revision}=await ready(),{made,files,render}=remoteRenders(revision);
+  for(let n=0;n<4;n++)await render();
+  expect(await renderOf(made[0]!)).toHaveProperty('archived');
+  // Every route that serves a stored file (an item's, a product's, a character's, a source's, and the delivery to a
+  // publishing service) hands it over through one function, and the server's own reads go through two more.
+  const res={set:vi.fn()} as never;
+  await expect(download(res,marketingProject,files[0]!)).rejects.toMatchObject({statusCode:404});
+  expect(await assetBytes(marketingProject,itemId,files[0]!,30*1024*1024,['video/mp4'])).toBeNull();
+  expect(await saveAssetTo(marketingProject,itemId,files[0]!,join(staging,'never-written'),30*1024*1024,['video/mp4'])).toBeNull();expect(existsSync(join(staging,'never-written'))).toBe(false);
  });
  it('falls back to a hard cut when the build has no dissolve filter, and says so by what it renders',async()=>{
   assumeVideoTools({...tools,dissolve:false} as VideoTools);

@@ -19,6 +19,7 @@ import {
   backup,
   verify,
   reconcileOffline,
+  archivedInUse,
 } from "../../../operations/content/media.mjs";
 const sha = (v: Buffer) => createHash("sha256").update(v).digest("hex");
 const projectId = "111111111111111111111111",
@@ -354,13 +355,13 @@ it('verifies an R2 reference visual using its private source parent',async()=>{
 const archivedAt='2026-12-08T00:00:00.000Z',renderId='reel-render:old',remote={store,key:undefined as unknown as Buffer,temporaryRoot:''};
 type Note={phase:string;n:string;size:number;renderId:string};
 const control=()=>db().collection<{_id:string;bytes:number;reservations?:Record<string,number>;archiving?:Record<string,Note>}>('content_control');
-const noteOf=(phase:string,over:Partial<Note>={}):Note=>({phase,n:'11111111-1111-4111-8111-111111111111',size:90,renderId,...over});
+const noteN='11111111-1111-4111-8111-111111111111',noteOf=(phase:string,over:Partial<Note>={}):Note=>({phase,n:noteN,size:90,renderId,...over});
 const renderRow=(over:Record<string,unknown>={})=>({_id:renderId as never,projectId,itemId,channel:'instagram',actor:assetId,editRevision:1,editHash:'a'.repeat(64),plan:{cuts:[],totalMs:4000,inputBytes:1},state:'rendered',assetId,size:90,createdAt:archivedAt,...over});
 /** The fixture's one video as the video of an archived render: marked on both records, and off the quota. */
 async function archived(){
  Object.assign(remote,{key,temporaryRoot:directory});
  await db().collection('content_reel_renders').insertOne(renderRow({archived:{at:archivedAt,size:90}}));
- await db().collection('content_assets').updateOne({_id:asset._id},{$set:{archivedRender:{renderId,at:new Date(archivedAt)}}});
+ await db().collection('content_assets').updateOne({_id:asset._id},{$set:{archivedRender:{renderId,n:noteN,at:new Date(archivedAt)}}});
  await control().updateOne({_id:'quota'},{$set:{bytes:0}});
 }
 it('counts an archived render\'s video as stored and not charged, and still verifies both of its remote copies',async()=>{
@@ -387,7 +388,7 @@ it('counts an archived render\'s video as stored and not charged, and still veri
 it('accepts nothing else as stored and not charged',async()=>{
  await archived();
  const assets=db().collection('content_assets'),renders=db().collection('content_reel_renders'),items=db().collection('content_items'),metadata={store,remoteVerification:'metadata'};
- const mark={archivedRender:{renderId,at:new Date(archivedAt)}},ref={id:assetId,mime:'video/mp4',size:90,sha256:sha(plain)};
+ const mark={archivedRender:{renderId,n:noteN,at:new Date(archivedAt)}},ref={id:assetId,mime:'video/mp4',size:90,sha256:sha(plain)};
  const local=new mongoose.mongo.ObjectId(),localBytes=Buffer.from('89504e470d0a1a0a0000000d49484452','hex');
  const addLocal=async(over:Record<string,unknown>={})=>{const out=mediaBucket().openUploadStreamWithId(local,String(local));out.end(localBytes);await finished(out);await assets.insertOne({_id:local,projectId,itemId,mime:'image/png',size:16,sha256:sha(localBytes),createdAt:new Date(0),...over});};
  const dropLocal=async()=>{await assets.deleteOne({_id:local});await db().collection('content_media.files').deleteMany({_id:local});await db().collection('content_media.chunks').deleteMany({files_id:local});};
@@ -404,6 +405,11 @@ it('accepts nothing else as stored and not charged',async()=>{
   ['an archived video used as a take',()=>db().collection('content_reel_clips').insertOne({kind:'take',projectId,itemId,channel:'instagram',sceneId:'scene-1',assetId,storyboardRevision:1,clipHash:'a'.repeat(64),clipKind:'silent',seconds:4,totalSeconds:4,step:0,video:{durationMs:4000,width:720,height:1280,audio:false},references:{product:[]}}),/Archived media is still in use/,()=>db().collection('content_reel_clips').deleteMany({})],
   ['a file in Maple\'s own database marked as archived',()=>addLocal({...mark}),/Invalid archived media/,dropLocal],
   ['any other stored file left out of the quota',()=>addLocal(),/Quota does not match stored media/,dropLocal],
+  ['an archived video on a slide of the deck',()=>items.updateOne({},{$set:{studio:{slides:[{id:'s1',type:'video',heading:'',body:'',assetId}],versions:[]}}}),/Archived media is still in use/,()=>items.updateOne({},{$unset:{studio:''}})],
+  ['an archived video on a slide of a kept version of the deck',()=>items.updateOne({},{$set:{studio:{slides:[],versions:[{revision:1,slides:[{id:'s1',type:'video',heading:'',body:'',assetId}]}]}}}),/Archived media is still in use/,()=>items.updateOne({},{$unset:{studio:''}})],
+  ['a mark that was made under no note',()=>assets.updateOne({_id:asset._id},{$unset:{'archivedRender.n':''}}),/Invalid archived media/,()=>assets.updateOne({_id:asset._id},{$set:mark})],
+  ['a render that recorded another size for its video',()=>renders.updateOne({},{$set:{size:91}}),/Archived media lacks the render it was archived for/,()=>renders.updateOne({},{$set:{size:90}})],
+  ['a note that says the bytes are off under another value than the mark\'s',()=>control().updateOne({_id:'quota'},{$set:{archiving:{[assetId]:noteOf('uncharged',{n:'22222222-2222-4222-8222-222222222222'})}}}),/Quota note lacks the archived video it was written for/,()=>control().updateOne({_id:'quota'},{$unset:{archiving:''}})],
   ['a note of archiving for a file that is not there',()=>control().updateOne({_id:'quota'},{$set:{archiving:{['f'.repeat(24)]:noteOf('claimed')}}}),/Quota note lacks the archived video it was written for/,()=>control().updateOne({_id:'quota'},{$unset:{archiving:''}})],
   ['such a note for another size',()=>control().updateOne({_id:'quota'},{$set:{archiving:{[assetId]:noteOf('claimed',{size:89})}}}),/Quota note lacks the archived video it was written for/,()=>control().updateOne({_id:'quota'},{$unset:{archiving:''}})],
   ['such a note in a phase there is not',()=>control().updateOne({_id:'quota'},{$set:{archiving:{[assetId]:noteOf('done')}}}),/Invalid quota note of an archived video/,()=>control().updateOne({_id:'quota'},{$unset:{archiving:''}})],
@@ -422,7 +428,7 @@ it('adds up at every step of archiving, so a backup taken between two of them ve
  const assets=db().collection('content_assets'),renders=db().collection('content_reel_renders'),metadata={store,remoteVerification:'metadata'};
  const set=async(state:{note?:'claimed'|'uncharged'|'aborting';marked:boolean;archived:boolean;bytes:number})=>{
   await renders.updateOne({},state.archived?{$set:{archived:{at:archivedAt,size:90}}}:{$unset:{archived:''}});
-  await assets.updateOne({_id:asset._id},state.marked?{$set:{archivedRender:{renderId,at:new Date(archivedAt)}}}:{$unset:{archivedRender:''}});
+  await assets.updateOne({_id:asset._id},state.marked?{$set:{archivedRender:{renderId,n:noteN,at:new Date(archivedAt)}}}:{$unset:{archivedRender:''}});
   await control().updateOne({_id:'quota'},state.note?{$set:{bytes:state.bytes,archiving:{[assetId]:noteOf(state.note)}}}:{$set:{bytes:state.bytes},$unset:{archiving:''}});
  };
  const counted={count:1,bytes:90},uncounted={count:1,bytes:0,archived:{count:1,bytes:90}};
@@ -454,6 +460,9 @@ it('adds up at every step of archiving, so a backup taken between two of them ve
   [{marked:true,archived:false,bytes:0},/Archived media lacks the render it was archived for/],
  ];
  for(const [state,message] of refused){await set(state);await expect(inspect(db(),metadata),JSON.stringify(state)).rejects.toThrow(message);}
+ // A mark that is in progress under one note is not explained by another note for the same render.
+ await set({note:'claimed',marked:true,archived:false,bytes:90});await assets.updateOne({_id:asset._id},{$set:{'archivedRender.n':'22222222-2222-4222-8222-222222222222'}});
+ await expect(inspect(db(),metadata)).rejects.toThrow(/Archived media lacks the render it was archived for/);
  // Offline, archiving that was interrupted is settled as not archived, and the video is counted again.
  await set({note:'uncharged',marked:true,archived:false,bytes:0});
  await reconcileOffline(db(),100,remote);
@@ -465,4 +474,36 @@ it('adds up at every step of archiving, so a backup taken between two of them ve
  await reconcileOffline(db(),100,remote);
  expect(await control().findOne({_id:'quota'})).toEqual({_id:'quota',bytes:0,reservations:{}});
  await expect(inspect(db(),metadata)).resolves.toEqual(uncounted);
+});
+
+it('settles offline what a rolled-back application left behind, and keeps an archive of a removed item as it is',async()=>{
+ await archived();
+ const assets=db().collection('content_assets'),renders=db().collection('content_reel_renders'),items=db().collection('content_items'),metadata={store,remoteVerification:'metadata'};
+ const uncounted={count:1,bytes:0,archived:{count:1,bytes:90}};
+ // An item that was removed keeps its archived render: the item's record is still there, and so are the remote copies.
+ await items.updateOne({},{$set:{deleted:true}});
+ await expect(inspect(db(),metadata)).resolves.toEqual(uncounted);
+ await items.updateOne({},{$unset:{deleted:''}});
+ // A version of Maple from before archiving marked the archived render as waiting to be removed. The check refuses that,
+ // and offline reconciliation takes the mark off before it checks: the render stays archived and uncounted.
+ await renders.updateOne({},{$set:{removal:{waiting:true,size:90,reason:'remote',since:archivedAt}}});
+ await expect(inspect(db(),metadata)).rejects.toThrow(/Invalid archived reel render/);
+ await reconcileOffline(db(),100,remote);
+ expect(await renders.findOne({})).toMatchObject({archived:{size:90}});expect(await renders.findOne({})).not.toHaveProperty('removal');
+ expect(await control().findOne({_id:'quota'})).toEqual({_id:'quota',bytes:0,reservations:{}});
+ await expect(inspect(db(),metadata)).resolves.toEqual(uncounted);
+ // That version also let the archived video be attached to a draft. In use, it is not archived any more: it is counted again.
+ await items.updateOne({},{$set:{'variants.0.assets':[{id:assetId,mime:'video/mp4',size:90,sha256:sha(plain)}]}});
+ expect(await archivedInUse(db(),await assets.findOne({_id:asset._id}))).toBe(true);
+ await expect(inspect(db(),metadata)).rejects.toThrow(/Archived media is still in use/);
+ await reconcileOffline(db(),100,remote);
+ expect(await renders.findOne({})).not.toHaveProperty('archived');expect(await assets.findOne({_id:asset._id})).not.toHaveProperty('archivedRender');
+ expect(await control().findOne({_id:'quota'})).toEqual({_id:'quota',bytes:90,reservations:{}});
+ await expect(inspect(db(),metadata)).resolves.toEqual({count:1,bytes:90});
+ // The same for one that was put on a slide.
+ await items.updateOne({},{$set:{'variants.0.assets':[],studio:{slides:[{id:'s1',type:'video',heading:'',body:'',assetId}],versions:[]}}});
+ await renders.updateOne({},{$set:{archived:{at:archivedAt,size:90}}});await assets.updateOne({_id:asset._id},{$set:{archivedRender:{renderId,n:noteN,at:new Date(archivedAt)}}});await control().updateOne({_id:'quota'},{$set:{bytes:0}});
+ await expect(inspect(db(),metadata)).rejects.toThrow(/Archived media is still in use/);
+ await reconcileOffline(db(),100,remote);
+ await expect(inspect(db(),metadata)).resolves.toEqual({count:1,bytes:90});
 });

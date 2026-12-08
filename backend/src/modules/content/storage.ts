@@ -24,7 +24,7 @@ export type StoredAsset = Omit<Asset, "id"> & {
    * and its recovery copy are kept, so every retained backup can still be restored, but the file is no longer served,
    * can no longer be attached or used, and is not counted in the content quota. Names the render it belongs to.
    */
-  archivedRender?: { renderId: string; at: Date };
+  archivedRender?: { renderId: string; /** The value of the quota's note this mark was made under. Only that note's work may take the mark off. */ n: string; at: Date };
   /** When this file was last put on a draft. A file is not archived for a while after, so a save on its way is not undercut. */
   attachHeldAt?: Date;
 };
@@ -150,15 +150,15 @@ export async function beginArchive(assetId: string, renderId: string, size: numb
 export async function archiveNotes(): Promise<Record<string, ArchiveNote>> {
   return (await quotas().findOne({ _id: "quota" }))?.archiving ?? {};
 }
-/** Takes the file's bytes off the quota, once: only from "claimed", and only for this very note. */
+/** Takes the file's bytes off the quota, once: only from "claimed", and only for this very note. True when this call did it. */
 export async function unchargeArchive(assetId: string, note: ArchiveNote) {
   const key = noteKey(assetId);
-  await quotas().updateOne({ _id: "quota", [key + ".n"]: note.n, [key + ".phase"]: "claimed" }, { $inc: { bytes: -note.size }, $set: { [key + ".phase"]: "uncharged" } });
+  return (await quotas().updateOne({ _id: "quota", [key + ".n"]: note.n, [key + ".phase"]: "claimed" }, { $inc: { bytes: -note.size }, $set: { [key + ".phase"]: "uncharged" } })).modifiedCount > 0;
 }
-/** Gives up an archiving whose bytes are still counted. Does nothing once they are off. */
+/** Gives up an archiving whose bytes are still counted. Does nothing once they are off. True when this call did it. */
 export async function abortArchive(assetId: string, note: ArchiveNote) {
   const key = noteKey(assetId);
-  await quotas().updateOne({ _id: "quota", [key + ".n"]: note.n, [key + ".phase"]: "claimed" }, { $set: { [key + ".phase"]: "aborting" } });
+  return (await quotas().updateOne({ _id: "quota", [key + ".n"]: note.n, [key + ".phase"]: "claimed" }, { $set: { [key + ".phase"]: "aborting" } })).modifiedCount > 0;
 }
 /** Removes this very note, if it is still in the phase the caller saw. */
 export async function endArchive(assetId: string, note: ArchiveNote) {

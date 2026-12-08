@@ -37,8 +37,11 @@ const refs = (item) => [
 /**
  * Whether anything names an archived video besides the render it was archived for. An archived video is not counted in
  * the quota, so it may not be in use anywhere: not on a draft, a version or a publication, and not in any record of its creative.
+ *
+ * The application holds the same rule when it decides whether a render may be archived (`assetInUse` in
+ * backend/src/modules/content/reel-edit.ts). The two look in the same places, and a test checks them one by one.
  */
-async function archivedInUse(db, asset) {
+export async function archivedInUse(db, asset) {
   const item = ObjectId.isValid(asset.itemId)
     ? await db.collection("content_items").findOne({ _id: new ObjectId(asset.itemId), projectId: asset.projectId })
     : null;
@@ -621,6 +624,24 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
   const hasStudioRecovery=!!(await db.collection("content_studio_jobs").findOne({state:{$in:["queued","running","generated"]}}))||!!(await db.collection("content_studio_admission").findOne({}))||!!(await db.collection("content_studio_character_sheets").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_still_runs").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_clip_runs").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_renders").findOne({state:{$in:["queued","running"]}}));
   if(hasStudioRecovery&&!options.offlineConfirmed)throw Error("Explicit offline confirmation is required before reconciling studio jobs. Stop every writer first.");
   if(hasStudioRecovery)await db.collection("content_control").updateOne({_id:"gate"},{$set:{pauseUntil:new Date('9999-12-31T00:00:00Z'),lastBackup:"in_progress"},$setOnInsert:{active:[]}},{upsert:true});
+  const renders = db.collection("content_reel_renders"), archivedAssets = db.collection("content_assets");
+  // Archiving that was interrupted is settled as not archived: the video is an ordinary stored file again and is counted.
+  // A video stays archived only when its render is archived for exactly its size, it is held in remote storage, and
+  // nothing else names it. The live application archives a dropped render again when the next one is stored.
+  for await (const asset of archivedAssets.find({ archivedRender: { $exists: true } })) {
+    const render = await renders.findOne({ _id: asset.archivedRender?.renderId, projectId: asset.projectId, itemId: asset.itemId, state: "rendered", assetId: String(asset._id), "archived.size": asset.size });
+    if (!render || asset.storage !== "r2" || asset.mime !== "video/mp4" || (await archivedInUse(db, asset))) {
+      await archivedAssets.updateOne({ _id: asset._id }, { $unset: { archivedRender: "" } });
+      if (render) await renders.updateOne({ _id: render._id }, { $unset: { archived: "" } });
+    }
+  }
+  for await (const render of renders.find({ archived: { $exists: true } })) {
+    if (!ObjectId.isValid(render.assetId) || !(await archivedAssets.findOne({ _id: new ObjectId(render.assetId), "archivedRender.renderId": render._id }, { projection: { _id: 1 } })))
+      await renders.updateOne({ _id: render._id }, { $unset: { archived: "" } });
+  }
+  // An archived render waits for nothing. A version of Maple from before archiving, run for a while after a rollback,
+  // marks one as waiting to be removed; that mark comes off here, before the records are checked, because the check refuses it.
+  await renders.updateMany({ archived: { $exists: true }, removal: { $exists: true } }, { $unset: { removal: "" } });
   await verifyReferences(db);
   const sourceBytes=await sourceExtractionBytes(db);
   const assets = db.collection("content_assets"),
@@ -739,21 +760,6 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
     await db.collection("content_reel_renders").updateMany({state:{$in:["queued","running"]}},{$set:{state:"failed",finishedAt,error:"Restored or interrupted render. Render again."}});
   }
   await db.collection("content_upload_chunks").deleteMany({});
-  // Archiving that was interrupted is settled as not archived: the video is an ordinary stored file again and is counted.
-  // A video stays archived only when its render is archived for exactly its size, it is held in remote storage, and
-  // nothing else names it. The live application archives a dropped render again when the next one is stored.
-  const renders = db.collection("content_reel_renders");
-  for await (const asset of assets.find({ archivedRender: { $exists: true } })) {
-    const render = await renders.findOne({ _id: asset.archivedRender?.renderId, projectId: asset.projectId, itemId: asset.itemId, state: "rendered", assetId: String(asset._id), "archived.size": asset.size });
-    if (!render || asset.storage !== "r2" || asset.mime !== "video/mp4" || (await archivedInUse(db, asset))) {
-      await assets.updateOne({ _id: asset._id }, { $unset: { archivedRender: "" } });
-      if (render) await renders.updateOne({ _id: render._id }, { $unset: { archived: "" } });
-    }
-  }
-  for await (const render of renders.find({ archived: { $exists: true } })) {
-    if (!ObjectId.isValid(render.assetId) || !(await assets.findOne({ _id: new ObjectId(render.assetId), "archivedRender.renderId": render._id }, { projection: { _id: 1 } })))
-      await renders.updateOne({ _id: render._id }, { $unset: { archived: "" } });
-  }
   // The quota is every stored byte except the videos of archived renders, which are kept for recovery and not counted.
   const total = await assets
     .aggregate([{ $match: { archivedRender: { $exists: false } } }, { $group: { _id: null, bytes: { $sum: "$size" } } }])
