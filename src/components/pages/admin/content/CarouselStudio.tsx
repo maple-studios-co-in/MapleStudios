@@ -1,26 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import { Download, Keyboard, Layers, ListChecks, Maximize2, Minimize2, Redo2, RefreshCw, Save, Sparkles, Undo2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import * as layoutModule from "../../../../../shared/carousel-layout.mjs";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { canAccess } from "@/lib/admin/permissions";
 import { cn } from "@/lib/utils";
 import { useAdmin } from "../AdminShell";
 import { deckStatus } from "./carousel-draft";
-import { CanvasStage, type CanvasStageHandle } from "./studio/CanvasStage";
+import { ContextPanel } from "./studio/ContextPanel";
 import { ExportPanel } from "./studio/ExportPanel";
+import { Filmstrip, type DrawnInfo, type FilmstripHandle } from "./studio/Filmstrip";
 import { GeneratePanel } from "./studio/GeneratePanel";
-import { Inspector } from "./studio/Inspector";
+import { LayoutChooser } from "./studio/LayoutChooser";
 import { NextStep } from "./studio/NextStep";
-import { SlideRail } from "./studio/SlideRail";
+import { PromptBar } from "./studio/PromptBar";
+import { SlideCanvas } from "./studio/SlideCanvas";
 import { StudioAlerts } from "./studio/StudioAlerts";
+import { ThumbRow } from "./studio/ThumbRow";
+import { TopBar, type EditorFrame } from "./studio/TopBar";
 import type { EditField } from "./studio/canvas-geometry";
-import { fitFeedback } from "./studio/fit-feedback";
+import { scopeLabel, stepOut, type BarAction, type Selection } from "./studio/editor-shell";
+import { surface, useEditorTheme, useWide } from "./studio/editor-theme";
+import { fitsLayout, reportFor } from "./studio/fit-checks";
 import { commandAllowedFrom, commandCanChange, editorCommand, isTypingTarget, shortcuts } from "./studio/keyboard-map";
 import { maxSlides, minSlides } from "./studio/slide-ops";
 import { boxesImage, layoutOptions, styleViews, textOnImageLayouts } from "./studio/picker-data";
@@ -28,48 +33,45 @@ import { marketingProjectId, touchTargets, type Slide, type StudioProps } from "
 import { useCarouselStudio } from "./studio/useCarouselStudio";
 
 type Props = StudioProps & {
-  /** The item view owns full screen, because it is the sheet around the studio that grows. */
-  fullScreen?: boolean;
-  onFullScreen?: (value: boolean) => void;
-  /** Lets the item view ask the studio to handle Escape before it closes the item. Returns true when handled. */
+  /** The item around the editor: its title, its steps, its platform, and the way back. */
+  frame: EditorFrame;
+  /** Lets the item view ask the editor to handle Escape before it closes the item. Returns true when handled. */
   escapeRef?: MutableRefObject<(() => boolean) | null>;
   /** The item's design-tool handoff panel, shown inside the Export dialog. */
   handoffNode?: HTMLElement | null;
-  /** Opens the item's Review step. */
-  onReview?: () => void;
-  /** Shown at the start of the studio's header in the item drawer, in place of the title: the designer / uploads switch. */
-  lead?: ReactNode;
 };
-/** A label that shows on hover and on keyboard focus, for a button that is only an icon. */
-function Tip({ label, children }: { label: string; children: ReactNode }) {
-  return <TooltipProvider delayDuration={200}><Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent className="maple-studio">{label}</TooltipContent></Tooltip></TooltipProvider>;
-}
-const fitChecks = {
-  checkCarouselFit: layoutModule.checkCarouselFit, contrastRatio: layoutModule.contrastRatio,
-  // The closing keyword's pill, as the shared module's geometry marks it.
-  oneLineHeading: (layout: string | undefined) => { try { return !!(layoutModule.layoutGeometry(layout as never, true) as { pill?: unknown }).pill; } catch { return false; } },
-};
+const nothing: Selection = { level: "carousel", part: null, sub: null };
 
 /**
- * The carousel workspace: a slide rail, a canvas that is edited in place and an inspector, with
- * generation and export launched from the toolbar. State and rules live in `useCarouselStudio`.
+ * The carousel editor: one top row, the slides side by side as a filmstrip that is edited in place,
+ * a bar of actions floating under them, a row of thumbnails, and a panel that follows the selection.
+ * It fills the window. State and rules live in `useCarouselStudio`; this arranges them.
  */
-export default function CarouselStudio({ fullScreen = false, onFullScreen, escapeRef, handoffNode, onReview, lead, ...props }: Props) {
+export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props }: Props) {
   const s = useCarouselStudio(props);
   const { account } = useAdmin();
-  const { studio, slides, slide, selected, jobs, busy, pending, dialog } = s;
+  const theme = useEditorTheme();
+  const wide = useWide();
+  const { studio, slides, slide, selected, jobs, dialog } = s;
   const root = useRef<HTMLElement>(null);
-  const stage = useRef<CanvasStageHandle>(null);
+  const strip = useRef<FilmstripHandle>(null);
   const refocus = useRef(false);
+  const [selection, setSelection] = useState<Selection>(nothing);
   const [editing, setEditing] = useState<EditField | null>(null);
   const [highlight, setHighlight] = useState<EditField | null>(null);
+  const [drawn, setDrawn] = useState<DrawnInfo | null>(null);
   const [help, setHelp] = useState(false);
+  const [chooser, setChooser] = useState(false);
+  const [overview, setOverview] = useState(false);
+  const [preview, setPreview] = useState<number | null>(null);
+  const [sheet, setSheet] = useState(false);
   const styleList = useMemo(() => styleViews(s.styles), [s.styles]);
   const usedLayouts = useMemo(() => [
     ...slides.map((value) => value.layout), ...jobs.flatMap((job) => job.result?.map((value) => value.layout) ?? []), ...styleList.flatMap((style) => style.layouts),
   ].filter(Boolean).sort().join(","), [slides, jobs, styleList]);
   const layouts = useMemo(() => layoutOptions(layoutModule as unknown as Record<string, unknown>, usedLayouts.split(",")), [usedLayouts]);
-  const report = useMemo(() => (slide ? fitFeedback(slide, fitChecks) : null), [slide]);
+  const layoutName = useCallback((id: string | undefined) => layouts.find((option) => option.id === (id ?? ""))?.name ?? id ?? "Classic", [layouts]);
+  const report = useMemo(() => (slide ? reportFor(slide) : null), [slide]);
   // The deck, for every drawing that may be a cover made of its other slides' pictures.
   const around = useMemo(() => ({ slides, assetFor: s.assetFor }), [slides, s.assetFor]);
   // The layout that would put a slide's text on its image: the first, of those its style favours and
@@ -78,14 +80,14 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
     if (value.type !== "image" || !value.assetId || !boxesImage(layouts.find((option) => option.id === (value.layout ?? "")), true)) return null;
     const candidates = textOnImageLayouts(layouts);
     if (!candidates.length) return null;
-    const check = (id: string) => fitFeedback({ ...value, layout: id } as Slide, fitChecks);
-    const fitting = candidates.find((id) => { const fit = check(id); return fit.ok && !fit.moved; });
+    const fitting = candidates.find((id) => fitsLayout(value, id));
     if (fitting) return { id: fitting, fits: true as const };
     // The copy is too long for every such layout. Say so instead of offering a switch that would not show.
-    const first = check(candidates[0]);
+    const first = reportFor({ ...value, layout: candidates[0] } as Slide);
     return { id: candidates[0], fits: false as const, why: first.notes.find((note) => note.level !== "info")?.message ?? "The copy is too long for the layouts that put text on the image." };
   }, [layouts]);
   const boxed = useMemo(() => slides.filter((value) => !value.locked && textOnImage(value)?.fits).length, [slides, textOnImage]);
+  const textOnImageAll = () => { s.setLayouts((value) => { const choice = textOnImage(value); return choice?.fits ? choice.id : null; }); };
   // Said only to someone who could otherwise expect it: why generating with AI is not offered here.
   const noAi = s.canGenerate || !s.canEditDeck ? ""
     : !canAccess(account, "generation", "run") ? "Generating with AI is not part of your role, so it is not offered here."
@@ -95,6 +97,15 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
   // The in-place editor closes only when editing is no longer possible at all. It stays open, and keeps
   // focus, while the studio saves, and follows an undo or redo to the slide it lands on.
   useEffect(() => { if (!s.mayEdit) setEditing(null); }, [s.mayEdit]);
+  // A text is selected on one slide. When the selected slide changes under it (the arrow keys, an undo,
+  // a thumbnail), the selection falls back to that slide rather than naming a text nobody picked there.
+  const selectedFor = useRef(selected);
+  useEffect(() => {
+    if (selectedFor.current === selected) return;
+    selectedFor.current = selected;
+    setSelection((current) => (current.level === "element" || current.sub === "image" ? { level: "slide", part: null, sub: null } : current));
+    setEditing(null);
+  }, [selected]);
   useEffect(() => {
     if (!refocus.current) return;
     refocus.current = false;
@@ -118,11 +129,13 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
     const usable = target && target.isConnected && root.current?.contains(target) && !target.matches(":disabled");
     (usable ? target : root.current)?.focus({ preventScroll: true });
   }, []);
+  // Escape stops the typing, then steps back out of the selection one level at a time. With nothing selected it is the item view's.
   const escape = useCallback(() => {
     if (editing) { setEditing(null); root.current?.focus({ preventScroll: true }); return true; }
-    if (fullScreen) { onFullScreen?.(false); return true; }
+    const out = stepOut(selection);
+    if (out) { setSelection(out); return true; }
     return false;
-  }, [editing, fullScreen, onFullScreen]);
+  }, [editing, selection]);
   useEffect(() => {
     if (!escapeRef) return;
     escapeRef.current = escape;
@@ -135,7 +148,7 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
   keys.current = (event) => {
     const target = event.target instanceof HTMLElement ? event.target : null;
     const area = root.current;
-    if (!props.active || dialog || help || event.defaultPrevented || !studio || !area || !target) return;
+    if (!props.active || dialog || help || chooser || overview || preview !== null || sheet || event.defaultPrevented || !studio || !area || !target) return;
     const typing = isTypingTarget({ tagName: target.tagName, type: target.getAttribute("type") ?? undefined, isContentEditable: target.isContentEditable, role: target.getAttribute("role") });
     const command = editorCommand(event, { typing });
     if (!command || (command === "escape" && escapeRef)) return;
@@ -153,10 +166,12 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
       case "next": changed = s.step(1); break;
       case "move-earlier": changed = s.reorder(-1); break;
       case "move-later": changed = s.reorder(1); break;
-      case "zoom-in": stage.current?.zoomIn(); break;
-      case "zoom-out": stage.current?.zoomOut(); break;
-      case "zoom-fit": stage.current?.zoomFit(); break;
+      case "zoom-in": strip.current?.zoomIn(); break;
+      case "zoom-out": strip.current?.zoomOut(); break;
+      case "zoom-fit": strip.current?.zoomFit(); break;
     }
+    // Moving between slides with the keys is a choice of slide, so the panel follows it.
+    if (changed && (command === "previous" || command === "next")) setSelection((current) => (current.level === "carousel" ? { level: "slide", part: null, sub: null } : current));
     // Focus follows the selected slide only after a command that did something, and never away from
     // a field being typed in. A command that changed nothing must not leave a focus move pending.
     refocus.current = changed && !typing && commandCanChange(command, { editable: s.editable, count: slides.length, index: s.index, canUndo: s.canUndo, canRedo: s.canRedo, maxSlides, minSlides });
@@ -167,105 +182,135 @@ export default function CarouselStudio({ fullScreen = false, onFullScreen, escap
     return () => document.removeEventListener("keydown", listener);
   }, []);
 
+  const look = surface(theme);
   if (!studio)
     return (
-      <div className="space-y-4">
+      <section style={look} className="flex h-full min-h-0 flex-col bg-background text-foreground">
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b px-2">
+          <Button type="button" size="sm" variant="ghost" onClick={frame.onBack}><ChevronLeft aria-hidden="true" />Back to Content</Button>
+          <p className="truncate text-[13px] font-medium">{frame.title}</p>
+        </div>
         {s.error ? (
-          <>
+          <div className="space-y-4 p-6">
             <p role="alert" className="text-sm text-destructive">{s.error}</p>
-            <Button variant="outline" onClick={s.reload}>Retry loading studio</Button>
-          </>
+            <Button variant="outline" onClick={s.reload}>Retry loading the carousel</Button>
+          </div>
         ) : (
-          <div role="status" aria-label="Loading carousel studio" className="grid gap-3 lg:grid-cols-[136px_minmax(0,1fr)_340px]">
-            <Skeleton className="h-24 lg:h-[520px]" />
-            <Skeleton className="h-[420px] lg:h-[520px]" />
-            <Skeleton className="h-48 lg:h-[520px]" />
+          <div role="status" aria-label="Loading the carousel editor" className="flex min-h-0 flex-1 gap-3 p-3">
+            <Skeleton className="h-full flex-1" />
+            <Skeleton className="h-full w-[310px] max-md:hidden" />
           </div>
         )}
-      </div>
+      </section>
     );
   const deck = deckStatus(studio.deck.slides.length, s.dirty, s.unsavedDeck);
-  const status = deck.label;
   // An untouched starter deck: say what can be done with it rather than leaving two blank slides to explain themselves.
   const starter = deck.starter && s.canEditDeck;
+  const select = (next: Selection) => { setSelection(next); if (next.level !== "element") setEditing(null); };
+  const pickSlide = (id: string) => { s.selectSlide(id); select({ level: "slide", part: null, sub: null }); };
+  const pickPart = (id: string, field: EditField) => { if (id !== selected) s.selectSlide(id); selectedFor.current = id; setSelection({ level: "element", part: field, sub: null }); setEditing(field); };
+  const canEditInPlace = selection.level === "element" && !!selection.part && !!drawn && drawn.slideId === slide?.id && drawn.fields.includes(selection.part);
+  const act = (action: BarAction) => {
+    if (action === "generate") s.openGenerate("make");
+    else if (action === "copy" || action === "illustration") s.openGenerate("part");
+    else if (action === "results") s.openGenerate("results");
+    else if (action === "style") { select({ level: "carousel", part: null, sub: "style" }); if (!wide) setSheet(true); }
+    else if (action === "layout") setChooser(true);
+    else if (action === "duplicate") s.duplicate();
+    else if (action === "edit" && selection.part) setEditing(selection.part);
+  };
+  const panel = slide && report && (
+    <ContextPanel s={s} selection={selection} onSelection={select} slide={slide} report={report} layouts={layouts} styleList={styleList} drawn={drawn} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled}
+      textOnImage={textOnImage} boxed={boxed} onTextOnImageAll={textOnImageAll} fits={fitsLayout} deck={around} owner={account?.role === "owner"} onStage={frame.onStage}
+      onChooseLayout={() => { setSheet(false); setChooser(true); }} onEditOnSlide={(field) => { setSheet(false); setEditing(field); }} onHighlight={setHighlight}
+      className={wide ? "w-[310px] shrink-0 border-l" : "h-full"} />
+  );
   return (
-    <section
-      ref={root}
-      tabIndex={-1}
-      aria-label="Carousel studio"
-      className={cn("flex min-w-0 flex-col gap-3 outline-none", fullScreen ? "lg:h-full lg:min-h-0" : "lg:h-[max(600px,calc(100dvh-10.25rem))]")}
-    >
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {lead && !fullScreen ? (
-          // In the item drawer the header starts with the designer / uploads switch, and the title is kept for assistive technology.
-          <div className="mr-auto flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h3 className="sr-only">Carousel studio</h3>
-            {lead}
-            {!s.canEditDeck && <Badge variant="outline" title="Your role can view this carousel.">View only</Badge>}
-            <p className="text-xs tabular-nums text-muted-foreground">{slides.length} slides · Revision {studio.deck.revision} · <span className={cn(s.dirty && "font-medium text-amber-700")}>{status}</span></p>
-          </div>
-        ) : (
-          <div className="mr-auto min-w-0">
-            <h3 className="flex items-center gap-2 text-base font-semibold tracking-tight">
-              <Layers className="size-4 shrink-0 text-primary" aria-hidden="true" />Carousel studio
-              {!s.canEditDeck && <Badge variant="outline" title="Your role can view this carousel.">View only</Badge>}
-            </h3>
-            <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">1080 × 1350 · {slides.length} slides · Revision {studio.deck.revision} · <span className={cn(s.dirty && "font-medium text-amber-700")}>{status}</span></p>
-          </div>
-        )}
-        {s.canEditDeck && (
-          <div className="flex items-center gap-0.5" role="group" aria-label="History">
-            <Tip label="Undo (Cmd/Ctrl + Z)"><Button type="button" size="icon-sm" variant="ghost" aria-label="Undo" disabled={!s.canUndo} onClick={s.undoEdit}><Undo2 aria-hidden="true" /></Button></Tip>
-            <Tip label="Redo (Shift + Cmd/Ctrl + Z)"><Button type="button" size="icon-sm" variant="ghost" aria-label="Redo" disabled={!s.canRedo} onClick={s.redoEdit}><Redo2 aria-hidden="true" /></Button></Tip>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {s.canGenerate && <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate()}><Sparkles className="size-4" aria-hidden="true" />Generate with AI</Button>}
-          <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("results")}>
-            <ListChecks className="size-4" aria-hidden="true" />Results
-            {(s.hasRunningJob || s.hasReadyJob) && <Badge variant="secondary" className="ml-0.5">{s.hasRunningJob ? "Running" : "Ready"}</Badge>}
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => s.setDialog("export")}><Download className="size-4" aria-hidden="true" />Export</Button>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Tip label="Reload the saved deck"><Button type="button" size="icon-sm" variant="ghost" aria-label="Reload the saved deck" disabled={!!busy || !!pending} onClick={s.reload}><RefreshCw aria-hidden="true" /></Button></Tip>
-          <Tip label="Keyboard shortcuts"><Button type="button" size="icon-sm" variant="ghost" className="hidden lg:inline-flex" aria-label="Keyboard shortcuts" onClick={() => setHelp(true)}><Keyboard aria-hidden="true" /></Button></Tip>
-          {/* Named in words where there is room, because it is the one that changes the whole view. */}
-          {onFullScreen && <Tip label={fullScreen ? "Back to the item view (Esc)" : "Hide the item's steps and give the studio the whole window"}><Button type="button" size="sm" variant="outline" aria-label={fullScreen ? "Leave full screen" : "Open the studio full screen"} aria-pressed={fullScreen} onClick={() => onFullScreen(!fullScreen)}>{fullScreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}<span className="max-sm:hidden">{fullScreen ? "Exit full screen" : "Full screen"}</span></Button></Tip>}
-          {s.canEditDeck && (
-            <Button type="button" size="sm" disabled={!s.canSave} title="Save (Cmd/Ctrl + S)" onClick={s.save}>
-              <Save className="size-4" aria-hidden="true" />{busy === "save" ? "Saving…" : "Save carousel"}
-            </Button>
-          )}
-        </div>
-      </header>
-      {!dialog && <StudioAlerts s={s} />}
+    <section ref={root} tabIndex={-1} aria-label="Carousel editor" style={look} className={cn("flex h-full min-h-0 min-w-0 flex-col bg-background text-foreground outline-none", touchTargets)}>
+      <TopBar s={s} frame={frame} status={deck.label} theme={theme} onHelp={() => setHelp(true)} onPreview={() => setPreview(s.index)} />
       {/* Stays mounted behind a dialog, so focus returns to the button here that opened it. */}
-      <NextStep s={s} starter={starter} boxed={boxed} noAi={noAi} onReview={onReview}
-        onWrite={() => setEditing("heading")} onTextOnImage={() => { s.setLayouts((value) => { const choice = textOnImage(value); return choice?.fits ? choice.id : null; }); }} />
+      <div className="shrink-0 space-y-2 px-3 py-2 empty:hidden max-md:max-h-[38dvh] max-md:overflow-y-auto">
+        {!dialog && <StudioAlerts s={s} />}
+        <NextStep s={s} starter={starter} boxed={boxed} noAi={noAi} onReview={frame.onReview}
+          onWrite={() => { const first = slides[0]; if (first) pickPart(first.id, "heading"); }} onTextOnImage={textOnImageAll} />
+      </div>
       {slide && report ? (
-        <div className="grid min-h-0 min-w-0 flex-1 gap-3 lg:grid-cols-[136px_minmax(0,1fr)_340px]">
-          <SlideRail
-            slides={slides} selected={slide.id} editable={s.editable} canEditDeck={s.canEditDeck} previewAllowed={studio.capabilities.export}
-            assetFor={s.assetFor} loadMedia={s.loadMedia} onSelect={s.selectSlide} onAdd={s.add} onDuplicate={s.duplicate} onRemove={s.remove} onMove={s.reorder} onDrop={s.moveTo}
-          />
-          <CanvasStage
-            ref={stage} slide={slide} index={s.index} total={slides.length} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={around}
-            editable={s.mayEdit} canType={s.editable} report={report} editing={editing} highlight={highlight} status={status} onEditing={setEditing} onChange={s.change}
-          />
-          <Inspector s={s} slide={slide} report={report} layouts={layouts} styleList={styleList} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} onHighlight={setHighlight} textOnImage={textOnImage} deck={around}
-            fits={(value, layout) => { const fit = fitFeedback({ ...value, layout } as Slide, fitChecks); return fit.ok && !fit.moved; }} />
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <Filmstrip ref={strip} slides={slides} selected={slide.id} deck={around} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} layoutName={layoutName}
+              editable={s.mayEdit} canType={s.editable} canEditDeck={s.canEditDeck} picked={selection.level !== "carousel"} part={selection.level === "element" ? selection.part ?? null : null} editing={editing} highlight={highlight} single={!wide}
+              bar={<PromptBar s={s} selection={selection} onSelection={select} canEditInPlace={canEditInPlace} onAction={act} />}
+              onSelect={pickSlide} onPart={pickPart} onNothing={() => select(nothing)} onEditing={setEditing} onChange={s.change} onDrawn={setDrawn}
+              onDuplicate={(id) => { s.duplicate(id); }} onRemove={(id) => { s.remove(id); }} onAddAfter={(id) => { s.add(id); }} onMove={(id, offset) => { s.reorder(offset, id); }}
+              onProtect={(id, locked) => { s.changeSlide(id, { locked }); }} onLayout={(id) => { pickSlide(id); setChooser(true); }} onOverview={() => setOverview(true)} />
+            <ThumbRow slides={slides} selected={slide.id} deck={around} editable={s.editable} canEditDeck={s.canEditDeck} previewAllowed={studio.capabilities.export} loadMedia={s.loadMedia}
+              onSelect={pickSlide} onAdd={() => { s.add(); }} onDrop={s.moveTo} />
+            {!wide && (
+              <button type="button" onClick={() => setSheet(true)} className="flex h-12 shrink-0 items-center justify-between gap-3 border-t bg-card px-4 text-left text-[13px] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--studio-select)]">
+                <span className="min-w-0"><span className="block truncate font-medium">{scopeLabel(selection, s.index + 1)}</span><span className="block truncate text-xs text-muted-foreground">{selection.level === "carousel" ? "Style, words, footer and pictures" : selection.level === "slide" ? "Layout, text, image and colours" : "Text, size and fit"}</span></span>
+                <ChevronUp className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {wide && panel}
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No carousel has been created for this item.</div>
+        <div className="m-4 rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No carousel has been created for this item.</div>
+      )}
+      {!wide && (
+        <Sheet open={sheet} onOpenChange={setSheet}>
+          <SheetContent side="bottom" style={look} onCloseAutoFocus={restoreFocus} className={cn("maple-workspace maple-studio h-[78dvh] gap-0 rounded-t-2xl border-t bg-background p-0 text-foreground [&>button]:hidden", touchTargets)}>
+            <SheetTitle className="sr-only">{scopeLabel(selection, s.index + 1)}</SheetTitle>
+            <SheetDescription className="sr-only">What you can change for the selection. Swipe down or press Escape to close.</SheetDescription>
+            <div className="flex shrink-0 justify-center pt-2"><button type="button" aria-label="Close the panel" onClick={() => setSheet(false)} className="flex h-6 w-16 items-center justify-center"><span className="h-1 w-10 rounded-full bg-border" aria-hidden="true" /></button></div>
+            <div className="min-h-0 flex-1">{panel}</div>
+          </SheetContent>
+        </Sheet>
       )}
       <GeneratePanel s={s} styleList={styleList} layouts={layouts} onCloseAutoFocus={restoreFocus} />
       <ExportPanel s={s} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} handoff={handoffNode} onCloseAutoFocus={restoreFocus} />
+      {slide && (
+        <LayoutChooser open={chooser} onOpenChange={setChooser} slide={slide} index={s.index} total={slides.length} options={layouts} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={around}
+          disabled={!s.mayEdit} fits={fitsLayout} onChoose={(id) => s.change({ layout: (id || undefined) as Slide["layout"] })} onCloseAutoFocus={restoreFocus} />
+      )}
+      <Dialog open={overview} onOpenChange={setOverview}>
+        <DialogContent style={look} onCloseAutoFocus={restoreFocus} className={cn("maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground sm:max-w-4xl", touchTargets)}>
+          <DialogHeader className="border-b p-4 pr-12 text-left">
+            <DialogTitle className="text-base">All {slides.length} slides</DialogTitle>
+            <DialogDescription>Choose a slide to go to it.{s.canEditDeck ? " Drag one to change the order." : ""}</DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            <ThumbRow variant="grid" slides={slides} selected={selected} deck={around} editable={s.editable} canEditDeck={s.canEditDeck} previewAllowed={studio.capabilities.export} loadMedia={s.loadMedia}
+              onSelect={(id) => { pickSlide(id); setOverview(false); }} onDrop={s.moveTo} />
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={preview !== null} onOpenChange={(open) => setPreview(open ? s.index : null)}>
+        <DialogContent style={look} onCloseAutoFocus={restoreFocus} className={cn("maple-workspace maple-studio flex max-h-[96dvh] flex-col items-center gap-3 bg-background p-4 text-foreground sm:max-w-xl", touchTargets)}
+          onKeyDown={(event) => { if (event.key === "ArrowRight") setPreview((n) => Math.min(slides.length - 1, (n ?? 0) + 1)); else if (event.key === "ArrowLeft") setPreview((n) => Math.max(0, (n ?? 0) - 1)); }}>
+          <DialogHeader className="w-full pr-8 text-left">
+            <DialogTitle className="text-base">Preview</DialogTitle>
+            <DialogDescription>The slides one at a time, as they will be swiped. This draws your current edits, saved or not.</DialogDescription>
+          </DialogHeader>
+          {preview !== null && slides[preview] && (
+            <>
+              <div className="w-[min(100%,calc((96dvh-13rem)*0.8))] overflow-hidden rounded-lg border">
+                <SlideCanvas slide={slides[preview]} index={preview} total={slides.length} asset={s.assetFor(slides[preview])} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={around} />
+              </div>
+              <div className="flex items-center gap-3">
+                <Button type="button" size="icon-sm" variant="outline" aria-label="Previous slide" disabled={preview <= 0} onClick={() => setPreview(preview - 1)}><ChevronLeft aria-hidden="true" /></Button>
+                <p className="w-16 text-center text-sm tabular-nums" aria-live="polite">{preview + 1} of {slides.length}</p>
+                <Button type="button" size="icon-sm" variant="outline" aria-label="Next slide" disabled={preview >= slides.length - 1} onClick={() => setPreview(preview + 1)}><ChevronRight aria-hidden="true" /></Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
       <Dialog open={help} onOpenChange={setHelp}>
-        <DialogContent className={cn("maple-studio sm:max-w-md", touchTargets)} onCloseAutoFocus={restoreFocus}>
+        <DialogContent style={look} className={cn("maple-workspace maple-studio bg-background text-foreground sm:max-w-md", touchTargets)} onCloseAutoFocus={restoreFocus}>
           <DialogHeader className="text-left">
             <DialogTitle>Keyboard shortcuts</DialogTitle>
-            <DialogDescription>Shortcuts work while the studio has focus. Plain keys are ignored while you type.</DialogDescription>
+            <DialogDescription>Shortcuts work while the editor has focus. Plain keys are ignored while you type.</DialogDescription>
           </DialogHeader>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
             {shortcuts.map((entry) => (

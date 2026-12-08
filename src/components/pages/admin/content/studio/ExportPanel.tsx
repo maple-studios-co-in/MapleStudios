@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { channels, type Channel } from "../api";
 import { StudioAlerts } from "./StudioAlerts";
+import { surface, useEditorTheme } from "./editor-theme";
 import { cn } from "@/lib/utils";
 import { selectClass, touchTargets } from "./types";
 import type { StudioController } from "./useCarouselStudio";
@@ -34,6 +35,7 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 /** One place for everything that leaves the studio: image files, the Figma round trip, design tools and channel attachment. */
 export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAutoFocus }: { s: StudioController; canUpload: boolean; uploadsEnabled: boolean; handoff?: HTMLElement | null; onCloseAutoFocus?: (event: Event) => void }) {
   const field = useId();
+  const theme = useEditorTheme();
   const content = useRef<HTMLDivElement>(null);
   // The handoff panel is shown here but belongs to the item view's React tree, so the dialog would
   // treat a click in it as a click outside and close. Anything inside the dialog's own DOM is inside.
@@ -46,7 +48,7 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
   const mayExport = studio.capabilities.export;
   return (
     <Dialog open={s.dialog === "export"} onOpenChange={(open) => s.setDialog(open ? "export" : null)}>
-      <DialogContent ref={content} className={`maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-3xl ${touchTargets}`} onCloseAutoFocus={onCloseAutoFocus} onPointerDownOutside={keepOpen} onInteractOutside={keepOpen} onFocusOutside={keepOpen}>
+      <DialogContent ref={content} style={surface(theme)} className={`maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground sm:max-w-3xl ${touchTargets}`} onCloseAutoFocus={onCloseAutoFocus} onPointerDownOutside={keepOpen} onInteractOutside={keepOpen} onFocusOutside={keepOpen}>
         <DialogHeader className="border-b p-4 pr-12 text-left sm:p-5 sm:pr-12">
           <DialogTitle className="flex items-center gap-2"><Download className="size-5 text-primary" aria-hidden="true" />Export and hand off</DialogTitle>
           <DialogDescription>Save first. PNG and JPEG exports match the canvas. Video downloads here are still posters; the original video stays attached.</DialogDescription>

@@ -1,0 +1,465 @@
+"use client";
+
+import { Fragment, useId, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { ArrowLeftRight, ChevronRight, Copy, Eye, EyeOff, ImageIcon, ImagePlus, LayoutTemplate, MousePointerClick, PenLine, Sparkles, TriangleAlert, Type, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { CharacterPicker } from "./CharacterPicker";
+import type { EditField } from "./canvas-geometry";
+import { crumbs, partNames, sharedValue, stepOut, type Selection } from "./editor-shell";
+import { warnBox, warnText } from "./editor-theme";
+import type { DrawnInfo } from "./Filmstrip";
+import { fieldLevel, notesFor, type FitField, type FitReport } from "./fit-feedback";
+import { ImageChoiceFields } from "./ImageChoiceFields";
+import { collageInfo, footerUse } from "./layout-module";
+import { imageGuidance, styleLayoutPlan, type LayoutOption, type StyleView } from "./picker-data";
+import { SlideCanvas } from "./SlideCanvas";
+import { StylePicker } from "./StylePicker";
+import { maxSlides } from "./slide-ops";
+import { selectClass, type DeckContext, type Slide } from "./types";
+import type { StudioController } from "./useCarouselStudio";
+
+const tone = { error: "text-destructive", warning: warnText, info: "text-muted-foreground" } as const;
+const subTitles: Record<string, string> = { style: "Style", colours: "Colours and type", footer: "Footer line", pictures: "Pictures", image: "Image" };
+const limits: Record<"spec" | "button" | "footer", number> = { spec: 80, button: 32, footer: 60 };
+
+function FieldNotes({ report, field, id }: { report: FitReport; field: FitField; id?: string }) {
+  const notes = notesFor(report, field);
+  if (!notes.length) return null;
+  return (
+    <ul id={id} className="space-y-1 text-xs leading-4">
+      {notes.map((note) => <li key={note.message}><span className={cn("font-medium", tone[note.level])}>{note.message}</span> <span className="text-muted-foreground">{note.why}</span></li>)}
+    </ul>
+  );
+}
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return <section aria-label={title} className="space-y-2 border-b px-4 py-3.5 last:border-b-0"><h4 className="text-xs font-medium text-muted-foreground">{title}</h4>{children}</section>;
+}
+/** A label on the left and the current value with a chevron on the right; opens a sub-panel, a dialog or another step. */
+function Row({ label, value, icon, onClick, href, disabled }: { label: string; value?: ReactNode; icon?: ReactNode; onClick?: () => void; href?: string; disabled?: boolean }) {
+  const className = "flex min-h-10 w-full items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2 text-left text-[13px] outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:pointer-events-none disabled:opacity-50";
+  const inner = (
+    <>
+      <span className="flex shrink-0 items-center gap-2 text-muted-foreground [&_svg]:size-4">{icon}{label}</span>
+      <span className="flex min-w-0 items-center gap-1 font-medium"><span className="truncate">{value}</span><ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /></span>
+    </>
+  );
+  return href
+    ? <Link href={href} target="_blank" rel="noopener noreferrer" className={className}>{inner}</Link>
+    : <button type="button" className={className} disabled={disabled} onClick={onClick}>{inner}</button>;
+}
+
+/**
+ * The panel beside the canvas. It follows the selection: the whole carousel, one slide, or one text on
+ * a slide, with a breadcrumb that steps back out. Everything the old inspector's three tabs held is
+ * here, placed at the level it acts on. It edits the same slides the canvas does.
+ */
+export function ContextPanel({ s, selection, onSelection, slide, report, layouts, styleList, drawn, canUpload, uploadsEnabled, textOnImage, boxed, onTextOnImageAll, fits, deck, owner, onStage, onChooseLayout, onEditOnSlide, onHighlight, className }: {
+  s: StudioController;
+  selection: Selection;
+  onSelection: (next: Selection) => void;
+  slide: Slide;
+  report: FitReport;
+  layouts: LayoutOption[];
+  styleList: StyleView[];
+  /** What the selected slide's layout drew, from the canvas. */
+  drawn: DrawnInfo | null;
+  canUpload: boolean;
+  uploadsEnabled: boolean;
+  /** The layout that would put a slide's text on its image, or null when there is nothing to offer. */
+  textOnImage: (value: Slide) => { id: string; fits: boolean; why?: string } | null;
+  /** Unprotected slides whose picture sits in a box and could carry the text instead. */
+  boxed: number;
+  onTextOnImageAll: () => void;
+  /** The renderer's own check: whether a slide's copy fits a layout as that layout, without falling back. */
+  fits: (value: Slide, layout: string) => boolean;
+  deck: DeckContext;
+  /** Only an owner is sent to the project's Creative settings. */
+  owner: boolean;
+  onStage: (id: string) => void;
+  onChooseLayout: () => void;
+  onEditOnSlide: (field: EditField) => void;
+  onHighlight: (field: EditField | null) => void;
+  className?: string;
+}) {
+  const field = useId();
+  const [look, setLook] = useState<string>();
+  const { studio, mayEdit: editable } = s;
+  if (!studio) return null;
+  const { level, sub } = selection;
+  const part = level === "element" ? selection.part ?? null : null;
+  const open = (id: string) => onSelection({ level, part, sub: id });
+  const trail = crumbs(selection, s.index + 1, sub ? subTitles[sub] : undefined);
+  const out = stepOut(selection);
+  const lookStyle = styleList.find((style) => style.id === look && style.sample);
+  const withSamples = styleList.filter((style) => style.sample);
+  const layout = layouts.find((option) => option.id === (slide.layout ?? ""));
+  const extra = slide as Slide & { spec?: string; button?: string };
+  const footer = footerUse(report.drawnLayout ?? slide.layout, !!slide.assetId, s.index);
+  const guidance = imageGuidance(layout, !!slide.assetId);
+  const onImage = textOnImage(slide);
+  const onImageName = layouts.find((option) => option.id === onImage?.id)?.name;
+  const cover = collageInfo(slide.layout, s.slides, s.index);
+  // Said beside a button that changes this one slide: protection is from AI edits and bulk changes, not from the person's own choice.
+  const protectedNote = slide.locked ? " This slide is protected; a change you make to it yourself still applies." : "";
+  const bodyHint = layout?.body === "lines" ? "One item per line. Numbers are added for you." : layout?.body === "two-blocks" ? "Two blocks separated by a blank line. The first line of each is its label." : "";
+  const parts: EditField[] = ["heading", "body", ...(["spec", "button"] as const).filter((key) => layout?.slots?.includes(key)), ...(slide.layout && footer !== "none" ? ["footer" as const] : [])];
+  const partLabel = (key: EditField) => (key === "footer" && footer === "brand" ? "Brand line" : partNames[key]);
+  const textOf = (key: EditField) => (key === "footer" ? slide.footer ?? "Maple Studios" : key === "spec" ? extra.spec ?? "" : key === "button" ? extra.button ?? "" : slide[key]);
+  const images = s.allAssets.filter((asset) => (slide.type === "video" ? asset.mime === "video/mp4" : asset.mime.startsWith("image/")));
+  const imageName = !slide.assetId ? "None" : (() => { const n = images.findIndex((asset) => asset.id === slide.assetId); return n < 0 ? "Unavailable" : `${slide.type === "video" ? "Video" : "Image"} ${n + 1}`; })();
+
+  /** Gives slides the style's layouts where their copy fits, and says how many were changed and how many were left. */
+  function applyStyleLayouts(favoured: string[], name: string, only?: string) {
+    const plan = styleLayoutPlan(s.slides, favoured, layouts, fits, only);
+    const changed = Object.keys(plan.changes).length;
+    if (changed) s.setLayouts((value) => plan.changes[value.id] ?? null, only);
+    const left = plan.skipped ? ` ${plan.skipped === 1 ? "One slide was" : `${plan.skipped} slides were`} left as ${plan.skipped === 1 ? "it was" : "they were"}, because ${plan.skipped === 1 ? "its" : "their"} copy does not fit any layout ${name} is made for.` : "";
+    s.setNotice(changed ? `${changed === 1 ? "One slide now uses" : `${changed} slides now use`} a ${name} layout. Undo puts ${changed === 1 ? "it" : "them"} back.${left}` : `No slide was changed.${left || ` Every slide ${name} can be used on already has one of its layouts.`}`);
+  }
+
+  const upload = (id: string, label: string) => canUpload && uploadsEnabled && (
+    <>
+      <input id={id} type="file" className="peer sr-only" disabled={!s.editable || !!s.busy} accept={slide.type === "video" ? "video/mp4" : "image/png,image/jpeg,image/webp"} onChange={(event) => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (file) s.uploadMedia(file);
+      }} />
+      <Button asChild type="button" size="sm" variant="outline" className="cursor-pointer peer-disabled:pointer-events-none peer-disabled:opacity-50 peer-focus-visible:outline-2 peer-focus-visible:outline-[var(--studio-select)]"><label htmlFor={id}><ImagePlus className="size-4" aria-hidden="true" />{label}</label></Button>
+    </>
+  );
+  const colours = (get: (key: "background" | "textColor" | "accent") => string, set: (key: "background" | "textColor" | "accent", value: string) => void, withAccent: boolean, prefix: string) => (
+    <div className="grid grid-cols-3 gap-2">
+      {([["background", "Background"], ["textColor", "Text"], ...(withAccent ? [["accent", "Accent"] as const] : [])] as const).map(([key, label]) => (
+        <div key={key} className="space-y-1">
+          <Label htmlFor={`${field}-${prefix}-${key}`} className="text-xs text-muted-foreground">{label}</Label>
+          <Input id={`${field}-${prefix}-${key}`} type="color" value={get(key)} onChange={(event) => set(key, event.target.value)} className="h-9 cursor-pointer p-1" />
+        </div>
+      ))}
+    </div>
+  );
+  const typeStyle = (value: string, set: (value: Slide["font"]) => void, prefix: string) => (
+    <div className="space-y-1">
+      <Label htmlFor={`${field}-${prefix}-font`} className="text-xs text-muted-foreground">Type style</Label>
+      <select id={`${field}-${prefix}-font`} className={selectClass} value={value} onChange={(event) => set(event.target.value as Slide["font"])}>
+        <option value="sans">Sans serif</option>
+        <option value="serif">Serif</option>
+      </select>
+    </div>
+  );
+  const styleSection = (scope: "deck" | "slide") => (
+    <div className="space-y-3 px-4 py-3.5">
+      <StylePicker styles={styleList} value={look ?? ""} legend={scope === "deck" ? "Style for the carousel" : `Style for slide ${s.index + 1}`} columns={2} disabled={!editable} onChoose={(style) => setLook(style.sample ? style.id : undefined)} />
+      {s.stylesError && <p role="alert" className="text-xs text-destructive">Styles could not load: {s.stylesError} Reload to try again.</p>}
+      {!!styleList.length && !withSamples.length && <p className="text-xs leading-4 text-muted-foreground">Your role is sent style names only, so a style&apos;s colours cannot be applied here. The style you choose when generating still applies.</p>}
+      {lookStyle?.sample && (() => {
+        // A style is made with certain layouts in mind. Using them is a second, separate choice.
+        const names = lookStyle.layouts.map((id) => layouts.find((option) => option.id === id)?.name).filter(Boolean);
+        const forThis = styleLayoutPlan(s.slides, lookStyle.layouts, layouts, fits, slide.id);
+        return (
+          <div className="sticky bottom-0 space-y-2 rounded-lg border bg-card p-3">
+            <p className="text-[13px] font-medium">{lookStyle.name}</p>
+            <div className="flex flex-wrap gap-2">
+              {scope === "slide"
+                ? <Button type="button" size="sm" disabled={!editable} onClick={() => s.applyStyleLook(lookStyle.sample!, "slide")}>Use on this slide</Button>
+                : <Button type="button" size="sm" disabled={!editable} onClick={() => s.applyStyleLook(lookStyle.sample!, "deck")}>Use on all slides</Button>}
+            </div>
+            <p className="text-xs leading-4 text-muted-foreground">Sets colours, type style and footer. The copy, the images and <span className="font-medium text-foreground">each slide&apos;s layout stay as they are</span>.{scope === "deck" ? " Protected slides are left alone." : protectedNote}</p>
+            {!!names.length && (
+              <div className="space-y-2 border-t pt-2">
+                <p className="text-xs leading-4">Made for these layouts: {names.join(", ")}.</p>
+                {scope === "slide"
+                  ? !!Object.keys(forThis.changes).length && <Button type="button" size="sm" variant="outline" disabled={!editable} onClick={() => applyStyleLayouts(lookStyle.layouts, lookStyle.name, slide.id)}>Use its layout on this slide</Button>
+                  : <Button type="button" size="sm" variant="outline" disabled={!editable} onClick={() => applyStyleLayouts(lookStyle.layouts, lookStyle.name)}>Use its layouts on all slides</Button>}
+                {scope === "slide" && forThis.skipped > 0 && <p className="text-xs leading-4 text-muted-foreground">None of them fits this slide&apos;s copy as it is.</p>}
+                <p className="text-xs leading-4 text-muted-foreground">A slide gets the first of these its copy fits. Slides nothing fits, protected slides and videos are left alone. One undo puts them back.</p>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+    </div>
+  );
+
+  let body: ReactNode;
+  if (sub === "style") body = styleSection(level === "carousel" ? "deck" : "slide");
+  else if (level === "carousel" && sub === "colours") {
+    const shared = { background: sharedValue(s.slides, "background"), textColor: sharedValue(s.slides, "textColor"), accent: sharedValue(s.slides, "accent"), font: sharedValue(s.slides, "font") };
+    const mixed = Object.values(shared).some((entry) => entry?.mixed);
+    body = (
+      <fieldset disabled={!editable} className="min-w-0 space-y-3 px-4 py-3.5">
+        <p className="text-xs leading-4 text-muted-foreground">Changes every slide that is not protected. {mixed ? "The slides differ now; a field shows the first slide's value until you change it." : "One undo puts a change back."}</p>
+        {colours((key) => (shared[key]?.value as string | undefined) ?? (key === "accent" ? "#B75B77" : key === "background" ? "#FBF0F3" : "#48232E"), (key, value) => s.changeAll({ [key]: value }, key), true, "deck")}
+        {typeStyle((shared.font?.value as string | undefined) ?? "sans", (value) => s.changeAll({ font: value }), "deck")}
+      </fieldset>
+    );
+  } else if (level === "carousel" && sub === "footer") {
+    const shared = sharedValue(s.slides, "footer");
+    const value = (shared?.value as string | undefined) ?? "Maple Studios";
+    body = (
+      <fieldset disabled={!editable} className="min-w-0 space-y-3 px-4 py-3.5">
+        <div className="space-y-1.5">
+          <Label htmlFor={`${field}-deck-footer`}>Footer line on every slide</Label>
+          <Input id={`${field}-deck-footer`} value={value} maxLength={limits.footer} onChange={(event) => s.changeAll({ footer: event.target.value }, "footer")} />
+        </div>
+        <p className="text-xs leading-4 text-muted-foreground">Drawn at the bottom of the layouts that have a footer; some full-image layouts draw it once as a brand line, and some draw none. {shared?.mixed ? "The slides differ now. Typing here sets them all." : ""} Protected slides are left alone.</p>
+        <Button type="button" size="sm" variant="outline" disabled={!editable || (!shared?.mixed && value === "")} onClick={() => s.changeAll({ footer: "" })}><EyeOff className="size-4" aria-hidden="true" />Hide it on every slide</Button>
+      </fieldset>
+    );
+  } else if (level === "carousel" && sub === "pictures") {
+    const withPicture = s.slides.filter((value) => value.assetId).length;
+    body = (
+      <div className="space-y-4 px-4 py-3.5">
+        <p className="text-xs leading-4 text-muted-foreground">{withPicture} of {s.slides.length} slides have a picture. A slide&apos;s own picture is chosen on that slide.</p>
+        {boxed > 0 && (
+          <div role="note" className="space-y-2 rounded-lg border border-primary/40 bg-accent/60 p-3 text-xs leading-5">
+            <p><span className="font-medium">{boxed === 1 ? "One slide has" : `${boxed} slides have`} a picture in a box between the text.</span> It can fill the slide with the text on it.</p>
+            <Button type="button" size="sm" disabled={!editable} onClick={onTextOnImageAll}>Put the text on the image</Button>
+            <p className="text-muted-foreground">Protected slides are left alone. One undo puts them back.</p>
+          </div>
+        )}
+        {s.canGenerate && (
+          <fieldset className="min-w-0 space-y-2">
+            <legend className="text-[13px] font-medium">For generated illustrations</legend>
+            <ImageChoiceFields value={s.imageChoice} disabled={!!s.busy || !!s.pending || s.defaultsLoading} onChange={s.setImageChoice} />
+            {s.characters && <CharacterPicker projectId={s.projectId} characters={s.characters} value={s.characterId} disabled={!!s.busy || !!s.pending || s.defaultsLoading} compact onChoose={s.setCharacter} />}
+            <p className="text-xs leading-4 text-muted-foreground">Used the next time you generate. What they cost is shown before anything is made.</p>
+          </fieldset>
+        )}
+      </div>
+    );
+  } else if (level !== "carousel" && sub === "image") {
+    body = (
+      <fieldset disabled={!editable} className="min-w-0 space-y-4 px-4 py-3.5">
+        {cover && <p role="note" className="rounded-lg border bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">{cover.note}</p>}
+        <div className="space-y-1.5">
+          <Label htmlFor={`${field}-asset`}>{slide.type === "video" ? "Video on this slide" : "Image on this slide"}</Label>
+          <select id={`${field}-asset`} className={selectClass} value={slide.assetId ?? ""} onChange={(event) => s.change({ assetId: event.target.value || undefined })}>
+            <option value="">{slide.type === "image" ? "No image · text only" : "Choose a video"}</option>
+            {slide.assetId && !s.allAssets.some((asset) => asset.id === slide.assetId) && <option value={slide.assetId}>{slide.type === "video" ? "Video" : "Image"} unavailable. Reload the saved deck.</option>}
+            {images.map((asset, n) => <option value={asset.id} key={asset.id}>{slide.type === "video" ? "Video" : "Image"} {n + 1} · {(asset.mime.split("/")[1] ?? "").toUpperCase()}</option>)}
+          </select>
+        </div>
+        <div className="flex flex-wrap gap-2">{upload(`${field}-upload`, slide.type === "video" ? "Upload a video" : "Upload an image")}</div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`${field}-prompt`}>Visual direction</Label>
+          <Textarea id={`${field}-prompt`} rows={4} value={slide.visualPrompt} maxLength={3000} placeholder="What the picture should show. Text is added separately." onChange={(event) => s.change({ visualPrompt: event.target.value }, "visualPrompt")} />
+        </div>
+        {s.canGenerate && slide.type === "image" && (
+          <div className="space-y-1.5">
+            <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part")}><Sparkles className="size-4" aria-hidden="true" />Generate an illustration for this slide</Button>
+            <p className="text-xs leading-4 text-muted-foreground">Opens the cost screen. Nothing is made or spent until you confirm there.</p>
+          </div>
+        )}
+        <div className="space-y-1.5">
+          <Label htmlFor={`${field}-type`}>Media type</Label>
+          <select id={`${field}-type`} className={selectClass} value={slide.type} onChange={(event) => s.change({ type: event.target.value as Slide["type"], assetId: undefined })}>
+            <option value="image">Image / text</option>
+            <option value="video">Video</option>
+          </select>
+        </div>
+      </fieldset>
+    );
+  } else if (level === "carousel") {
+    const footerShared = sharedValue(s.slides, "footer");
+    body = (
+      <>
+        <Group title="Look">
+          <Row label="Style" value={lookStyle?.name ?? "Choose"} onClick={() => open("style")} />
+          {s.canEditDeck && <Row label="Colours and type" value="All slides" onClick={() => open("colours")} />}
+          {owner && <Row label="Project styles" value="Creative settings" href={`/admin/content/settings?project=${encodeURIComponent(s.projectId)}`} />}
+        </Group>
+        <Group title="Words">
+          {s.canGenerate && <Row label="Generate with AI" icon={<Sparkles className="text-[var(--studio-select)]" aria-hidden="true" />} value="Whole carousel" onClick={() => s.openGenerate("make")} />}
+          {s.canGenerate && <Row label="Generate a part" value="Copy or illustration" onClick={() => s.openGenerate("part")} />}
+          <Row label="Results and versions" value={s.hasRunningJob ? "Running" : s.hasReadyJob ? "Ready" : s.jobs.length ? `${s.jobs.length}` : "None yet"} onClick={() => s.openGenerate("results")} />
+          <Row label="Brief" value="Open" onClick={() => onStage("brief")} />
+          <Row label="Script and caption" value="Open" onClick={() => onStage("script")} />
+        </Group>
+        <Group title="On every slide">
+          {s.canEditDeck && <Row label="Footer line" value={footerShared?.mixed ? "Mixed" : (footerShared?.value as string | undefined) === "" ? "Hidden" : (footerShared?.value as string | undefined) ?? "Maple Studios"} onClick={() => open("footer")} />}
+          <Row label="Pictures" value={boxed > 0 ? `${boxed} in a box` : `${s.slides.filter((value) => value.assetId).length} of ${s.slides.length}`} onClick={() => open("pictures")} />
+        </Group>
+        <div className="space-y-3 px-4 py-3.5">
+          <p className="text-xs tabular-nums text-muted-foreground">1080 × 1350 · {s.slides.length} of {maxSlides} slides · Revision {studio.deck.revision}</p>
+          <p className="flex gap-2 rounded-lg border border-dashed p-3 text-xs leading-5 text-muted-foreground"><MousePointerClick className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />Select a slide, or any text on it, and this panel shows what you can change there.</p>
+        </div>
+      </>
+    );
+  } else if (level === "element" && part) {
+    const multi = part === "heading" || part === "body";
+    const fieldLevelNow = part === "footer" ? null : fieldLevel(report, part);
+    const value = textOf(part);
+    const limit = multi ? report.counts[part as "heading" | "body"].limit : limits[part as "spec" | "button" | "footer"];
+    const inPlace = !!drawn && drawn.slideId === slide.id && drawn.fields.includes(part);
+    const size = drawn && drawn.slideId === slide.id ? drawn.sizes[part] : undefined;
+    const hidden = part === "footer" && slide.footer === "";
+    const set = (text: string) => s.change({ [part]: multi ? text : part === "footer" ? text.replace(/[\r\n\t]/g, " ") : text.replace(/[\r\n\t]/g, " ") || undefined } as Partial<Slide>, part);
+    body = (
+      <>
+        <fieldset disabled={!editable} className="min-w-0 space-y-2 border-b px-4 py-3.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <Label htmlFor={`${field}-text`}>{partLabel(part)}</Label>
+            <span className={cn("text-xs tabular-nums", fieldLevelNow === "error" ? "text-destructive" : fieldLevelNow === "warning" ? warnText : "text-muted-foreground")}>{Array.from(value).length}/{limit}</span>
+          </div>
+          {multi ? (
+            <Textarea id={`${field}-text`} value={value} maxLength={limit} rows={part === "heading" ? 3 : 7} aria-invalid={fieldLevelNow === "error" ? true : undefined} aria-describedby={`${field}-text-notes`}
+              onFocus={() => onHighlight(part)} onBlur={() => onHighlight(null)} onChange={(event) => set(event.target.value)} />
+          ) : (
+            <Input id={`${field}-text`} value={value} maxLength={limit} aria-invalid={fieldLevelNow === "error" ? true : undefined} aria-describedby={`${field}-text-notes`}
+              onFocus={() => onHighlight(part)} onBlur={() => onHighlight(null)} onChange={(event) => set(event.target.value)} />
+          )}
+          <div id={`${field}-text-notes`} className="space-y-1.5">
+            {part === "body" && bodyHint && <p className="text-xs leading-4 text-muted-foreground">{bodyHint}</p>}
+            {part === "footer" && footer === "brand" && <p className="text-xs leading-4 text-muted-foreground">Drawn once at the bottom of this slide. This layout has no footer rule or page count.</p>}
+            <FieldNotes report={report} field={part} />
+          </div>
+          {!s.canEditDeck ? null : inPlace
+            ? <Button type="button" size="sm" variant="outline" className="w-full" disabled={!editable} onClick={() => onEditOnSlide(part)}><PenLine className="size-4" aria-hidden="true" />Edit on the slide</Button>
+            : <p className="text-xs leading-4 text-muted-foreground">{hidden ? "Hidden on this slide, so there is nothing to click on the canvas." : part === "body" && bodyHint ? "This layout draws the body in pieces, so it is edited here." : "This layout draws no area for it on the canvas, so it is edited here."}</p>}
+        </fieldset>
+        <Group title="Size and place">
+          <p className="text-xs leading-5 text-muted-foreground">{size ? <><span className="font-medium text-foreground tabular-nums">{size} px.</span> </> : null}The layout places this text and sizes it to fit; shorter text is set larger, up to the layout&apos;s limit. To move it, change the layout.</p>
+          {s.canEditDeck && <Button type="button" size="sm" variant="outline" disabled={!editable} onClick={onChooseLayout}><LayoutTemplate className="size-4" aria-hidden="true" />Change layout</Button>}
+        </Group>
+        {part === "heading" && (
+          <Group title="Style">
+            <Label className="items-start text-xs leading-5">
+              <Checkbox disabled={!editable} checked={slide.headingCase === "upper"} onCheckedChange={(checked) => s.change({ headingCase: checked === true ? "upper" : undefined })} />
+              Draw the heading in capitals. What you typed keeps its case.
+            </Label>
+          </Group>
+        )}
+        {part === "footer" && (
+          <Group title="Show or hide">
+            <Label className="items-start text-xs leading-5">
+              <Checkbox disabled={!editable} checked={!hidden} onCheckedChange={(checked) => s.change({ footer: checked === true ? undefined : "" })} />
+              Show the {footer === "brand" ? "brand line" : "footer"} on this slide.
+            </Label>
+          </Group>
+        )}
+      </>
+    );
+  } else {
+    body = (
+      <>
+        <Group title="Layout">
+          <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-3 rounded-lg border bg-card p-2.5">
+            <span className="block overflow-hidden rounded-md border"><SlideCanvas slide={slide} index={s.index} total={s.slides.length} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={deck} size="thumb" delay={400} label={`Slide ${s.index + 1} in the ${layout?.name ?? "current"} layout`} /></span>
+            <div className="min-w-0 space-y-1">
+              <p className="text-[13px] font-medium">{layout?.name ?? slide.layout ?? "Classic"}</p>
+              {layout?.description && <p className="text-xs leading-4 text-muted-foreground">{layout.description}</p>}
+              {s.canEditDeck && <button type="button" disabled={!editable} onClick={onChooseLayout} className="flex min-h-6 items-center gap-0.5 rounded text-xs font-medium text-[var(--studio-select)] outline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-50 max-sm:min-h-10">Change layout<ChevronRight className="size-3.5" aria-hidden="true" /></button>}
+            </div>
+          </div>
+          {report.moved && <p className={cn("flex gap-1.5 text-xs leading-4", warnText)}><TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />The copy is too long for the chosen layout, so the canvas shows this slide in the {layouts.find((option) => option.id === report.drawnLayout)?.name ?? report.drawnLayout} layout.</p>}
+          {guidance && (
+            <div role="note" className={cn("space-y-2 rounded-lg border p-3 text-xs leading-5", guidance.kind === "cropped" ? "bg-muted/50 text-muted-foreground" : warnBox)}>
+              <p>{guidance.message}</p>
+              {guidance.kind === "needs-image" && slide.type === "image" && s.canEditDeck && (
+                <div className="flex flex-wrap gap-2">
+                  {upload(`${field}-guide-upload`, "Upload an image")}
+                  {s.canGenerate && <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part")}><Sparkles className="size-4" aria-hidden="true" />Generate this image</Button>}
+                  <Button type="button" size="sm" variant="ghost" onClick={() => open("image")}>Choose an uploaded image</Button>
+                </div>
+              )}
+            </div>
+          )}
+          {onImage && s.canEditDeck && (
+            <div role="note" className="space-y-2 rounded-lg border border-primary/40 bg-accent/60 p-3 text-xs leading-5">
+              <p><span className="font-medium">The image sits in a box {layout?.placement === "side" ? "beside" : "between"} the text on this layout.</span> It can fill the slide with the text on it instead.</p>
+              {onImage.fits ? (
+                <>
+                  <Button type="button" size="sm" disabled={!editable} onClick={() => { s.setLayouts(() => onImage.id, slide.id); }}>Put the text on the image</Button>
+                  <p className="text-muted-foreground">Switches this slide to {onImageName ?? "a full-image layout"}. Undo puts it back.{protectedNote}</p>
+                </>
+              ) : (
+                <p className="text-muted-foreground">Not with this much copy, though: text on an image has less room. {onImage.why} Shorten it, and this offer becomes a button.</p>
+              )}
+            </div>
+          )}
+        </Group>
+        <Group title="On this slide">
+          <ul className="space-y-1">
+            {parts.map((key) => {
+              const text = textOf(key);
+              const mark = key === "footer" ? null : fieldLevel(report, key);
+              const hidden = key === "footer" && slide.footer === "";
+              return (
+                <li key={key} className="flex items-stretch gap-1">
+                  <button type="button" onClick={() => onSelection({ level: "element", part: key, sub: null })} onMouseEnter={() => onHighlight(key)} onMouseLeave={() => onHighlight(null)}
+                    className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1 text-left outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)]">
+                    <Type className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] font-medium leading-4">{partLabel(key)}</span>
+                      <span className={cn("block truncate text-xs leading-4 text-muted-foreground", (!text || hidden) && "italic")}>{hidden ? "Hidden" : text.replace(/\s+/g, " ") || "Empty"}</span>
+                    </span>
+                    {mark === "error" ? <TriangleAlert className="size-3.5 shrink-0 text-destructive" aria-label="Does not fit" /> : mark === "warning" ? <TriangleAlert className={cn("size-3.5 shrink-0", warnText)} aria-label="Check fit" /> : null}
+                  </button>
+                  {key === "footer" && s.canEditDeck && (
+                    <button type="button" disabled={!editable} aria-pressed={!hidden} aria-label={hidden ? "Show the footer on this slide" : "Hide the footer on this slide"} title={hidden ? "Show on this slide" : "Hide on this slide"} onClick={() => s.change({ footer: hidden ? undefined : "" })}
+                      className="flex w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-50 max-sm:w-10">
+                      {hidden ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <Row label={slide.type === "video" ? "Video" : "Image"} icon={<ImageIcon aria-hidden="true" />} value={cover?.mode === "collage" ? "From the deck" : imageName} onClick={() => open("image")} />
+          <FieldNotes report={report} field="other" />
+        </Group>
+        <Group title="Look">
+          <fieldset disabled={!editable} className="min-w-0 space-y-3">
+            {colours((key) => (key === "accent" ? slide.accent ?? "#B75B77" : slide[key]), (key, value) => s.change({ [key]: value }, key), !!slide.layout, "slide")}
+            <FieldNotes report={report} field="colors" />
+            {typeStyle(slide.font ?? "sans", (value) => s.change({ font: value }), "slide")}
+            {s.canEditDeck && (
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => s.change({ background: slide.textColor, textColor: slide.background })}><ArrowLeftRight className="size-4" aria-hidden="true" />Swap background and text</Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => open("style")}>Use a style</Button>
+              </div>
+            )}
+          </fieldset>
+          {s.canEditDeck && (
+            <button type="button" disabled={!editable} onClick={() => { if (s.copyLookFrom(slide.id)) s.setNotice(`Every unprotected slide now has the colours and type of slide ${s.index + 1}. Undo puts them back.`); }}
+              className="flex min-h-9 w-full items-center justify-center gap-2 rounded-lg text-xs font-medium text-muted-foreground outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-50 max-sm:min-h-10">
+              <Copy className="size-3.5" aria-hidden="true" />Use this look on every slide
+            </button>
+          )}
+        </Group>
+        <Group title="AI edits">
+          <Label className="items-start text-xs leading-5">
+            <Checkbox disabled={!editable} checked={slide.locked} onCheckedChange={(value) => s.change({ locked: value === true })} />
+            Protect this slide from AI edits. You can still edit it yourself.
+          </Label>
+          {!!slide.sourceIds.length && <p className="break-all text-xs text-muted-foreground">Source references: {slide.sourceIds.join(", ")}</p>}
+        </Group>
+      </>
+    );
+  }
+
+  return (
+    <aside aria-label="Selection panel" className={cn("flex min-h-0 min-w-0 flex-col bg-background", className)}>
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b pl-4 pr-2">
+        <nav aria-label="What is selected" className="flex min-w-0 flex-1 items-center gap-1 text-[13px]">
+          {trail.map((crumb, n) => (
+            <Fragment key={`${n}:${crumb.label}`}>
+              {n > 0 && <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
+              {crumb.to
+                ? <button type="button" onClick={() => onSelection(crumb.to!)} className="shrink-0 rounded px-0.5 text-muted-foreground outline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:min-h-10">{crumb.label}</button>
+                : <span aria-current="page" className="truncate font-medium">{crumb.label}</span>}
+            </Fragment>
+          ))}
+        </nav>
+        {out && <button type="button" aria-label={`Close ${trail[trail.length - 1].label}`} title="Step back out (Esc)" onClick={() => onSelection(out)} className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:size-10"><X className="size-4" aria-hidden="true" /></button>}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">{body}</div>
+    </aside>
+  );
+}

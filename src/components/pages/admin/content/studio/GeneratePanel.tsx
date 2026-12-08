@@ -17,6 +17,7 @@ import { illustrationChoices, illustrationRoomMessage, imageEstimateLines, isIll
 import { ResultsPanel } from "./ResultsPanel";
 import { StudioAlerts } from "./StudioAlerts";
 import { StylePicker } from "./StylePicker";
+import { surface, useEditorTheme, warnText } from "./editor-theme";
 import type { LayoutOption, StyleView } from "./picker-data";
 import { checkboxClass, selectClass, touchTargets, usd } from "./types";
 import type { StudioController } from "./useCarouselStudio";
@@ -31,18 +32,15 @@ const readOnlyBrief: ["platform" | "proof", string][] = [["platform", "Platform"
  */
 export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: StudioController; styleList: StyleView[]; layouts?: LayoutOption[]; onCloseAutoFocus?: (event: Event) => void }) {
   const field = useId();
+  const theme = useEditorTheme();
   const [moreOpen, setMoreOpen] = useState(false);
-  const [partsOpen, setPartsOpen] = useState(false);
   const { studio, item, estimate, busy, pending, generationOptions, briefDraft, skillChoice, defaultsLoading, hasRunningJob, generationClean } = s;
   // When the cost now on screen arrived. See `confirm` below.
   const arrived = useRef(0);
   const figure = estimate?.kind === "carousel" && !pending && s.estimateCurrent ? `${estimate.reservationMicros ?? ""}:${estimate.contextToken ?? ""}` : "";
   useEffect(() => { if (figure) arrived.current = Date.now(); }, [figure]);
-  // Leaving the dialog's own tree puts the complete carousel's cost check back in charge.
-  const leavePart = s.setPartOnly;
-  useEffect(() => () => leavePart(false), [leavePart]);
   if (!studio) return null;
-  const screen = !s.canGenerate || s.generateStep === "results" ? "results" : "generate";
+  const screen = !s.canGenerate || s.generateStep === "results" ? "results" : s.generateStep === "part" ? "part" : "generate";
   // The choices stay usable while the cost is being checked: a check that starts by itself must not take
   // the control out of the hand that is using it. Anything else that is running does lock them.
   const locked = defaultsLoading || (!!busy && busy !== "estimate") || !!pending || hasRunningJob;
@@ -72,23 +70,22 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   // A cost that has just arrived cannot be confirmed for a moment, so a second click meant for
   // "Check the cost again" never lands on a figure nobody has read.
   const confirm = () => { if (Date.now() - arrived.current >= 700) void s.queue(); };
-  // The copy-only and one-illustration path has its own cost and its own confirmation; the complete carousel's stand aside while it is open.
-  const setParts = (open: boolean) => { setPartsOpen(open); s.setPartOnly(open); };
-
-  const tabs: { id: "generate" | "results"; label: string }[] = [
-    { id: "generate", label: "Generate" },
+  // The copy-only and one-illustration path has its own cost and its own confirmation, on a screen of its own; the complete carousel's stand aside while it is open.
+  const tabs: { id: "generate" | "part" | "results"; label: string }[] = [
+    { id: "generate", label: "Whole carousel" },
+    { id: "part", label: "Copy or one illustration" },
     { id: "results", label: `Results${hasRunningJob ? " · Running" : s.hasReadyJob ? " · Ready" : ""}` },
   ];
   return (
     <Dialog open={s.dialog === "generate"} onOpenChange={(open) => s.setDialog(open ? "generate" : null)}>
-      <DialogContent className={cn("maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-3xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent style={surface(theme)} className={cn("maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground sm:max-w-3xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader className="border-b p-4 pr-12 text-left sm:p-5 sm:pr-12">
           <DialogTitle className="flex items-center gap-2"><Sparkles className="size-5 text-primary" aria-hidden="true" />{s.canGenerate ? "Generate with AI" : "Results and versions"}</DialogTitle>
           <DialogDescription>{s.canGenerate ? "Check what will be made and what it costs, then confirm. Nothing is set aside or spent before you confirm, and your slides do not change until you use the result." : "Generated results and saved versions for this carousel."}</DialogDescription>
           {s.canGenerate && (
             <div className="studio-segments mt-2 inline-flex gap-1 self-start rounded-lg p-1" role="group" aria-label="Generate or results">
               {tabs.map((tab) => (
-                <Button key={tab.id} type="button" size="sm" variant={screen === tab.id ? "secondary" : "ghost"} aria-pressed={screen === tab.id} onClick={() => s.setGenerateStep(tab.id === "results" ? "results" : "make")}>{tab.label}</Button>
+                <Button key={tab.id} type="button" size="sm" variant={screen === tab.id ? "secondary" : "ghost"} aria-pressed={screen === tab.id} onClick={() => s.setGenerateStep(tab.id === "generate" ? "make" : tab.id)}>{tab.label}</Button>
               ))}
             </div>
           )}
@@ -114,7 +111,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                         <select id={`${field}-image-count`} className={selectClass} aria-invalid={roomNote ? true : undefined} aria-describedby={roomNote ? `${field}-image-room` : undefined} value={generationOptions.imageCount} onChange={(event) => s.setGeneration({ imageCount: Number(event.target.value) })}>
                           {illustrationChoices(generationOptions.slideCount).map((n) => <option key={n} value={n}>{n === 0 ? "None · text only, or the images already there" : `${n} illustration${n === 1 ? "" : "s"}`}</option>)}
                         </select>
-                        {roomNote && <p id={`${field}-image-room`} role={roomRefused ? "alert" : "status"} className={cn("text-xs leading-5", roomRefused ? "text-destructive" : "text-amber-700")}>{roomNote}</p>}
+                        {roomNote && <p id={`${field}-image-room`} role={roomRefused ? "alert" : "status"} className={cn("text-xs leading-5", roomRefused ? "text-destructive" : warnText)}>{roomNote}</p>}
                       </div>
                     </fieldset>
                     {generationOptions.imageCount > 0 && (
@@ -166,24 +163,18 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                       <summary className="cursor-pointer text-sm font-medium">Source brief</summary>
                       <p className="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">{item.brief || "This item has no written brief. The generator works from the title and from what you tell it below."}</p>
                     </details>
-                    <details className="rounded-lg border bg-card p-3" onToggle={(event) => setParts(event.currentTarget.open)}>
-                      <summary className="cursor-pointer text-sm font-medium">Generate only the copy, or one illustration</summary>
-                      {/* Mounted only while open, so nothing in it is loaded for a section nobody is looking at. */}
-                      {partsOpen && <AssistedCreation s={s} className="mt-3" />}
-                    </details>
                   </div>
                 </details>
               </div>
 
-              {partsOpen && <p className="text-sm text-muted-foreground">The cost and the confirmation for the copy or one illustration are in the section you opened above. Close it to generate the complete carousel.</p>}
-              {!partsOpen && !carousel && (checking || s.costCheckDue) && (
+              {!carousel && (checking || s.costCheckDue) && (
                 <div role="status" className="space-y-2 rounded-lg border p-4">
                   <p className="text-sm text-muted-foreground">Checking the cost…</p>
                   <Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/2" />
                 </div>
               )}
 
-              {!partsOpen && carousel && (
+              {carousel && (
                 <div className="rounded-lg border bg-background p-4">
                   <p className="text-sm font-medium">What it costs</p>
                   <p className="mt-1 text-sm leading-6">{carousel.reservationMicros === undefined ? "Your role cannot see costs. Ask an owner to check this request." : <>Set aside for this run: <strong>{usd(carousel.reservationMicros)}</strong>. That covers all the slide copy, the illustrations{carousel.repairReserveMicros ? <> and up to {usd(carousel.repairReserveMicros)} for one correction pass, sent only if the self-check finds a problem</> : null}. You are charged what the run actually uses; the rest is released.</>}</p>
@@ -194,7 +185,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                 </div>
               )}
 
-              {!partsOpen && carousel?.brief && (
+              {carousel?.brief && (
                 <div className="space-y-3 rounded-lg border p-4">
                   <div>
                     <p className="text-sm font-medium">What the generator will work from</p>
@@ -233,10 +224,11 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
               <p className="text-xs leading-5 text-muted-foreground">Protected and video slides stay as they are. You see the result first and choose whether to use it; approval for publishing is separate.</p>
             </section>
           )}
+          {screen === "part" && <AssistedCreation s={s} />}
           {screen === "results" && <ResultsPanel s={s} layouts={layouts} />}
         </div>
         {/* The confirmation is always in view, under whatever is being read above it. */}
-        {screen === "generate" && !partsOpen && (
+        {screen === "generate" && (
           <div className="space-y-2 border-t bg-card p-4 sm:px-5">
             {/* Unsaved edits are not a dead end: the way on is to save, and the cost is then checked by itself. */}
             {!generationClean && <p role="status" className="text-sm">{saveFirst ? "You have unsaved edits on your slides. Save them and the cost is checked straight away." : "This item has changes that are not saved yet (its brief or channel, or a newer version to reload). Close this, save or reload, then come back."}</p>}
