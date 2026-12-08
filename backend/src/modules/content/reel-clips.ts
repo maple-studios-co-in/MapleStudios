@@ -8,7 +8,7 @@ import {registerTick} from '../../lib/scheduler.js';
 import {AdminUser} from '../auth/admin.model.js';
 import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
 import {assertScope,settings} from './automation.js';
-import {db,withWrite,assets} from './storage.js';
+import {db,withWrite,assets,items,quotaRoom} from './storage.js';
 import {upload,uploadsEnabled,imageBytes,maxBytes} from './assets.js';
 import {id,type channel as channelSchema} from './workflow.js';
 import {accessContext} from './studio.js';
@@ -17,8 +17,8 @@ import {referenceImageLimit} from './studio-settings.js';
 import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
 import {characterRule} from './studio-carousel.js';
 import {readReel} from './reel.js';
-import {clipPlanFor,type ReelScene,type ReelClipPlan,type ReelClipScene} from './reel-schema.js';
-import {stillsForClips,openingShot} from './reel-stills.js';
+import {clipPlanFor,clipResolutions,type ClipResolution,type ReelScene,type ReelClipPlan,type ReelClipScene} from './reel-schema.js';
+import {stillsForClips,openingShot,storePaid} from './reel-stills.js';
 import {readMp4,Mp4Error} from './mp4-lite.js';
 import {videoConnectionOf,videoKeyOf} from './video-connection.js';
 import {geminiOmniFlash,videoProvider,VideoProviderError,type VideoImage,type VideoProvider,type VideoUsage} from './video-provider.js';
@@ -51,14 +51,15 @@ type Entry={sceneId:string;step:number;steps:number;kind:'silent'|'talking';seco
  clipHash:string;speech?:{voice?:string;lines:string[]};
  /** What the request travelled with, recorded as it is sent. */
  made?:MadeWith;interactionId?:string;takeId?:string;assetId?:string;usage?:VideoUsage;costMicros?:number;error?:string;closed?:{outcome:'charged'|'not_charged'|'unknown';by:string;at:string}};
-type Run={_id:string;projectId:string;itemId:string;channel:Channel;storyboardRevision:number;actor:string;tokenVersion:number;provider:string;model:string;state:'queued'|'running'|'generated'|'failed'|'uncertain';
- characterId?:string;character?:{id:string;revision:number;name:string};productAssetIds?:string[];useStills:boolean;transcript:boolean;entries:Entry[];contextHash:string;estimateMicros:number;
+type Run={_id:string;projectId:string;itemId:string;channel:Channel;storyboardRevision:number;actor:string;tokenVersion:number;provider:string;model:string;resolution:ClipResolution;state:'queued'|'running'|'generated'|'failed'|'uncertain';
+ /** What the person confirmed: the context and the takes as they stood. `contextHash` is the part the worker holds every request to. */
+ token:string;characterId?:string;character?:{id:string;revision:number;name:string};productAssetIds?:string[];useStills:boolean;transcript:boolean;entries:Entry[];contextHash:string;estimateMicros:number;
  costMicros?:number;error?:string;createdAt:string;startedAt?:string;heartbeatAt?:string;finishedAt?:string};
 /** What the words of a talking take were checked against, and what was heard. */
 type MadeWith={character?:{id:string;revision:number;assetIds:string[]};product:string[];still?:string};
 type Speech={voice?:string;lines:string[];transcript?:{text:string;match:boolean;missing:string[];extra:string[];repeated:string[];tokens?:number;at:string}|{error:string;at:string}};
 type Take={_id:mongoose.mongo.ObjectId;kind:'take';projectId:string;itemId:string;channel:Channel;sceneId:string;assetId:string;storyboardRevision:number;clipHash:string;runId:string;requestId:string;provider:string;model:string;
- clipKind:'silent'|'talking';seconds:number;totalSeconds:number;step:number;extends?:string;interactionId?:string;video:{durationMs:number;width:number;height:number;audio:boolean};checks:{shape:boolean;length:boolean};
+ clipKind:'silent'|'talking';resolution?:ClipResolution;seconds:number;totalSeconds:number;step:number;extends?:string;interactionId?:string;video:{durationMs:number;width:number;height:number;audio:boolean};checks:{shape:boolean;length:boolean};
  references:MadeWith;speech?:Speech;usage?:VideoUsage;costMicros?:number;createdBy:string;createdAt:string};
 type Choice={_id:mongoose.mongo.ObjectId;kind:'choice';projectId:string;itemId:string;channel:Channel;sceneId:string;takeId:string;chosenBy:string;chosenAt:string};
 const records=()=>db().collection<Take|Choice>('content_reel_clips');
@@ -117,13 +118,26 @@ export function compareSpeech(script:string[],heard:string){
  return {match:!missing.length&&!extra.length&&!repeated.length,missing:missing.slice(0,20),extra:extra.slice(0,20),repeated:repeated.slice(0,20)};
 }
 
+/** A run that makes no progress for this long is closed, so a reel is never locked by a run nobody is working on. A run waits its turn behind another reel's, which can take a while. */
+const idleForMs=45*60000;
+const idleNote='This run stopped before it finished, and nothing more was sent. Generate again for the scenes that are left.';
+/** The room a stored clip is allowed for when a run is checked against the storage quota: a megabyte a second and one more, within what one file may be. */
+const clipRoom=(seconds:number)=>Math.min(maxBytes,(seconds+1)*1024*1024);
+/** The indexes the takes and their runs are read by. Asked for when a run is queued; creating one that exists costs nothing. */
+async function ensureIndexes(){
+ await records().createIndex({projectId:1,itemId:1,channel:1,kind:1,sceneId:1,_id:-1},{name:'reel_clips_by_reel'});
+ await runs().createIndex({projectId:1,itemId:1,channel:1,createdAt:-1},{name:'reel_clip_runs_by_reel'});
+ await runs().createIndex({state:1,createdAt:1},{name:'reel_clip_runs_by_state'});
+ // Database uniqueness closes the read-before-insert race: one run of clips per reel at a time.
+ await runs().createIndex({itemId:1,channel:1},{name:'reel_active_clip_run',unique:true,partialFilterExpression:{state:{$in:['queued','running']}}});
+}
 const sceneKey=z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const optionsSchema=z.object({sceneIds:z.array(sceneKey).min(1).max(20).refine(v=>new Set(v).size===v.length,'Choose each scene once.').optional(),characterId:id.optional(),
  productAssetIds:z.array(id).max(clipProductLimit).refine(v=>new Set(v).size===v.length,'Choose each product image once.').optional(),useStills:z.boolean().optional(),transcript:z.boolean().optional()}).strict();
 export type ReelClipOptions=z.infer<typeof optionsSchema>;
 /** The takes of a reel, newest first, by scene. */
 async function takesByScene(projectId:string,itemId:string,channel:Channel){
- const rows=await records().find({kind:'take',projectId,itemId,channel}).sort({_id:-1}).limit(600).toArray() as Take[],byScene=new Map<string,Take[]>();
+ const rows=await records().find({kind:'take',projectId,itemId,channel}).sort({_id:-1}).limit(2000).toArray() as Take[],byScene=new Map<string,Take[]>();
  for(const row of rows)byScene.set(row.sceneId,[...(byScene.get(row.sceneId)??[]),row]);
  return byScene;
 }
@@ -145,6 +159,8 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
  if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');
  const connection=await videoConnectionOf(req.admin!.id),provider=(connection?videoProvider(connection.provider):undefined)??geminiOmniFlash;
  const plan:ReelClipPlan|undefined=reel.clipPlan,takes=await takesByScene(projectId,itemId,channel);
+ const resolution:ClipResolution=plan?.resolution??clipResolutions[0];
+ if(resolution!==provider.limits.resolution)throw AppError.conflict(`${provider.name} does not make clips at ${resolution}. Change the resolution in the clip plan.`);
  const planned=(scene:ReelScene)=>clipPlanFor(scene,plan),hashOf=(scene:ReelScene)=>clipHash(scene,planned(scene),plan?.look);
  const hasCurrent=(scene:ReelScene)=>(takes.get(scene.id)??[]).some(take=>take.clipHash===hashOf(scene));
  const chosen=options.sceneIds?options.sceneIds.map(sceneId=>{const scene=reel.scenes.find(s=>s.id===sceneId);if(!scene)throw AppError.badRequest('Choose scenes from the saved storyboard.');
@@ -167,12 +183,11 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
  for(const one of who){const found=await inspectReference(req,one,projectId);if(found.ok)bytes+=found.size;}
  if(who.length+product.length>provider.limits.images)throw AppError.badRequest(`A clip travels with at most ${provider.limits.images} images.`);
  if(bytes>provider.limits.imageBytes)throw AppError.badRequest('The character and product images are too large to send together. Use smaller product images.');
- if(character||product.length){
-  // With a character's or a product's pictures attached, nothing that describes the picture may name or describe a real person.
-  // Spoken lines are left out of this: they are words to be said, and they name the product.
-  const written:[string,string][]=[['title',item.title],['house-style notes',reel.styleNotes??''],['look of the clips',plan?.look??''],...targets.flatMap(scene=>{const n=reel.scenes.indexOf(scene)+1,p=planned(scene);return [[`visual direction of scene ${n}`,scene.visualDirection],[`first shot of scene ${n}`,openingShot(scene)],[`movement of scene ${n}`,p.motion??''],[`voice of scene ${n}`,p.voice??'']] as [string,string][];})];
-  for(const [where,text] of written){const hit=text?realPersonPhrase(text):null;if(hit)throw AppError.badRequest(`Clips that use ${character?'a character':'product images'} may not name or describe a real person or an existing character. Remove “${hit.slice(0,60)}” from the ${where}, or generate without ${character?'a character':'product images'}.`);}
- }
+ // Nothing a clip is made from may name or describe a real person or an existing character: not what describes the picture,
+ // and not what is spoken. This holds for every clip, with or without a character's or a product's pictures.
+ const written:[string,string][]=[['title',item.title],['house-style notes',reel.styleNotes??''],['look of the clips',plan?.look??''],...targets.flatMap(scene=>{const n=reel.scenes.indexOf(scene)+1,p=planned(scene);
+  return [[`visual direction of scene ${n}`,scene.visualDirection],[`first shot of scene ${n}`,openingShot(scene)],[`movement of scene ${n}`,p.motion??''],[`voice of scene ${n}`,p.voice??''],...(p.steps??[]).flatMap(step=>step.lines.map(line=>[`spoken lines of scene ${n}`,line]))] as [string,string][];})];
+ for(const [where,text] of written){const hit=text?realPersonPhrase(text):null;if(hit)throw AppError.badRequest(`Clips may not name or describe a real person or an existing character. Remove “${hit.slice(0,60)}” from the ${where}.`);}
  const useStills=options.useStills??true,transcript=(options.transcript??true)&&!!provider.transcribe;
  const stills=useStills?await stillsForClips(projectId,itemId,channel,reel):new Map<string,{assetId:string;approved:boolean}>();
  const sizes=new Map((stills.size?await assets().find({_id:{$in:[...stills.values()].map(s=>new mongoose.mongo.ObjectId(s.assetId))},projectId,itemId},{projection:{_id:1,size:1}}).toArray():[]).map(a=>[a._id.toHexString(),a.size]));
@@ -197,10 +212,16 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
   let fit=0,count=0,length=0;for(const clip of clips){const n=clip.requests.length,s=clip.requests.reduce((sum,r)=>sum+r.seconds,0);if(count+n>clipCaps.requests||length+s>clipCaps.seconds)break;count+=n;length+=s;fit++;}
   throw AppError.conflict(`Clips for ${plural(clips.length,'scene')} would be ${plural(all.length,'request')} and ${seconds} seconds of video, and one run sends at most ${clipCaps.requests} requests and ${clipCaps.seconds} seconds. ${fit?`The first ${plural(fit,'scene')} fit${fit===1?'s':''} in one run: choose fewer scenes and generate the rest in a second run.`:'Shorten this scene\'s clip.'}`);
  }
- const hash=digest({actor:req.admin!.id,projectId,itemId,channel,storyboardRevision:reel.revision,clips:clips.map(clip=>[clip.scene.id,clip.hash,clip.still?.assetId??null]),useStills,transcript,
+ // A clip that was paid for must have somewhere to go.
+ const needed=clips.reduce((sum,clip)=>sum+clip.requests.reduce((part,r)=>part+clipRoom(r.totalSeconds),0),0);
+ if(await quotaRoom()<needed)throw new AppError(413,'QUOTA','Content storage has no room for the clips of this run. Choose fewer scenes, or free some storage first.');
+ const hash=digest({actor:req.admin!.id,projectId,itemId,channel,storyboardRevision:reel.revision,resolution,clips:clips.map(clip=>[clip.scene.id,clip.hash,clip.still?.assetId??null]),useStills,transcript,
   character:character?{id:character.id,revision:character.revision,references:character.references}:null,product:product.map(r=>r.assetId),provider:provider.id,model:provider.model,rates:provider.rates.readOn,
   title:item.title,styleNotes:reel.styleNotes??'',settingsRevision:config.revision});
- return {item,reel,plan,options,clips,takes,character,product,who,useStills,transcript,provider,connection,promptData,hash,totals:{requests:all.length,seconds,estimateMicros:all.reduce((sum,r)=>sum+r.estimateMicros,0),transcriptMicros:all.reduce((sum,r)=>sum+r.transcriptMicros,0)}};
+ // What a person confirms is the context together with the takes as they stand: once a run has made its takes, the same
+ // figure cannot be confirmed again and pay for them a second time.
+ const token=digest({hash,takes:clips.map(clip=>[clip.scene.id,(takes.get(clip.scene.id)??[])[0]?._id.toHexString()??null])});
+ return {item,reel,plan,options,clips,takes,character,product,who,useStills,transcript,provider,connection,promptData,resolution,hash,token,totals:{requests:all.length,seconds,estimateMicros:all.reduce((sum,r)=>sum+r.estimateMicros,0),transcriptMicros:all.reduce((sum,r)=>sum+r.transcriptMicros,0)}};
 }
 const providerWire=(provider:VideoProvider)=>({id:provider.id,name:provider.name,model:provider.model,account:provider.account});
 const rateWire=(provider:VideoProvider)=>({perSecondUsd:provider.rates.perSecondUsd,outputPerMillionUsd:provider.rates.outputPerMillionUsd,inputPerMillionUsd:provider.rates.inputPerMillionUsd,outputTokensPerSecond:provider.rates.outputTokensPerSecond,readOn:provider.rates.readOn,source:provider.rates.source});
@@ -212,12 +233,12 @@ export async function reelClipsEstimate(req:PolicyRequest,projectId:string,itemI
   clips:c.clips.map(clip=>({sceneId:clip.scene.id,position:clip.position,kind:clip.plan.kind,seconds:clip.requests.reduce((sum,r)=>sum+r.seconds,0),requests:clip.requests.map(r=>({step:r.step,seconds:r.seconds,images:r.images,estimateMicros:r.estimateMicros,...(r.transcriptMicros?{transcriptMicros:r.transcriptMicros}:{})})),
    takes:(c.takes.get(clip.scene.id)??[]).length,...(clip.still?{still:{assetId:clip.still.assetId,approved:clip.still.approved}}:{})})),
   images:{character:c.who.length,product:c.product.length,most:c.provider.limits.images},
-  video:{resolution:c.provider.limits.resolution,aspect:c.provider.limits.aspect},
+  video:{resolution:c.resolution,aspect:c.provider.limits.aspect},
   totals:{requests:c.totals.requests,seconds:c.totals.seconds,clipsMicros:c.totals.estimateMicros,transcriptMicros:c.totals.transcriptMicros,estimateMicros:total},
   rate:rateWire(c.provider),caps:clipCaps,useStills:c.useStills,transcript:c.transcript,
   ...(c.character?{character:{id:c.character.id,name:c.character.name,revision:c.character.revision}}:{}),...(c.product.length?{productAssetIds:c.product.map(r=>r.assetId)}:{}),
   notices:{...(noStill.length?{noStill}:{}),...(unreviewed.length?{unreviewedStill:unreviewed}:{}),...(leftOut.length?{stillLeftOut:leftOut}:{}),exactFirstFrame:c.provider.limits.exactFirstFrame},
-  storyboardRevision:c.reel.revision,contextToken:c.hash};
+  storyboardRevision:c.reel.revision,contextToken:c.token};
 }
 const queueInput=z.object({eventId:z.string().uuid(),storyboardRevision:z.number().int().min(0),sceneIds:z.array(sceneKey).min(1).max(20),characterId:id.optional(),productAssetIds:z.array(id).max(clipProductLimit).optional(),
  useStills:z.boolean(),transcript:z.boolean(),contextToken:z.string().regex(/^[a-f0-9]{64}$/),confirmed:z.unknown().optional()}).strict();
@@ -230,13 +251,14 @@ export async function queueReelClips(req:PolicyRequest,projectId:string,itemId:s
   const options:ReelClipOptions={sceneIds:input.sceneIds,useStills:input.useStills,transcript:input.transcript,...(input.characterId?{characterId:input.characterId}:{}),...(input.productAssetIds?.length?{productAssetIds:input.productAssetIds}:{})};
   const c=await clipsContext(req,projectId,itemId,channel,options);
   const key='reel-clips:'+req.admin!.id+':'+input.eventId,old=await runs().findOne({_id:key});
-  if(old){if(old.projectId!==projectId||old.itemId!==itemId||old.channel!==channel||old.contextHash!==input.contextToken)throw AppError.conflict('This request ID was already used.');return old;}
+  if(old){if(old.projectId!==projectId||old.itemId!==itemId||old.channel!==channel||old.token!==input.contextToken)throw AppError.conflict('This request ID was already used.');return old;}
   if(!c.connection)throw AppError.conflict('Add your own video connection first. Clips are made with your own API key, on your own account with the provider.');
   if(c.reel.revision!==input.storyboardRevision)throw AppError.conflict('The storyboard changed. Check the cost again before generating.');
-  if(c.hash!==input.contextToken)throw AppError.conflict('The storyboard, the clip plan, the stills or the settings changed. Check the cost again before generating.');
-  // Database uniqueness closes the read-before-insert race: one run of clips per reel at a time.
-  await runs().createIndex({itemId:1,channel:1},{name:'reel_active_clip_run',unique:true,partialFilterExpression:{state:{$in:['queued','running']}}});
-  const row:Run={_id:key,projectId,itemId,channel,storyboardRevision:c.reel.revision,actor:req.admin!.id,tokenVersion:req.admin!.tokenVersion??0,provider:c.provider.id,model:c.provider.model,state:'queued',
+  if(c.token!==input.contextToken)throw AppError.conflict('The storyboard, the clip plan, the stills, the takes or the settings changed. Check the cost again before generating.');
+  await ensureIndexes();
+  // A run of this reel that nobody is working on no longer holds the reel.
+  await expireIdle(new Date(),{itemId,channel});
+  const row:Run={_id:key,projectId,itemId,channel,storyboardRevision:c.reel.revision,actor:req.admin!.id,tokenVersion:req.admin!.tokenVersion??0,provider:c.provider.id,model:c.provider.model,resolution:c.resolution,state:'queued',token:c.token,
    ...(c.character?{characterId:c.character.id,character:{id:c.character.id,revision:c.character.revision,name:c.character.name}}:{}),...(c.product.length?{productAssetIds:c.product.map(r=>r.assetId)}:{}),useStills:c.useStills,transcript:c.transcript,
    entries:c.clips.flatMap(clip=>clip.requests.map(r=>({sceneId:clip.scene.id,step:r.step,steps:clip.requests.length,kind:clip.plan.kind as 'silent'|'talking',seconds:r.seconds,totalSeconds:r.totalSeconds,images:r.images,requestId:randomUUID(),state:'pending' as const,estimateMicros:r.estimateMicros+r.transcriptMicros,
     clipHash:clip.hash,...(clip.plan.kind==='talking'?{speech:{...(clip.plan.voice?{voice:clip.plan.voice}:{}),lines:clip.plan.steps!.slice(0,r.step+1).flatMap(step=>step.lines)}}:{})}))),
@@ -259,10 +281,10 @@ const kept=(provider:VideoProvider,interactionId?:string)=>interactionId?` ${pro
  */
 async function storeTake(run:Run,entry:Entry,apiKey:string,provider:VideoProvider,result:{interactionId?:string;file:Parameters<VideoProvider['fetch']>[1];usage?:VideoUsage},made:MadeWith,recheck:()=>Promise<void>){
  const bytes=await provider.fetch(apiKey,result.file,maxBytes),info=readMp4(bytes);
- const asset=await upload(stream(bytes),run.projectId,run.itemId,recheck);
+ const asset=await storePaid(()=>upload(stream(bytes),run.projectId,run.itemId,recheck));
  const earlier=entry.step>0?run.entries.find(e=>e.sceneId===entry.sceneId&&e.step===entry.step-1)?.takeId:undefined,speech:Speech|undefined=entry.speech;
  const row:Take={_id:new mongoose.mongo.ObjectId(),kind:'take',projectId:run.projectId,itemId:run.itemId,channel:run.channel,sceneId:entry.sceneId,assetId:asset.id,storyboardRevision:run.storyboardRevision,clipHash:entry.clipHash,runId:run._id,requestId:entry.requestId,
-  provider:run.provider,model:run.model,clipKind:entry.kind,seconds:entry.seconds,totalSeconds:entry.totalSeconds,step:entry.step,...(earlier?{extends:earlier}:{}),...(result.interactionId?{interactionId:result.interactionId}:{}),
+  provider:run.provider,model:run.model,clipKind:entry.kind,resolution:run.resolution,seconds:entry.seconds,totalSeconds:entry.totalSeconds,step:entry.step,...(earlier?{extends:earlier}:{}),...(result.interactionId?{interactionId:result.interactionId}:{}),
   video:{durationMs:info.durationMs,width:info.width,height:info.height,audio:info.audio},
   // The shape asked for is 9:16, and the length asked for is the whole take so far, give or take a second and a half.
   checks:{shape:info.width*16===info.height*9,length:Math.abs(info.durationMs-entry.totalSeconds*1000)<=1500},
@@ -326,10 +348,16 @@ async function runNext(key:string){
   // is on the entry's own state, so two workers cannot both send it.
   if(!(await runs().updateOne({_id:key,state:'running',[`entries.${index}.state`]:'pending'},{$set:{[`entries.${index}.state`]:'sent',[`entries.${index}.made`]:made,heartbeatAt:now()}})).modifiedCount)return;
   sent=true;
-  result=await provider.start(apiKey,{prompt,images,seconds:entry.seconds,resolution:provider.limits.resolution,aspect:provider.limits.aspect,...(earlier?{extend:earlier.interactionId!}:{})});
+  result=await provider.start(apiKey,{prompt,images,seconds:entry.seconds,resolution:run.resolution,aspect:provider.limits.aspect,...(earlier?{extend:earlier.interactionId!}:{})});
   await mark({...(result.interactionId?{interactionId:result.interactionId}:{}),...(result.usage?{usage:result.usage,costMicros:provider.costMicros(result.usage)}:{})});
   let stored:Awaited<ReturnType<typeof storeTake>>;
-  try{stored=await storeTake(run,entry,apiKey,provider,result,made,async()=>{await check();});}
+  // The clip is paid for by now, so only two things can still stop it being stored: the item is gone, or this run was
+  // closed. A storyboard, a plan or a setting that changed while the request was out does not: the take is kept as what
+  // it was asked for, shows as outdated if its scene or plan changed, and the next request's check stops the run.
+  try{stored=await storeTake(run,entry,apiKey,provider,result,made,async()=>{
+   if(!await items().findOne({_id:new mongoose.mongo.ObjectId(run.itemId),projectId:run.projectId,deleted:{$ne:true}} as never,{projection:{_id:1}}))throw AppError.notFound('The item this clip was made for is gone.');
+   if(!await runs().findOne({_id:key,state:'running'},{projection:{_id:1}}))throw AppError.conflict('Generating clips was interrupted.');
+  });}
   catch(error){
    const why=error instanceof Mp4Error?`${provider.name} returned a file Maple could not read as a video (${error.message})`:error instanceof VideoProviderError||error instanceof AppError?error.message.replace(/\.$/,''):'The clip could not be copied into Maple';
    await mark({state:'lost',error:`The clip was generated, and will be charged to ${provider.account}, but it is not stored in Maple: ${why}.${kept(provider,result.interactionId)}`});
@@ -365,12 +393,22 @@ export async function recoverReelClips(at=new Date()){
   if(await restoreBlocked())return;
   const stale=await runs().find({state:'running','entries.state':'sent',heartbeatAt:{$lt:new Date(at.getTime()-20*60000).toISOString()}}).limit(20).toArray();
   for(const run of stale)await finishRun(run._id,'The worker stopped while this request was out. Nothing more was sent. Maple cannot see whether it was charged: look at your usage with the provider.');
+  await expireIdle(at);
  });
 }
-const runWire=(run:Run)=>({id:run._id,state:run.state,storyboardRevision:run.storyboardRevision,provider:run.provider,mine:false as boolean,...(run.character?{character:run.character}:{}),
+/**
+ * Closes runs with nothing out that have made no progress for a long while: queued and never started, or stopped between
+ * two requests. Nothing was sent that is not recorded. A worker's claim refreshes the run's heartbeat, so the two cannot both win.
+ */
+async function expireIdle(at:Date,only:{itemId?:string;channel?:Channel}={}){
+ const before=new Date(at.getTime()-idleForMs).toISOString(),idle={state:{$in:['queued','running'] as Run['state'][]},'entries.state':{$ne:'sent' as const},$or:[{heartbeatAt:{$lt:before}},{heartbeatAt:{$exists:false},createdAt:{$lt:before}}],...only};
+ for(const run of await runs().find(idle).limit(20).toArray())
+  await runs().updateOne({...idle,_id:run._id},{$set:{state:run.entries.some(entry=>entry.state==='stored')?'generated':'failed',finishedAt:at.toISOString(),error:idleNote,costMicros:run.entries.reduce((sum,entry)=>sum+(entry.costMicros??0),0)}});
+}
+const runWire=(run:Run)=>({id:run._id,state:run.state,storyboardRevision:run.storyboardRevision,provider:run.provider,resolution:run.resolution,mine:false as boolean,...(run.character?{character:run.character}:{}),
  entries:run.entries.map((e,index)=>({index,sceneId:e.sceneId,step:e.step,steps:e.steps,kind:e.kind,seconds:e.seconds,state:e.state,estimateMicros:e.estimateMicros,...(e.takeId?{takeId:e.takeId}:{}),...(e.costMicros!==undefined?{costMicros:e.costMicros}:{}),...(e.error?{error:e.error}:{}),...(e.interactionId?{canLookAgain:e.state==='uncertain'||e.state==='lost'}:{}),...(e.closed?{closed:e.closed.outcome}:{})})),
  estimateMicros:run.estimateMicros,...(run.costMicros!==undefined?{costMicros:run.costMicros}:{}),...(run.error?{error:run.error}:{}),createdAt:run.createdAt,...(run.finishedAt?{finishedAt:run.finishedAt}:{})});
-const takeWire=(take:Take,file:{mime:string;size:number}|undefined,current:{hash:string;still?:string})=>({id:take._id.toHexString(),assetId:take.assetId,...(file?{mime:file.mime,size:file.size}:{}),kind:take.clipKind,seconds:take.totalSeconds,step:take.step,...(take.extends?{extends:take.extends}:{}),
+const takeWire=(take:Take,file:{mime:string;size:number}|undefined,current:{hash:string;still?:string})=>({id:take._id.toHexString(),assetId:take.assetId,...(file?{mime:file.mime,size:file.size}:{}),kind:take.clipKind,resolution:take.resolution??clipResolutions[0],seconds:take.totalSeconds,step:take.step,...(take.extends?{extends:take.extends}:{}),
  durationMs:take.video.durationMs,width:take.video.width,height:take.video.height,audio:take.video.audio,checks:take.checks,createdAt:take.createdAt,storyboardRevision:take.storyboardRevision,
  // Outdated when the scene or its plan changed, or when the still it opened on is no longer the scene's still.
  outdated:take.clipHash!==current.hash||(!!take.references.still&&take.references.still!==current.still),
@@ -385,7 +423,8 @@ export async function reelClipsWire(req:PolicyRequest,projectId:string,itemId:st
  const takes=await takesByScene(projectId,itemId,channel),stills=reel?await stillsForClips(projectId,itemId,channel,reel):new Map<string,{assetId:string;approved:boolean}>();
  const choices=new Map((await records().find({kind:'choice',projectId,itemId,channel}).toArray() as Choice[]).map(choice=>[choice.sceneId,choice]));
  const all=[...takes.values()].flat(),files=new Map((all.length?await assets().find({_id:{$in:all.map(t=>new mongoose.mongo.ObjectId(t.assetId))},projectId,itemId},{projection:{_id:1,mime:1,size:1}}).toArray():[]).map(a=>[a._id.toHexString(),a]));
- const recent=await runs().find({projectId,itemId,channel}).sort({createdAt:-1}).limit(5).toArray();
+ // The five latest runs, and every older run that still has a request someone must look at again or close.
+ const latest=await runs().find({projectId,itemId,channel}).sort({createdAt:-1}).limit(5).toArray(),recent=[...latest,...await runs().find({projectId,itemId,channel,'entries.state':{$in:['uncertain','lost']},_id:{$nin:latest.map(run=>run._id)}}).sort({createdAt:-1}).limit(50).toArray()];
  const connection=await videoConnectionOf(req.admin!.id),provider=(connection?videoProvider(connection.provider):undefined)??geminiOmniFlash;
  let generate=false,reason:string|undefined;
  try{assertScope(projectId);generate=await can(req,'generation','run',{projectId})&&await can(req,'content','update',ctx)&&await can(req,'content','upload',ctx);if(!generate)reason='Generating clips needs the right to run generation in Maple Studios Marketing and to change this item and add files to it.';}
@@ -393,7 +432,7 @@ export async function reelClipsWire(req:PolicyRequest,projectId:string,itemId:st
  const edit=await can(req,'content','update',ctx);
  return {storyboardRevision:reel?.revision??null,revision:item.revision,provider:providerWire(provider),rate:rateWire(provider),caps:clipCaps,limits:{minSeconds:provider.limits.minSeconds,maxSeconds:provider.limits.maxSeconds,images:provider.limits.images,exactFirstFrame:provider.limits.exactFirstFrame},
   connection:connection?{connected:true,tested:connection.tested}:{connected:false},
-  plan:{look:reel?.clipPlan?.look??'',saved:reel?.clipPlan?.scenes??[]},
+  plan:{look:reel?.clipPlan?.look??'',resolution:reel?.clipPlan?.resolution??clipResolutions[0],resolutions:[provider.limits.resolution],saved:reel?.clipPlan?.scenes??[]},
   scenes:scenes.map((scene,index)=>{const plan=clipPlanFor(scene,reel?.clipPlan),hash=clipHash(scene,plan,reel?.clipPlan?.look),still=stills.get(scene.id),own=takes.get(scene.id)??[],choice=choices.get(scene.id);
    return {sceneId:scene.id,position:index+1,plan,...(still?{still}:{}),takes:own.filter(take=>files.has(take.assetId)).map(take=>takeWire(take,files.get(take.assetId),{hash,still:still?.assetId})),...(choice&&own.some(take=>take._id.toHexString()===choice.takeId)?{chosenTakeId:choice.takeId}:{})};}),
   runs:recent.map(run=>({...runWire(run),mine:run.actor===req.admin!.id})),

@@ -55,6 +55,10 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
  const [panel,setPanel]=useState<{sceneIds?:string[]}|null>(null),[estimate,setEstimate]=useState<ClipsEstimate|null>(null),[checking,setChecking]=useState(false),[refusal,setRefusal]=useState('');
  const [characterId,setCharacterId]=useState(''),[products,setProducts]=useState<string[]>([]),[useStills,setUseStills]=useState(true),[transcript,setTranscript]=useState(true);
  const [characters,setCharacters]=useState<CharacterOption[]|null>(null),[busy,setBusy]=useState(false);
+ // The ID of the request a cost check will confirm, made when the check arrives: a second click is the same request, not a second run.
+ const [eventId,setEventId]=useState('');
+ // Product thumbnails are private files of up to 4 MiB each: they are fetched when the options are opened, not before.
+ const [optionsOpen,setOptionsOpen]=useState(false);
  // The plan of one scene while it is being edited, and the look shared by every clip.
  const [draft,setDraft]=useState<PlanDraft|null>(null),[look,setLook]=useState<string|null>(null);
  const sequence=useRef(0);
@@ -65,7 +69,7 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
  useEffect(()=>{if(!running)return;const timer=window.setInterval(()=>{void load();},5000);return()=>window.clearInterval(timer);},[running,load]);
  const check=useCallback(async(target:{sceneIds?:string[]},choice:{characterId:string;products:string[];useStills:boolean;transcript:boolean})=>{
   const turn=++sequence.current;setChecking(true);setRefusal('');
-  try{const found=await contentApi<ClipsEstimate>(`${base}/estimate?${clipEstimateQuery({sceneIds:target.sceneIds,characterId:choice.characterId||undefined,productAssetIds:choice.products,useStills:choice.useStills,transcript:choice.transcript})}`);if(turn===sequence.current)setEstimate(found);}
+  try{const found=await contentApi<ClipsEstimate>(`${base}/estimate?${clipEstimateQuery({sceneIds:target.sceneIds,characterId:choice.characterId||undefined,productAssetIds:choice.products,useStills:choice.useStills,transcript:choice.transcript})}`);if(turn===sequence.current){setEstimate(found);setEventId(crypto.randomUUID());}}
   catch(e){if(turn===sequence.current){setEstimate(null);setRefusal(message(e));}}
   finally{if(turn===sequence.current)setChecking(false);}
  },[base]);
@@ -77,7 +81,7 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
  async function act(work:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await work();}catch(e){setError(message(e));}finally{setBusy(false);}}
  async function generate(){
   if(!estimate)return;setBusy(true);setRefusal('');
-  try{await contentApi(`${base}/runs`,'POST',clipRunBody(estimate,crypto.randomUUID()));setPanel(null);setEstimate(null);setNotice('Generating. Each take appears here when it is stored.');await load();}
+  try{await contentApi(`${base}/runs`,'POST',clipRunBody(estimate,eventId||crypto.randomUUID()));setPanel(null);setEstimate(null);setNotice('Generating. Each take appears here when it is stored.');await load();}
   catch(e){setRefusal(message(e));}
   finally{setBusy(false);}
  }
@@ -136,8 +140,8 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
    <div className="flex flex-wrap items-center justify-between gap-2">
     <p className="text-sm font-medium">Scene {scene.position} <span className="font-normal text-muted-foreground">· {planLine(scene.plan)}{scene.still?scene.still.approved?' · opens on its approved still':' · opens on its still (not reviewed)':scene.plan.kind==='none'?'':' · no still'}</span></p>
     <div className="flex flex-wrap gap-2">
-     {view.capabilities.plan&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayPlan||busy} onClick={()=>setDraft(draft?.sceneId===scene.sceneId?null:planDraft(scene.plan,view.limits))}>Change the plan</Button>}
-     {view.capabilities.generate&&scene.plan.kind!=='none'&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayGenerate||!view.connection.connected} onClick={()=>open({sceneIds:[scene.sceneId]})}><RefreshCw className="size-3.5"/>{scene.takes.length?'Generate another take':'Generate a take'}</Button>}
+     {view.capabilities.plan&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayPlan||busy} aria-label={`Change the clip plan of scene ${scene.position}`} onClick={()=>setDraft(draft?.sceneId===scene.sceneId?null:planDraft(scene.plan,view.limits))}>Change the plan</Button>}
+     {view.capabilities.generate&&scene.plan.kind!=='none'&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayGenerate||!view.connection.connected} aria-label={scene.takes.length?`Generate another take of scene ${scene.position}`:`Generate a take of scene ${scene.position}`} onClick={()=>open({sceneIds:[scene.sceneId]})}><RefreshCw className="size-3.5"/>{scene.takes.length?'Generate another take':'Generate a take'}</Button>}
     </div>
    </div>
    {editor(scene)}
@@ -148,8 +152,8 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
     {take.speech&&<details className="text-xs"><summary className="cursor-pointer">Script and transcript</summary><div className="mt-1 space-y-1"><p className="font-medium">Script</p>{take.speech.lines.map((line,i)=><p key={i}>{line}</p>)}{take.speech.transcript&&'text'in take.speech.transcript&&<><p className="font-medium">Heard</p><p>{take.speech.transcript.text||'Nothing.'}</p></>}</div></details>}
     {said&&<p className={`text-xs ${take.speech?.transcript&&'match'in take.speech.transcript&&take.speech.transcript.match?'text-muted-foreground':'text-amber-700 dark:text-amber-300'}`}>{said}</p>}
     {view.capabilities.choose&&(take.id===scene.chosenTakeId
-     ?<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={busy||locked} onClick={()=>void act(async()=>{await contentApi(`${base}/choose`,'POST',{sceneId:scene.sceneId,takeId:null});await load();})}>Clear the choice</Button>
-     :<Button type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" disabled={busy||locked} onClick={()=>void act(async()=>{await contentApi(`${base}/choose`,'POST',{sceneId:scene.sceneId,takeId:take.id});await load();})}><Check className="size-3.5"/>Use this take</Button>)}
+     ?<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={busy||locked} aria-label={`Clear the chosen take of scene ${scene.position}`} onClick={()=>void act(async()=>{await contentApi(`${base}/choose`,'POST',{sceneId:scene.sceneId,takeId:null});await load();})}>Clear the choice</Button>
+     :<Button type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" disabled={busy||locked} aria-label={`Use ${label.toLowerCase()}`} onClick={()=>void act(async()=>{await contentApi(`${base}/choose`,'POST',{sceneId:scene.sceneId,takeId:take.id});await load();})}><Check className="size-3.5"/>Use this take</Button>)}
    </li>;})}</ul>}
   </li>)}</ol>}
   {view.capabilities.generate?<div className="flex flex-wrap items-center gap-2">
@@ -162,7 +166,7 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
    {checking&&<p role="status" className="text-sm text-muted-foreground">Checking the cost…</p>}
    {refusal&&<p role="alert" className="text-sm text-destructive">{refusal}</p>}
    {estimate&&!checking&&<div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">What it costs, and who pays</p><ul className="mt-1 list-disc space-y-1 pl-5 text-sm">{clipEstimateLines(estimate).map(line=><li key={line}>{line}</li>)}</ul></div>}
-   <details className="text-sm"><summary className="cursor-pointer">More options</summary><div className="mt-2 grid gap-3 sm:grid-cols-2">
+   <details className="text-sm" onToggle={e=>setOptionsOpen(e.currentTarget.open)}><summary className="cursor-pointer">More options</summary><div className="mt-2 grid gap-3 sm:grid-cols-2">
     <label htmlFor={`${field}-character`} className="grid gap-1">Character<select id={`${field}-character`} className="rounded-md border bg-background p-2" value={characterId} onChange={e=>choose({characterId:e.target.value})}><option value="">No character</option>{(characters??[]).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     <div className="grid content-start gap-2">
      <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={useStills} onChange={e=>choose({useStills:e.target.checked})}/><span>Open each clip on its scene&apos;s still, when the scene has one.</span></label>
@@ -170,7 +174,7 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
     </div>
     <fieldset className="grid gap-2 sm:col-span-2"><legend className="text-sm">Product images (up to {clipProductLimit})</legend>
      <p className="text-xs text-muted-foreground">Choose pictures of the product from the images uploaded to this item. Small print on a label is not reproduced exactly; use your own photo or footage for a shot where the label must be read.</p>
-     {view.productCandidates?.length?<ul className="flex flex-wrap gap-3">{view.productCandidates.map((image,n)=>{const chosen=products.includes(image.assetId);return <li key={image.assetId} className="w-20 space-y-1">
+     {!optionsOpen?null:view.productCandidates?.length?<ul className="flex flex-wrap gap-3">{view.productCandidates.map((image,n)=>{const chosen=products.includes(image.assetId);return <li key={image.assetId} className="w-20 space-y-1">
       <Picture projectId={projectId} file={image} alt={`Uploaded image ${n+1}`}/>
       <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={chosen} disabled={!chosen&&products.length>=clipProductLimit} onChange={e=>choose({products:e.target.checked?[...products,image.assetId]:products.filter(id=>id!==image.assetId)})}/>Use image {n+1}</label>
      </li>;})}</ul>:<p className="text-xs text-muted-foreground">No uploaded image on this item can be used yet. Upload a PNG, JPEG or WebP of 4 MiB or less to the item first.</p>}

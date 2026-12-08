@@ -47,6 +47,9 @@ export const reelStyleNotesSchema=z.string().max(4000);
  */
 export const clipKinds=['silent','talking','none'] as const;
 export const clipSeconds={min:3,max:15,talkingTotal:30} as const;
+/** The resolutions a clip can be asked for. One today; a cheaper draft resolution can be added here without a change of shape. */
+export const clipResolutions=['720p'] as const;
+export type ClipResolution=typeof clipResolutions[number];
 const clipStepSchema=z.object({seconds:z.number().int().min(clipSeconds.min).max(clipSeconds.max),lines:z.array(z.string().trim().min(1).max(300)).min(1).max(6)}).strict();
 export const reelClipSceneSchema=z.object({sceneId:key,kind:z.enum(clipKinds),seconds:z.number().int().min(clipSeconds.min).max(clipSeconds.max).optional(),motion:z.string().trim().max(600).optional(),voice:z.string().trim().max(300).optional(),steps:z.array(clipStepSchema).min(1).max(3).optional()}).strict().superRefine((c,ctx)=>{
  const issue=(message:string)=>ctx.addIssue({code:z.ZodIssueCode.custom,message});
@@ -57,7 +60,7 @@ export const reelClipSceneSchema=z.object({sceneId:key,kind:z.enum(clipKinds),se
  }else if(c.steps||c.voice)issue('Only a talking clip has lines and a voice.');
  if(c.kind==='none'&&(c.seconds!==undefined||c.motion))issue('A scene with no clip has no length or movement to set.');
 });
-export const reelClipPlanSchema=z.object({look:z.string().trim().max(800).optional(),scenes:z.array(reelClipSceneSchema).max(20).refine(rows=>new Set(rows.map(r=>r.sceneId)).size===rows.length,'Plan each scene once.')}).strict();
+export const reelClipPlanSchema=z.object({look:z.string().trim().max(800).optional(),resolution:z.enum(clipResolutions).optional(),scenes:z.array(reelClipSceneSchema).max(20).refine(rows=>new Set(rows.map(r=>r.sceneId)).size===rows.length,'Plan each scene once.')}).strict();
 export type ReelClipPlan=z.infer<typeof reelClipPlanSchema>;
 export type ReelClipScene=z.infer<typeof reelClipSceneSchema>;
 /** The plan a scene's clip is made to: its saved entry, or a silent clip of the scene's own length within what a clip can be. */

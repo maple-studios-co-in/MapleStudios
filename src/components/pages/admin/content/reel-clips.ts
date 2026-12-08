@@ -3,16 +3,16 @@ export type ClipKind='silent'|'talking'|'none';
 export type ClipStep={seconds:number;lines:string[]};
 export type ClipPlan={sceneId:string;kind:ClipKind;seconds?:number;motion?:string;voice?:string;steps?:ClipStep[]};
 export type Transcript={text:string;match:boolean;missing:string[];extra:string[];repeated:string[];at:string}|{error:string;at:string};
-export type ClipTake={id:string;assetId:string;mime?:string;size?:number;kind:'silent'|'talking';seconds:number;step:number;extends?:string;durationMs:number;width:number;height:number;audio:boolean;checks:{shape:boolean;length:boolean};createdAt:string;storyboardRevision:number;outdated:boolean;
+export type ClipTake={id:string;assetId:string;mime?:string;size?:number;kind:'silent'|'talking';resolution?:string;seconds:number;step:number;extends?:string;durationMs:number;width:number;height:number;audio:boolean;checks:{shape:boolean;length:boolean};createdAt:string;storyboardRevision:number;outdated:boolean;
  madeWith:{character?:{id:string;revision:number};productAssetIds:string[];stillAssetId?:string};speech?:{lines:string[];transcript?:Transcript};costMicros?:number;provider:string};
 export type ClipScene={sceneId:string;position:number;plan:ClipPlan;still?:{assetId:string;approved:boolean};takes:ClipTake[];chosenTakeId?:string};
 export type ClipEntryState='pending'|'sent'|'stored'|'unsent'|'no_balance'|'refused'|'filtered'|'failed'|'lost'|'uncertain';
 export type ClipEntry={index:number;sceneId:string;step:number;steps:number;kind:'silent'|'talking';seconds:number;state:ClipEntryState;estimateMicros:number;takeId?:string;costMicros?:number;error?:string;canLookAgain?:boolean;closed?:string};
-export type ClipRun={id:string;state:'queued'|'running'|'generated'|'failed'|'uncertain';storyboardRevision:number;provider:string;mine:boolean;entries:ClipEntry[];estimateMicros:number;costMicros?:number;error?:string;createdAt:string;finishedAt?:string};
+export type ClipRun={id:string;state:'queued'|'running'|'generated'|'failed'|'uncertain';storyboardRevision:number;provider:string;resolution?:string;mine:boolean;entries:ClipEntry[];estimateMicros:number;costMicros?:number;error?:string;createdAt:string;finishedAt?:string};
 export type ClipRate={perSecondUsd:number;outputPerMillionUsd:number;inputPerMillionUsd:number;outputTokensPerSecond:number;readOn:string;source:string};
 export type ClipProvider={id:string;name:string;model:string;account:string};
 export type ClipsView={storyboardRevision:number|null;revision:number;provider:ClipProvider;rate:ClipRate;caps:{requests:number;seconds:number};limits:{minSeconds:number;maxSeconds:number;images:number;exactFirstFrame:boolean};connection:{connected:boolean;tested?:boolean};
- plan:{look:string;saved:ClipPlan[]};scenes:ClipScene[];runs:ClipRun[];productCandidates?:{assetId:string;mime:string;size:number}[];capabilities:{generate:boolean;reason?:string;plan:boolean;choose:boolean}};
+ plan:{look:string;resolution?:string;resolutions?:string[];saved:ClipPlan[]};scenes:ClipScene[];runs:ClipRun[];productCandidates?:{assetId:string;mime:string;size:number}[];capabilities:{generate:boolean;reason?:string;plan:boolean;choose:boolean}};
 export type ClipsEstimate={provider:ClipProvider;connection:{connected:boolean;tested?:boolean};clips:{sceneId:string;position:number;kind:'silent'|'talking';seconds:number;requests:{step:number;seconds:number;images:number;estimateMicros:number;transcriptMicros?:number}[];takes:number;still?:{assetId:string;approved:boolean}}[];
  images:{character:number;product:number;most:number};video:{resolution:string;aspect:string};totals:{requests:number;seconds:number;clipsMicros:number;transcriptMicros:number;estimateMicros:number};rate:ClipRate;caps:{requests:number;seconds:number};useStills:boolean;transcript:boolean;
  character?:{id:string;name:string;revision:number};productAssetIds?:string[];notices:{noStill?:number[];unreviewedStill?:number[];stillLeftOut?:number[];exactFirstFrame:boolean};storyboardRevision:number;contextToken:string};
@@ -85,6 +85,7 @@ export function clipEstimateLines(estimate:ClipsEstimate):string[]{
  if(notices.noStill?.length&&estimate.useStills)lines.push(`${notices.noStill.length===1?'Scene':'Scenes'} ${list(notices.noStill)} ${notices.noStill.length===1?'has':'have'} no current still, so ${notices.noStill.length===1?'its clip is':'their clips are'} made from the wording alone.`);
  if(notices.stillLeftOut?.length)lines.push(`The still is left out for ${notices.stillLeftOut.length===1?'scene':'scenes'} ${list(notices.stillLeftOut)}: a clip travels with at most ${estimate.images.most} images, within a size limit.`);
  lines.push(`About ${clipMoney(totals.estimateMicros)} in all, charged by Google to ${provider.account}. This is Maple's estimate from the published rate. Maple does not hold this money and cannot see your bill or refund it.`);
+ lines.push('Every clip that is generated is charged by Google, whether or not you choose it. A request that Google blocks, or that fails, is normally not charged, but Maple cannot confirm that.');
  return lines;
 }
 export const clipConfirmLabel=(estimate:ClipsEstimate)=>`Generate ${plural(estimate.totals.requests,'clip')} · about ${clipMoney(estimate.totals.estimateMicros)} on your Google account`;
@@ -127,5 +128,5 @@ export function planEntry(draft:PlanDraft):ClipPlan{
 /** The whole plan to save: the saved entries with this scene's replaced, for scenes still in the storyboard. */
 export function planBody(view:Pick<ClipsView,'plan'|'scenes'>,entry:ClipPlan|null,look:string){
  const known=new Set(view.scenes.map(s=>s.sceneId)),rest=view.plan.saved.filter(row=>known.has(row.sceneId)&&row.sceneId!==entry?.sceneId),trimmed=look.trim();
- return {...(trimmed?{look:trimmed}:{}),scenes:entry?[...rest,entry]:rest};
+ return {...(trimmed?{look:trimmed}:{}),...(view.plan.resolution?{resolution:view.plan.resolution}:{}),scenes:entry?[...rest,entry]:rest};
 }

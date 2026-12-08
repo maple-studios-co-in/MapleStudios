@@ -73,7 +73,8 @@ test('the cost check says the seconds, the published rate, the total and whose m
   assert.equal(lines[0], '3 requests for scenes 1, 2 and 3: 12 seconds of video at 720p, 9:16.');
   assert.equal(lines[1], 'Gemini Omni Flash charges $12 per million output tokens, and a second of video is 5,792 tokens: about $0.07 a second (Google\'s published rate, read on 8 December 2026). 12 seconds come to about $0.83, with the images and earlier video that travel with them.');
   assert.equal(lines[2], 'Scenes 1, 2 and 3 have no current still, so their clips are made from the wording alone.');
-  assert.equal(lines.at(-1), 'About $0.83 in all, charged by Google to your own Google account. This is Maple\'s estimate from the published rate. Maple does not hold this money and cannot see your bill or refund it.');
+  assert.equal(lines.at(-2), 'About $0.83 in all, charged by Google to your own Google account. This is Maple\'s estimate from the published rate. Maple does not hold this money and cannot see your bill or refund it.');
+  assert.equal(lines.at(-1), 'Every clip that is generated is charged by Google, whether or not you choose it. A request that Google blocks, or that fails, is normally not charged, but Maple cannot confirm that.');
   assert.equal(clipConfirmLabel(estimate()), 'Generate 3 clips · about $0.83 on your Google account');
 });
 
@@ -106,4 +107,6 @@ test('a plan is edited as a draft, checked in words and saved as the server expe
   const view = { plan: { look: 'Old look', saved: [{ sceneId: 'scene-1', kind: 'none' }, { sceneId: 'scene-2', kind: 'silent', seconds: 5 }, { sceneId: 'gone', kind: 'none' }] }, scenes: [scene(1), scene(2)] };
   assert.deepEqual(planBody(view, { sceneId: 'scene-1', kind: 'silent', seconds: 7 }, ' Photographic. '), { look: 'Photographic.', scenes: [{ sceneId: 'scene-2', kind: 'silent', seconds: 5 }, { sceneId: 'scene-1', kind: 'silent', seconds: 7 }] });
   assert.deepEqual(planBody(view, null, ''), { scenes: [{ sceneId: 'scene-1', kind: 'none' }, { sceneId: 'scene-2', kind: 'silent', seconds: 5 }] });
+  // The resolution saved with the plan is kept when one scene or the look is saved.
+  assert.deepEqual(planBody({ ...view, plan: { ...view.plan, resolution: '720p' } }, null, 'Photographic.'), { look: 'Photographic.', resolution: '720p', scenes: [{ sceneId: 'scene-1', kind: 'none' }, { sceneId: 'scene-2', kind: 'silent', seconds: 5 }] });
 });

@@ -440,15 +440,27 @@ describe('who may do what',()=>{
   await expect(reelClipsEstimate(req,other,elsewhere,channel,{})).rejects.toMatchObject({statusCode:403});
   expect((await reelClipsWire(req,other,elsewhere,channel)).capabilities).toMatchObject({generate:false,reason:'Generating with AI is available for Maple Studios Marketing only.'});
  });
- it('refuses wording that names or describes a real person when a product\'s pictures travel, and leaves spoken lines alone',async()=>{
-  const product=await put(picture(9));
+ it('refuses wording that names or describes a real person in every clip: what describes the picture, and what is spoken',async()=>{
+  // With no character and no product images at all.
   await plan({scenes:[{sceneId:'scene-1',kind:'silent',motion:'She looks like a famous actress.'}]});
-  await expect(estimate({sceneIds:['scene-1'],productAssetIds:[product]})).rejects.toThrow(/may not name or describe a real person.*from the movement of scene 1/);
-  await plan({scenes:[{sceneId:'scene-1',kind:'talking',steps:[{seconds:5,lines:['It looks like summer in a tube.']}]}]});
-  expect((await estimate({sceneIds:['scene-1'],productAssetIds:[product]})).clips).toHaveLength(1);
-  // A still or a strip generated here is not a picture of the product, and neither is another item's image.
+  await expect(estimate({sceneIds:['scene-1']})).rejects.toMatchObject({statusCode:400,message:expect.stringMatching(/^Clips may not name or describe a real person or an existing character\. Remove “.+” from the movement of scene 1\.$/)});
+  await plan({scenes:[{sceneId:'scene-1',kind:'talking',voice:'In the voice of a famous singer.',steps:[{seconds:5,lines:['Hello there.']}]}]});
+  await expect(estimate({sceneIds:['scene-1']})).rejects.toThrow(/from the voice of scene 1/);
+  await plan({scenes:[{sceneId:'scene-1',kind:'talking',steps:[{seconds:5,lines:['Hello there.','As recommended by @a.real.designer today.']}]}]});
+  await expect(estimate({sceneIds:['scene-1']})).rejects.toThrow(/Remove “@a\.real\.designer” from the spoken lines of scene 1/);
+  await plan({look:'Shot like a portrait of a politician.',scenes:[]});
+  await expect(estimate({sceneIds:['scene-2']})).rejects.toThrow(/from the look of the clips/);
+  await plan({scenes:[{sceneId:'scene-1',kind:'talking',steps:[{seconds:5,lines:['A sunscreen made for our weather.']}]}]});
+  expect((await estimate({sceneIds:['scene-1']})).clips).toHaveLength(1);
+  // Only an approved character of the project can supply a person's pictures, and only the item's own uploads the product's.
+  await expect(estimate({characterId:'c'.repeat(24)})).rejects.toMatchObject({statusCode:404});
   const stills=await makeStills();
   await expect(estimate({productAssetIds:[stills[0]]})).rejects.toThrow(/generated still or strip cannot be a product image/);
+  const other=(await items().insertOne(createItem(marketingProject,{title:'Another reel',format:'reel',channels:[channel]},owner))).insertedId.toHexString();
+  const body=Readable.from([picture(5)]) as unknown as Request;body.get=((name:string)=>name==='content-type'?'image/png':name==='content-length'?String(picture(5).length):undefined) as Request['get'];
+  const elsewhere=(await upload(body,marketingProject,other,async()=>{})).id;
+  await expect(estimate({productAssetIds:[elsewhere]})).rejects.toMatchObject({statusCode:400,message:'Choose product images from the images uploaded to this item.'});
+  expect(fetchMock).not.toHaveBeenCalled();
  });
  it('serves the clips, the estimate and the plan over HTTP to a signed-in person with the rights',async()=>{
   vi.stubEnv('CONTENT_WORKSPACE_ENABLED','true');
@@ -461,6 +473,84 @@ describe('who may do what',()=>{
   expect(saved.status).toBe(200);expect(saved.body.reel.revision).toBe(view.body.revision+1);
   expect((await request(app).get(base)).status).toBe(401);
   expect((await request(app).post(base+'/runs').auth(token,{type:'bearer'}).send({})).status).toBe(400);
+ });
+});
+
+describe('what the review of the stills taught, applied to clips',()=>{
+ it('does not let one confirmed figure pay for the same clips twice',async()=>{
+  const quote=await estimate({sceneIds:['scene-1']}),first={eventId:randomUUID(),storyboardRevision:quote.storyboardRevision,sceneIds:['scene-1'],useStills:quote.useStills,transcript:quote.transcript,contextToken:quote.contextToken,confirmed:true};
+  const run=await queueReelClips(req,marketingProject,itemId,channel,first);await work(run._id);
+  expect((await runOf(run._id)).state).toBe('generated');expect(posts()).toHaveLength(1);
+  // A second tab, or a click after a lost reply, confirms the same figure again: refused, because that take now exists.
+  await expect(queueReelClips(req,marketingProject,itemId,channel,{...first,eventId:randomUUID()})).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(/the takes or the settings changed\. Check the cost again/)});
+  // The very same request again is the same run.
+  expect((await queueReelClips(req,marketingProject,itemId,channel,first))._id).toBe(run._id);
+  expect(await db().collection('content_reel_clip_runs').countDocuments()).toBe(1);expect(posts()).toHaveLength(1);
+  // A new cost check says that the scene gets another take, and can then be confirmed.
+  const again=await estimate({sceneIds:['scene-1']});expect(again.clips[0]!.takes).toBe(1);expect(again.contextToken).not.toBe(quote.contextToken);
+ });
+ it('keeps a clip that was paid for when the storyboard changes while its request is out, marks it outdated and stops the run',async()=>{
+  google.next=[async n=>{
+   // A collaborator saves the storyboard while Google is working on the first clip.
+   await saveReel(req,marketingProject,itemId,channel,1,{scenes:[scene(1,{visualDirection:'A different room altogether'}),scene(2),scene(3)]});
+   google.lengths.set('int_'+n,4);
+   return Response.json({id:'int_'+n,status:'completed',usage:{total_output_tokens:23168,total_input_tokens:500},steps:[{content:[{type:'video',uri:`files/file_${n}`}]}]});}];
+  const done=await generate();
+  expect(posts()).toHaveLength(1);expect(done.entries.map((e:{state:string})=>e.state)).toEqual(['stored','unsent','pending']);expect(done.state).toBe('generated');expect(done.error).toMatch(/changed\. Check the cost again/);
+  const rows=await takes();expect(rows).toHaveLength(1);
+  expect((await wire()).scenes[0]!.takes[0]).toMatchObject({id:rows[0]!._id.toHexString(),outdated:true});
+ });
+ it('refuses a run the storage quota has no room for before anything is sent',async()=>{
+  const quote=await estimate();
+  vi.stubEnv('CONTENT_QUOTA_BYTES',String(8*1024*1024));
+  await expect(estimate()).rejects.toMatchObject({statusCode:413,code:'QUOTA',message:'Content storage has no room for the clips of this run. Choose fewer scenes, or free some storage first.'});
+  await expect(queueReelClips(req,marketingProject,itemId,channel,{eventId:randomUUID(),storyboardRevision:quote.storyboardRevision,sceneIds:quote.clips.map(c=>c.sceneId),useStills:true,transcript:true,contextToken:quote.contextToken,confirmed:true})).rejects.toMatchObject({statusCode:413});
+  expect((await estimate({sceneIds:['scene-1']})).totals.requests).toBe(1);
+  expect(fetchMock).not.toHaveBeenCalled();
+ });
+ it('always shows a run with a request that is still open, however many runs came after it',async()=>{
+  google.download=()=>new Response('gone',{status:503});
+  const open=await generate({sceneIds:['scene-1']});expect(open.entries[0].state).toBe('lost');
+  const later=Array.from({length:6},(_,i)=>({_id:'reel-clips:later:'+i,projectId:marketingProject,itemId,channel,storyboardRevision:1,actor:owner,tokenVersion:0,provider:'gemini-omni-flash',model:'m',resolution:'720p',state:'failed',token:'a'.repeat(64),useStills:true,transcript:true,
+   entries:[{sceneId:'scene-2',step:0,steps:1,kind:'silent',seconds:4,totalSeconds:4,images:0,requestId:'r'+i,state:'unsent',estimateMicros:1,clipHash:'a'.repeat(64)}],contextHash:'a'.repeat(64),estimateMicros:1,createdAt:new Date(Date.now()+60000*(i+1)).toISOString()}));
+  await db().collection('content_reel_clip_runs').insertMany(later as never[]);
+  const view=await wire();
+  expect(view.runs).toHaveLength(6);expect(view.runs[5]).toMatchObject({id:open._id,mine:true});expect(view.runs[5]!.entries[0]).toMatchObject({state:'lost',canLookAgain:true});
+ });
+ it('does not let a run that nobody is working on lock the reel',async()=>{
+  const stuck=await queue({sceneIds:['scene-1','scene-2']});
+  await processReelClips(stuck._id);
+  await expect(queue({sceneIds:['scene-3']})).rejects.toThrow(/already being generated/);
+  // The worker stops between two requests. After a long while with no progress the run is closed, keeping what it made.
+  await db().collection('content_reel_clip_runs').updateOne({_id:stuck._id as never},{$set:{heartbeatAt:new Date(Date.now()-46*60000).toISOString()}});
+  const next=await queue({sceneIds:['scene-3']});
+  expect(await runOf(stuck._id)).toMatchObject({state:'generated',error:'This run stopped before it finished, and nothing more was sent. Generate again for the scenes that are left.'});
+  expect((await runOf(stuck._id)).entries.map((e:{state:string})=>e.state)).toEqual(['stored','pending']);
+  // A queued run that never started is closed by the worker's recovery, and a closed run is never stepped.
+  await db().collection('content_reel_clip_runs').updateOne({_id:next._id as never},{$set:{createdAt:new Date(Date.now()-46*60000).toISOString()}});
+  await recoverReelClips();const before=posts().length;
+  await processReelClips(next._id);
+  expect((await runOf(next._id)).state).toBe('failed');expect(posts()).toHaveLength(before);
+ });
+ it('carries the resolution in the plan, the estimate, the run and the take',async()=>{
+  expect((await wire()).plan).toMatchObject({resolution:'720p',resolutions:['720p']});
+  await plan({resolution:'720p',scenes:[]});
+  expect((await estimate({sceneIds:['scene-1']})).video).toEqual({resolution:'720p',aspect:'9:16'});
+  const done=await generate({sceneIds:['scene-1']});
+  expect(done.resolution).toBe('720p');expect((await takes())[0]!.resolution).toBe('720p');expect((await wire()).scenes[0]!.takes[0]!.resolution).toBe('720p');
+  expect(posts()[0]!.body!.response_format.resolution).toBe('720p');
+  // A resolution that is not offered is refused when the plan is saved.
+  expect(reelClipPlanSchema.safeParse({resolution:'360p',scenes:[]}).success).toBe(false);
+ });
+ it('sends nothing while a backup or restore holds the gate, or once the person who confirmed the run is no longer active',async()=>{
+  const run=await queue({sceneIds:['scene-1']});
+  await db().collection('content_control').updateOne({_id:'gate' as never},{$set:{lastBackup:'in_progress'}},{upsert:true});
+  await expect(estimate()).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(/paused by a backup or restore/)});
+  await processReelClips(run._id);expect((await runOf(run._id)).state).toBe('queued');
+  await db().collection('content_control').updateOne({_id:'gate' as never},{$set:{lastBackup:'reconciled'}});
+  await AdminUser.updateOne({_id:owner},{$set:{active:false}});
+  const stopped=await work(run._id);
+  expect(stopped.state).toBe('failed');expect(stopped.entries[0].state).toBe('unsent');expect(fetchMock).not.toHaveBeenCalled();
  });
 });
 
