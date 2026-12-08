@@ -1,11 +1,26 @@
 "use client";
 
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { StudioController } from "./useCarouselStudio";
 
-/** The studio's messages. Shown in the workspace and repeated inside its dialogs, which cover the workspace. */
-export function StudioAlerts({ s }: { s: StudioController }) {
-  const { error, notice, otherDirty, conflict, pending, busy, locked } = s;
+/**
+ * The studio's messages. Shown in the workspace and repeated inside its dialogs, which cover the workspace.
+ * In the workspace the passing notice ("Carousel saved") is shown apart from the rest, floating over the
+ * canvas with a way to close it: in the flow it changed the canvas's height, so every slide was drawn
+ * at a new size on save and again on the next edit.
+ */
+export function StudioAlerts({ s, show = "all" }: { s: StudioController; show?: "all" | "notice" | "others" }) {
+  const { error, otherDirty, conflict, pending, busy, locked } = s;
+  const notice = show === "others" ? "" : s.notice;
+  if (show === "notice") {
+    return notice ? (
+      <div role="status" className="flex items-start gap-2 rounded-xl border bg-popover p-2.5 pl-3 text-sm text-popover-foreground shadow-lg">
+        <p className="min-w-0 flex-1 leading-5">{notice}</p>
+        <button type="button" aria-label="Close this message" onClick={() => s.setNotice("")} className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select,var(--ring))] max-sm:size-10"><X className="size-4" aria-hidden="true" /></button>
+      </div>
+    ) : null;
+  }
   if (!error && !notice && !otherDirty && !conflict && !pending && !locked) return null;
   return (
     <div className="space-y-2">

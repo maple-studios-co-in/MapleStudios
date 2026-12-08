@@ -74,6 +74,7 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
     }
   }
   const chosenStyle = styles.find((style) => style.id === styleId);
+  const submitLabel = busy ? "Creating…" : mayGenerate ? "Next: check the cost" : "Create carousel";
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
       <DialogContent className={`maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-2xl ${touchTargets}`}>
@@ -82,7 +83,8 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
           <DialogDescription>Say what it is about. Everything else has a sensible start and can be changed afterwards.</DialogDescription>
         </DialogHeader>
         <form noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); void create(); }}>
-          {/* One large box: what is being made, the words, and the way forward, in that order. It does not scroll: only the styles under it do, so the button is in view whatever the height of the window. */}
+          {/* One large box: what is being made, the words, and the way forward, in that order. From tablet width up it does not scroll: only the styles under it do, so the button is in view whatever the height of the window. On a phone the box and the styles scroll together, which leaves the styles room, and the button is pinned at the bottom instead. */}
+          <div className="flex min-h-0 flex-1 flex-col max-sm:overflow-y-auto">
           <div className="shrink-0 space-y-3 px-4 pt-4 sm:px-5 sm:pt-5">
             <div className="rounded-2xl border bg-card transition-colors focus-within:border-ring motion-reduce:transition-none">
               <div className="flex flex-wrap items-center gap-1 border-b p-1.5" role="group" aria-label="What to make">
@@ -96,14 +98,15 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
               <div className="flex flex-wrap items-center gap-2 p-2">
                 {mayGenerate && chosenStyle && <span className="flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs text-muted-foreground"><Palette className="size-3.5" aria-hidden="true" />Style: <span className="font-medium text-foreground">{chosenStyle.name}</span></span>}
                 <span className="flex h-8 items-center rounded-lg border px-2.5 text-xs tabular-nums text-muted-foreground">4:5 · 1080 × 1350</span>
-                <Button type="submit" disabled={busy} className="ml-auto max-sm:w-full">{mayGenerate && <Sparkles className="size-4" aria-hidden="true" />}{busy ? "Creating…" : mayGenerate ? "Next: check the cost" : "Create carousel"}</Button>
+                <Button type="submit" disabled={busy} className="ml-auto max-sm:hidden">{mayGenerate && <Sparkles className="size-4" aria-hidden="true" />}{submitLabel}</Button>
               </div>
             </div>
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           </div>
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:px-5">
+          <div className="space-y-4 p-4 sm:min-h-0 sm:flex-1 sm:overflow-y-auto sm:px-5">
             <p id={`${field}-topic-help`} className="text-xs leading-5 text-muted-foreground">The first line becomes the title. The more you say about who it is for and the one thing they should take away, the less is assumed. A link is kept as text; the page behind it is not read.</p>
             {mayGenerate && styles.length > 0 && <StylePicker styles={styles} value={styleId} legend="Start from a style" columns={4} disabled={busy} onChoose={(style) => setStyleId(style.id)} />}
+          </div>
           </div>
           {/* What happens next stays in view, under whatever is being read or scrolled above it. */}
           <div className="flex flex-wrap items-center gap-2 border-t bg-card p-4 sm:px-5">
@@ -113,6 +116,7 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
                 : `This makes the carousel with two starter slides for you to write on. ${role ? "Generating with AI is switched on for the Maple Studios Marketing project only for now." : "Generating with AI is not part of your role."}`}
             </p>
             <Button type="button" variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit" disabled={busy} className="ml-auto sm:hidden">{mayGenerate && <Sparkles className="size-4" aria-hidden="true" />}{submitLabel}</Button>
           </div>
         </form>
       </DialogContent>

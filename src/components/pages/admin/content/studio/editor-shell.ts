@@ -31,6 +31,29 @@ export function crumbs(selection: Selection, slideNumber: number, subTitle?: str
   return list;
 }
 
+/** The text parts a slide has in its layout: heading and body always, the extra lines the layout has slots for, and a footer where it draws one. */
+export function slideParts(slots: readonly string[] | undefined, styled: boolean, footer: "footer" | "brand" | "none"): TextPart[] {
+  return ["heading", "body", ...(["spec", "button"] as const).filter((key) => slots?.includes(key)), ...(styled && footer !== "none" ? ["footer" as const] : [])];
+}
+/**
+ * A text stays selected only while its slide has it. After a layout change, an undo or a result that
+ * takes the part away, the selection falls back to the slide, so the panel never offers a field the
+ * layout does not draw.
+ */
+export function validSelection(selection: Selection, parts: readonly TextPart[]): Selection {
+  return selection.level === "element" && (!selection.part || !parts.includes(selection.part)) ? { level: "slide", part: null, sub: null } : selection;
+}
+const slideCommands = ["delete", "duplicate", "move-earlier", "move-later"];
+/**
+ * With no slide shown as selected, a key that would remove, copy or move one does not act: it first
+ * shows which slide it means, and the next press acts on it.
+ */
+export const promotesSelection = (command: string, level: Level): boolean => level === "carousel" && slideCommands.includes(command);
+/** Shortcuts are the editor's only while nothing is open over it. The phone's sheet counts only where it is shown. */
+export function shortcutsBlocked(state: { active: boolean; dialog: boolean; help: boolean; chooser: boolean; overview: boolean; preview: boolean; sheet: boolean; wide: boolean }): boolean {
+  return !state.active || state.dialog || state.help || state.chooser || state.overview || state.preview || (state.sheet && !state.wide);
+}
+
 /** The words on the bottom bar's scope chip. */
 export function scopeLabel(selection: Selection, slideNumber: number): string {
   if (selection.level === "element" && selection.part) return `${partNames[selection.part]} · slide ${slideNumber}`;
@@ -79,15 +102,15 @@ export function primaryAction(state: { canEditDeck: boolean; unsaved: boolean; s
 
 const slideHeight = 1350, slideWidth = 1080;
 /**
- * How large the filmstrip draws its slides when nobody has zoomed: as tall as the stage allows under
- * the hint and the label row (68px) and above the floating bar (72px), and on a narrow stage no wider
- * than the stage itself. The filmstrip's own padding is the same two numbers.
+ * How large the filmstrip draws its slides when nobody has zoomed. A wide stage shows several, as tall
+ * as it allows under the hint and the label row (68px) and above the floating bar (72px); the
+ * filmstrip's own padding is the same two numbers. A narrow stage shows one, as wide as the stage: a
+ * phone's leftover height would make it too small to read, so there the stage scrolls up and down.
  */
 export function stripZoom(stage: { width: number; height: number }, room = { top: 68, bottom: 72, side: 24 }): number {
   const byHeight = (stage.height - room.top - room.bottom) / slideHeight;
   const byWidth = (stage.width - room.side * 2) / slideWidth;
-  // A wide stage shows several slides, so only its height limits them. A narrow one shows one, whole.
-  const zoom = stage.width < 640 ? Math.min(byHeight, byWidth) : byHeight;
+  const zoom = stage.width < 640 ? byWidth : byHeight;
   return Number.isFinite(zoom) ? Math.min(1, Math.max(0.12, zoom)) : 0.4;
 }
 

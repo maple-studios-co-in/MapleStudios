@@ -12,7 +12,7 @@ import { clampIllustrations, defaultImageChoice, fallbackImageChoice, illustrati
 import type { CopywritingSkills } from "../copywriting";
 import { renderSlide } from "../carousel-renderer";
 import { canRedo, canUndo, createHistory, record, redo, select, undo, type History } from "./editor-history";
-import { addSlide, changedSlide, duplicateSlide, maxSlides, minSlides, moveSlide, moveSlideById, removeSlide, stepSelection } from "./slide-ops";
+import { addSlide, changeEvery, changeOne, changedSlide, duplicateSlide, maxSlides, minSlides, moveBy, moveSlideById, removeKeepingSelection, stepSelection } from "./slide-ops";
 import { applyStyle, type StyleSample } from "./picker-data";
 import { copyLook } from "./editor-shell";
 import type { CarouselOptions, Estimate, GenerationRequest, Job, JobKind, MediaLoader, SavedVersion, Slide, Studio, StudioProps } from "./types";
@@ -330,11 +330,11 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   }
   /** Changes a slide by id, for the controls that sit on a slide other than the selected one. */
   function changeSlide(id: string, patch: Partial<Slide>, group?: string) {
-    return commit((current) => ({ slides: current.map((s) => (s.id === id ? { ...s, ...patch } : s)) }), group ? `${group}:${id}` : undefined);
+    return commit((current) => ({ slides: changeOne(current, id, patch) }), group ? `${group}:${id}` : undefined);
   }
   /** The same change on every unprotected slide, as one undo step. */
   function changeAll(patch: Partial<Slide>, group?: string) {
-    return commit((current) => ({ slides: current.map((s) => (s.locked ? s : { ...s, ...patch })) }), group ? `${group}:all` : undefined);
+    return commit((current) => ({ slides: changeEvery(current, patch) }), group ? `${group}:all` : undefined);
   }
   /** Gives every unprotected slide the colours, type and style choices of one slide. One undo step. */
   function copyLookFrom(id: string) {
@@ -352,11 +352,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   }
   function reorder(offset: -1 | 1, id = slide?.id) {
     if (!id) return false;
-    return commit((current) => {
-      const from = current.findIndex((s) => s.id === id);
-      const moved = moveSlide(current, from, from + offset);
-      return moved === current ? null : { slides: moved };
-    });
+    // The moved slide is the selection afterwards, whether it was moved by a key, a menu or a drag.
+    return commit((current) => moveBy(current, id, offset));
   }
   function moveTo(id: string, overId: string, half: "before" | "after") {
     commit((current) => {
@@ -377,7 +374,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     if (!id || !editable || slides.length <= minSlides) return false;
     const position = slides.findIndex((s) => s.id === id);
     if (position < 0 || !window.confirm(`Remove slide ${position + 1}? You can undo this until you reload the deck.`)) return false;
-    return commit((current) => removeSlide(current, id));
+    return commit((current) => removeKeepingSelection(current, id, selected));
   }
   function applyStyleLook(sample: StyleSample, scope: "slide" | "deck") {
     const only = scope === "slide" ? slide?.id : undefined;
@@ -549,6 +546,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     setNotice(slidesToExport.length > 1 ? "Slide downloads started. Your browser may ask to allow multiple files." : "Slide download started.");
   }
   function exportImages(scope: "current" | "all") {
+    // Checked here as well as on each button, because more than one place can ask for a download.
+    if (!clean || !studio?.capabilities.export) return;
     if (scope === "current" && !slide) return;
     void run("export", () => raster(scope === "current" ? [slide!] : slides));
   }

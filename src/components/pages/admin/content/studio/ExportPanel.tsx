@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { channels, type Channel } from "../api";
 import { StudioAlerts } from "./StudioAlerts";
-import { surface, useEditorTheme } from "./editor-theme";
+import { linkText, surface, useEditorTheme } from "./editor-theme";
 import { cn } from "@/lib/utils";
 import { selectClass, touchTargets } from "./types";
 import type { StudioController } from "./useCarouselStudio";
@@ -93,7 +93,7 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
           )}
           <Block title="Figma handoff">
             <p className="text-xs leading-5 text-muted-foreground">Import the exported JSON with the Maple Content plugin, then return its JSON here. Text, colours, supported layout settings and slide order sync; media is retained. Imported slides are protected from AI edits.</p>
-            <a href="/downloads/maple-content-figma.zip" download className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
+            <a href="/downloads/maple-content-figma.zip" download className={`${linkText} inline-flex items-center gap-1.5 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring`}>
               <Download className="size-4" aria-hidden="true" />Download the Maple Content Figma plugin
             </a>
             <div className="flex flex-wrap items-center gap-3">

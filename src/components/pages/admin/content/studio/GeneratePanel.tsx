@@ -18,7 +18,7 @@ import { ResultsPanel, usableResult } from "./ResultsPanel";
 import { resultBlock } from "./generate-flow";
 import { StudioAlerts } from "./StudioAlerts";
 import { StylePicker } from "./StylePicker";
-import { surface, useEditorTheme, warnText } from "./editor-theme";
+import { linkText, surface, useEditorTheme, warnText } from "./editor-theme";
 import type { LayoutOption, StyleView } from "./picker-data";
 import { checkboxClass, selectClass, touchTargets, usd } from "./types";
 import type { StudioController } from "./useCarouselStudio";
@@ -100,7 +100,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
               <div className="rounded-lg border bg-background p-4">
                 <p className="text-sm font-medium">{defaultsLoading ? "Loading this project's usual choices…" : summary}</p>
                 <details className="mt-2" open={showMore} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
-                  <summary className="cursor-pointer text-sm text-primary underline-offset-4 hover:underline">More options</summary>
+                  <summary className={cn("cursor-pointer text-sm underline-offset-4 hover:underline", linkText)}>More options</summary>
                   <div className="mt-3 space-y-4">
                     <fieldset disabled={locked} className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-2">

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadModule } from "./load-module.mjs";
 const {
-  stepOut, crumbs, scopeLabel, barActions, primaryAction, stripZoom, chooserCategories, filterLayouts, toggleFavourite, favouritesPlace, sampleWords, sharedValue, copyLook, lookOf,
+  stepOut, crumbs, scopeLabel, barActions, primaryAction, stripZoom, chooserCategories, filterLayouts, toggleFavourite, favouritesPlace, slideParts, validSelection, promotesSelection, shortcutsBlocked, sampleWords, sharedValue, copyLook, lookOf,
   allCategory, favouriteCategory,
 } = loadModule("./editor-shell.ts", import.meta.url);
 
@@ -69,14 +69,15 @@ test("the primary button is Save while there are edits to save and Export once t
   assert.equal(primaryAction({ canEditDeck: false, unsaved: true, saving: false }), "export");
 });
 
-test("the filmstrip fits its slides to the stage's height, and a phone's single slide to its width as well", () => {
+test("the filmstrip fits its slides to the stage's height, and a phone's single slide to its width", () => {
   const desktop = stripZoom({ width: 1130, height: 700 });
   assert.ok(Math.abs(desktop - (700 - 68 - 72) / 1350) < 1e-9);
   // Wide stages are limited by height alone, so several slides show side by side.
   assert.equal(stripZoom({ width: 700, height: 700 }), desktop);
+  // A phone's leftover height does not shrink the slide: it is as wide as the stage and the stage scrolls.
   const phone = stripZoom({ width: 375, height: 560 });
-  assert.ok(phone * 1080 <= 375 - 48 + 1e-9);
-  assert.ok(phone * 1350 <= 560 - 68 - 72 + 1e-9);
+  assert.ok(Math.abs(phone * 1080 - (375 - 48)) < 1e-9);
+  assert.equal(stripZoom({ width: 375, height: 260 }), phone);
   assert.equal(stripZoom({ width: 4000, height: 4000 }), 1);
   assert.equal(stripZoom({ width: 0, height: 0 }), 0.12);
 });
@@ -157,9 +158,76 @@ test("using one slide's look everywhere copies its colours, type and style choic
   assert.deepEqual(Object.keys(lookOf(slides[0])).sort(), ["accent", "accentStyle", "background", "font", "headingCase", "panelShape", "surface", "textColor"]);
 });
 
+test("the parts of a slide follow its layout, and a selected text falls back to the slide when the layout no longer has it", () => {
+  assert.deepEqual(slideParts(undefined, false, "none"), ["heading", "body"]);
+  assert.deepEqual(slideParts(["heading", "body", "spec", "button"], true, "brand"), ["heading", "body", "spec", "button", "footer"]);
+  assert.deepEqual(slideParts(["heading", "body"], true, "none"), ["heading", "body"]);
+  // An unstyled (Classic) slide draws no footer, whatever the layout data says about one.
+  assert.deepEqual(slideParts(undefined, false, "footer"), ["heading", "body"]);
+  const spec = { level: "element", part: "spec", sub: null };
+  assert.equal(validSelection(spec, ["heading", "body", "spec"]), spec);
+  // Side panel to Cover: no spec line any more.
+  assert.deepEqual(validSelection(spec, ["heading", "body", "footer"]), slide);
+  assert.deepEqual(validSelection({ level: "element", part: "footer", sub: null }, ["heading", "body"]), slide);
+  assert.deepEqual(validSelection({ level: "element", part: null, sub: null }, ["heading", "body"]), slide);
+  // A slide or the carousel, with or without a sub-panel, is left as it is.
+  const image = { level: "slide", part: null, sub: "image" };
+  assert.equal(validSelection(image, ["heading"]), image);
+  assert.equal(validSelection(carousel, []), carousel);
+});
+
+test("with no slide shown as selected, a key that removes, copies or moves one only shows which slide it means", () => {
+  for (const command of ["delete", "duplicate", "move-earlier", "move-later"]) {
+    assert.equal(promotesSelection(command, "carousel"), true, command);
+    assert.equal(promotesSelection(command, "slide"), false, command);
+    assert.equal(promotesSelection(command, "element"), false, command);
+  }
+  // Keys that harm nothing act at once at any level.
+  for (const command of ["undo", "redo", "save", "previous", "next", "zoom-in", "zoom-out", "zoom-fit", "escape"]) assert.equal(promotesSelection(command, "carousel"), false, command);
+});
+
+test("shortcuts are off while anything is open over the editor, and the phone's sheet counts only where it is shown", () => {
+  const open = { active: true, dialog: false, help: false, chooser: false, overview: false, preview: false, sheet: false, wide: true };
+  assert.equal(shortcutsBlocked(open), false);
+  for (const key of ["dialog", "help", "chooser", "overview", "preview"]) assert.equal(shortcutsBlocked({ ...open, [key]: true }), true, key);
+  assert.equal(shortcutsBlocked({ ...open, active: false }), true);
+  assert.equal(shortcutsBlocked({ ...open, sheet: true, wide: false }), true);
+  // The window grew past the phone layout with the sheet open: the sheet is gone, and Save must still work.
+  assert.equal(shortcutsBlocked({ ...open, sheet: true, wide: true }), false);
+});
+
+const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
+
+test("the top bar offers Generate only to someone who may generate, and a download only where one is possible", () => {
+  const bar = read("./TopBar.tsx");
+  for (const line of bar.split("\n").filter((entry) => entry.includes("s.openGenerate("))) assert.ok(line.includes("s.canGenerate &&"), line.trim().slice(0, 80));
+  assert.equal(bar.split("\n").filter((entry) => entry.includes("s.openGenerate(")).length, 2);
+  for (const line of bar.split("\n").filter((entry) => entry.includes("s.exportImages("))) assert.ok(line.includes("disabled={!mayExport || !s.clean || !!busy"), line.trim().slice(0, 80));
+  // Undo, redo and Save are for someone who may edit the deck.
+  assert.ok(bar.includes("{s.canEditDeck && (\n          <div className=\"flex items-center\" role=\"group\" aria-label=\"History\">"));
+  assert.ok(bar.includes("{s.canEditDeck && <MenuItem disabled={!s.canSave}"));
+  // The controller refuses a download itself as well, now that more than one place can ask for one.
+  assert.ok(read("./useCarouselStudio.ts").includes("if (!clean || !studio?.capabilities.export) return;"));
+});
+
+test("text is edited on a slide only by someone who may edit, and only the current slide's text areas are tab stops", () => {
+  const strip = read("./Filmstrip.tsx");
+  assert.ok(strip.includes("{editable && regions.map((region) => region.field !== editing && ("));
+  assert.ok(strip.includes("tabIndex={current ? 0 : -1}"));
+  assert.ok(strip.includes("readOnly={!canType}"));
+});
+
+test("focus can follow the selected slide whether or not the thumbnail row is shown", () => {
+  // The filmstrip's label for the current slide is a focus target too; the thumbnail row is hidden in a short, wide window.
+  assert.ok(read("./Filmstrip.tsx").includes('data-rail-current={current ? "true" : undefined}'));
+  assert.ok(read("./Filmstrip.tsx").includes('data-focus-zone="strip"'));
+  assert.ok(read("./ThumbRow.tsx").includes('data-focus-zone={grid ? undefined : "thumbs"}'));
+  assert.ok(read("../CarouselStudio.tsx").includes("node.offsetParent !== null"));
+});
+
 test("the editor's menus, the layout chooser and the panel never fetch or embed anything from outside the app", () => {
-  for (const file of ["Menu.tsx", "TopBar.tsx", "Filmstrip.tsx", "ThumbRow.tsx", "PromptBar.tsx", "ContextPanel.tsx", "LayoutChooser.tsx", "editor-theme.ts", "editor-shell.ts"]) {
-    const source = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
+  for (const file of ["../CarouselStudio.tsx", "../CarouselQuickStart.tsx", "StudioAlerts.tsx", "NextStep.tsx", "Menu.tsx", "TopBar.tsx", "Filmstrip.tsx", "ThumbRow.tsx", "PromptBar.tsx", "ContextPanel.tsx", "LayoutChooser.tsx", "editor-theme.ts", "editor-shell.ts"]) {
+    const source = readFileSync(new URL(file.startsWith("../") ? file : `./${file}`, import.meta.url), "utf8");
     assert.equal(/https?:\/\//.test(source), false, `${file} names an outside address`);
   }
 });

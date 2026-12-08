@@ -953,7 +953,7 @@ can use it: an owner in the Marketing project sees all of it.
 
 ### Tests
 
-`editor-shell.test.mjs`, 17 tests: stepping out of the selection, the breadcrumb, the chip, the bar's
+`editor-shell.test.mjs`, 23 tests after the review below: stepping out of the selection, the breadcrumb, the chip, the bar's
 actions by level and by what the account may do, the primary button, the filmstrip's fit, the chooser's
 categories and filters, favourites and where they are kept, sample words, deck-wide values, "use this look on every slide", no
 outside address in the new files, and generating controls behind `canGenerate`. 247 frontend tests pass
@@ -1003,6 +1003,97 @@ charged; the rest is released."
 
 Also opened at 1000×650 and left as they were: the three levels of the panel, the layout chooser (three
 columns), the overview, the preview, the Export dialog and "More options" with all thirteen styles.
+
+### Independent review of `365dc57..7c6c69e` (8 December 2026)
+
+A reviewer read the code and ran nothing. Each finding was checked against the code and in a local
+browser before anything was changed. Numbers are the reviewer's.
+
+**Should fix**
+
+1. *Caret invisible in the panel's fields.* Held: the caret measured near-black on the dark surface.
+   The dark surface now sets its own caret colour.
+2. *Menus have no highlight because a stylesheet rule turns menus and dialogs the accent colour.* The
+   cause did not hold: that rule sets variables only, and the menu measured the popover colour and the
+   dialogs the background colour. The class was left where it is. What did hold is that the highlight
+   was faint (about 1.2:1): the highlighted item now has a stronger tint and a bar in the selection colour.
+3. *Focus does not follow a shortcut when the thumbnail row is hidden.* Held at 1000×650. The current
+   slide's label in the filmstrip is now a focus target too, and focus goes to the one in the part of
+   the editor the key came from.
+4. *The bar clips its last actions between 768 and 1023px.* Held. Under 1024px zoom and the overview
+   move to the top right of the canvas, the bar has the row to itself, and all but its first action
+   are icons with a name for assistive technology and on hover. Measured to fit at 1000, 768 and 375.
+5. *A phone's slide is fitted to leftover height.* Held. A narrow canvas now fits the slide to its
+   width (327px at 375) and scrolls up and down; zoom is shown on a phone again.
+6. *A selected text can outlive its slot.* Held. The selection falls back to the slide whenever the
+   slide's layout no longer has the part (`validSelection`): after a layout change, an undo or a used result.
+7. *Shortcuts act on a slide not shown as selected.* Held. With nothing selected, Delete, duplicate and
+   move first show which slide they mean; the next press acts.
+8. *The phone sheet covers what it changes.* Held. It is 58% of the height, not 78%, and no longer
+   says it can be swiped. It is not closed after a deck-wide change: the message about the change now
+   floats over the canvas above it.
+9. *Shortcuts stay off after the window grows with the sheet open.* Held, fixed two ways: the guard
+   counts the sheet only in the narrow layout, and the sheet is closed when the layout widens.
+10. *Link text in the primary rose fails contrast on dark.* Held. Links in the Generate and Export
+    dialogs, the character picker and the hand-off panel take the selection colour on the dark surface
+    and keep the primary on the light one. Decorative icons were left: they need 3:1 and have 3.6:1.
+
+**Minor**
+
+11. Why a part does not fit is now said at slide level, and "The copy fits this layout" is back.
+12. Zoom under 768px is back. The facts under each step are back as hints in the title and step menus
+    and on hover. "Video poster" is back beside the camera. Result thumbnails under 640px stay hidden:
+    the sentence and its three buttons already take four lines there, and Details shows the result large.
+13. Slide actions and the bar's editing actions are greyed while the studio is busy with anything but a save.
+14. Downloads are refused by the controller itself as well as by each button. A click on the one
+    primary button is ignored for 0.6s after it changes between Save and Export.
+15. Steps, platform, Activity, uploads and Review are greyed while the item is busy or out of date.
+16. Escape never closes the item from inside the editor; the back arrow does.
+17. Removing a slide that is not the selected one leaves the selection where it was.
+18. A slide moved by a key or a menu becomes the selection, as one moved by dragging does.
+19. Only the current slide's text areas are tab stops.
+20. Moving through the panel's levels puts focus on the breadcrumb's last crumb. Leaving for another
+    step puts it on that step in the item view.
+21. A field's border is now 3:1 on the dark surface. Plain dividers were left quiet on purpose.
+22. On a phone the one box and the styles scroll together and the button is pinned at the bottom; at
+    375×667 the list had about 40px before.
+23. Partly. A passing notice now floats over the canvas with a way to close it, so saving no longer
+    redraws every slide at a new size. Not fixed: the next-step line still grows by a row when a ready
+    result cannot be used because of unsaved edits, and the slides then shrink (41% to 36% at 1440×900).
+    Keeping that line one fixed height would hide the reason, which matters more.
+24. A slide's fit is worked out again only when that slide changes. A slide drawn at 648 device pixels
+    or fewer keeps a smaller bitmap. Slides still all render when the editor opens.
+
+**Tests added**: the top bar's conditions, the shortcut guard, selection validity, promoting the
+selection, in-place editing behind the right to edit, the focus target, changes by id and to every
+slide, moving by id, removing without losing the selection, and the outside-address check widened to
+the shell, the one box, the alerts and the next-step line. 256 frontend tests pass.
+
+**The click-through**: a dialog opened from the title menu (Generate, Keyboard shortcuts), the Save
+and export menu (Export) and a slide's menu (Change layout) was closed each time and a real click
+then selected a slide. The page's `pointer-events: none` on `body` is the item's own sheet, and clears
+when the item closes.
+
+**Seen after the fixes**, with the fixture, thirteen styles and 21 layouts: 1440×900, 1000×650,
+768×1024, 375×812 and the one box at 375×667. Not seen: a screen reader, a touch device, Safari, the
+0.6s hold on the primary button (read in the code only), and a busy item greying the steps.
+
+### Functions the rebuild added
+
+For the release note. All are local edits that go through the same undo history, or are display only;
+none calls the server in a new way.
+
+- Colours and type for every unprotected slide at once.
+- The footer line for every slide at once, and "Hide it on every slide".
+- "Use this look on every slide", from a slide.
+- Draw a heading in capitals.
+- Hide or show a slide's footer (the eye).
+- Swap background and text colours.
+- Preview: the slides one at a time.
+- The overview of every slide, with drag to reorder.
+- Favourite layouts, kept under the person's account in the browser.
+- Sample words in the layout chooser, and its search and two filters.
+- A light or dark editor.
 
 ### The reel and video screens
 

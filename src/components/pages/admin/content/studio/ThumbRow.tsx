@@ -46,7 +46,7 @@ export function ThumbRow({ slides, selected, deck, editable, canEditDeck, previe
     return event.clientX - box.left < box.width / 2 ? "before" : "after";
   };
   return (
-    <nav aria-label={grid ? "All slides" : "Slides"} 
+    <nav aria-label={grid ? "All slides" : "Slides"} data-focus-zone={grid ? undefined : "thumbs"} 
       // In a short, wide window the row gives its height to the slides: the filmstrip already shows them all, the overview reorders them and a slide's menu adds one.
       className={cn("min-w-0", !grid && "flex h-[84px] shrink-0 items-center border-t bg-background md:[@media(max-height:700px)]:hidden")}>
       <ol ref={list} className={grid ? "grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5" : "mx-auto flex max-w-full items-center gap-1.5 overflow-x-auto px-3 py-2 [scrollbar-width:thin]"}>

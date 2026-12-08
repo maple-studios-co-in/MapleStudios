@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useState,useRef} from 'react';
+import { linkText } from "./studio/editor-theme";
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Badge} from '@/components/ui/badge';
@@ -153,7 +154,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
    {error&&said==='panel'&&<p role="alert" className="text-sm text-destructive">{error}</p>}
    {notice&&said==='panel'&&<p role="status" className="text-sm">{notice}</p>}
    <div className="flex flex-wrap items-center gap-2">
-    <a className="text-xs text-primary underline" href="/admin/connections" target="_blank" rel="noopener noreferrer">My connections (new tab)</a>
+    <a className={`text-xs underline ${linkText}`} href="/admin/connections" target="_blank" rel="noopener noreferrer">My connections (new tab)</a>
     <Button type="button" size="sm" variant="ghost" disabled={disabled||busy} onClick={()=>void refresh()}>Refresh connections and links</Button>
     <span className="text-xs text-muted-foreground">Canva: {config?config.canva.connected?'connected':config.canva.configured?'connect your account':'app setup required':'checking connection'}</span>
     <span className="text-xs text-muted-foreground">Figma: {figma?figma.connected?'connected':figma.reconnect?'reconnect your account':figma.configured?'connect your account':'app setup required':figma===null?'status unavailable':'checking connection'}</span>
@@ -164,7 +165,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
     <Button type="button" variant="outline" disabled={!url} onClick={()=>void action(async current=>{const links=await contentApi<Links>(base+'/handoffs','PUT',{revision,provider,url,linkVersion:data?.links.find(l=>l.provider===provider)?.version??0});if(current()){setData(links);setUrl('');setPrivateDesign(undefined);setNotice('Design link saved.');}})}>Save link</Button>
    </fieldset>
    {data?.links.map(link=><div key={link.provider} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
-    <Badge variant="secondary">{providerNames[link.provider]}</Badge><a href={link.url} target="_blank" rel="noopener noreferrer" className="text-sm text-primary underline">Open design</a>
+    <Badge variant="secondary">{providerNames[link.provider]}</Badge><a href={link.url} target="_blank" rel="noopener noreferrer" className={`text-sm underline ${linkText}`}>Open design</a>
     {link.provider!=='adobe'&&<Button type="button" size="sm" variant="outline" disabled={disabled||busy||(link.provider==='canva'&&!config?.canva.connected)||(link.provider==='figma'&&!!figma&&!figma.connected)} onClick={()=>void inspect(link.provider as 'canva'|'figma')}>Check with my {link.provider==='canva'?'Canva':'Figma'} account</Button>}
     {link.stale&&<span className="text-xs text-muted-foreground">Content has changed since this design was linked. Review the design against the latest draft.</span>}
    </div>)}
@@ -180,7 +181,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
      <Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canEdit||!config?.canva.connected} onClick={()=>void action(async current=>{const links=await contentApi<Links>(base+'/canva/designs','POST',{revision,requestId:createRequest.current??(createRequest.current=crypto.randomUUID())});if(current()){setData(links);setPrivateDesign(undefined);createRequest.current=null;setNotice('Blank Canva design created. Open it to add your content; Canva removes unedited blank designs after seven days.');}})}>Create blank Canva design</Button>
      {importJob&&<Button type="button" size="sm" variant="outline" disabled={disabled||busy} onClick={()=>void action(current=>followImport(importJob,current))}>Check Canva import</Button>}
      <Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canDownload} onClick={()=>void downloadFigma()}>Download editable Figma deck</Button>
-     <a href="/downloads/maple-content-figma.zip" download className="inline-flex items-center px-2 text-xs text-primary underline">Figma plugin</a>
+     <a href="/downloads/maple-content-figma.zip" download className={`inline-flex items-center px-2 text-xs underline ${linkText}`}>Figma plugin</a>
      <Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canEdit||!config?.adobe.enabled} onClick={()=>void action(async current=>{if(!config)return;const sdk=await adobe(config.adobe.clientId,config.adobe.appName);if(current())sdk.editor.create({canvasSize:{width:1080,height:format==='mp4'?1920:1350}},{callbacks:{onError:()=>setError('Adobe could not open this editor. Check app approval and allowed domains.'),onCancel:()=>setNotice('Adobe editor closed.')}},[{id:'download',label:'Download',action:{target:'download'},style:{uiType:'button'}}]);})}>Open Adobe Express</Button>
     </div>
     {config&&!config.canva.connected&&data?.canEdit&&<p className="text-xs text-muted-foreground">The Canva actions need your own Canva account. Connect it in My connections, then refresh here.</p>}
@@ -208,7 +209,7 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
     </div>
     {jobStatus==='saved'&&<p className="text-xs text-muted-foreground">Your most recent export for this saved draft is available to check.</p>}
     {jobStatus==='success'&&downloads.length>0&&data?.canEdit&&job?.format&&attachableFormats.includes(job.format)&&<div><Button type="button" size="sm" disabled={disabled||busy} onClick={()=>void attachExport()}>Attach {downloads.length===1?'this file':`these ${downloads.length} files`} to the {channel} draft</Button></div>}
-    {downloads.map((link,i)=><a key={link} href={link} target="_blank" rel="noopener noreferrer" className="mr-3 text-sm text-primary underline">Download {i+1}</a>)}
+    {downloads.map((link,i)=><a key={link} href={link} target="_blank" rel="noopener noreferrer" className={`mr-3 text-sm underline ${linkText}`}>Download {i+1}</a>)}
    </div>}
   </div>
  </details>;

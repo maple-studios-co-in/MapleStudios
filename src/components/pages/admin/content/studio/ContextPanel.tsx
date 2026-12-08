@@ -1,8 +1,8 @@
 "use client";
 
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, ChevronRight, Copy, Eye, EyeOff, ImageIcon, ImagePlus, LayoutTemplate, MousePointerClick, PenLine, Sparkles, TriangleAlert, Type, X } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, CircleCheck, Copy, Eye, EyeOff, ImageIcon, ImagePlus, LayoutTemplate, MousePointerClick, PenLine, Sparkles, TriangleAlert, Type, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -11,8 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { CharacterPicker } from "./CharacterPicker";
 import type { EditField } from "./canvas-geometry";
-import { crumbs, partNames, sharedValue, stepOut, type Selection } from "./editor-shell";
-import { warnBox, warnText } from "./editor-theme";
+import { crumbs, partNames, sharedValue, slideParts, stepOut, type Selection } from "./editor-shell";
+import { okText, warnBox, warnText } from "./editor-theme";
 import type { DrawnInfo } from "./Filmstrip";
 import { fieldLevel, notesFor, type FitField, type FitReport } from "./fit-feedback";
 import { ImageChoiceFields } from "./ImageChoiceFields";
@@ -59,7 +59,7 @@ function Row({ label, value, icon, onClick, href, disabled }: { label: string; v
  * a slide, with a breadcrumb that steps back out. Everything the old inspector's three tabs held is
  * here, placed at the level it acts on. It edits the same slides the canvas does.
  */
-export function ContextPanel({ s, selection, onSelection, slide, report, layouts, styleList, drawn, canUpload, uploadsEnabled, textOnImage, boxed, onTextOnImageAll, fits, deck, owner, onStage, onChooseLayout, onEditOnSlide, onHighlight, className }: {
+export function ContextPanel({ s, selection, onSelection: select, slide, report, layouts, styleList, drawn, canUpload, uploadsEnabled, textOnImage, boxed, onTextOnImageAll, fits, deck, owner, onStage, onChooseLayout, onEditOnSlide, onHighlight, className }: {
   s: StudioController;
   selection: Selection;
   onSelection: (next: Selection) => void;
@@ -89,6 +89,13 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
 }) {
   const field = useId();
   const [look, setLook] = useState<string>();
+  // Moving through the panel's levels replaces the control that was just used, so focus would be lost.
+  // It goes to the breadcrumb's last crumb, which names where the person now is.
+  const here = useRef<HTMLSpanElement>(null);
+  const moved = useRef(false);
+  const onSelection = (next: Selection) => { moved.current = true; select(next); };
+  const place = `${selection.level}:${selection.part ?? ""}:${selection.sub ?? ""}`;
+  useEffect(() => { if (moved.current) { moved.current = false; here.current?.focus({ preventScroll: true }); } }, [place]);
   const { studio, mayEdit: editable } = s;
   if (!studio) return null;
   const { level, sub } = selection;
@@ -108,7 +115,7 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
   // Said beside a button that changes this one slide: protection is from AI edits and bulk changes, not from the person's own choice.
   const protectedNote = slide.locked ? " This slide is protected; a change you make to it yourself still applies." : "";
   const bodyHint = layout?.body === "lines" ? "One item per line. Numbers are added for you." : layout?.body === "two-blocks" ? "Two blocks separated by a blank line. The first line of each is its label." : "";
-  const parts: EditField[] = ["heading", "body", ...(["spec", "button"] as const).filter((key) => layout?.slots?.includes(key)), ...(slide.layout && footer !== "none" ? ["footer" as const] : [])];
+  const parts: EditField[] = slideParts(layout?.slots, !!slide.layout, footer);
   const partLabel = (key: EditField) => (key === "footer" && footer === "brand" ? "Brand line" : partNames[key]);
   const textOf = (key: EditField) => (key === "footer" ? slide.footer ?? "Maple Studios" : key === "spec" ? extra.spec ?? "" : key === "button" ? extra.button ?? "" : slide[key]);
   const images = s.allAssets.filter((asset) => (slide.type === "video" ? asset.mime === "video/mp4" : asset.mime.startsWith("image/")));
@@ -420,6 +427,9 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
             ? <Row label={slide.type === "video" ? "Video" : "Image"} icon={<ImageIcon aria-hidden="true" />} value={cover?.mode === "collage" ? "From the deck" : imageName} onClick={() => open("image")} />
             : <p className="flex items-center gap-2 px-2 text-xs text-muted-foreground"><ImageIcon className="size-3.5" aria-hidden="true" />{slide.type === "video" ? "Video" : "Image"}: {cover?.mode === "collage" ? "from the deck's other pictures" : imageName.toLowerCase()}</p>}
           <FieldNotes report={report} field="other" />
+          {/* Why a part does not fit is said here, beside its mark, without having to open the part. */}
+          {parts.filter((key) => key !== "footer" && fieldLevel(report, key)).map((key) => <FieldNotes key={key} report={report} field={key as FitField} />)}
+          {report.ok && !report.moved && !report.notes.some((note) => note.level !== "info") && <p className={cn("flex items-center gap-1.5 px-2 text-xs", okText)}><CircleCheck className="size-3.5" aria-hidden="true" />The copy fits this layout.</p>}
         </Group>
         {s.canEditDeck && <Group title="Look">
           <fieldset disabled={!editable} className="min-w-0 space-y-3">
@@ -464,7 +474,7 @@ export function ContextPanel({ s, selection, onSelection, slide, report, layouts
               {n > 0 && <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
               {crumb.to
                 ? <button type="button" onClick={() => onSelection(crumb.to!)} className="shrink-0 rounded px-0.5 text-muted-foreground outline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:min-h-10">{crumb.label}</button>
-                : <span aria-current="page" className="truncate font-medium">{crumb.label}</span>}
+                : <span ref={here} tabIndex={-1} aria-current="page" className="truncate rounded px-0.5 font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)]">{crumb.label}</span>}
             </Fragment>
           ))}
         </nav>

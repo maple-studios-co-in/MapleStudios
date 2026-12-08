@@ -717,6 +717,8 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
   // everything else of the item steps aside. Its top bar leads back to every other step.
   const immersive = tab === "studio" && !!item;
   const editorTheme = useEditorTheme();
+  // Leaving the editor for another step hides the control that was just used. Focus goes to the step now shown in the item view, not to nowhere.
+  const leaveEditor = (go: () => void) => { go(); window.requestAnimationFrame(() => document.querySelector<HTMLElement>('nav[aria-label="Creative stages"] [aria-current="step"], nav[aria-label="Creative stages"] button')?.focus({ preventScroll: true })); };
   const closeItem = () => { if (allowCreativeTransition(working&&!canLeaveUpload,hasUnsaved,message=>window.confirm(message))) onClose(); };
   // Carousel designer or finished uploads, in the row under the stages. From inside the editor the same
   // choice is in its title menu.
@@ -727,7 +729,8 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
         overlayClassName="bg-black/20"
         className={`maple-workspace maple-studio w-full gap-0 overflow-hidden ${touchTargets} max-sm:[&>button]:top-2 max-sm:[&>button]:right-2 max-sm:[&>button]:flex max-sm:[&>button]:items-center max-sm:[&>button]:justify-center ${immersive ? "border-0 sm:max-w-none [&>button]:hidden!" : "sm:max-w-[960px]"}`}
         onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
-        onEscapeKeyDown={(event) => { if (working && !canLeaveUpload) event.preventDefault(); else if (tab === "studio" && studioEscape.current?.()) event.preventDefault(); }}
+        // In the editor Escape is the routine key for stepping back out of a selection, so it never closes the item there: the back arrow does.
+        onEscapeKeyDown={(event) => { if (working && !canLeaveUpload) event.preventDefault(); else if (immersive) { studioEscape.current?.(); event.preventDefault(); } }}
         onInteractOutside={(event) => { if (working && !canLeaveUpload) event.preventDefault(); }}
       >
         <SheetHeader className={immersive ? "sr-only" : "border-b bg-accent/35 px-5 py-3 pr-12 sm:px-6 sm:pr-12"}>
@@ -861,7 +864,9 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                 <div hidden={stage!=='design'||tab==='activity'||tab==='studio'}>{tab!=='studio'&&<HostedNode node={handoffNode}/>}</div>
                 <TabsContent value="studio" forceMount className={`data-[state=inactive]:hidden ${immersive ? "min-h-0 flex-1" : ""}`}>
                   {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} escapeRef={studioEscape} handoffNode={handoffNode} start={studioStart} onStartUsed={startUsed}
-                    frame={{ title: item.title, stages: creativeStages, onStage: (next) => navigateStage(next as CreativeStage), onActivity: () => setTab('activity'), onUploads: () => setTab(selectedChannel), onBack: closeItem, onReview: () => navigateStage("review"),
+                    frame={{ title: item.title, disabled: working || stale,
+                      stages: creativeStages.map(entry => ({ id: entry.id, label: entry.label, fact: creativeStageFacts(item, item.variants.find(v => v.channel === selectedChannel))[entry.id] })),
+                      onStage: (next) => leaveEditor(() => navigateStage(next as CreativeStage)), onActivity: () => leaveEditor(() => setTab('activity')), onUploads: () => leaveEditor(() => setTab(selectedChannel)), onBack: closeItem, onReview: () => leaveEditor(() => navigateStage("review")),
                       platform: { value: selectedChannel, options: channelKeys.filter(channel => canEdit || item.variants.some(v => v.channel === channel)).map(channel => ({ value: channel, label: channels[channel] })), onChange: (channel) => navigateStage(stage, channel as Channel) } }}
                     item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={studioBusy} locked={stale || ownWorking || Object.entries(busySources).some(([source, busy]) => source !== "studio" && busy)} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
                 </TabsContent>

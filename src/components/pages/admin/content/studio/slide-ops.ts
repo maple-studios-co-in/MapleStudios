@@ -38,6 +38,26 @@ export function removeSlide<T extends WithId>(slides: T[], id: string): SlideCha
   return { slides: slides.filter((slide) => slide.id !== id), selected: selectionAfterDelete(slides, id) };
 }
 
+/** Removing a slide other than the selected one leaves the selection where it was. */
+export function removeKeepingSelection<T extends WithId>(slides: T[], id: string, selected: string): SlideChange<T> | null {
+  const result = removeSlide(slides, id);
+  return result && id !== selected && result.slides.some((slide) => slide.id === selected) ? { slides: result.slides, selected } : result;
+}
+/** One change to one slide by id. The same list when there is no such slide. */
+export function changeOne<T extends WithId>(slides: T[], id: string, patch: Partial<T>): T[] {
+  return slides.some((slide) => slide.id === id) ? slides.map((slide) => (slide.id === id ? { ...slide, ...patch } : slide)) : slides;
+}
+/** The same change on every slide that is not protected. */
+export function changeEvery<T extends WithId & { locked?: boolean }>(slides: T[], patch: Partial<T>): T[] {
+  return slides.map((slide) => (slide.locked ? slide : { ...slide, ...patch }));
+}
+/** Moves a slide one place by id; the moved slide becomes the selection, as it does when it is dragged. */
+export function moveBy<T extends WithId>(slides: T[], id: string, offset: -1 | 1): SlideChange<T> | null {
+  const from = indexOf(slides, id);
+  const moved = moveSlide(slides, from, from + offset);
+  return moved === slides ? null : { slides: moved, selected: id };
+}
+
 /** The copy sits right after the original and becomes the selection. */
 export function duplicateSlide<T extends WithId>(slides: T[], id: string, newId: string): SlideChange<T> | null {
   const index = indexOf(slides, id);

@@ -91,6 +91,8 @@ type SurfaceProps = {
   editable: boolean;
   /** False while something other than a save is running: the in-place editor stays open but takes no input. */
   canType: boolean;
+  /** Which bitmap to keep for this slide: the full one, or a smaller one where the slide is drawn small. */
+  size: "full" | "mid";
   /** This is the slide the panel and the keyboard act on. */
   current: boolean;
   /** Drawn with the selection outline: the current slide, once a slide or a text on it has been picked. */
@@ -108,7 +110,7 @@ type SurfaceProps = {
 };
 
 /** One slide of the filmstrip: the real rendered slide, its text areas to click, and the editor that sits over the text being typed. */
-function SlideSurface({ slide, index, total, asset, loadMedia, previewAllowed, deck, zoom, report, editable, canType, current, outlined, part, editing, highlight, fontsReady, onSelect, onPart, onEditing, onChange, onDrawn }: SurfaceProps) {
+function SlideSurface({ slide, index, total, asset, loadMedia, previewAllowed, deck, zoom, report, editable, canType, size: bitmap, current, outlined, part, editing, highlight, fontsReady, onSelect, onPart, onEditing, onChange, onDrawn }: SurfaceProps) {
   const styled = !!slide.layout;
   const hasMedia = !!slide.assetId && previewAllowed;
   const drawnLayout = styled ? report.drawnLayout ?? slide.layout : undefined;
@@ -180,7 +182,7 @@ function SlideSurface({ slide, index, total, asset, loadMedia, previewAllowed, d
 
   return (
     <div className={cn("relative shrink-0 bg-card", outlined && "z-10 outline-2 outline-[var(--studio-select)]")} style={{ width: Math.round(slideWidth * zoom) }}>
-      <SlideCanvas slide={drawing} index={index} total={total} asset={asset} loadMedia={loadMedia} previewAllowed={previewAllowed} deck={deck} delay={active ? 0 : 90} priority={current ? renderPriority.selected : renderPriority.rail}
+      <SlideCanvas slide={drawing} index={index} total={total} asset={asset} loadMedia={loadMedia} previewAllowed={previewAllowed} deck={deck} size={bitmap} delay={active ? 0 : 90} priority={current ? renderPriority.selected : renderPriority.rail}
         label={`Slide ${index + 1}: ${slide.heading || "Untitled slide"}. ${slide.body}`} />
       {/* The whole slide selects it; the text areas above this take their own clicks. */}
       <button type="button" data-region="slide" tabIndex={-1} aria-label={`Select slide ${index + 1}`} onClick={onSelect} className="absolute inset-0 cursor-default outline-none" />
@@ -189,6 +191,8 @@ function SlideSurface({ slide, index, total, asset, loadMedia, previewAllowed, d
           key={region.field}
           type="button"
           data-region={region.field}
+          // Only the current slide's text areas are tab stops; the others are reached by selecting their slide first.
+          tabIndex={current ? 0 : -1}
           aria-label={`Edit the ${partNames[region.field].toLowerCase()} of slide ${index + 1} on the canvas`}
           title={`Click to edit the ${partNames[region.field].toLowerCase()}`}
           style={regionStyle(region)}
@@ -302,16 +306,24 @@ export const Filmstrip = forwardRef<FilmstripHandle, {
     if (target.left < box.left + 16) area.scrollLeft -= box.left + 16 - target.left;
     else if (target.right > box.right - 16) area.scrollLeft += target.right - (box.right - 16);
   }, [selected, zoom, slides.length]);
-  const keys = slides.map((value) => JSON.stringify(value)).join("\n");
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `keys` stands for the slides' content
-  const reports = useMemo(() => slides.map(reportFor), [keys]);
+  // A slide's fit is worked out again only when that slide changes, not when any slide does.
+  const cache = useRef(new Map<string, FitReport>());
+  const reports = useMemo(() => {
+    const next = new Map<string, FitReport>();
+    const list = slides.map((value) => { const key = JSON.stringify(value); const report = cache.current.get(key) ?? reportFor(value); next.set(key, report); return report; });
+    cache.current = next;
+    return list;
+  }, [slides]);
+  // A slide drawn small keeps a smaller bitmap; the selected one, and any drawn large, keep the full one.
+  const dense = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+  const smallEnough = slideWidth * zoom * dense <= 648;
   const shown = single ? slides.filter((value) => value.id === selected) : slides;
   const hint = !canEditDeck ? "Your role can look at this carousel, not change it"
     : !editable ? "Editing is paused while the item is busy"
     : single ? "Tap any text to edit it" : "Click any text to edit it. The panel follows what you select";
 
   return (
-    <section aria-label="Canvas" className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--studio-stage)]">
+    <section aria-label="Canvas" data-focus-zone="strip" className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--studio-stage)]">
       <div ref={stage} className="relative min-h-0 flex-1 overflow-auto [scrollbar-width:thin]" onClick={(event) => { if (event.target === event.currentTarget || (event.target as HTMLElement).dataset.stripGap !== undefined) onNothing(); }}>
         <ol data-strip-gap="" className={cn("mx-auto flex w-max items-start pb-[72px] pt-10", single ? "px-3" : "px-6")}>
           {shown.map((value) => {
@@ -322,37 +334,38 @@ export const Filmstrip = forwardRef<FilmstripHandle, {
             return (
               <li key={value.id} data-strip={value.id} className="group/slide relative ml-px first:ml-0">
                 <div className={cn("flex h-7 items-center gap-1.5 px-1 text-xs", current && picked ? "text-foreground" : "text-muted-foreground")}>
-                  <button type="button" data-strip-label="" aria-current={current && picked ? "true" : undefined} onClick={() => onSelect(value.id)}
+                  <button type="button" data-strip-label="" data-rail-current={current ? "true" : undefined} aria-current={current && picked ? "true" : undefined} onClick={() => onSelect(value.id)}
                     aria-label={`Slide ${n + 1} of ${slides.length}: ${value.heading || "Untitled slide"}, ${layoutName(value.layout)} layout${value.locked ? ", protected from AI" : ""}${value.type === "video" ? ", video" : ""}${trouble ? `, ${trouble.toLowerCase()}` : ""}`}
                     className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:min-h-10">
                     <span className="font-semibold tabular-nums text-foreground">{n + 1}</span>
                     <span className="truncate">{layoutName(value.layout)}</span>
-                    {value.type === "video" && <Video className="size-3 shrink-0" aria-hidden="true" />}
+                    {value.type === "video" && <span className="inline-flex shrink-0 items-center gap-1"><Video className="size-3" aria-hidden="true" /><span className={cn(zoom < 0.3 && "sr-only")}>Video poster</span></span>}
                     {value.locked && <LockKeyhole className="size-3 shrink-0" aria-hidden="true" />}
                     {trouble && <span className={cn("inline-flex shrink-0 items-center gap-1", report.ok ? warnText : "text-destructive")} title={trouble}><TriangleAlert className="size-3" aria-hidden="true" /><span className={cn(zoom < 0.3 && "sr-only")}>{trouble}</span></span>}
                   </button>
                   {canEditDeck && (
                     <span className={cn("flex items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover/slide:opacity-100 motion-reduce:transition-none", (current && picked || single) && "opacity-100")}>
-                      <button type="button" aria-label={`Duplicate slide ${n + 1}`} title="Duplicate (Cmd/Ctrl + D)" disabled={!editable || slides.length >= maxSlides} onClick={() => onDuplicate(value.id)}
+                      <button type="button" aria-label={`Duplicate slide ${n + 1}`} title="Duplicate (Cmd/Ctrl + D)" disabled={!canType || slides.length >= maxSlides} onClick={() => onDuplicate(value.id)}
                         className="flex size-6 items-center justify-center rounded-md outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-40 max-sm:size-10"><Copy className="size-3.5" aria-hidden="true" /></button>
                       <Menu align="end" label={`More for slide ${n + 1}`} trigger={
                         <button type="button" aria-label={`More for slide ${n + 1}`} className="flex size-6 items-center justify-center rounded-md outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:size-10"><MoreHorizontal className="size-3.5" aria-hidden="true" /></button>
                       }>
-                        <MenuItem disabled={!editable} onSelect={() => onLayout(value.id)}>Change layout</MenuItem>
-                        <MenuItem disabled={!editable || slides.length >= maxSlides} onSelect={() => onAddAfter(value.id)}>Add a slide after this one</MenuItem>
-                        <MenuItem disabled={!editable || slides.length >= maxSlides} hint="Cmd/Ctrl + D" onSelect={() => onDuplicate(value.id)}>Duplicate</MenuItem>
+                        {/* Greyed while the studio is busy with anything but a save, as every edit is refused then. */}
+                        <MenuItem disabled={!canType} onSelect={() => onLayout(value.id)}>Change layout</MenuItem>
+                        <MenuItem disabled={!canType || slides.length >= maxSlides} onSelect={() => onAddAfter(value.id)}>Add a slide after this one</MenuItem>
+                        <MenuItem disabled={!canType || slides.length >= maxSlides} hint="Cmd/Ctrl + D" onSelect={() => onDuplicate(value.id)}>Duplicate</MenuItem>
                         <MenuSeparator />
-                        <MenuItem disabled={!editable || n === 0} hint="Alt + ←" onSelect={() => onMove(value.id, -1)}>Move earlier</MenuItem>
-                        <MenuItem disabled={!editable || n >= slides.length - 1} hint="Alt + →" onSelect={() => onMove(value.id, 1)}>Move later</MenuItem>
+                        <MenuItem disabled={!canType || n === 0} hint="Alt + ←" onSelect={() => onMove(value.id, -1)}>Move earlier</MenuItem>
+                        <MenuItem disabled={!canType || n >= slides.length - 1} hint="Alt + →" onSelect={() => onMove(value.id, 1)}>Move later</MenuItem>
                         <MenuSeparator />
-                        <MenuItem disabled={!editable} onSelect={() => onProtect(value.id, !value.locked)}>{value.locked ? "Allow AI edits to this slide" : "Protect from AI edits"}</MenuItem>
-                        <MenuItem disabled={!editable || slides.length <= minSlides} hint="Delete" className="text-destructive data-[highlighted]:text-destructive" onSelect={() => onRemove(value.id)}>Remove slide</MenuItem>
+                        <MenuItem disabled={!canType} onSelect={() => onProtect(value.id, !value.locked)}>{value.locked ? "Allow AI edits to this slide" : "Protect from AI edits"}</MenuItem>
+                        <MenuItem disabled={!canType || slides.length <= minSlides} hint="Delete" className="text-destructive data-[highlighted]:text-destructive" onSelect={() => onRemove(value.id)}>Remove slide</MenuItem>
                       </Menu>
                     </span>
                   )}
                 </div>
                 <SlideSurface slide={value} index={n} total={slides.length} asset={deck.assetFor(value)} loadMedia={loadMedia} previewAllowed={previewAllowed} deck={deck} zoom={zoom} report={report}
-                  editable={editable} canType={canType} current={current} outlined={current && picked} part={current ? part : null} editing={current ? editing : null} highlight={highlight} fontsReady={fontsReady}
+                  editable={editable} canType={canType} size={current || !smallEnough ? "full" : "mid"} current={current} outlined={current && picked} part={current ? part : null} editing={current ? editing : null} highlight={highlight} fontsReady={fontsReady}
                   onSelect={() => onSelect(value.id)} onPart={(field) => onPart(value.id, field)} onEditing={onEditing} onChange={onChange} onDrawn={current ? onDrawn : undefined} />
                 {!previewAllowed && value.assetId && <p className="mt-1 px-1 text-[11px] text-muted-foreground">Media preview requires download access.</p>}
               </li>
@@ -360,21 +373,23 @@ export const Filmstrip = forwardRef<FilmstripHandle, {
           })}
         </ol>
       </div>
-      <p className="pointer-events-none absolute left-3 top-2 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 truncate rounded-full border bg-popover/95 px-2.5 py-1 text-xs text-popover-foreground shadow-sm">
+      <p className="pointer-events-none absolute left-3 top-2 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 truncate rounded-full border bg-popover/95 px-2.5 py-1 text-xs text-popover-foreground shadow-sm max-lg:max-w-[calc(100%-13.5rem)] max-md:max-w-[calc(100%-10.5rem)]">
         <MousePointerClick className={cn("size-3.5 shrink-0", editable ? "text-[var(--studio-select)]" : "text-muted-foreground")} aria-hidden="true" /><span className="truncate">{hint}</span>
       </p>
-      <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-end justify-between gap-3">
-        <div className="pointer-events-auto flex h-10 items-center rounded-xl border bg-popover text-popover-foreground shadow-md max-md:hidden" role="group" aria-label="Zoom">
-          <button type="button" aria-label="Zoom out" title="Zoom out (−)" onClick={() => setManual(stepZoom(zoom, -1))} className="flex size-10 items-center justify-center rounded-l-xl hover:bg-accent focus-visible:outline-2 focus-visible:outline-[var(--studio-select)]"><Minus className="size-4" aria-hidden="true" /></button>
-          <button type="button" aria-label={`Zoom ${zoomLabel(zoom)}. Fit the slides to the canvas`} title="Fit (0)" aria-pressed={manual === null} onClick={() => setManual(null)} className="h-10 w-12 text-center text-xs tabular-nums hover:bg-accent focus-visible:outline-2 focus-visible:outline-[var(--studio-select)]"><span aria-live="polite">{zoomLabel(zoom)}</span></button>
-          <button type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => setManual(stepZoom(zoom, 1))} className="flex size-10 items-center justify-center rounded-r-xl hover:bg-accent focus-visible:outline-2 focus-visible:outline-[var(--studio-select)]"><Plus className="size-4" aria-hidden="true" /></button>
+      {/* Zoom and the overview sit either side of the bar where the canvas is wide. Where it is not, they move to the top right, so the bar has the whole row and none of its actions is cut off. */}
+      <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-end justify-between gap-3 max-lg:bottom-auto max-lg:top-1.5 max-lg:justify-end max-lg:gap-1.5">
+        <div className="pointer-events-auto flex h-10 items-center rounded-xl border bg-popover text-popover-foreground shadow-md max-lg:h-8" role="group" aria-label="Zoom">
+          <button type="button" aria-label="Zoom out" title="Zoom out (−)" onClick={() => setManual(stepZoom(zoom, -1))} className="flex size-10 items-center justify-center rounded-l-xl hover:bg-accent focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-lg:size-8 max-sm:size-10"><Minus className="size-4" aria-hidden="true" /></button>
+          <button type="button" aria-label={`Zoom ${zoomLabel(zoom)}. Fit the slides to the canvas`} title="Fit (0)" aria-pressed={manual === null} onClick={() => setManual(null)} className="h-10 w-12 text-center text-xs tabular-nums hover:bg-accent focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-lg:h-8 max-sm:h-10"><span aria-live="polite">{zoomLabel(zoom)}</span></button>
+          <button type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => setManual(stepZoom(zoom, 1))} className="flex size-10 items-center justify-center rounded-r-xl hover:bg-accent focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-lg:size-8 max-sm:size-10"><Plus className="size-4" aria-hidden="true" /></button>
         </div>
-        <div className="pointer-events-auto min-w-0 max-md:flex-1">{bar}</div>
+        <div className="pointer-events-auto min-w-0 max-lg:hidden">{bar}</div>
         <button type="button" aria-label={`All ${slides.length} slides`} title="See every slide at once" onClick={onOverview}
-          className="pointer-events-auto flex h-10 items-center gap-2 rounded-xl border bg-popover px-3 text-xs font-medium tabular-nums text-popover-foreground shadow-md hover:bg-accent focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-md:hidden">
+          className="pointer-events-auto flex h-10 items-center gap-2 rounded-xl border bg-popover px-3 text-xs font-medium tabular-nums text-popover-foreground shadow-md hover:bg-accent focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-lg:h-8 max-lg:px-2.5 max-md:hidden">
           <LayoutGrid className="size-4" aria-hidden="true" />{slides.length}
         </button>
       </div>
+      <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center lg:hidden"><div className="pointer-events-auto min-w-0 max-w-full">{bar}</div></div>
     </section>
   );
 });

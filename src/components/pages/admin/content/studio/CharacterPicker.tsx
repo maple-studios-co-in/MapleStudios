@@ -113,7 +113,7 @@ export function CharacterPicker({ projectId, characters, value, disabled, compac
         <p className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground">
           <UserRound className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           {owner
-            ? <span>No approved characters in this project yet. Create one and approve its reference images in <Link href={`/admin/content/settings?project=${encodeURIComponent(projectId)}`} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">Creative settings (new tab)</Link>, under Brand &amp; styles, then reload this carousel.</span>
+            ? <span>No approved characters in this project yet. Create one and approve its reference images in <Link href={`/admin/content/settings?project=${encodeURIComponent(projectId)}`} target="_blank" rel="noopener noreferrer" className="font-medium text-[var(--studio-select,var(--primary))] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">Creative settings (new tab)</Link>, under Brand &amp; styles, then reload this carousel.</span>
             : <span>No approved characters in this project yet. An owner creates and approves them in Creative settings.</span>}
         </p>
       )}

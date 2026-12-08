@@ -23,7 +23,8 @@ import { StudioAlerts } from "./studio/StudioAlerts";
 import { ThumbRow } from "./studio/ThumbRow";
 import { TopBar, type EditorFrame } from "./studio/TopBar";
 import type { EditField } from "./studio/canvas-geometry";
-import { scopeLabel, stepOut, type BarAction, type Selection } from "./studio/editor-shell";
+import { promotesSelection, scopeLabel, shortcutsBlocked, slideParts, stepOut, validSelection, type BarAction, type Selection } from "./studio/editor-shell";
+import { footerUse } from "./studio/layout-module";
 import { surface, useEditorTheme, useWide } from "./studio/editor-theme";
 import { fitsLayout, reportFor } from "./studio/fit-checks";
 import { commandAllowedFrom, commandCanChange, editorCommand, isTypingTarget, shortcuts } from "./studio/keyboard-map";
@@ -55,8 +56,9 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
   const { studio, slides, slide, selected, jobs, dialog } = s;
   const root = useRef<HTMLElement>(null);
   const strip = useRef<FilmstripHandle>(null);
-  const refocus = useRef(false);
-  const [selection, setSelection] = useState<Selection>(nothing);
+  // Where focus should follow the selected slide to after a shortcut: the part of the editor the key came from, or nowhere.
+  const refocus = useRef<string | false>(false);
+  const [picked, setSelection] = useState<Selection>(nothing);
   const [editing, setEditing] = useState<EditField | null>(null);
   const [highlight, setHighlight] = useState<EditField | null>(null);
   const [drawn, setDrawn] = useState<DrawnInfo | null>(null);
@@ -72,6 +74,13 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
   const layouts = useMemo(() => layoutOptions(layoutModule as unknown as Record<string, unknown>, usedLayouts.split(",")), [usedLayouts]);
   const layoutName = useCallback((id: string | undefined) => layouts.find((option) => option.id === (id ?? ""))?.name ?? id ?? "Classic", [layouts]);
   const report = useMemo(() => (slide ? reportFor(slide) : null), [slide]);
+  // A text stays selected only while the slide's layout has it. A layout change, an undo or a used result
+  // can take a part away; the panel then shows the slide, never a field the layout does not draw.
+  const parts = useMemo(() => (slide && report
+    ? slideParts(layouts.find((option) => option.id === (slide.layout ?? ""))?.slots, !!slide.layout, footerUse(report.drawnLayout ?? slide.layout, !!slide.assetId, s.index))
+    : []), [slide, report, layouts, s.index]);
+  const selection = useMemo(() => validSelection(picked, parts), [picked, parts]);
+  useEffect(() => { if (selection !== picked) setSelection(selection); }, [selection, picked]);
   // The deck, for every drawing that may be a cover made of its other slides' pictures.
   const around = useMemo(() => ({ slides, assetFor: s.assetFor }), [slides, s.assetFor]);
   // The layout that would put a slide's text on its image: the first, of those its style favours and
@@ -107,13 +116,20 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
     setEditing(null);
   }, [selected]);
   useEffect(() => {
-    if (!refocus.current) return;
+    const zone = refocus.current;
+    if (zone === false) return;
     refocus.current = false;
+    focusCurrent(zone);
+  }, [selected, slides]);
+  // The selected slide has a control in the filmstrip and one in the thumbnail row. Focus goes to the one in
+  // the part the key came from when that is on screen (the thumbnail row is hidden in a short window), else to the first that is.
+  function focusCurrent(zone: string) {
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // Never pull focus out of a field someone is typing in.
     if (active && isTypingTarget({ tagName: active.tagName, type: active.getAttribute("type") ?? undefined, isContentEditable: active.isContentEditable, role: active.getAttribute("role") })) return;
-    root.current?.querySelector<HTMLElement>('[data-rail-current="true"]')?.focus({ preventScroll: true });
-  }, [selected, slides]);
+    const targets = [...(root.current?.querySelectorAll<HTMLElement>('[data-rail-current="true"]') ?? [])].filter((node) => node.offsetParent !== null);
+    (targets.find((node) => zone && node.closest(`[data-focus-zone="${zone}"]`)) ?? targets[0])?.focus({ preventScroll: true });
+  }
   // Remembers the last control used in the workspace, so focus returns to it when a dialog closes.
   const lastFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -148,13 +164,15 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
   keys.current = (event) => {
     const target = event.target instanceof HTMLElement ? event.target : null;
     const area = root.current;
-    if (!props.active || dialog || help || chooser || overview || preview !== null || sheet || event.defaultPrevented || !studio || !area || !target) return;
+    if (shortcutsBlocked({ active: props.active, dialog: !!dialog, help, chooser, overview, preview: preview !== null, sheet, wide }) || event.defaultPrevented || !studio || !area || !target) return;
     const typing = isTypingTarget({ tagName: target.tagName, type: target.getAttribute("type") ?? undefined, isContentEditable: target.isContentEditable, role: target.getAttribute("role") });
     const command = editorCommand(event, { typing });
     if (!command || (command === "escape" && escapeRef)) return;
     if (!commandAllowedFrom(command, area.contains(target) ? "inside" : target.contains(area) ? "around" : "elsewhere")) return;
     if (command === "escape") { if (escape()) event.preventDefault(); return; }
     event.preventDefault();
+    // With no slide shown as selected, a key that removes, copies or moves one first shows which slide it means.
+    if (promotesSelection(command, selection.level)) { setSelection({ level: "slide", part: null, sub: null }); focusCurrent(target.closest<HTMLElement>("[data-focus-zone]")?.dataset.focusZone ?? ""); return; }
     let changed = false;
     switch (command) {
       case "undo": changed = s.undoEdit(); break;
@@ -174,7 +192,8 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
     if (changed && (command === "previous" || command === "next")) setSelection((current) => (current.level === "carousel" ? { level: "slide", part: null, sub: null } : current));
     // Focus follows the selected slide only after a command that did something, and never away from
     // a field being typed in. A command that changed nothing must not leave a focus move pending.
-    refocus.current = changed && !typing && commandCanChange(command, { editable: s.editable, count: slides.length, index: s.index, canUndo: s.canUndo, canRedo: s.canRedo, maxSlides, minSlides });
+    refocus.current = changed && !typing && commandCanChange(command, { editable: s.editable, count: slides.length, index: s.index, canUndo: s.canUndo, canRedo: s.canRedo, maxSlides, minSlides })
+      ? target.closest<HTMLElement>("[data-focus-zone]")?.dataset.focusZone ?? "" : false;
   };
   useEffect(() => {
     const listener = (event: globalThis.KeyboardEvent) => keys.current(event);
@@ -182,6 +201,8 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
     return () => document.removeEventListener("keydown", listener);
   }, []);
 
+  // The sheet belongs to the narrow layout. When the window grows past it the sheet is gone, and it must not stay "open" unseen.
+  useEffect(() => { if (wide) setSheet(false); }, [wide]);
   const look = surface(theme);
   if (!studio)
     return (
@@ -230,13 +251,15 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
       <TopBar s={s} frame={frame} status={deck.label} theme={theme} onHelp={() => setHelp(true)} onPreview={() => setPreview(s.index)} />
       {/* Stays mounted behind a dialog, so focus returns to the button here that opened it. */}
       <div className="shrink-0 space-y-2 px-3 py-2 empty:hidden max-md:max-h-[38dvh] max-md:overflow-y-auto">
-        {!dialog && <StudioAlerts s={s} />}
+        {!dialog && <StudioAlerts s={s} show="others" />}
         <NextStep s={s} starter={starter} boxed={boxed} noAi={noAi} onReview={frame.onReview}
           onWrite={() => { const first = slides[0]; if (first) pickPart(first.id, "heading"); }} onTextOnImage={textOnImageAll} />
       </div>
       {slide && report ? (
         <div className="flex min-h-0 flex-1">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {/* A passing notice floats over the canvas, so it never changes the canvas's height and with it the size of every slide. */}
+            {!dialog && <div className="pointer-events-none absolute inset-x-3 top-11 z-30 flex justify-center [&>*]:pointer-events-auto [&>*]:max-w-xl"><StudioAlerts s={s} show="notice" /></div>}
             <Filmstrip ref={strip} slides={slides} selected={slide.id} deck={around} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} layoutName={layoutName}
               editable={s.mayEdit} canType={s.editable} canEditDeck={s.canEditDeck} picked={selection.level !== "carousel"} part={selection.level === "element" ? selection.part ?? null : null} editing={editing} highlight={highlight} single={!wide}
               bar={<PromptBar s={s} selection={selection} onSelection={select} canEditInPlace={canEditInPlace} onAction={act} />}
@@ -259,9 +282,9 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
       )}
       {!wide && (
         <Sheet open={sheet} onOpenChange={setSheet}>
-          <SheetContent side="bottom" style={look} onCloseAutoFocus={restoreFocus} className={cn("maple-workspace maple-studio h-[78dvh] gap-0 rounded-t-2xl border-t bg-background p-0 text-foreground [&>button]:hidden", touchTargets)}>
+          <SheetContent side="bottom" style={look} onCloseAutoFocus={restoreFocus} className={cn("maple-workspace maple-studio h-[58dvh] gap-0 rounded-t-2xl border-t bg-background p-0 text-foreground [&>button]:hidden", touchTargets)}>
             <SheetTitle className="sr-only">{scopeLabel(selection, s.index + 1)}</SheetTitle>
-            <SheetDescription className="sr-only">What you can change for the selection. Swipe down or press Escape to close.</SheetDescription>
+            <SheetDescription className="sr-only">What you can change for the selection. Use the bar at the top of this sheet, or press Escape, to close it.</SheetDescription>
             <div className="flex shrink-0 justify-center pt-2"><button type="button" aria-label="Close the panel" onClick={() => setSheet(false)} className="flex h-6 w-16 items-center justify-center"><span className="h-1 w-10 rounded-full bg-border" aria-hidden="true" /></button></div>
             <div className="min-h-0 flex-1">{panel}</div>
           </SheetContent>
