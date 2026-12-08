@@ -10,5 +10,5 @@ export const LEGAL = {
   supportEmail: "admin@maplestudios.ai",
   termsVersion: "1.3",
   termsEffective: "7 December 2026",
-  privacyUpdated: "7 December 2026",
+  privacyUpdated: "8 December 2026",
 } as const;
