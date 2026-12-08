@@ -499,7 +499,7 @@ An independent review of the clips, the edit and the music found two blockers an
 - Every input is opened from a local file only (`-protocol_whitelist file`), by the one reader for the kind of file Maple has already read it to be (`-f mov`, `mp3`, `png_pipe` or `jpeg_pipe`).
 - Cards and overlays are PNG or JPEG only. A WebP's header and its picture can disagree about its size.
 - Each input has a ceiling on the pixels of a frame (`-max_pixels`): the reel's frame for an image, 4096 by 4096 for a take, each with 64 pixels a side for the padding a decoder adds. Found on a real run: at exactly 1080 by 1920 the tool refuses its own frame, because it holds it as 1088 by 1920.
-- The tool stops at the first error (`-xerror`). Found on a real run: an image it could not decode was retried under the loop for as long as the render was allowed to run.
+- Each image is decoded once on its own, stopping at the first error, before the render starts. Found on a real run: an image the tool could not decode was retried under the loop for as long as the render was allowed to run. The render itself is not told to stop at the first error (it was, briefly): in ffmpeg 6.1 one damaged packet in a real-world MP3 would then fail the whole video.
 - The filter graph and the encoder have two threads each and each input's decoder one. The thread count used to sit before the first input, where it limited only that input's decoder.
 - The child process is told nothing of the server's own environment.
 - A source is copied into the working folder up to 25 MiB, the most Maple's own server path stores for one file.
@@ -511,10 +511,10 @@ An independent review of the clips, the edit and the music found two blockers an
 **The rest.**
 - "Attach it as the final MP4" needs the same tick as uploading one when the stills are not approved.
 - One beat is looked for at a time in a process, from the first three minutes of a track; a second request while one runs is refused and can be made again. The estimate itself took 47 ms for three minutes of sound when measured here.
-- A reel keeps its three newest finished videos and any that is attached to a channel draft, an approved version or a publication. When a new one is stored the records of older ones are dropped, and their files are then taken away by the storage cleanup. Nothing is deleted from storage at render time: Maple has no code path that deletes a stored file outside that cleanup, and files in R2-primary storage have retention rules of their own. Deleting the bytes at once would be a new capability and is left as a decision.
+- A reel keeps its three newest finished videos and any that is attached to a channel draft, an approved version or a publication, or that an edit, a take or another render names. When a new one is stored, each older one loses its file, its share of the quota and its record, under the write gate. Where a file cannot be taken away the render stays, marked as waiting with its size, and the screen says how many are waiting and what they take. That is the case for a file with a copy in remote storage: `docs/platform/r2-private-storage.md` says a remote original and its recovery copy are kept while any retained backup names them, and remote backup archives are not expired, so deleting them at render time would break restoring an earlier backup. Those wait for an owner's decision on retention.
 - The images of an edit are read before the write gate is entered. A cut asked for a little past the end of its take is held to the take. A request's ID is written down as soon as the provider gives one. An answer with no video that does not say the request completed is of unknown outcome, not blocked. The limits note says only what was observed. The staging path is made absolute.
 
-**Left open.** A limit on the memory of the video tool's process. It needs the tool's real use measured on the server's build first: too low a limit fails honest renders. The pixel ceilings, the size caps and the forced readers bound what it is given.
+**Memory.** There is no address-space limit on the video tool's process: too low a limit fails honest renders, and its real use on the server's build is not measured. What it can ask for is bounded instead. A picture or a take is refused as a cut when covering the frame would scale it past four times the frame's area (a 1080 by 4 image would otherwise be scaled to about 518,400 by 1,920 before the crop); an image file must be one image and nothing more, ending at a PNG's closing chunk or a JPEG's end marker; every input has a pixel ceiling; and where the system has one, the process is marked as the first to stop when memory runs short.
 
 ### The 25 MiB ceiling, and what raising it would take
 
@@ -538,10 +538,10 @@ A project keeps its products in `content_products`: for each a name, up to 6 pho
 
 - **A product's files are its own.** They are ordinary private assets filed under the product's ID, the way a character's images are filed under the character. Quota, storage and backups treat them like any other file.
 - **Nothing is uploaded to the library directly.** A photo or a logo is uploaded to a creative as any image is, then kept in the library by a copy made on the server, after the same checks a product image passes anywhere else (a PNG, JPEG or WebP of 4 MiB or less, 64 to 4096 pixels a side, one the person can open). On the screen this is one button: "Add a photo".
-- **A clip is kept by a person, from a take.** Under Clips, a silent take of a template shot that can be reused has "Keep for this product". That copies the take's MP4 into the library with the shot it was made for. A person presses it, so a person has looked at every clip in the library. A talking take is never kept: it is made for one script.
-- **Using the library is a copy too.** When a template is started, the product's photos (at most three, the number that travels with a clip) are copied into the creative, and each reusable clip is copied in and recorded as a take. A generation or a render only ever reads the creative's own files.
+- **A clip is kept by a person, from a take.** Under Clips, a silent take of a template shot that can be reused has "Keep for this product". That copies the take's MP4 into the library. What the clip is filed under (the template's shot, its kind and its name) is decided on the server from the reel's recipe and the take's scene, never taken from the request, and the clip records what its take was made from. A take that is outdated, or that itself came from the library, is not kept. A person presses it, so a person has looked at every clip in the library. A talking take is never kept: it is made for one script.
+- **Using the library is a copy too.** When a template is started, the product's photos (at most three, the number that travels with a clip) are copied into the creative, and each reusable clip made for exactly that shot is copied in and recorded as a take. A generation or a render only ever reads the creative's own files.
 - **Taking something out** removes it from the product's list. The file is reclaimed by the offline cleanup, like any file nothing names.
-- **The name is never sent to a model.** It is drawn by Maple as text on the end card. A video model given a name tries to write it, badly.
+- **The name is never sent to a model.** It is drawn by Maple as text on the end card, and is in the cut list only: the end card's scene has no on-screen text in the storyboard, because a storyboard's on-screen text is sent to the image model as scene data when stills are generated. A video model given a name tries to write it, badly.
 - **The logo is placed, never generated.** When a template is started the product's logo is copied into the creative, and the edit screen sets that stored picture above the name on the end card, at its own proportions.
 
 Every change is guarded by the product's revision, so two people cannot overwrite each other.
@@ -555,7 +555,7 @@ A template is a shot list in code (`reel-templates.ts`), with two parts:
 
 Two or three cuts come from one take, because a second of generated video costs the same whether one cut or three use it.
 
-The blanks a person fills are the product (from the library), the presenter (an approved character, or none where the template allows it), the setting, and a few lines of wording. Each line says on the screen who will read it: drawn by Maple as text, spoken by the presenter, or part of what the clip is asked to show. The setting and every line that reaches a model are checked for a real person's name or likeness, as all clip wording is. Lines Maple draws are not sent to a model.
+The blanks a person fills are the product (from the library), the presenter (an approved character, or none where the template allows it), the setting, and a few lines of wording. Each line says on the screen who will read it: drawn by Maple as text, spoken by the presenter, or part of what the clip is asked to show. The setting and every line, the ones Maple draws included, are checked for a real person's name or likeness, as all clip wording is. What a person types is put into the shot wording exactly as typed.
 
 ### The two built in
 
@@ -592,13 +592,15 @@ A test holds every shot of both templates to these lines, and checks that none o
 2. The product's photos are copied into the creative, and its logo when it has one.
 3. The storyboard is saved through the ordinary storyboard save, so the earlier one stays in the saved versions and an approved draft goes back to review as it would for any change.
 4. The clip plan (how each scene becomes a clip, and the look they share) and the recipe are saved on the reel. The recipe is the cut list with the blanks filled in, the product, the presenter, the copied photos and the copied logo; it is `reels.<channel>.template`.
-5. Each shot the product's library holds a clip for is filled: the clip is copied into the creative and recorded as a take of that scene, marked as coming from the library, with no provider and no cost.
+5. Each shot the product's library holds a clip for is filled, if the clip was made for exactly that shot: kept for this template's shot, from a take whose scene, plan and look were what this reel's are now. The clip is copied into the creative and recorded as a take of that scene, marked as coming from the library, with no provider and no cost. A clip of one place does not fill the same shot of a reel set somewhere else.
 
 It answers with the reel as any write to it does, and with what it did: how many shots came from the library and how many clips and seconds are left to generate.
 
 It replaces the storyboard and the clip plan, which is why the screen asks first when the reel already has a storyboard. Takes already made stay stored; those of scenes that no longer exist are simply no longer shown.
 
-The steps are separate writes. If one fails part-way (a conflict with someone else's save, say), the reel may have the template's storyboard without its plan; starting from the template again puts it right, and a copied photo nothing names is reclaimed by the cleanup.
+All of it is written under the content write gate, and nothing is written while a backup or a restore has writes paused. The storyboard is saved before anything is copied. If a later step fails, the copies made for it are taken away again (record, bytes and quota), so a retry leaves nothing behind; the reel may then have the template's storyboard without its plan, and starting from the template again puts it right.
+
+A template scene's ID carries the product (`t-<shot>-<last six characters of the product's ID>`). A reel started again for another product therefore has scenes of its own: the first product's takes and choices are not shown, chosen or cut under the second product's name and logo. They are still stored, and come back if the reel is started for the first product again.
 
 ### After that
 
@@ -614,8 +616,10 @@ Everything a template made can be changed afterwards with the ordinary storyboar
 
 | Action | Needs |
 | --- | --- |
-| See the library and the templates | `content.read` in the project |
-| Add, rename or change a product; keep a photo, a logo or a clip; take one out | `content.update` in the project, and to be able to open the creative the file comes from |
+| See the library's list and the templates | `content.read` in the project |
+| Fetch one of the library's files | `content.read` and `content.download` in the project, as for any stored file |
+| Add or rename a product; take a file out | `content.update` in the project |
+| Keep a photo, a logo or a clip | `content.update` and `content.upload` in the project, because it stores a file; and the right to read and download the creative it comes from |
 | Start a reel from a template | `content.update` and `content.upload` on the creative, `content.read` in the project; an approved character where a presenter is chosen |
 
 No generation right is needed for any of it, because nothing is generated. Generating the clips afterwards needs what generating clips always needs.
@@ -642,7 +646,7 @@ Backup manifests of version 12 now also authenticate `content_products`. Version
 
 ### Verified
 
-- Backend tests (17 in `reel-templates.test.ts`, 4 in `product-library-recovery.test.ts`): the library's limits, copies, access and file route; both templates' shape, cost and wording; the blanks and their refusals; starting a reel, with and without a presenter and with library clips; that the ordinary estimate accepts the result unchanged and leaves out shots filled from the library; the route; backup, verification and cleanup.
+- Backend tests (23 in `reel-templates.test.ts`, 4 in `product-library-recovery.test.ts`): the library's limits, copies, access and file route; both templates' shape, cost and wording; the blanks and their refusals; starting a reel, with and without a presenter and with library clips; that the ordinary estimate accepts the result unchanged and leaves out shots filled from the library; the route; backup, verification and cleanup.
 - Frontend tests (7 in `reel-template.test.mjs`): the cost lines, the checks on the blanks, the request, and the edit built from a recipe, including the talking take staying in step with its voice when a cutaway is missing.
 - Nothing was sent to a provider by any of it.
 
