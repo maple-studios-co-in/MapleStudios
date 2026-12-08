@@ -734,23 +734,25 @@ An archived render is not brought back. A person who wants an older video keeps 
 
 **What is not archived.** A render whose bytes are in Maple's own database is deleted, as before: nothing local is ever left uncounted. A file that is in both places waits, visibly and counted, as before. Only a video held in remote storage alone can be stored and not counted.
 
-**The order of the steps, and why.** The quota and the two records are three documents, and this database has no transaction across them, so each step is one that can be repeated:
+**The order of the steps, and why.** The quota and the two records are three documents, and this database has no transaction across them. So the quota carries a note for each archiving in progress (`archiving.<assetId>`: a phase, the size, the render, and a random value set when the note is written), and every change of the note is one conditional write:
 
-1. the render is marked as being archived;
-2. the file is claimed: its record is marked, and from that moment it is not served and cannot be attached;
-3. the item is read once more, and if the file is in use after all the claim is given up;
-4. the file's bytes come off the quota in one write that also notes the step on the quota record itself;
+1. a note is written, in the phase `claimed`. The bytes are still counted;
+2. the file is marked, and from that moment it is not served and cannot be attached;
+3. the item is read. If the file is in use, or a save has just taken hold of it, the archiving is given up: the note moves to `aborting`, the mark comes off, and the note is removed;
+4. otherwise the note moves to `uncharged` in the same write that takes the bytes off the quota. That write is conditional on the note still being `claimed`, so it happens exactly once;
 5. the render is marked archived;
 6. the note is removed.
 
-Work that stops between two steps is finished at the next scheduler tick (`finishArchives`, with the write gate held), or undone if the file turned out to be in use. A save that attaches a video holds it first, for ten minutes, and a held file is not claimed; with the second look at the item in step 3, no order of events leaves an archived file on a draft.
+Any worker may carry a note forward from wherever it stands, and several may at once: the render's own worker when it stores a new video, and the scheduler at every tick (`finishArchives`), which is how work that stopped between two steps is finished. Each step is either a conditional write on the note or a write that is the same when repeated. The random value is named in every write, so a worker that was held up cannot act on a later note for the same file; and a note found for a render that is archived already is removed without taking anything off a second time, which is always recognised because a render is marked archived before its note is removed.
+
+A save that attaches a video holds it first, for ten minutes, and a held file is not marked. Once a file is marked no new save can name it, so the look at the item in step 3 is final. The hold is the one place that leans on time: a save that took hold of a file and then stood still for more than ten minutes before writing would not be seen. A save is a handful of database calls inside one request.
 
 **What the backup tooling accepts.** `inspect` and `verify` hold the quota to every stored byte except the videos of archived renders, and accept nothing else as stored and not counted:
 
-- the file must be held in remote storage, be an MP4, and carry the mark; the mark must name a rendered render of the same creative that names this file and is archived for exactly the file's size, or is part-way through being archived;
+- the file must be held in remote storage, be an MP4, and carry the mark; the mark must name a rendered render of the same creative that names this file and is archived for exactly the file's size, or, while the archiving is in progress, be explained by the quota's note for that render;
 - nothing else may name it: no draft, version, publication or history entry, no other render, no edit, no take, no still and no template;
-- part-way through, the bytes are off the quota exactly when the quota's own note says so, so a backup taken between any two steps adds up, and the other total is refused at every step;
-- a note on the quota must name such a file, for exactly its size;
+- in progress, the bytes are off the quota exactly when the note says `uncharged`, which it comes to say in the write that takes them off, so a backup taken between any two steps adds up, and the other total is refused at every step;
+- a note must be in one of the three phases and name a video held in remote storage, of exactly its size; once it says `uncharged`, that video must carry the mark for the note's render;
 - a local file with the mark, an archived render with no marked file, one that records another size, and one that is also waiting to be removed are all refused.
 
 Offline reconciliation rebuilds the quota without archived videos, and settles archiving that was interrupted as not archived (the video is counted again; the live application archives it again at the next render of that reel). The manifest is schema 13: it adds no collection, and a schema 1 to 12 restore refuses archived renders, which it cannot vouch for. The released tooling (schema 12) refuses a schema 13 manifest outright; and given a database with an archived render it would refuse on the quota total, so it fails closed either way.
@@ -761,9 +763,9 @@ Offline reconciliation rebuilds the quota without archived videos, and settles a
 
 **For the owner to look at.** Nothing in the Terms or privacy draft for video says an older video is deleted. If any other notice says that content removed from Maple is deleted at once, it would not be true of an archived render, which is kept in backup storage like the backups themselves.
 
-**Verified.** `reel-edit.test.ts`: an older render in remote storage is archived with the quota exact to the byte, is not offered, served or attachable, and is not counted twice; a held file is not archived; a local render is still deleted; archiving stopped at each step is finished once, and undone for a file found on a draft. `r2-primary-recovery.test.ts`: an archived video is counted as stored and not charged with both remote copies still verified; fifteen ways of being stored and not charged without being exactly that are each refused; every step of archiving adds up and the other total is refused; offline reconciliation settles both ways; a schema 12 manifest is refused.
+**Verified.** `reel-edit.test.ts`: an older render in remote storage is archived with the quota exact to the byte, is not offered, served or attachable, and is not counted twice; a held file is not archived; a local render is still deleted; archiving stopped at each step is finished with four workers at once and the bytes come off once; a note begun late for an archived render takes nothing off; a file found on a draft is given back. With the once-only condition taken out of the quota write, that test fails (the quota goes below zero), so it does test it. `r2-primary-recovery.test.ts`: an archived video is counted as stored and not charged with both remote copies still verified; seventeen ways of being stored and not charged without being exactly that are each refused; nine states of archiving, the giving up and the late note included, each add up, and nine with the other total or an unexplained mark are refused; offline reconciliation settles both ways; a schema 12 manifest is refused.
 
-**Not verified.** Nothing has run against real remote storage or on the release server: the tests mark a file's record as held remotely, and the recovery tests use a stand-in store. The ten-minute hold is not exercised against two real concurrent requests; its two halves are tested apart.
+**Not verified.** Nothing has run against real remote storage or on the release server: the tests mark a file's record as held remotely, and the recovery tests use a stand-in store. The ten-minute hold is not exercised against two real concurrent requests; its two halves are tested apart. The workers in the test are four calls in one process, not separate processes.
 
 ## Two follow-ups to the templates (8 December 2026)
 
