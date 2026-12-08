@@ -225,6 +225,14 @@ test("focus can follow the selected slide whether or not the thumbnail row is sh
   assert.ok(read("../CarouselStudio.tsx").includes("node.offsetParent !== null"));
 });
 
+test("what floats over the canvas stays above a selected slide", () => {
+  // The slides raise the selected one among themselves only; the bar, zoom, overview and hint come after them and are not covered.
+  const strip = read("./Filmstrip.tsx");
+  assert.ok(strip.includes('<div ref={stage} className="relative isolate min-h-0 flex-1 overflow-auto'));
+  assert.ok(strip.indexOf("<div ref={stage}") < strip.indexOf('aria-label="Zoom"'));
+  assert.ok(strip.indexOf("<div ref={stage}") < strip.lastIndexOf("{bar}"));
+});
+
 test("the editor's menus, the layout chooser and the panel never fetch or embed anything from outside the app", () => {
   for (const file of ["../CarouselStudio.tsx", "../CarouselQuickStart.tsx", "StudioAlerts.tsx", "NextStep.tsx", "Menu.tsx", "TopBar.tsx", "Filmstrip.tsx", "ThumbRow.tsx", "PromptBar.tsx", "ContextPanel.tsx", "LayoutChooser.tsx", "editor-theme.ts", "editor-shell.ts"]) {
     const source = readFileSync(new URL(file.startsWith("../") ? file : `./${file}`, import.meta.url), "utf8");

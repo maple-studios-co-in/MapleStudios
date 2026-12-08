@@ -1078,6 +1078,17 @@ when the item closes.
 768×1024, 375×812 and the one box at 375×667. Not seen: a screen reader, a touch device, Safari, the
 0.6s hold on the primary button (read in the code only), and a busy item greying the steps.
 
+**After the review, one more fault and one question** (8 December 2026). Asked to look again at the
+bar's last action at 375px: with the selection chip's icon dropped on a phone the bar already fitted,
+and the screenshot that showed it touching the edge had been taken before that change. Looking found
+something worse: a selected slide was drawn over the bar, the zoom control and the hint wherever it
+reached under them, which on a phone is always, so with a slide or a text selected the bar could not
+be seen at all. The slides now keep their own stacking to themselves. Measured at 375×812 and 375×667,
+with a ready result and with a running one, at all three levels of selection: the last action and its
+dot are inside the bar, nothing is cut or scrolled, the bar is on top, and each action is 40px tall.
+The "N" in a circle at the bottom left of the screenshots is the development server's own badge
+(Next.js draws it in a `nextjs-portal` element outside the editor); it is not in a production build.
+
 ### Functions the rebuild added
 
 For the release note. All are local edits that go through the same undo history, or are display only;

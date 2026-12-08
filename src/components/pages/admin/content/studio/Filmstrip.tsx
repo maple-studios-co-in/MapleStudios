@@ -324,7 +324,8 @@ export const Filmstrip = forwardRef<FilmstripHandle, {
 
   return (
     <section aria-label="Canvas" data-focus-zone="strip" className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--studio-stage)]">
-      <div ref={stage} className="relative min-h-0 flex-1 overflow-auto [scrollbar-width:thin]" onClick={(event) => { if (event.target === event.currentTarget || (event.target as HTMLElement).dataset.stripGap !== undefined) onNothing(); }}>
+      {/* `isolate`: the selected slide, its editor and its label are raised among the slides only. Without it the selected slide was drawn over the bar, zoom and hint that float above the canvas wherever it reached under them (always on a phone, where the slide is as wide as the canvas and scrolls under the bar). */}
+      <div ref={stage} className="relative isolate min-h-0 flex-1 overflow-auto [scrollbar-width:thin]" onClick={(event) => { if (event.target === event.currentTarget || (event.target as HTMLElement).dataset.stripGap !== undefined) onNothing(); }}>
         <ol data-strip-gap="" className={cn("mx-auto flex w-max items-start pb-[72px] pt-10", single ? "px-3" : "px-6")}>
           {shown.map((value) => {
             const n = slides.findIndex((entry) => entry.id === value.id);
