@@ -7,15 +7,15 @@ export type ClipTake={id:string;assetId:string;mime?:string;size?:number;kind:'s
  madeWith:{character?:{id:string;revision:number};productAssetIds:string[];stillAssetId?:string};speech?:{lines:string[];transcript?:Transcript};costMicros?:number;provider:string};
 export type ClipScene={sceneId:string;position:number;plan:ClipPlan;still?:{assetId:string;approved:boolean};takes:ClipTake[];chosenTakeId?:string};
 export type ClipEntryState='pending'|'sent'|'stored'|'unsent'|'no_balance'|'refused'|'filtered'|'failed'|'lost'|'uncertain';
-export type ClipEntry={index:number;sceneId:string;step:number;steps:number;kind:'silent'|'talking';seconds:number;state:ClipEntryState;estimateMicros:number;takeId?:string;costMicros?:number;error?:string;canLookAgain?:boolean;closed?:string};
-export type ClipRun={id:string;state:'queued'|'running'|'generated'|'failed'|'uncertain';storyboardRevision:number;provider:string;resolution?:string;mine:boolean;entries:ClipEntry[];estimateMicros:number;costMicros?:number;error?:string;createdAt:string;finishedAt?:string};
+export type ClipEntry={index:number;sceneId:string;step:number;steps:number;kind:'silent'|'talking';seconds:number;state:ClipEntryState;/** Money and the provider's words are sent only to the run's own person and to people who may see costs. */estimateMicros?:number;takeId?:string;costMicros?:number;error?:string;canLookAgain?:boolean;closed?:string};
+export type ClipRun={id:string;state:'queued'|'running'|'generated'|'failed'|'uncertain';storyboardRevision:number;provider:string;resolution?:string;mine:boolean;entries:ClipEntry[];estimateMicros?:number;costMicros?:number;error?:string;createdAt:string;finishedAt?:string};
 export type ClipRate={perSecondUsd:number;outputPerMillionUsd:number;inputPerMillionUsd:number;outputTokensPerSecond:number;readOn:string;source:string};
 export type ClipProvider={id:string;name:string;model:string;account:string;limitsNote?:string};
 export type ClipsView={storyboardRevision:number|null;revision:number;provider:ClipProvider;rate:ClipRate;caps:{requests:number;seconds:number};limits:{minSeconds:number;maxSeconds:number;images:number;exactFirstFrame:boolean};connection:{connected:boolean;tested?:boolean};
  plan:{look:string;resolution?:string;resolutions?:string[];saved:ClipPlan[]};scenes:ClipScene[];runs:ClipRun[];productCandidates?:{assetId:string;mime:string;size:number}[];capabilities:{generate:boolean;reason?:string;plan:boolean;choose:boolean}};
 export type ClipsEstimate={provider:ClipProvider;connection:{connected:boolean;tested?:boolean};clips:{sceneId:string;position:number;kind:'silent'|'talking';seconds:number;requests:{step:number;seconds:number;images:number;estimateMicros:number;transcriptMicros?:number}[];takes:number;still?:{assetId:string;approved:boolean}}[];
- images:{character:number;product:number;most:number};video:{resolution:string;aspect:string};totals:{requests:number;seconds:number;clipsMicros:number;transcriptMicros:number;estimateMicros:number};rate:ClipRate;caps:{requests:number;seconds:number};useStills:boolean;transcript:boolean;
- character?:{id:string;name:string;revision:number};productAssetIds?:string[];notices:{noStill?:number[];unreviewedStill?:number[];stillLeftOut?:number[];exactFirstFrame:boolean};storyboardRevision:number;contextToken:string};
+ images:{character:number;product:number;most:number};video:{resolution:string;aspect:string};totals:{requests:number;seconds:number;clipsMicros:number;transcriptMicros:number;estimateMicros:number};rate:ClipRate;caps:{requests:number;seconds:number};useStills:boolean;unreviewedStills?:boolean;transcript:boolean;
+ character?:{id:string;name:string;revision:number};productAssetIds?:string[];notices:{noStill?:number[];unreviewedStill?:number[];stillNotApproved?:number[];stillLeftOut?:number[];exactFirstFrame:boolean};storyboardRevision:number;contextToken:string};
 export const clipProductLimit=3;
 export const talkingTotalSeconds=30;
 const list=(numbers:number[])=>numbers.length<2?String(numbers[0]??''):numbers.slice(0,-1).join(', ')+' and '+numbers.at(-1);
@@ -81,7 +81,8 @@ export function clipEstimateLines(estimate:ClipsEstimate):string[]{
  if(talking.length)lines.push(`${talking.length===1?'Scene':'Scenes'} ${list(talking.map(c=>c.position))} ${talking.length===1?'is a talking take':'are talking takes'}. A step after the first continues the take and is charged for its new seconds plus the video before it.${estimate.transcript?` Each stored step is also sent to a small model on your key for a transcript, ${totals.transcriptMicros<10000?'under $0.01':'about '+clipMoney(totals.transcriptMicros)} in all.`:' The words will not be checked against the script.'}`);
  const travels=[estimate.character?`${plural(estimate.images.character,'picture')} of ${estimate.character.name}`:'',estimate.images.product?plural(estimate.images.product,'product picture'):'',estimate.useStills&&estimate.clips.some(c=>c.still)?'the scene\'s still, as the opening frame':''].filter(Boolean);
  if(travels.length)lines.push(`Sent with each clip: ${travels.join('; ')}.${estimate.clips.some(c=>c.still)&&!notices.exactFirstFrame?' The model decides how closely it starts from the still.':''}`);
- if(notices.unreviewedStill?.length)lines.push(`The ${notices.unreviewedStill.length===1?'still for scene':'stills for scenes'} ${list(notices.unreviewedStill)} ${notices.unreviewedStill.length===1?'has':'have'} not been approved in a stills review.`);
+ if(notices.unreviewedStill?.length)lines.push(`By your choice, the ${notices.unreviewedStill.length===1?'still for scene':'stills for scenes'} ${list(notices.unreviewedStill)} ${notices.unreviewedStill.length===1?'is':'are'} sent to ${provider.name} although ${notices.unreviewedStill.length===1?'it has':'they have'} not been approved in a stills review.`);
+ if(notices.stillNotApproved?.length)lines.push(`${notices.stillNotApproved.length===1?'Scene':'Scenes'} ${list(notices.stillNotApproved)} ${notices.stillNotApproved.length===1?'has a still that has':'have stills that have'} not been approved in a stills review, so ${notices.stillNotApproved.length===1?'it is':'they are'} not sent and the ${notices.stillNotApproved.length===1?'clip is':'clips are'} made from the wording alone. Tick the option below to open ${notices.stillNotApproved.length===1?'the clip':'those clips'} on ${notices.stillNotApproved.length===1?'it':'them'} anyway.`);
  if(notices.noStill?.length&&estimate.useStills)lines.push(`${notices.noStill.length===1?'Scene':'Scenes'} ${list(notices.noStill)} ${notices.noStill.length===1?'has':'have'} no current still, so ${notices.noStill.length===1?'its clip is':'their clips are'} made from the wording alone.`);
  if(notices.stillLeftOut?.length)lines.push(`The still is left out for ${notices.stillLeftOut.length===1?'scene':'scenes'} ${list(notices.stillLeftOut)}: a clip travels with at most ${estimate.images.most} images, within a size limit.`);
  lines.push(`About ${clipMoney(totals.estimateMicros)} in all, charged by Google to ${provider.account}. This is Maple's estimate from the published rate. Maple does not hold this money and cannot see your bill or refund it.`);
@@ -91,15 +92,16 @@ export function clipEstimateLines(estimate:ClipsEstimate):string[]{
 }
 export const clipConfirmLabel=(estimate:ClipsEstimate)=>`Generate ${plural(estimate.totals.requests,'clip')} · about ${clipMoney(estimate.totals.estimateMicros)} on your Google account`;
 /** The query for a cost check. Without scenes the server chooses the ones that have no current take. */
-export function clipEstimateQuery(choice:{sceneIds?:string[];characterId?:string;productAssetIds?:string[];useStills:boolean;transcript:boolean}){
+export function clipEstimateQuery(choice:{sceneIds?:string[];characterId?:string;productAssetIds?:string[];useStills:boolean;unreviewedStills?:boolean;transcript:boolean}){
  const query=new URLSearchParams({useStills:String(choice.useStills),transcript:String(choice.transcript)});
+ if(choice.useStills&&choice.unreviewedStills)query.set('unreviewedStills','true');
  if(choice.sceneIds?.length)query.set('sceneIds',choice.sceneIds.join(','));
  if(choice.characterId)query.set('characterId',choice.characterId);
  if(choice.productAssetIds?.length)query.set('productAssetIds',choice.productAssetIds.join(','));
  return query.toString();
 }
 /** The body that queues the run a cost check described. */
-export const clipRunBody=(estimate:ClipsEstimate,eventId:string)=>({eventId,storyboardRevision:estimate.storyboardRevision,sceneIds:estimate.clips.map(c=>c.sceneId),useStills:estimate.useStills,transcript:estimate.transcript,
+export const clipRunBody=(estimate:ClipsEstimate,eventId:string)=>({eventId,storyboardRevision:estimate.storyboardRevision,sceneIds:estimate.clips.map(c=>c.sceneId),useStills:estimate.useStills,...(estimate.unreviewedStills?{unreviewedStills:true}:{}),transcript:estimate.transcript,
  ...(estimate.character?{characterId:estimate.character.id}:{}),...(estimate.productAssetIds?.length?{productAssetIds:estimate.productAssetIds}:{}),contextToken:estimate.contextToken,confirmed:true});
 /** A scene's plan as the form holds it: a talking take's lines are typed one to a line, each step in its own box. */
 export type PlanDraft={sceneId:string;kind:ClipKind;seconds:number;motion:string;voice:string;steps:{seconds:number;text:string}[]};

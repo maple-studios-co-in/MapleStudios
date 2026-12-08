@@ -1,4 +1,5 @@
 import { permissionsSummary } from "../access/policy.js";
+import { forgetVideoConnection } from "../content/video-connection.js";
 import { withAccessMutation } from "../access/mutations.js";
 import {employeeSetupRoutes} from "./employee-setup.js";
 import { z } from "zod";
@@ -113,6 +114,9 @@ authRoutes.patch(
       { new: true, runValidators: true },
     );
     if (!admin) throw AppError.conflict("Account changed. Reload and try again.");
+    // A deactivated person's own video key can never be used again, so it is removed. If the content store cannot be
+    // written just now, the clip worker's sweep removes it.
+    if (admin.active === false) await forgetVideoConnection(id).catch(() => {});
     return admin;
     });
     res.json({ admin: adminWire(admin) });

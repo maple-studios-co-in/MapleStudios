@@ -23,7 +23,7 @@ const extensions: Record<string, string> = {
   "application/pdf": "pdf",
   "video/mp4": "mp4",
 };
-export function validSignature(mime: string, b: Buffer) {
+export function validSignature(mime: string, b: Buffer, readAsMp4 = false) {
   switch (mime) {
     case "image/jpeg":
       return b.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
@@ -41,7 +41,9 @@ export function validSignature(mime: string, b: Buffer) {
         b.length >= 16 &&
         b.readUInt32BE(0) >= 16 &&
         b.toString("ascii", 4, 8) === "ftyp" &&
-        /^(isom|iso[2-9]|mp4[12]|avc1|M4V )$/.test(b.toString("ascii", 8, 12))
+        // An upload from outside is held to the common MP4 brands. A file Maple has itself read as an MP4 with a
+        // video track (a generated clip) may carry any brand: refusing it here would lose something already paid for.
+        (readAsMp4 || /^(isom|iso[2-9]|mp4[12]|avc1|M4V )$/.test(b.toString("ascii", 8, 12)))
       );
     default:
       return false;
@@ -52,6 +54,7 @@ export async function upload(
   projectId: string,
   itemId: string,
   recheck: () => Promise<void>,
+  options: { readAsMp4?: boolean } = {},
 ): Promise<Asset> {
   if (!uploadsEnabled())
     throw AppError.unavailable(
@@ -95,14 +98,14 @@ export async function upload(
         throw new AppError(413, "SIZE", "Upload exceeds its size limit.");
       if (head.length < 16)
         head = Buffer.concat([head, chunk.subarray(0, 16 - head.length)]);
-      if (head.length === 16 && !validSignature(mime, head))
+      if (head.length === 16 && !validSignature(mime, head, options.readAsMp4))
         throw AppError.badRequest(
           "File signature does not match its media type.",
         );
       hash.update(chunk);
       if (!out.write(chunk)) await once(out, "drain");
     }
-    if (!validSignature(mime, head) || (length !== undefined && size !== limit))
+    if (!validSignature(mime, head, options.readAsMp4) || (length !== undefined && size !== limit))
       throw AppError.badRequest("Incomplete or invalid asset.");
     out.end();
     await completion;

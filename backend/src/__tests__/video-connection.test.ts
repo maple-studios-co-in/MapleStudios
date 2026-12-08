@@ -37,7 +37,7 @@ describe('adding a key',()=>{
   expect(saved.connection).toMatchObject({provider:'gemini-omni-flash',providerName:'Gemini Omni Flash',account:'your own Google account',test:{ok:true,modelListed:true}});
   expect(saved.connection!.test.note).toMatch(/cannot show whether the project is on the paid tier or has credit/);
   const stored=await row(maker);
-  expect(stored!.keyEnc).not.toContain(secret);expect(decrypt(stored!.keyEnc)).toBe(secret);
+  expect(stored!.keyEnc).not.toContain(secret);expect(JSON.parse(decrypt(stored!.keyEnc))).toEqual({person:maker,key:secret});
   for(const answer of [saved,await videoConnectionStatus(makerReq)])expect(JSON.stringify(answer)).not.toMatch(/unit-test-video-key|keyEnc|0000000000/);
  });
  it('does not save a key Google refuses, or one it could not test',async()=>{
@@ -69,7 +69,7 @@ describe('a key belongs to one person',()=>{
   expect((await videoConnectionStatus(ownerReq)).connection).toBeNull();
   await expect(testVideoConnection(ownerReq)).rejects.toThrow(/Add your video connection first/);
   expect(await removeVideoConnection(ownerReq)).toMatchObject({removed:true,connection:null});
-  expect(decrypt((await row(maker))!.keyEnc)).toBe(secret);
+  expect(await videoKeyOf(maker,'gemini-omni-flash')).toBe(secret);
   // The owner adding one of their own leaves the maker's as it was.
   fetchMock.mockResolvedValueOnce(models());await save(ownerReq,other);
   expect(await videoKeyOf(maker,'gemini-omni-flash')).toBe(secret);expect(await videoKeyOf(owner,'gemini-omni-flash')).toBe(other);
@@ -82,7 +82,7 @@ describe('a key belongs to one person',()=>{
  it('gives a key only for the person and provider asked for',async()=>{
   fetchMock.mockResolvedValueOnce(models());await save(makerReq);
   expect(await videoKeyOf(maker,'another-provider')).toBeNull();expect(await videoKeyOf('not-a-person','gemini-omni-flash')).toBeNull();expect(await videoKeyOf(owner,'gemini-omni-flash')).toBeNull();
-  expect(await videoConnectionOf(maker)).toEqual({provider:'gemini-omni-flash',tested:true});expect(await videoConnectionOf(owner)).toBeNull();
+  expect(await videoConnectionOf(maker)).toEqual({provider:'gemini-omni-flash',tested:true,addedAt:expect.any(String)});expect(await videoConnectionOf(owner)).toBeNull();
  });
  it('needs a current individual account',async()=>{
   await expect(videoConnectionStatus({admin:{id:'legacy',email:'x@test.com',role:'owner',legacy:true}} as PolicyRequest)).rejects.toThrow(/individual account/);
@@ -98,7 +98,7 @@ describe('testing a saved key again',()=>{
   fetchMock.mockResolvedValueOnce(Response.json({error:{code:403,status:'PERMISSION_DENIED',message:'The key was revoked.'}},{status:403}));
   const tested=await testVideoConnection(makerReq);
   expect(tested.connection!.test).toMatchObject({ok:false,note:expect.stringMatching(/did not accept this key \(HTTP 403\)/)});
-  expect(decrypt((await row(maker))!.keyEnc)).toBe(secret);expect(await videoConnectionOf(maker)).toEqual({provider:'gemini-omni-flash',tested:false});
+  expect(await videoKeyOf(maker,'gemini-omni-flash')).toBe(secret);expect(await videoConnectionOf(maker)).toMatchObject({provider:'gemini-omni-flash',tested:false});
   // Google being unreachable changes nothing that is stored.
   fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
   await expect(testVideoConnection(makerReq)).rejects.toMatchObject({statusCode:503});

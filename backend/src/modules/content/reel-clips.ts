@@ -8,7 +8,7 @@ import {registerTick} from '../../lib/scheduler.js';
 import {AdminUser} from '../auth/admin.model.js';
 import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
 import {assertScope,settings} from './automation.js';
-import {db,withWrite,assets,items,quotaRoom} from './storage.js';
+import {db,withWrite,assets,items,quotaRoom,reserve as reserveQuota,settle as releaseQuota} from './storage.js';
 import {upload,uploadsEnabled,imageBytes,maxBytes} from './assets.js';
 import {id,type channel as channelSchema} from './workflow.js';
 import {accessContext} from './studio.js';
@@ -18,9 +18,9 @@ import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
 import {characterRule} from './studio-carousel.js';
 import {readReel} from './reel.js';
 import {clipPlanFor,clipResolutions,type ClipResolution,type ReelScene,type ReelClipPlan,type ReelClipScene} from './reel-schema.js';
-import {stillsForClips,openingShot,storePaid} from './reel-stills.js';
+import {stillsForClips,openingShot,storePaid,type SceneStills} from './reel-stills.js';
 import {readMp4,Mp4Error} from './mp4-lite.js';
-import {videoConnectionOf,videoKeyOf} from './video-connection.js';
+import {videoConnectionOf,videoKeyOf,sweepVideoConnections} from './video-connection.js';
 import {geminiOmniFlash,videoProvider,VideoProviderError,type VideoImage,type VideoProvider,type VideoUsage} from './video-provider.js';
 /**
  * Clips for a reel, generated from its saved storyboard and its clip plan: one request per silent scene, and one request
@@ -50,10 +50,12 @@ type Entry={sceneId:string;step:number;steps:number;kind:'silent'|'talking';seco
  /** What the scene and its plan hashed to when the run was confirmed, and the words a talking step is checked against: a clip found later is stored as the take it was asked for. */
  clipHash:string;speech?:{voice?:string;lines:string[]};
  /** What the request travelled with, recorded as it is sent. */
- made?:MadeWith;interactionId?:string;takeId?:string;assetId?:string;usage?:VideoUsage;costMicros?:number;error?:string;closed?:{outcome:'charged'|'not_charged'|'unknown';by:string;at:string}};
+ made?:MadeWith;
+ /** Set while its own person is looking for the clip again, so that two looks cannot both store it. */
+ looking?:string;interactionId?:string;takeId?:string;assetId?:string;usage?:VideoUsage;costMicros?:number;error?:string;closed?:{outcome:'charged'|'not_charged'|'unknown';by:string;at:string}};
 type Run={_id:string;projectId:string;itemId:string;channel:Channel;storyboardRevision:number;actor:string;tokenVersion:number;provider:string;model:string;resolution:ClipResolution;state:'queued'|'running'|'generated'|'failed'|'uncertain';
  /** What the person confirmed: the context and the takes as they stood. `contextHash` is the part the worker holds every request to. */
- token:string;characterId?:string;character?:{id:string;revision:number;name:string};productAssetIds?:string[];useStills:boolean;transcript:boolean;entries:Entry[];contextHash:string;estimateMicros:number;
+ token:string;characterId?:string;character?:{id:string;revision:number;name:string};productAssetIds?:string[];useStills:boolean;unreviewedStills?:boolean;transcript:boolean;entries:Entry[];contextHash:string;estimateMicros:number;
  costMicros?:number;error?:string;createdAt:string;startedAt?:string;heartbeatAt?:string;finishedAt?:string};
 /** What the words of a talking take were checked against, and what was heard. */
 type MadeWith={character?:{id:string;revision:number;assetIds:string[]};product:string[];still?:string};
@@ -128,12 +130,14 @@ async function ensureIndexes(){
  await records().createIndex({projectId:1,itemId:1,channel:1,kind:1,sceneId:1,_id:-1},{name:'reel_clips_by_reel'});
  await runs().createIndex({projectId:1,itemId:1,channel:1,createdAt:-1},{name:'reel_clip_runs_by_reel'});
  await runs().createIndex({state:1,createdAt:1},{name:'reel_clip_runs_by_state'});
+ // One take for one request: a clip found again is never recorded twice.
+ await records().createIndex({runId:1,requestId:1},{name:'reel_clip_take_once',unique:true,partialFilterExpression:{kind:'take'}});
  // Database uniqueness closes the read-before-insert race: one run of clips per reel at a time.
  await runs().createIndex({itemId:1,channel:1},{name:'reel_active_clip_run',unique:true,partialFilterExpression:{state:{$in:['queued','running']}}});
 }
 const sceneKey=z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const optionsSchema=z.object({sceneIds:z.array(sceneKey).min(1).max(20).refine(v=>new Set(v).size===v.length,'Choose each scene once.').optional(),characterId:id.optional(),
- productAssetIds:z.array(id).max(clipProductLimit).refine(v=>new Set(v).size===v.length,'Choose each product image once.').optional(),useStills:z.boolean().optional(),transcript:z.boolean().optional()}).strict();
+ productAssetIds:z.array(id).max(clipProductLimit).refine(v=>new Set(v).size===v.length,'Choose each product image once.').optional(),useStills:z.boolean().optional(),unreviewedStills:z.boolean().optional(),transcript:z.boolean().optional()}).strict();
 export type ReelClipOptions=z.infer<typeof optionsSchema>;
 /** The takes of a reel, newest first, by scene. */
 async function takesByScene(projectId:string,itemId:string,channel:Channel){
@@ -141,7 +145,7 @@ async function takesByScene(projectId:string,itemId:string,channel:Channel){
  for(const row of rows)byScene.set(row.sceneId,[...(byScene.get(row.sceneId)??[]),row]);
  return byScene;
 }
-type Planned={scene:ReelScene;position:number;plan:ReelClipScene;hash:string;still?:{assetId:string;approved:boolean;size:number};stillLeftOut?:'room'|'size';requests:{step:number;seconds:number;totalSeconds:number;images:number;estimateMicros:number;transcriptMicros:number}[]};
+type Planned={scene:ReelScene;position:number;plan:ReelClipScene;hash:string;still?:{assetId:string;approved:boolean;size:number};stillLeftOut?:'room'|'size';stillNotApproved?:boolean;requests:{step:number;seconds:number;totalSeconds:number;images:number;estimateMicros:number;transcriptMicros:number}[]};
 /**
  * Everything a run of clips depends on, worked out the same way at the estimate, when it is queued and before every
  * request is sent. It refuses before anything is sent: scope, the person, the storyboard, the plan, the references, the caps.
@@ -162,7 +166,10 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
  const resolution:ClipResolution=plan?.resolution??clipResolutions[0];
  if(resolution!==provider.limits.resolution)throw AppError.conflict(`${provider.name} does not make clips at ${resolution}. Change the resolution in the clip plan.`);
  const planned=(scene:ReelScene)=>clipPlanFor(scene,plan),hashOf=(scene:ReelScene)=>clipHash(scene,planned(scene),plan?.look);
- const hasCurrent=(scene:ReelScene)=>(takes.get(scene.id)??[]).some(take=>take.clipHash===hashOf(scene));
+ // Every scene's stills: the approved one, and the newest. A take is current while its scene and plan are unchanged and the
+ // still it opened on is still one of them, which is the rule the screen marks a take outdated by.
+ const sceneStills=await stillsForClips(projectId,itemId,channel,reel);
+ const hasCurrent=(scene:ReelScene)=>(takes.get(scene.id)??[]).some(take=>!takeOutdated(take,hashOf(scene),sceneStills.get(scene.id)));
  const chosen=options.sceneIds?options.sceneIds.map(sceneId=>{const scene=reel.scenes.find(s=>s.id===sceneId);if(!scene)throw AppError.badRequest('Choose scenes from the saved storyboard.');
    if(planned(scene).kind==='none')throw AppError.badRequest(`Scene ${reel.scenes.indexOf(scene)+1} is planned to have no clip. Change its plan to generate one.`);return scene;})
   :reel.scenes.filter(scene=>planned(scene).kind!=='none'&&!hasCurrent(scene));
@@ -189,7 +196,11 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
   return [[`visual direction of scene ${n}`,scene.visualDirection],[`first shot of scene ${n}`,openingShot(scene)],[`movement of scene ${n}`,p.motion??''],[`voice of scene ${n}`,p.voice??''],...(p.steps??[]).flatMap(step=>step.lines.map(line=>[`spoken lines of scene ${n}`,line]))] as [string,string][];})];
  for(const [where,text] of written){const hit=text?realPersonPhrase(text):null;if(hit)throw AppError.badRequest(`Clips may not name or describe a real person or an existing character. Remove “${hit.slice(0,60)}” from the ${where}.`);}
  const useStills=options.useStills??true,transcript=(options.transcript??true)&&!!provider.transcribe;
- const stills=useStills?await stillsForClips(projectId,itemId,channel,reel):new Map<string,{assetId:string;approved:boolean}>();
+ // By default a clip opens only on a still from an approved stills round. A still that has not been approved goes to the
+ // provider only when the person chooses that, and the choice is part of what they confirm.
+ const unreviewedStills=useStills&&(options.unreviewedStills??false);
+ const stills=new Map<string,{assetId:string;approved:boolean}>();
+ if(useStills)for(const scene of targets){const own=sceneStills.get(scene.id);if(own?.approved)stills.set(scene.id,{assetId:own.approved,approved:true});else if(unreviewedStills&&own?.newest)stills.set(scene.id,{assetId:own.newest,approved:false});}
  const sizes=new Map((stills.size?await assets().find({_id:{$in:[...stills.values()].map(s=>new mongoose.mongo.ObjectId(s.assetId))},projectId,itemId},{projection:{_id:1,size:1}}).toArray():[]).map(a=>[a._id.toHexString(),a.size]));
  const promptData={title:item.title,styleNotes:reel.styleNotes,look:plan?.look,...(character?{character:{name:character.name,description:character.description}}:{})};
  const clips:Planned[]=targets.map(scene=>{
@@ -205,7 +216,8 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
    if(Buffer.byteLength(reelClipPrompt(scene,p,promptData,{seconds:step.seconds,images:{character:who.length,product:product.length,still:!!still},step:index}))>provider.limits.promptBytes)throw AppError.badRequest(`The wording for scene ${reel.scenes.indexOf(scene)+1} is too long for one clip. Shorten its visual direction, its movement or its lines.`);
    return request;
   });
-  return {scene,position:reel.scenes.indexOf(scene)+1,plan:p,hash:hashOf(scene),...(still?{still}:{}),...(found&&!still?{stillLeftOut:room?'size' as const:'room' as const}:{}),requests};
+  const waiting=useStills&&!found&&!!sceneStills.get(scene.id)?.newest;
+  return {scene,position:reel.scenes.indexOf(scene)+1,plan:p,hash:hashOf(scene),...(still?{still}:{}),...(found&&!still?{stillLeftOut:room?'size' as const:'room' as const}:{}),...(waiting?{stillNotApproved:true}:{}),requests};
  });
  const all=clips.flatMap(clip=>clip.requests),seconds=all.reduce((sum,r)=>sum+r.seconds,0);
  if(all.length>clipCaps.requests||seconds>clipCaps.seconds){
@@ -215,40 +227,45 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
  // A clip that was paid for must have somewhere to go.
  const needed=clips.reduce((sum,clip)=>sum+clip.requests.reduce((part,r)=>part+clipRoom(r.totalSeconds),0),0);
  if(await quotaRoom()<needed)throw new AppError(413,'QUOTA','Content storage has no room for the clips of this run. Choose fewer scenes, or free some storage first.');
- const hash=digest({actor:req.admin!.id,projectId,itemId,channel,storyboardRevision:reel.revision,resolution,clips:clips.map(clip=>[clip.scene.id,clip.hash,clip.still?.assetId??null]),useStills,transcript,
+ const hash=digest({actor:req.admin!.id,projectId,itemId,channel,storyboardRevision:reel.revision,resolution,clips:clips.map(clip=>[clip.scene.id,clip.hash,clip.still?.assetId??null]),useStills,unreviewedStills,transcript,
+  // The key the run will be sent with: replacing it after the confirmation is not what was confirmed.
+  connection:connection?.addedAt??null,
   character:character?{id:character.id,revision:character.revision,references:character.references}:null,product:product.map(r=>r.assetId),provider:provider.id,model:provider.model,rates:provider.rates.readOn,
   title:item.title,styleNotes:reel.styleNotes??'',settingsRevision:config.revision});
  // What a person confirms is the context together with the takes as they stand: once a run has made its takes, the same
  // figure cannot be confirmed again and pay for them a second time.
- const token=digest({hash,takes:clips.map(clip=>[clip.scene.id,(takes.get(clip.scene.id)??[])[0]?._id.toHexString()??null])});
- return {item,reel,plan,options,clips,takes,character,product,who,useStills,transcript,provider,connection,promptData,resolution,hash,token,totals:{requests:all.length,seconds,estimateMicros:all.reduce((sum,r)=>sum+r.estimateMicros,0),transcriptMicros:all.reduce((sum,r)=>sum+r.transcriptMicros,0)}};
+ // The reel's newest run is part of it too: a run that stored nothing (its clip lost, or its outcome not known) still
+ // spends the figure, so the same figure cannot be confirmed again after it either.
+ const newest=await runs().findOne({projectId,itemId,channel},{sort:{createdAt:-1},projection:{_id:1}});
+ const token=digest({hash,takes:clips.map(clip=>[clip.scene.id,(takes.get(clip.scene.id)??[])[0]?._id.toHexString()??null]),run:newest?._id??null});
+ return {item,reel,plan,options,clips,takes,character,product,who,useStills,unreviewedStills,transcript,provider,connection,promptData,resolution,hash,token,totals:{requests:all.length,seconds,estimateMicros:all.reduce((sum,r)=>sum+r.estimateMicros,0),transcriptMicros:all.reduce((sum,r)=>sum+r.transcriptMicros,0)}};
 }
 const providerWire=(provider:VideoProvider)=>({id:provider.id,name:provider.name,model:provider.model,account:provider.account,limitsNote:provider.limitsNote});
 const rateWire=(provider:VideoProvider)=>({perSecondUsd:provider.rates.perSecondUsd,outputPerMillionUsd:provider.rates.outputPerMillionUsd,inputPerMillionUsd:provider.rates.inputPerMillionUsd,outputTokensPerSecond:provider.rates.outputTokensPerSecond,readOn:provider.rates.readOn,source:provider.rates.source});
 /** What a run would send and what it is expected to cost. It sends nothing and stores nothing. */
 export async function reelClipsEstimate(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
  const c=await clipsContext(req,projectId,itemId,channel,value),total=c.totals.estimateMicros+c.totals.transcriptMicros;
- const noStill=c.clips.filter(clip=>!clip.still&&!clip.stillLeftOut).map(clip=>clip.position),unreviewed=c.clips.filter(clip=>clip.still&&!clip.still.approved).map(clip=>clip.position),leftOut=c.clips.filter(clip=>clip.stillLeftOut).map(clip=>clip.position);
+ const waiting=c.clips.filter(clip=>clip.stillNotApproved).map(clip=>clip.position),noStill=c.clips.filter(clip=>!clip.still&&!clip.stillLeftOut&&!clip.stillNotApproved).map(clip=>clip.position),unreviewed=c.clips.filter(clip=>clip.still&&!clip.still.approved).map(clip=>clip.position),leftOut=c.clips.filter(clip=>clip.stillLeftOut).map(clip=>clip.position);
  return {provider:providerWire(c.provider),connection:c.connection?{connected:true,tested:c.connection.tested}:{connected:false},
   clips:c.clips.map(clip=>({sceneId:clip.scene.id,position:clip.position,kind:clip.plan.kind,seconds:clip.requests.reduce((sum,r)=>sum+r.seconds,0),requests:clip.requests.map(r=>({step:r.step,seconds:r.seconds,images:r.images,estimateMicros:r.estimateMicros,...(r.transcriptMicros?{transcriptMicros:r.transcriptMicros}:{})})),
    takes:(c.takes.get(clip.scene.id)??[]).length,...(clip.still?{still:{assetId:clip.still.assetId,approved:clip.still.approved}}:{})})),
   images:{character:c.who.length,product:c.product.length,most:c.provider.limits.images},
   video:{resolution:c.resolution,aspect:c.provider.limits.aspect},
   totals:{requests:c.totals.requests,seconds:c.totals.seconds,clipsMicros:c.totals.estimateMicros,transcriptMicros:c.totals.transcriptMicros,estimateMicros:total},
-  rate:rateWire(c.provider),caps:clipCaps,useStills:c.useStills,transcript:c.transcript,
+  rate:rateWire(c.provider),caps:clipCaps,useStills:c.useStills,unreviewedStills:c.unreviewedStills,transcript:c.transcript,
   ...(c.character?{character:{id:c.character.id,name:c.character.name,revision:c.character.revision}}:{}),...(c.product.length?{productAssetIds:c.product.map(r=>r.assetId)}:{}),
-  notices:{...(noStill.length?{noStill}:{}),...(unreviewed.length?{unreviewedStill:unreviewed}:{}),...(leftOut.length?{stillLeftOut:leftOut}:{}),exactFirstFrame:c.provider.limits.exactFirstFrame},
+  notices:{...(noStill.length?{noStill}:{}),...(unreviewed.length?{unreviewedStill:unreviewed}:{}),...(waiting.length?{stillNotApproved:waiting}:{}),...(leftOut.length?{stillLeftOut:leftOut}:{}),exactFirstFrame:c.provider.limits.exactFirstFrame},
   storyboardRevision:c.reel.revision,contextToken:c.token};
 }
 const queueInput=z.object({eventId:z.string().uuid(),storyboardRevision:z.number().int().min(0),sceneIds:z.array(sceneKey).min(1).max(20),characterId:id.optional(),productAssetIds:z.array(id).max(clipProductLimit).optional(),
- useStills:z.boolean(),transcript:z.boolean(),contextToken:z.string().regex(/^[a-f0-9]{64}$/),confirmed:z.unknown().optional()}).strict();
-const optionsOf=(run:Pick<Run,'entries'|'characterId'|'productAssetIds'|'useStills'|'transcript'>):ReelClipOptions=>({sceneIds:[...new Set(run.entries.map(entry=>entry.sceneId))],useStills:run.useStills,transcript:run.transcript,...(run.characterId?{characterId:run.characterId}:{}),...(run.productAssetIds?.length?{productAssetIds:run.productAssetIds}:{})});
+ useStills:z.boolean(),unreviewedStills:z.boolean().optional(),transcript:z.boolean(),contextToken:z.string().regex(/^[a-f0-9]{64}$/),confirmed:z.unknown().optional()}).strict();
+const optionsOf=(run:Pick<Run,'entries'|'characterId'|'productAssetIds'|'useStills'|'unreviewedStills'|'transcript'>):ReelClipOptions=>({sceneIds:[...new Set(run.entries.map(entry=>entry.sceneId))],useStills:run.useStills,...(run.unreviewedStills?{unreviewedStills:true}:{}),transcript:run.transcript,...(run.characterId?{characterId:run.characterId}:{}),...(run.productAssetIds?.length?{productAssetIds:run.productAssetIds}:{})});
 /** Queues a confirmed run. Nothing is sent here. */
 export async function queueReelClips(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
  const input=queueInput.parse(value);
  if(input.confirmed!==true)throw AppError.badRequest('Confirm the cost before generating clips.');
  return withWrite(async()=>{
-  const options:ReelClipOptions={sceneIds:input.sceneIds,useStills:input.useStills,transcript:input.transcript,...(input.characterId?{characterId:input.characterId}:{}),...(input.productAssetIds?.length?{productAssetIds:input.productAssetIds}:{})};
+  const options:ReelClipOptions={sceneIds:input.sceneIds,useStills:input.useStills,...(input.unreviewedStills?{unreviewedStills:true}:{}),transcript:input.transcript,...(input.characterId?{characterId:input.characterId}:{}),...(input.productAssetIds?.length?{productAssetIds:input.productAssetIds}:{})};
   const c=await clipsContext(req,projectId,itemId,channel,options);
   const key='reel-clips:'+req.admin!.id+':'+input.eventId,old=await runs().findOne({_id:key});
   if(old){if(old.projectId!==projectId||old.itemId!==itemId||old.channel!==channel||old.token!==input.contextToken)throw AppError.conflict('This request ID was already used.');return old;}
@@ -259,7 +276,7 @@ export async function queueReelClips(req:PolicyRequest,projectId:string,itemId:s
   // A run of this reel that nobody is working on no longer holds the reel.
   await expireIdle(new Date(),{itemId,channel});
   const row:Run={_id:key,projectId,itemId,channel,storyboardRevision:c.reel.revision,actor:req.admin!.id,tokenVersion:req.admin!.tokenVersion??0,provider:c.provider.id,model:c.provider.model,resolution:c.resolution,state:'queued',token:c.token,
-   ...(c.character?{characterId:c.character.id,character:{id:c.character.id,revision:c.character.revision,name:c.character.name}}:{}),...(c.product.length?{productAssetIds:c.product.map(r=>r.assetId)}:{}),useStills:c.useStills,transcript:c.transcript,
+   ...(c.character?{characterId:c.character.id,character:{id:c.character.id,revision:c.character.revision,name:c.character.name}}:{}),...(c.product.length?{productAssetIds:c.product.map(r=>r.assetId)}:{}),useStills:c.useStills,...(c.unreviewedStills?{unreviewedStills:true}:{}),transcript:c.transcript,
    entries:c.clips.flatMap(clip=>clip.requests.map(r=>({sceneId:clip.scene.id,step:r.step,steps:clip.requests.length,kind:clip.plan.kind as 'silent'|'talking',seconds:r.seconds,totalSeconds:r.totalSeconds,images:r.images,requestId:randomUUID(),state:'pending' as const,estimateMicros:r.estimateMicros+r.transcriptMicros,
     clipHash:clip.hash,...(clip.plan.kind==='talking'?{speech:{...(clip.plan.voice?{voice:clip.plan.voice}:{}),lines:clip.plan.steps!.slice(0,r.step+1).flatMap(step=>step.lines)}}:{})}))),
    contextHash:c.hash,estimateMicros:c.totals.estimateMicros+c.totals.transcriptMicros,createdAt:new Date().toISOString()};
@@ -275,13 +292,36 @@ async function actorRequest(run:Pick<Run,'actor'|'tokenVersion'>):Promise<Policy
 const stream=(bytes:Buffer)=>{const out=Readable.from([bytes]) as unknown as Request;out.get=((name:string)=>name==='content-type'?'video/mp4':name==='content-length'?String(bytes.length):undefined) as Request['get'];return out;};
 const now=()=>new Date().toISOString();
 const kept=(provider:VideoProvider,interactionId?:string)=>interactionId?` ${provider.name} keeps the file for 48 hours: use “Look again” to fetch it.`:'';
+/** How long a write waits for the content write gate while a backup holds it, and how often it looks. Tests shorten both. */
+export const clipTiming={gateWaitMs:15*60000,gatePollMs:5000};
 /**
- * Stores one finished clip as a take of its scene: fetched, checked to be a video, copied into Maple's storage, recorded.
- * Throws when the clip could not be read or stored; the caller records it as lost.
+ * Runs one write inside the content write gate. The gate is entered only for the write itself, never while a provider is
+ * being waited for, so a backup that starts during a slow request does not wait for it. If a backup holds the gate when
+ * the write is due, the write waits its turn.
  */
-async function storeTake(run:Run,entry:Entry,apiKey:string,provider:VideoProvider,result:{interactionId?:string;file:Parameters<VideoProvider['fetch']>[1];usage?:VideoUsage},made:MadeWith,recheck:()=>Promise<void>){
- const bytes=await provider.fetch(apiKey,result.file,maxBytes),info=readMp4(bytes);
- const asset=await storePaid(()=>upload(stream(bytes),run.projectId,run.itemId,recheck));
+async function gated<T>(work:()=>Promise<T>):Promise<T>{
+ const until=Date.now()+clipTiming.gateWaitMs;
+ for(;;){
+  let entered=false;
+  try{return await withWrite(()=>{entered=true;return work();});}
+  catch(error){if(entered||!(error instanceof AppError&&error.statusCode===503)||Date.now()>=until)throw error;await new Promise(resolve=>setTimeout(resolve,clipTiming.gatePollMs));}
+ }
+}
+/** The space set aside in the storage quota for a clip from the moment its request is sent, so a paid clip has somewhere to go. */
+const ticketOf=(entry:Pick<Entry,'requestId'>)=>'clip-'+entry.requestId;
+const releaseRoom=(entry:Pick<Entry,'requestId'|'totalSeconds'>)=>releaseQuota(ticketOf(entry),clipRoom(entry.totalSeconds),0).catch(()=>{});
+/** What a fetched clip is: its bytes and what its header says. */
+type Fetched={bytes:Buffer;info:ReturnType<typeof readMp4>};
+type Outcome={result?:Awaited<ReturnType<VideoProvider['start']>>;fetched?:Fetched;failure?:unknown};
+/**
+ * Stores one fetched clip as a take of its scene and records it. A take is recorded once for a request: if the process
+ * stopped after the take was written and before the run knew, the same take is found again and nothing is stored twice.
+ */
+async function storeTake(run:Run,entry:Entry,provider:VideoProvider,result:{interactionId?:string;usage?:VideoUsage},fetched:Fetched,made:MadeWith,recheck:()=>Promise<void>):Promise<Take>{
+ const existing=await records().findOne({kind:'take',runId:run._id,requestId:entry.requestId}) as Take|null;if(existing)return existing;
+ const {bytes,info}=fetched;
+ // The file has been read as an MP4 with a video track, so it is stored whatever brand its header names.
+ const asset=await storePaid(()=>upload(stream(bytes),run.projectId,run.itemId,recheck,{readAsMp4:true}));
  const earlier=entry.step>0?run.entries.find(e=>e.sceneId===entry.sceneId&&e.step===entry.step-1)?.takeId:undefined,speech:Speech|undefined=entry.speech;
  const row:Take={_id:new mongoose.mongo.ObjectId(),kind:'take',projectId:run.projectId,itemId:run.itemId,channel:run.channel,sceneId:entry.sceneId,assetId:asset.id,storyboardRevision:run.storyboardRevision,clipHash:entry.clipHash,runId:run._id,requestId:entry.requestId,
   provider:run.provider,model:run.model,clipKind:entry.kind,resolution:run.resolution,seconds:entry.seconds,totalSeconds:entry.totalSeconds,step:entry.step,...(earlier?{extends:earlier}:{}),...(result.interactionId?{interactionId:result.interactionId}:{}),
@@ -290,9 +330,9 @@ async function storeTake(run:Run,entry:Entry,apiKey:string,provider:VideoProvide
   checks:{shape:info.width*16===info.height*9,length:Math.abs(info.durationMs-entry.totalSeconds*1000)<=1500},
   references:made,...(speech?{speech}:{}),...(result.usage?{usage:result.usage,costMicros:provider.costMicros(result.usage)}:{}),createdBy:run.actor,createdAt:now()};
  await records().insertOne(row);
- return {row,bytes};
+ return row;
 }
-/** The transcript check of a stored talking take. It never fails the take: an error is recorded beside it. */
+/** The transcript check of a stored talking take. The provider is asked outside the write gate; only the result is written inside it. It never fails the take. */
 async function checkSpeech(take:Take,bytes:Buffer,apiKey:string,provider:VideoProvider){
  if(!take.speech||!provider.transcribe)return;
  let transcript:Speech['transcript'];
@@ -301,33 +341,45 @@ async function checkSpeech(take:Take,bytes:Buffer,apiKey:string,provider:VideoPr
   const heard=await provider.transcribe.run(apiKey,bytes);
   transcript={text:heard.text,...compareSpeech(take.speech.lines,heard.text),...(heard.tokens!==undefined?{tokens:heard.tokens}:{}),at:now()};
  }catch(error){transcript={error:error instanceof VideoProviderError?error.message:'The transcript could not be made.',at:now()};}
- await records().updateOne({_id:take._id,kind:'take'},{$set:{'speech.transcript':transcript}});
+ await gated(()=>records().updateOne({_id:take._id,kind:'take'},{$set:{'speech.transcript':transcript}}));
 }
+type Job={key:string;run:Run;index:number;entry:Entry;provider:VideoProvider;apiKey:string;made:MadeWith;request:Parameters<VideoProvider['start']>[1]};
 /**
- * Sends the next request of a run, and no more than that one. Runs inside the content write gate, like a studio job:
- * a paused or full gate leaves the run as it is, and a backup waits for the request in flight.
+ * Sends the next request of a run, and no more than that one, in three parts. Inside the write gate the request is
+ * prepared, checked and claimed. Outside it, with nothing written and no gate held, the provider is asked and the clip
+ * fetched. Inside the gate again the clip is stored and the outcome recorded.
  */
-export async function processReelClips(key:string){return withWrite(()=>runNext(key));}
-async function runNext(key:string){
- if(await restoreBlocked())return;
- const run=await runs().findOneAndUpdate({_id:key,state:{$in:['queued','running']},'entries.state':{$ne:'sent'}},{$set:{state:'running',heartbeatAt:now()}},{returnDocument:'after'});if(!run)return;
+export async function processReelClips(key:string){
+ const job=await withWrite(()=>prepare(key));
+ if(!job)return;
+ const outcome:Outcome={};
+ try{
+  outcome.result=await job.provider.start(job.apiKey,job.request);
+  const bytes=await job.provider.fetch(job.apiKey,outcome.result.file,maxBytes);
+  outcome.fetched={bytes,info:readMp4(bytes)};
+ }catch(error){outcome.failure=error;}
+ // If the gate cannot be entered for a long while (a restore is under way), the entry stays as sent and recovery closes it as uncertain.
+ const take=await gated(()=>record(job,outcome)).catch(()=>undefined);
+ if(take&&job.run.transcript&&outcome.fetched)await checkSpeech(take,outcome.fetched.bytes,job.apiKey,job.provider).catch(()=>{});
+}
+/** Inside the gate: everything up to the moment the request may leave. Returns nothing when there is nothing for this worker to send. */
+async function prepare(key:string):Promise<Job|null>{
+ if(await restoreBlocked())return null;
+ const run=await runs().findOneAndUpdate({_id:key,state:{$in:['queued','running']},'entries.state':{$ne:'sent'}},{$set:{state:'running',heartbeatAt:now()}},{returnDocument:'after'});if(!run)return null;
  if(!run.startedAt)await runs().updateOne({_id:key},{$set:{startedAt:now()}});
+ // A request that already ended without a stored clip stops the run, even if the process died before the run was closed:
+ // the scenes after it are never sent.
+ if(run.entries.some(entry=>entry.state!=='stored'&&entry.state!=='pending')){await finishRun(key);return null;}
  const index=run.entries.findIndex(entry=>entry.state==='pending'),entry=run.entries[index];
- if(!entry){await finishRun(key);return;}
- const mark=(patch:Partial<Entry>)=>runs().updateOne({_id:key,state:'running'},{$set:{...Object.fromEntries(Object.entries(patch).map(([field,value])=>[`entries.${index}.${field}`,value])),heartbeatAt:now()}});
+ if(!entry){await finishRun(key);return null;}
  const provider=videoProvider(run.provider);
- const timer=setInterval(()=>{void runs().updateOne({_id:key,state:'running'},{$set:{heartbeatAt:now()}}).catch(()=>{});},20000);timer.unref();
- let sent=false,result:Awaited<ReturnType<VideoProvider['start']>>|undefined;
+ let room=false;
  try{
   if(!provider)throw AppError.conflict('This run names a video provider Maple no longer supports.');
   const req=await actorRequest(run);
-  const check=async()=>{
-   const c=await clipsContext(req,run.projectId,run.itemId,run.channel,optionsOf(run));
-   if(c.hash!==run.contextHash||c.reel.revision!==run.storyboardRevision)throw AppError.conflict('The storyboard, the clip plan, the stills or the settings changed. Check the cost again before generating.');
-   if(!await runs().findOne({_id:key,state:'running'}))throw AppError.conflict('Generating clips was interrupted.');
-   return c;
-  };
-  const c=await check(),clip=c.clips.find(one=>one.scene.id===entry.sceneId)!;
+  const c=await clipsContext(req,run.projectId,run.itemId,run.channel,optionsOf(run));
+  if(c.hash!==run.contextHash||c.reel.revision!==run.storyboardRevision)throw AppError.conflict('The storyboard, the clip plan, the stills, your video connection or the settings changed. Check the cost again before generating.');
+  const clip=c.clips.find(one=>one.scene.id===entry.sceneId)!;
   // Only ever the key of the person who confirmed this run.
   const apiKey=await videoKeyOf(run.actor,run.provider);
   if(!apiKey)throw AppError.conflict('Your video connection was removed before this clip was sent. Add your API key again, then generate.');
@@ -344,42 +396,59 @@ async function runNext(key:string){
    made={...(c.character?{character:{id:c.character.id,revision:c.character.revision,assetIds:c.who.map(r=>r.assetId)}}:{}),product:c.product.map(r=>r.assetId),...(clip.still?{still:clip.still.assetId}:{})};
   }else made=(await records().findOne({kind:'take',_id:new mongoose.mongo.ObjectId(earlier!.takeId!)}) as Take|null)?.references??made;
   const prompt=reelClipPrompt(clip.scene,clip.plan,c.promptData,{seconds:entry.seconds,images:{character:c.who.length,product:c.product.length,still:!!clip.still},step:entry.step});
+  // Room for the clip is set aside in the storage quota before the request can leave.
+  await reserveQuota(ticketOf(entry),clipRoom(entry.totalSeconds));room=true;
   // Recorded before anything can leave Maple, so an interrupted worker never looks like one that sent nothing. The claim
-  // is on the entry's own state, so two workers cannot both send it.
-  if(!(await runs().updateOne({_id:key,state:'running',[`entries.${index}.state`]:'pending'},{$set:{[`entries.${index}.state`]:'sent',[`entries.${index}.made`]:made,heartbeatAt:now()}})).modifiedCount)return;
-  sent=true;
-  result=await provider.start(apiKey,{prompt,images,seconds:entry.seconds,resolution:run.resolution,aspect:provider.limits.aspect,...(earlier?{extend:earlier.interactionId!}:{})});
-  await mark({...(result.interactionId?{interactionId:result.interactionId}:{}),...(result.usage?{usage:result.usage,costMicros:provider.costMicros(result.usage)}:{})});
-  let stored:Awaited<ReturnType<typeof storeTake>>;
-  // The clip is paid for by now, so only two things can still stop it being stored: the item is gone, or this run was
-  // closed. A storyboard, a plan or a setting that changed while the request was out does not: the take is kept as what
-  // it was asked for, shows as outdated if its scene or plan changed, and the next request's check stops the run.
-  try{stored=await storeTake(run,entry,apiKey,provider,result,made,async()=>{
-   if(!await items().findOne({_id:new mongoose.mongo.ObjectId(run.itemId),projectId:run.projectId,deleted:{$ne:true}} as never,{projection:{_id:1}}))throw AppError.notFound('The item this clip was made for is gone.');
-   if(!await runs().findOne({_id:key,state:'running'},{projection:{_id:1}}))throw AppError.conflict('Generating clips was interrupted.');
-  });}
-  catch(error){
-   const why=error instanceof Mp4Error?`${provider.name} returned a file Maple could not read as a video (${error.message})`:error instanceof VideoProviderError||error instanceof AppError?error.message.replace(/\.$/,''):'The clip could not be copied into Maple';
-   await mark({state:'lost',error:`The clip was generated, and will be charged to ${provider.account}, but it is not stored in Maple: ${why}.${kept(provider,result.interactionId)}`});
-   return;
-  }
-  await mark({state:'stored',takeId:stored.row._id.toHexString(),assetId:stored.row.assetId});
-  // The take is stored. Nothing after this point may change that.
-  if(run.transcript)await checkSpeech(stored.row,stored.bytes,apiKey,provider).catch(()=>{});
+  // is on the entry's own state, so two workers cannot both send it. A worker that loses the claim leaves the run alone:
+  // it belongs to the worker that won.
+  if(!(await runs().updateOne({_id:key,state:'running',[`entries.${index}.state`]:'pending'},{$set:{[`entries.${index}.state`]:'sent',[`entries.${index}.made`]:made,heartbeatAt:now()}})).modifiedCount)return null;
+  room=false;
+  return {key,run,index,entry,provider,apiKey,made,request:{prompt,images,seconds:entry.seconds,resolution:run.resolution,aspect:provider.limits.aspect,...(earlier?{extend:earlier.interactionId!}:{})}};
  }catch(error){
-  if(error instanceof VideoProviderError){
-   const detail={...(error.detail.interactionId?{interactionId:error.detail.interactionId}:{}),...(error.detail.usage?{usage:error.detail.usage,...(provider?{costMicros:provider.costMicros(error.detail.usage)}:{})}:{})};
-   await mark({state:error.kind,error:error.kind==='uncertain'?`${error.message} Maple cannot see whether it was charged: look at your usage in Google AI Studio.${error.detail.interactionId?' Use “Look again” to ask for it by its ID.':''}`:error.message,...detail});
+  // Refused inside Maple. The mark applies only while the entry is still unclaimed, and only the worker whose mark
+  // applied closes the run: another worker may have claimed this entry and be waiting on the provider.
+  const marked=await runs().updateOne({_id:key,state:'running',[`entries.${index}.state`]:'pending'},{$set:{[`entries.${index}.state`]:'unsent',[`entries.${index}.error`]:error instanceof AppError?error.message:'The clip could not be prepared, so nothing was sent.',heartbeatAt:now()}});
+  if(marked.modifiedCount)await finishRun(key);
+  return null;
+ }finally{if(room)await releaseRoom(entry);}
+}
+/** Inside the gate again: what became of the request this worker sent. Every write is held to the entry still being the one this worker claimed. */
+async function record(job:Job,outcome:Outcome):Promise<Take|undefined>{
+ const {key,run,index,entry,provider}=job;
+ const mark=(patch:Partial<Entry>)=>runs().updateOne({_id:key,state:'running',[`entries.${index}.state`]:'sent'},{$set:{...Object.fromEntries(Object.entries(patch).map(([field,value])=>[`entries.${index}.${field}`,value])),heartbeatAt:now()}});
+ // The space set aside for the clip is given back; storing it takes exactly what the file needs.
+ await releaseRoom(entry);
+ try{
+  const {result,fetched,failure}=outcome;
+  if(result){
+   const paid={...(result.interactionId?{interactionId:result.interactionId}:{}),...(result.usage?{usage:result.usage,costMicros:provider.costMicros(result.usage)}:{})};
+   const lost=(why:string)=>mark({...paid,state:'lost',error:`The clip was generated, and will be charged to ${provider.account}, but it is not stored in Maple: ${why}.${kept(provider,result.interactionId)}`});
+   if(!fetched){await lost(failure instanceof Mp4Error?`${provider.name} returned a file Maple could not read as a video (${failure.message})`:failure instanceof VideoProviderError?failure.message.replace(/\.$/,''):'the clip could not be fetched');return undefined;}
+   // The clip is paid for by now, so only two things can still stop it being stored: the item is gone, or this run was
+   // closed. A storyboard, a plan or a setting that changed while the request was out does not: the take is kept as what
+   // it was asked for, shows as outdated if its scene or plan changed, and the next request's check stops the run.
+   let take:Take;
+   try{take=await storeTake(run,entry,provider,result,fetched,job.made,async()=>{
+    if(!await items().findOne({_id:new mongoose.mongo.ObjectId(run.itemId),projectId:run.projectId,deleted:{$ne:true}} as never,{projection:{_id:1}}))throw AppError.notFound('The item this clip was made for is gone.');
+    if(!await runs().findOne({_id:key,state:'running',[`entries.${index}.state`]:'sent'},{projection:{_id:1}}))throw AppError.conflict('Generating clips was interrupted.');
+   });}
+   catch(error){await lost(error instanceof AppError?error.message.replace(/\.$/,''):'the clip could not be copied into Maple');return undefined;}
+   await mark({...paid,state:'stored',takeId:take._id.toHexString(),assetId:take.assetId});
+   return take;
   }
-  else if(!sent)await mark({state:'unsent',error:error instanceof AppError?error.message:'The clip could not be prepared, so nothing was sent.'});
-  else if(result)await mark({state:'lost',error:`The clip was generated, and will be charged to ${provider?.account??'your account'}, but it is not stored in Maple.${provider?kept(provider,result.interactionId):''}`});
+  if(failure instanceof VideoProviderError){
+   const detail={...(failure.detail.interactionId?{interactionId:failure.detail.interactionId}:{}),...(failure.detail.usage?{usage:failure.detail.usage,costMicros:provider.costMicros(failure.detail.usage)}:{})};
+   await mark({state:failure.kind,error:failure.kind==='uncertain'?`${failure.message} Maple cannot see whether it was charged: look at your usage in Google AI Studio.${failure.detail.interactionId?' Use “Look again” to ask for it by its ID.':''}`:failure.message,...detail});
+  }
   // Anything else after the request left has no known outcome.
   else await mark({state:'uncertain',error:'The outcome of this request is not known. Maple cannot see whether it was charged: look at your usage with the provider.'});
- }finally{clearInterval(timer);await finishRun(key);}
+  return undefined;
+ }finally{await finishRun(key);}
 }
 /** Closes a run once a request did not end with a stored clip, or once nothing is left to send. */
 async function finishRun(key:string,note?:string){
  const run=await runs().findOne({_id:key,state:'running'});if(!run)return;
+ for(const entry of run.entries)if(entry.state==='sent')await releaseRoom(entry);
  const entries=run.entries.map(entry=>entry.state==='sent'?{...entry,state:'uncertain' as const,error:note??'The outcome of this request is not known. Maple cannot see whether it was charged: look at your usage with the provider.'}:entry);
  const stopped=entries.find(entry=>entry.state!=='stored'&&entry.state!=='pending');
  // More to send and nothing went wrong: the run stays open for the next step.
@@ -387,11 +456,15 @@ async function finishRun(key:string,note?:string){
  const stored=entries.filter(entry=>entry.state==='stored').length,state=entries.some(entry=>entry.state==='uncertain')?'uncertain':stored?'generated':'failed';
  await runs().updateOne({_id:key,state:'running'},{$set:{state,entries,costMicros:entries.reduce((sum,entry)=>sum+(entry.costMicros??0),0),finishedAt:now(),...(stopped?{error:stopped.error??note??'A request did not end with a stored clip.'}:{})}});
 }
-/** A run whose worker stopped in the middle of a request is closed without sending anything more. That request stays uncertain. */
+/**
+ * A run whose worker stopped while a request was out is closed without sending anything more. That request stays
+ * uncertain. Nothing is written while a request is out, so "stopped" is judged by how long ago the request was claimed:
+ * longer than the provider is ever waited for.
+ */
 export async function recoverReelClips(at=new Date()){
  return withWrite(async()=>{
   if(await restoreBlocked())return;
-  const stale=await runs().find({state:'running','entries.state':'sent',heartbeatAt:{$lt:new Date(at.getTime()-20*60000).toISOString()}}).limit(20).toArray();
+  const stale=await runs().find({state:'running','entries.state':'sent',heartbeatAt:{$lt:new Date(at.getTime()-idleForMs).toISOString()}}).limit(20).toArray();
   for(const run of stale)await finishRun(run._id,'The worker stopped while this request was out. Nothing more was sent. Maple cannot see whether it was charged: look at your usage with the provider.');
   await expireIdle(at);
  });
@@ -405,37 +478,46 @@ async function expireIdle(at:Date,only:{itemId?:string;channel?:Channel}={}){
  for(const run of await runs().find(idle).limit(20).toArray())
   await runs().updateOne({...idle,_id:run._id},{$set:{state:run.entries.some(entry=>entry.state==='stored')?'generated':'failed',finishedAt:at.toISOString(),error:idleNote,costMicros:run.entries.reduce((sum,entry)=>sum+(entry.costMicros??0),0)}});
 }
-const runWire=(run:Run)=>({id:run._id,state:run.state,storyboardRevision:run.storyboardRevision,provider:run.provider,resolution:run.resolution,mine:false as boolean,...(run.character?{character:run.character}:{}),
- entries:run.entries.map((e,index)=>({index,sceneId:e.sceneId,step:e.step,steps:e.steps,kind:e.kind,seconds:e.seconds,state:e.state,estimateMicros:e.estimateMicros,...(e.takeId?{takeId:e.takeId}:{}),...(e.costMicros!==undefined?{costMicros:e.costMicros}:{}),...(e.error?{error:e.error}:{}),...(e.interactionId?{canLookAgain:e.state==='uncertain'||e.state==='lost'}:{}),...(e.closed?{closed:e.closed.outcome}:{})})),
- estimateMicros:run.estimateMicros,...(run.costMicros!==undefined?{costMicros:run.costMicros}:{}),...(run.error?{error:run.error}:{}),createdAt:run.createdAt,...(run.finishedAt?{finishedAt:run.finishedAt}:{})});
-const takeWire=(take:Take,file:{mime:string;size:number}|undefined,current:{hash:string;still?:string})=>({id:take._id.toHexString(),assetId:take.assetId,...(file?{mime:file.mime,size:file.size}:{}),kind:take.clipKind,resolution:take.resolution??clipResolutions[0],seconds:take.totalSeconds,step:take.step,...(take.extends?{extends:take.extends}:{}),
+/**
+ * A run as the screen shows it. What a request cost and what the provider said about it are for the person whose money
+ * it was and for people who may see costs; everyone else who can read the reel sees how each request ended, in a word.
+ */
+const runWire=(run:Run,full:boolean)=>({id:run._id,state:run.state,storyboardRevision:run.storyboardRevision,provider:run.provider,resolution:run.resolution,mine:false as boolean,...(run.character?{character:run.character}:{}),
+ entries:run.entries.map((e,index)=>({index,sceneId:e.sceneId,step:e.step,steps:e.steps,kind:e.kind,seconds:e.seconds,state:e.state,...(e.takeId?{takeId:e.takeId}:{}),...(e.closed?{closed:e.closed.outcome}:{}),
+  ...(full?{estimateMicros:e.estimateMicros,...(e.costMicros!==undefined?{costMicros:e.costMicros}:{}),...(e.error?{error:e.error}:{}),...(e.interactionId?{canLookAgain:e.state==='uncertain'||e.state==='lost'}:{})}:{})})),
+ ...(full?{estimateMicros:run.estimateMicros,...(run.costMicros!==undefined?{costMicros:run.costMicros}:{}),...(run.error?{error:run.error}:{})}:{}),createdAt:run.createdAt,...(run.finishedAt?{finishedAt:run.finishedAt}:{})});
+/** Whether a take was made from the scene, plan and still as they are now. */
+const takeOutdated=(take:Take,hash:string,stills:SceneStills|undefined)=>take.clipHash!==hash||(!!take.references.still&&take.references.still!==stills?.approved&&take.references.still!==stills?.newest);
+const takeWire=(take:Take,file:{mime:string;size:number}|undefined,current:{hash:string;stills?:SceneStills},costs:boolean)=>({id:take._id.toHexString(),assetId:take.assetId,...(file?{mime:file.mime,size:file.size}:{}),kind:take.clipKind,resolution:take.resolution??clipResolutions[0],seconds:take.totalSeconds,step:take.step,...(take.extends?{extends:take.extends}:{}),
  durationMs:take.video.durationMs,width:take.video.width,height:take.video.height,audio:take.video.audio,checks:take.checks,createdAt:take.createdAt,storyboardRevision:take.storyboardRevision,
- // Outdated when the scene or its plan changed, or when the still it opened on is no longer the scene's still.
- outdated:take.clipHash!==current.hash||(!!take.references.still&&take.references.still!==current.still),
+ // Outdated when the scene or its plan changed, or when the still it opened on is no longer one of the scene's stills.
+ outdated:takeOutdated(take,current.hash,current.stills),
  madeWith:{...(take.references.character?{character:{id:take.references.character.id,revision:take.references.character.revision}}:{}),productAssetIds:take.references.product,...(take.references.still?{stillAssetId:take.references.still}:{})},
- ...(take.speech?{speech:{lines:take.speech.lines,...(take.speech.transcript?{transcript:take.speech.transcript}:{})}}:{}),...(take.costMicros!==undefined?{costMicros:take.costMicros}:{}),provider:take.provider});
+ ...(take.speech?{speech:{lines:take.speech.lines,...(take.speech.transcript?{transcript:take.speech.transcript}:{})}}:{}),...(costs&&take.costMicros!==undefined?{costMicros:take.costMicros}:{}),provider:take.provider});
 /**
  * The clips of a reel as the production record shows them: each scene with its plan, the still its clip opens on, its
  * takes and the chosen one, the latest runs, this person's own connection, and what this person may do.
  */
 export async function reelClipsWire(req:PolicyRequest,projectId:string,itemId:string,channel:Channel){
- const item=await readReel(req,projectId,itemId,channel),reel=item.reels?.[channel],scenes=reel?.scenes??[],ctx=accessContext(item,req.admin!.id);
- const takes=await takesByScene(projectId,itemId,channel),stills=reel?await stillsForClips(projectId,itemId,channel,reel):new Map<string,{assetId:string;approved:boolean}>();
+ const item=await readReel(req,projectId,itemId,channel),reel=item.reels?.[channel],scenes=reel?.scenes??[],ctx=accessContext(item,req.admin!.id),viewer=req.admin!.id;
+ const takes=await takesByScene(projectId,itemId,channel),stills=reel?await stillsForClips(projectId,itemId,channel,reel):new Map<string,SceneStills>();
  const choices=new Map((await records().find({kind:'choice',projectId,itemId,channel}).toArray() as Choice[]).map(choice=>[choice.sceneId,choice]));
  const all=[...takes.values()].flat(),files=new Map((all.length?await assets().find({_id:{$in:all.map(t=>new mongoose.mongo.ObjectId(t.assetId))},projectId,itemId},{projection:{_id:1,mime:1,size:1}}).toArray():[]).map(a=>[a._id.toHexString(),a]));
  // The five latest runs, and every older run that still has a request someone must look at again or close.
  const latest=await runs().find({projectId,itemId,channel}).sort({createdAt:-1}).limit(5).toArray(),recent=[...latest,...await runs().find({projectId,itemId,channel,'entries.state':{$in:['uncertain','lost']},_id:{$nin:latest.map(run=>run._id)}}).sort({createdAt:-1}).limit(50).toArray()];
- const connection=await videoConnectionOf(req.admin!.id),provider=(connection?videoProvider(connection.provider):undefined)??geminiOmniFlash;
+ const connection=await videoConnectionOf(viewer),provider=(connection?videoProvider(connection.provider):undefined)??geminiOmniFlash;
  let generate=false,reason:string|undefined;
  try{assertScope(projectId);generate=await can(req,'generation','run',{projectId})&&await can(req,'content','update',ctx)&&await can(req,'content','upload',ctx);if(!generate)reason='Generating clips needs the right to run generation in Maple Studios Marketing and to change this item and add files to it.';}
  catch{reason='Generating with AI is available for Maple Studios Marketing only.';}
- const edit=await can(req,'content','update',ctx);
+ const edit=await can(req,'content','update',ctx),costs=await can(req,'generation','costs',{projectId});
  return {storyboardRevision:reel?.revision??null,revision:item.revision,provider:providerWire(provider),rate:rateWire(provider),caps:clipCaps,limits:{minSeconds:provider.limits.minSeconds,maxSeconds:provider.limits.maxSeconds,images:provider.limits.images,exactFirstFrame:provider.limits.exactFirstFrame},
   connection:connection?{connected:true,tested:connection.tested}:{connected:false},
   plan:{look:reel?.clipPlan?.look??'',resolution:reel?.clipPlan?.resolution??clipResolutions[0],resolutions:[provider.limits.resolution],saved:reel?.clipPlan?.scenes??[]},
-  scenes:scenes.map((scene,index)=>{const plan=clipPlanFor(scene,reel?.clipPlan),hash=clipHash(scene,plan,reel?.clipPlan?.look),still=stills.get(scene.id),own=takes.get(scene.id)??[],choice=choices.get(scene.id);
-   return {sceneId:scene.id,position:index+1,plan,...(still?{still}:{}),takes:own.filter(take=>files.has(take.assetId)).map(take=>takeWire(take,files.get(take.assetId),{hash,still:still?.assetId})),...(choice&&own.some(take=>take._id.toHexString()===choice.takeId)?{chosenTakeId:choice.takeId}:{})};}),
-  runs:recent.map(run=>({...runWire(run),mine:run.actor===req.admin!.id})),
+  scenes:scenes.map((scene,index)=>{const plan=clipPlanFor(scene,reel?.clipPlan),hash=clipHash(scene,plan,reel?.clipPlan?.look),own=stills.get(scene.id),list=takes.get(scene.id)??[],choice=choices.get(scene.id);
+   // The still a clip opens on by default is the approved one. A still that has not been approved is shown as such; it is sent only when the person chooses to.
+   const still=own?.approved?{assetId:own.approved,approved:true}:own?.newest?{assetId:own.newest,approved:false}:undefined;
+   return {sceneId:scene.id,position:index+1,plan,...(still?{still}:{}),takes:list.filter(take=>files.has(take.assetId)).map(take=>takeWire(take,files.get(take.assetId),{hash,stills:own},costs||take.createdBy===viewer)),...(choice&&list.some(take=>take._id.toHexString()===choice.takeId)?{chosenTakeId:choice.takeId}:{})};}),
+  runs:recent.map(run=>({...runWire(run,costs||run.actor===viewer),mine:run.actor===viewer})),
   ...(generate?{productCandidates:await productCandidates(projectId,itemId)}:{}),
   capabilities:{generate,...(reason?{reason}:{}),plan:edit,choose:edit}};
 }
@@ -461,6 +543,8 @@ export async function chooseReelClip(req:PolicyRequest,projectId:string,itemId:s
  });
 }
 const resolveInput=z.object({runId:z.string().min(1).max(200),index:z.number().int().min(0).max(clipCaps.requests),action:z.enum(['look','charged','not_charged','unknown'])}).strict();
+/** How long one "Look again" holds its request, so two at once cannot both store the clip. A hold left by a process that died lapses. */
+const lookForMs=10*60000;
 /**
  * What the run's own person does about a request that did not end cleanly.
  * - look: asks the provider for the request by its ID, which sends nothing new and costs nothing, and stores the clip if it is there.
@@ -468,46 +552,69 @@ const resolveInput=z.object({runId:z.string().min(1).max(200),index:z.number().i
  * Only the person whose key and money it was can do either.
  */
 export async function resolveReelClip(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
- const input=resolveInput.parse(value);
- return withWrite(async()=>{
+ const input=resolveInput.parse(value),path=`entries.${input.index}`;
+ const settle=async(runId:string)=>{const fresh=(await runs().findOne({_id:runId}))!,open=fresh.entries.some(e=>e.state==='uncertain'),still=fresh.entries.find(e=>e.state!=='stored'&&e.state!=='pending');
+  await runs().updateOne({_id:runId},{$set:{state:open?'uncertain':fresh.entries.some(e=>e.state==='stored')?'generated':'failed',costMicros:fresh.entries.reduce((sum,e)=>sum+(e.costMicros??0),0),...(still?.error?{error:still.error}:{})},...(still?.error?{}:{$unset:{error:''}})});
+  return {...runWire((await runs().findOne({_id:runId}))!,true),mine:true};};
+ // Inside the gate: who may do this, and for a look, a hold on the request so that it is looked for once at a time.
+ const claimed=await withWrite(async()=>{
   const item=await readReel(req,projectId,itemId,channel,'update');
   const run=await runs().findOne({_id:input.runId,projectId,itemId,channel}),entry=run?.entries[input.index];
   if(!run||!entry||run.state==='queued'||run.state==='running'||!(entry.state==='uncertain'||entry.state==='lost'))throw AppError.conflict('Only a request whose clip is not stored and whose run has ended can be looked at again or closed.');
   if(run.actor!==req.admin!.id)throw AppError.forbidden('Only the person whose key sent this request can look at it again or close it.');
-  const set=(patch:Partial<Entry>,was:EntryState,clearError=false)=>runs().updateOne({_id:run._id,[`entries.${input.index}.state`]:was},{$set:Object.fromEntries(Object.entries(patch).map(([field,v])=>[`entries.${input.index}.${field}`,v])),...(clearError?{$unset:{[`entries.${input.index}.error`]:''}}:{})});
-  const settle=async()=>{const fresh=(await runs().findOne({_id:run._id}))!,open=fresh.entries.some(e=>e.state==='uncertain');
-   const still=fresh.entries.find(e=>e.state!=='stored'&&e.state!=='pending');
-   await runs().updateOne({_id:run._id},{$set:{state:open?'uncertain':fresh.entries.some(e=>e.state==='stored')?'generated':'failed',costMicros:fresh.entries.reduce((sum,e)=>sum+(e.costMicros??0),0),...(still?.error?{error:still.error}:{})},...(still?.error?{}:{$unset:{error:''}})});
-   return {...runWire((await runs().findOne({_id:run._id}))!),mine:true};};
+  const free={$or:[{[`${path}.looking`]:{$exists:false}},{[`${path}.looking`]:{$lt:new Date(Date.now()-lookForMs).toISOString()}}]};
   if(input.action!=='look'){
-   if(!(await set({state:'failed',closed:{outcome:input.action,by:req.admin!.id,at:now()},error:`Closed on ${now().slice(0,10)}: ${input.action==='charged'?'the provider\'s usage shows it was charged':input.action==='not_charged'?'the provider\'s usage shows it was not charged':'it could not be found in the provider\'s usage'}. It has no clip in Maple.`},entry.state)).modifiedCount)throw AppError.conflict('This request changed. Reload.');
-   return {run:await settle()};
+   const closed=await runs().updateOne({_id:run._id,[`${path}.state`]:entry.state,...free},{$set:{[`${path}.state`]:'failed',[`${path}.closed`]:{outcome:input.action,by:req.admin!.id,at:now()},
+    [`${path}.error`]:`Closed on ${now().slice(0,10)}: ${input.action==='charged'?'the provider\'s usage shows it was charged':input.action==='not_charged'?'the provider\'s usage shows it was not charged':'it could not be found in the provider\'s usage'}. It has no clip in Maple.`}});
+   if(!closed.modifiedCount)throw AppError.conflict('This request changed, or is being looked for. Reload.');
+   return {done:await settle(run._id)};
   }
   const provider=videoProvider(run.provider);
   if(!entry.interactionId||!provider)throw AppError.conflict('This request has no ID to ask the provider for. Check your usage with the provider, then record what it shows.');
   await assertPermission(req,'content','upload',accessContext(item,req.admin!.id));
-  const apiKey=await videoKeyOf(run.actor,run.provider);if(!apiKey)throw AppError.conflict('Add your video connection again to look for this clip.');
-  let found:Awaited<ReturnType<VideoProvider['read']>>;
-  try{found=await provider.read(apiKey,entry.interactionId);}
-  catch(error){throw AppError.conflict(error instanceof VideoProviderError?error.message:'The provider could not be asked about this request.');}
-  if(found.state==='running')throw AppError.conflict('The provider is still working on this request. Look again in a minute.');
   // The clip is stored as the take it was asked for, whatever has changed since; if the scene or its plan changed it shows as outdated.
   if(!item.reels?.[channel]?.scenes.some(scene=>scene.id===entry.sceneId))throw AppError.conflict('The scene this clip was made for is no longer in the storyboard, so it cannot be stored as a take. It stays with the provider for 48 hours.');
-  const earlier=entry.step>0?run.entries.find(e=>e.sceneId===entry.sceneId&&e.step===entry.step-1):undefined;
-  const made:MadeWith=entry.made??(earlier?.takeId?(await records().findOne({kind:'take',_id:new mongoose.mongo.ObjectId(earlier.takeId)}) as Take|null)?.references:undefined)??{product:run.productAssetIds??[]};
-  let stored:Awaited<ReturnType<typeof storeTake>>;
-  try{stored=await storeTake(run,entry,apiKey,provider,found.result,made,async()=>{await readReel(req,projectId,itemId,channel,'update');});}
-  catch(error){throw AppError.conflict(error instanceof Mp4Error?`The provider returned a file Maple could not read as a video (${error.message}).`:error instanceof VideoProviderError||error instanceof AppError?error.message:'The clip could not be copied into Maple.');}
-  const usage=found.result.usage??entry.usage;
-  if(!(await set({state:'stored',takeId:stored.row._id.toHexString(),assetId:stored.row.assetId,...(usage?{usage,costMicros:provider.costMicros(usage)}:{})},entry.state,true)).modifiedCount)throw AppError.conflict('This request changed. Reload.');
-  return {run:await settle()};
+  const apiKey=await videoKeyOf(run.actor,run.provider);if(!apiKey)throw AppError.conflict('Add your video connection again to look for this clip.');
+  if(!(await runs().updateOne({_id:run._id,[`${path}.state`]:entry.state,...free},{$set:{[`${path}.looking`]:now()}})).modifiedCount)throw AppError.conflict('This request is already being looked for. Try again shortly.');
+  return {run,entry,provider,apiKey};
  });
+ if('done'in claimed)return {run:claimed.done};
+ const {run,entry,provider,apiKey}=claimed,release=()=>gated(()=>runs().updateOne({_id:run._id},{$unset:{[`${path}.looking`]:''}})).catch(()=>{});
+ // Outside the gate: the provider is asked, and the clip fetched and read.
+ let result:Awaited<ReturnType<VideoProvider['start']>>,fetched:Fetched;
+ try{
+  const found=await provider.read(apiKey,entry.interactionId!);
+  if(found.state==='running')throw AppError.conflict('The provider is still making this clip. Look again in a minute.');
+  result=found.result;
+  const bytes=await provider.fetch(apiKey,result.file,maxBytes);
+  fetched={bytes,info:readMp4(bytes)};
+ }catch(error){
+  await release();
+  throw error instanceof AppError?error:AppError.conflict(error instanceof Mp4Error?`The provider returned a file Maple could not read as a video (${error.message}).`:error instanceof VideoProviderError?error.message:'The provider could not be asked about this request.');
+ }
+ // Inside the gate again: the take is stored and the request marked.
+ try{
+  return await gated(async()=>{
+   const earlier=entry.step>0?run.entries.find(e=>e.sceneId===entry.sceneId&&e.step===entry.step-1):undefined;
+   const made:MadeWith=entry.made??(earlier?.takeId?(await records().findOne({kind:'take',_id:new mongoose.mongo.ObjectId(earlier.takeId)}) as Take|null)?.references:undefined)??{product:run.productAssetIds??[]};
+   const take=await storeTake(run,entry,provider,result,fetched,made,async()=>{await readReel(req,projectId,itemId,channel,'update');});
+   const usage=result.usage??entry.usage;
+   const stored=await runs().updateOne({_id:run._id,[`${path}.state`]:entry.state},{$set:{[`${path}.state`]:'stored',[`${path}.takeId`]:take._id.toHexString(),[`${path}.assetId`]:take.assetId,...(usage?{[`${path}.usage`]:usage,[`${path}.costMicros`]:provider.costMicros(usage)}:{})},$unset:{[`${path}.error`]:'',[`${path}.looking`]:''}});
+   if(!stored.modifiedCount)throw AppError.conflict('This request changed. Reload.');
+   return {run:await settle(run._id)};
+  });
+ }catch(error){
+  await release();
+  throw error instanceof AppError?error:AppError.conflict('The clip could not be copied into Maple.');
+ }
 }
 // One request per step, and never awaited by the scheduler: a slow request must not hold up the other jobs.
 let working=false;
 registerTick('content-reel-clips',async()=>{
  if(process.env.CONTENT_WORKSPACE_ENABLED!=='true'||await restoreBlocked())return;
  await recoverReelClips();
+ // A key that can never be used again is not kept: the keys of people whose accounts are no longer active are removed.
+ await sweepVideoConnections().catch(()=>{});
  if(working)return;
  const run=await runs().findOne({state:{$in:['queued','running']},'entries.state':{$ne:'sent'}},{sort:{createdAt:1}});if(!run)return;
  working=true;void processReelClips(run._id).catch(()=>{}).finally(()=>{working=false;});

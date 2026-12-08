@@ -53,7 +53,7 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
  const [view,setView]=useState<ClipsView|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  // The cost check: which scenes it is for (none named means every scene without a current take), and what it found.
  const [panel,setPanel]=useState<{sceneIds?:string[]}|null>(null),[estimate,setEstimate]=useState<ClipsEstimate|null>(null),[checking,setChecking]=useState(false),[refusal,setRefusal]=useState('');
- const [characterId,setCharacterId]=useState(''),[products,setProducts]=useState<string[]>([]),[useStills,setUseStills]=useState(true),[transcript,setTranscript]=useState(true);
+ const [characterId,setCharacterId]=useState(''),[products,setProducts]=useState<string[]>([]),[useStills,setUseStills]=useState(true),[unreviewed,setUnreviewed]=useState(false),[transcript,setTranscript]=useState(true);
  const [characters,setCharacters]=useState<CharacterOption[]|null>(null),[busy,setBusy]=useState(false);
  // The ID of the request a cost check will confirm, made when the check arrives: a second click is the same request, not a second run.
  const [eventId,setEventId]=useState('');
@@ -67,17 +67,17 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
  const running=view?activeClipRun(view):undefined;
  // While a run is working the takes arrive one by one; look again every few seconds.
  useEffect(()=>{if(!running)return;const timer=window.setInterval(()=>{void load();},5000);return()=>window.clearInterval(timer);},[running,load]);
- const check=useCallback(async(target:{sceneIds?:string[]},choice:{characterId:string;products:string[];useStills:boolean;transcript:boolean})=>{
+ const check=useCallback(async(target:{sceneIds?:string[]},choice:{characterId:string;products:string[];useStills:boolean;unreviewed:boolean;transcript:boolean})=>{
   const turn=++sequence.current;setChecking(true);setRefusal('');
-  try{const found=await contentApi<ClipsEstimate>(`${base}/estimate?${clipEstimateQuery({sceneIds:target.sceneIds,characterId:choice.characterId||undefined,productAssetIds:choice.products,useStills:choice.useStills,transcript:choice.transcript})}`);if(turn===sequence.current){setEstimate(found);setEventId(crypto.randomUUID());}}
+  try{const found=await contentApi<ClipsEstimate>(`${base}/estimate?${clipEstimateQuery({sceneIds:target.sceneIds,characterId:choice.characterId||undefined,productAssetIds:choice.products,useStills:choice.useStills,unreviewedStills:choice.unreviewed,transcript:choice.transcript})}`);if(turn===sequence.current){setEstimate(found);setEventId(crypto.randomUUID());}}
   catch(e){if(turn===sequence.current){setEstimate(null);setRefusal(message(e));}}
   finally{if(turn===sequence.current)setChecking(false);}
  },[base]);
  function open(target:{sceneIds?:string[]}){
-  setPanel(target);setEstimate(null);setNotice('');void check(target,{characterId,products,useStills,transcript});
+  setPanel(target);setEstimate(null);setNotice('');void check(target,{characterId,products,useStills,unreviewed,transcript});
   if(characters===null)void contentApi<{characters:{id:string;name:string;status?:string}[]}>(`/projects/${projectId}/studio/characters`).then(found=>setCharacters(found.characters.filter(c=>!c.status||c.status==='approved').map(c=>({id:c.id,name:c.name})))).catch(()=>setCharacters([]));
  }
- const choose=(patch:{characterId?:string;products?:string[];useStills?:boolean;transcript?:boolean})=>{const next={characterId:patch.characterId??characterId,products:patch.products??products,useStills:patch.useStills??useStills,transcript:patch.transcript??transcript};setCharacterId(next.characterId);setProducts(next.products);setUseStills(next.useStills);setTranscript(next.transcript);if(panel)void check(panel,next);};
+ const choose=(patch:{characterId?:string;products?:string[];useStills?:boolean;unreviewed?:boolean;transcript?:boolean})=>{const next={characterId:patch.characterId??characterId,products:patch.products??products,useStills:patch.useStills??useStills,unreviewed:patch.unreviewed??unreviewed,transcript:patch.transcript??transcript};setCharacterId(next.characterId);setProducts(next.products);setUseStills(next.useStills);setUnreviewed(next.unreviewed);setTranscript(next.transcript);if(panel)void check(panel,next);};
  async function act(work:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await work();}catch(e){setError(message(e));}finally{setBusy(false);}}
  async function generate(){
   if(!estimate)return;setBusy(true);setRefusal('');
@@ -125,10 +125,10 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
   {open_.map(item=><div key={item.runId+item.index} className="space-y-2 rounded-md border border-amber-300 p-2 text-sm">
    <p>Scene {position(item.sceneId)??'removed'}: {item.state==='lost'?'the clip was generated and is not stored in Maple.':'the request was sent and its outcome is not known.'} {item.canLookAgain?'Maple can ask Google for it again by its ID. That sends nothing new and costs nothing.':'Check your usage in Google AI Studio, then record what it shows.'}</p>
    <div className="flex flex-wrap gap-2">
-    {item.canLookAgain&&<Button type="button" size="sm" variant="outline" disabled={busy} onClick={()=>void act(async()=>{await contentApi(`${base}/resolve`,'POST',{runId:item.runId,index:item.index,action:'look'});setNotice('The clip was found and stored as a take.');await load();})}><Search className="size-4"/>Look again</Button>}
-    <Button type="button" size="sm" variant="outline" disabled={busy} onClick={()=>void act(async()=>{await contentApi(`${base}/resolve`,'POST',{runId:item.runId,index:item.index,action:'charged'});setNotice('Recorded.');await load();})}>It was charged</Button>
-    <Button type="button" size="sm" variant="outline" disabled={busy} onClick={()=>void act(async()=>{await contentApi(`${base}/resolve`,'POST',{runId:item.runId,index:item.index,action:'not_charged'});setNotice('Recorded.');await load();})}>It was not charged</Button>
-    <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>void act(async()=>{await contentApi(`${base}/resolve`,'POST',{runId:item.runId,index:item.index,action:'unknown'});setNotice('Recorded.');await load();})}>I could not find it</Button>
+    {item.canLookAgain&&<Button type="button" size="sm" variant="outline" disabled={busy} aria-label={`Look again for the clip of scene ${position(item.sceneId)??'removed'}`} onClick={()=>void act(async()=>{await contentApi(`${base}/resolve`,'POST',{runId:item.runId,index:item.index,action:'look'});setNotice('The clip was found and stored as a take.');await load();})}><Search className="size-4"/>Look again</Button>}
+    <Button type="button" size="sm" variant="outline" disabled={busy} aria-label={`Scene ${position(item.sceneId)??'removed'} was charged`} onClick={()=>void act(async()=>{await contentApi(`${base}/resolve`,'POST',{runId:item.runId,index:item.index,action:'charged'});setNotice('Recorded.');await load();})}>It was charged</Button>
+    <Button type="button" size="sm" variant="outline" disabled={busy} aria-label={`Scene ${position(item.sceneId)??'removed'} was not charged`} onClick={()=>void act(async()=>{await contentApi(`${base}/resolve`,'POST',{runId:item.runId,index:item.index,action:'not_charged'});setNotice('Recorded.');await load();})}>It was not charged</Button>
+    <Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={`Scene ${position(item.sceneId)??'removed'} could not be found`} onClick={()=>void act(async()=>{await contentApi(`${base}/resolve`,'POST',{runId:item.runId,index:item.index,action:'unknown'});setNotice('Recorded.');await load();})}>I could not find it</Button>
    </div>
   </div>)}
   {view.capabilities.plan&&view.scenes.length>0&&<details className="text-sm"><summary className="cursor-pointer">The look of every clip</summary><div className="mt-2 space-y-2">
@@ -138,7 +138,7 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
   </div></details>}
   {view.scenes.length>0&&<ol className="space-y-3">{view.scenes.map(scene=><li key={scene.sceneId} className="space-y-2 rounded-md border p-2">
    <div className="flex flex-wrap items-center justify-between gap-2">
-    <p className="text-sm font-medium">Scene {scene.position} <span className="font-normal text-muted-foreground">· {planLine(scene.plan)}{scene.still?scene.still.approved?' · opens on its approved still':' · opens on its still (not reviewed)':scene.plan.kind==='none'?'':' · no still'}</span></p>
+    <p className="text-sm font-medium">Scene {scene.position} <span className="font-normal text-muted-foreground">· {planLine(scene.plan)}{scene.plan.kind==='none'?'':scene.still?scene.still.approved?' · opens on its approved still':' · its still is not approved, so it is not sent unless you choose to':' · no still'}</span></p>
     <div className="flex flex-wrap gap-2">
      {view.capabilities.plan&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayPlan||busy} aria-label={`Change the clip plan of scene ${scene.position}`} onClick={()=>setDraft(draft?.sceneId===scene.sceneId?null:planDraft(scene.plan,view.limits))}>Change the plan</Button>}
      {view.capabilities.generate&&scene.plan.kind!=='none'&&<Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" disabled={!mayGenerate||!view.connection.connected} aria-label={scene.takes.length?`Generate another take of scene ${scene.position}`:`Generate a take of scene ${scene.position}`} onClick={()=>open({sceneIds:[scene.sceneId]})}><RefreshCw className="size-3.5"/>{scene.takes.length?'Generate another take':'Generate a take'}</Button>}
@@ -169,7 +169,8 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
    <details className="text-sm" onToggle={e=>setOptionsOpen(e.currentTarget.open)}><summary className="cursor-pointer">More options</summary><div className="mt-2 grid gap-3 sm:grid-cols-2">
     <label htmlFor={`${field}-character`} className="grid gap-1">Character<select id={`${field}-character`} className="rounded-md border bg-background p-2" value={characterId} onChange={e=>choose({characterId:e.target.value})}><option value="">No character</option>{(characters??[]).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     <div className="grid content-start gap-2">
-     <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={useStills} onChange={e=>choose({useStills:e.target.checked})}/><span>Open each clip on its scene&apos;s still, when the scene has one.</span></label>
+     <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={useStills} onChange={e=>choose({useStills:e.target.checked})}/><span>Open each clip on its scene&apos;s approved still, when the scene has one.</span></label>
+     <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={unreviewed} disabled={!useStills} onChange={e=>choose({unreviewed:e.target.checked})}/><span>Also open a clip on a still that has not been approved in a stills review. That still is then sent to {view.provider.name}.</span></label>
      <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={transcript} onChange={e=>choose({transcript:e.target.checked})}/><span>Check the words of a talking take against its script.</span></label>
     </div>
     <fieldset className="grid gap-2 sm:col-span-2"><legend className="text-sm">Product images (up to {clipProductLimit})</legend>
@@ -182,7 +183,7 @@ export function ReelClips({projectId,path,storyboardRevision,revision,locked,blo
    </div></details>
    <div className="flex flex-wrap gap-2">
     <Button type="button" size="sm" disabled={!estimate||checking||busy||!estimate.connection.connected} onClick={()=>void generate()}><Clapperboard className="size-4"/>{estimate?clipConfirmLabel(estimate):'Generate clips'}</Button>
-    <Button type="button" size="sm" variant="outline" disabled={checking||busy} onClick={()=>void check(panel,{characterId,products,useStills,transcript})}>Check the cost again</Button>
+    <Button type="button" size="sm" variant="outline" disabled={checking||busy} onClick={()=>void check(panel,{characterId,products,useStills,unreviewed,transcript})}>Check the cost again</Button>
     <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>{setPanel(null);setEstimate(null);setRefusal('');}}>Not now</Button>
    </div>
    <p className="text-xs text-muted-foreground">Checking the cost sends nothing to Google. Nothing is generated until you confirm, and nothing is ever sent twice by itself.</p>

@@ -59,6 +59,8 @@ test('a run is described while it works and when it ends, with where it stopped 
   assert.equal(clipRunLine(run(), position), 'All 3 clips made.');
   assert.equal(clipRunLine(run({ entries: [entry(0), entry(1, { state: 'no_balance', error: 'Your balance cannot cover this request.' }), entry(2, { state: 'pending' })] }), position), '1 of 3 clips made. It stopped at scene 2: Your balance cannot cover this request. Nothing was sent for the 1 request after it.');
   assert.equal(clipRunLine(run({ state: 'failed', entries: [entry(0, { state: 'filtered' })] }), position), 'No clip was made. It stopped at scene 1: blocked by the provider\'s filter.');
+  // A reader who is not sent the money or the provider's words still sees how the run ended.
+  assert.equal(clipRunLine({ id: 'r9', state: 'generated', storyboardRevision: 1, provider: 'gemini-omni-flash', mine: false, entries: [{ index: 0, sceneId: 'scene-1', step: 0, steps: 1, kind: 'silent', seconds: 4, state: 'stored' }, { index: 1, sceneId: 'scene-2', step: 0, steps: 1, kind: 'silent', seconds: 4, state: 'refused' }], createdAt: '' }, position), '1 of 2 clips made. It stopped at scene 2: refused by the provider.');
   assert.equal(activeClipRun({ runs: [run(), run({ state: 'running' })] }).state, 'running'); assert.equal(activeClipRun({ runs: [run()] }), undefined);
   assert.equal(entryState('lost'), 'generated, not stored in Maple');
 });
@@ -86,9 +88,13 @@ test('the cost check says what travels with a clip, what a talking take adds and
   assert.match(lines[0], /^2 requests for scene 1: 25 seconds of video at 720p, 9:16\. Scene 1 gets another take; the earlier ones are kept\.$/);
   assert.equal(lines[2], 'Scene 1 is a talking take. A step after the first continues the take and is charged for its new seconds plus the video before it. Each stored step is also sent to a small model on your key for a transcript, under $0.01 in all.');
   assert.equal(lines[3], 'Sent with each clip: 2 pictures of Mira; 1 product picture; the scene\'s still, as the opening frame. The model decides how closely it starts from the still.');
-  assert.equal(lines[4], 'The still for scene 1 has not been approved in a stills review.');
+  assert.equal(lines[4], 'By your choice, the still for scene 1 is sent to Gemini Omni Flash although it has not been approved in a stills review.');
+  assert.equal(clipEstimateLines(estimate({ notices: { stillNotApproved: [1, 2], exactFirstFrame: false } }))[2], 'Scenes 1 and 2 have stills that have not been approved in a stills review, so they are not sent and the clips are made from the wording alone. Tick the option below to open those clips on them anyway.');
   assert.equal(lines[5], 'The still is left out for scene 2: a clip travels with at most 6 images, within a size limit.');
   assert.match(clipEstimateLines({ ...talking, transcript: false })[2], /The words will not be checked against the script\.$/);
+  assert.equal(clipEstimateQuery({ useStills: true, unreviewedStills: true, transcript: false }), 'useStills=true&transcript=false&unreviewedStills=true');
+  assert.equal(clipEstimateQuery({ useStills: false, unreviewedStills: true, transcript: false }), 'useStills=false&transcript=false');
+  assert.deepEqual(clipRunBody({ ...talking, unreviewedStills: true }, 'e2').unreviewedStills, true);
   assert.equal(clipEstimateQuery({ sceneIds: ['scene-1'], characterId: 'c'.repeat(24), productAssetIds: ['p'.repeat(24)], useStills: false, transcript: true }), `useStills=false&transcript=true&sceneIds=scene-1&characterId=${'c'.repeat(24)}&productAssetIds=${'p'.repeat(24)}`);
   assert.deepEqual(clipRunBody(talking, 'e1'), { eventId: 'e1', storyboardRevision: 1, sceneIds: ['scene-1'], useStills: true, transcript: true, characterId: 'c'.repeat(24), productAssetIds: ['p'.repeat(24)], contextToken: 'a'.repeat(64), confirmed: true });
 });

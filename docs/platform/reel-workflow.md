@@ -128,7 +128,7 @@ It is deliberately narrow:
 
 ### Backup and recovery
 
-Backup manifests are now version 10 and authenticate `content_reel_stills` and `content_reel_still_runs`; older manifests refuse a restore that holds such records. Verification holds every record to an existing creative of the same project and to an image filed under it, and checks the shape of what a still was made with. Offline cleanup never reclaims an image a still, a strip or a run names, however old, and that includes a product image a still was made with. A restored queued or running run is closed as uncertain without sending anything; the stills it had stored stay.
+Backup manifests are now version 10 and authenticate `content_reel_stills` and `content_reel_still_runs`; older manifests refuse a restore that holds such records. Verification holds every record to an existing creative of the same project and to an image filed under it, and checks the shape of what a still was made with. Offline cleanup never reclaims an image a still, a strip or a run names, however old, and that includes a product image a still was made with. A restored queued or running run is closed without sending anything (as uncertain when a still was out, otherwise as failed, or as generated when it had stored something); the stills it had stored stay.
 
 ### Routes
 
@@ -227,7 +227,8 @@ How each scene becomes a clip is saved in the production record beside the story
 
 One request per silent scene and one per step of a talking scene, to `POST https://generativelanguage.googleapis.com/v1beta/interactions` with the person's key in the `x-goog-api-key` header: model `gemini-omni-1.2-flash`, 9:16, 720p, `store: true`, `delivery: "uri"`.
 
-- Up to six images travel with the first request of a scene, in this order: the character's reference images (at most three), the product images chosen from the item's own uploads (at most three), then the scene's still when there is room. The still is the one in the approved strip for the storyboard as it is saved now when there is one, otherwise the scene's newest still; an outdated or uncut still is not used. The estimate says when a still has not been reviewed, when a scene has none, and when it was left out for room.
+- Up to six images travel with the first request of a scene, in this order: the character's reference images (at most three), the product images chosen from the item's own uploads (at most three), then the scene's still when there is room.
+- **Which still.** By default a clip opens only on the still in the approved strip for the storyboard as it is saved now. A still that has not been approved in a stills review is not sent to the provider unless the person ticks that choice; the choice is part of what they confirm, and the estimate says which scenes it applies to. An outdated or uncut still is never used. The estimate also says when a scene has no still, when its still is waiting for approval, and when a still was left out for room.
 - The wording says which images are which, asks for no captions, logos, readable signs or interface text, and keeps the scene and the reel as data.
 - **Never a real person.** For every clip, with or without reference images, nothing it is made from may name or describe a real person or an existing character: the title, the house-style notes, the look, the scene's visual direction and first shot, the movement, the voice and every spoken line. It is the same check stills and characters use. A person's pictures can only come from an approved character of the project, and a product's only from the item's own uploads, with the checks stills use; an uploaded photo cannot become a character reference through clips.
 - The provider decides how closely a clip starts from the still. It is not a guaranteed first frame, and the screen says so.
@@ -247,7 +248,7 @@ One request per silent scene and one per step of a talking scene, to `POST https
 
 ### How a request can end
 
-A run is confirmed with the estimate's token. One request is made per scheduler step, inside the content write gate and never awaited by the scheduler, so a slow request holds up no other job. **Nothing is ever retried by itself**, and a run stops at the first request that does not end with a stored clip.
+A run is confirmed with the estimate's token. One request is made per scheduler step and never awaited by the scheduler, so a slow request holds up no other job. The content write gate is entered only for the writes: once to prepare, check and claim the request, and once to store the clip and record the outcome. It is not held, and nothing is written, while the provider is working, so a backup that starts during a slow request does not wait for it; a write that falls due while a backup holds the gate waits its turn (up to 15 minutes). **Nothing is ever retried by itself**, and a run stops at the first request that does not end with a stored clip.
 
 | State | What happened | Charged |
 | --- | --- | --- |
@@ -278,15 +279,31 @@ A run is confirmed with the estimate's token. One request is made per scheduler 
 
 ### Who may do what
 
-- **Read** the clips: anyone who can read the reel. They see takes, the chosen take and the runs, and nothing of any key.
+- **Read** the clips: anyone who can read the reel. They see takes, the chosen take and how each request of a run ended, in a word, and nothing of any key. What a request or a take cost, the estimate, and the provider's own words about a refusal are sent only to the person whose money it was and to people with `generation.costs`.
 - **Estimate and generate**: the same people as a run of stills (`generation.run` in the one project generation is allowed for, `content.update` and `content.upload` on the item), each with their own video connection. Generation is still limited to Maple Studios Marketing; this part does not change that.
 - **Plan and choose a take**: `content.update` on the item.
 - **Look again or close a request**: only the person whose key sent it.
 - Everything is keyed by project, item and person, so a customer workspace can use it later without a change of shape.
 
+### Changes after a second independent review (8 December 2026)
+
+- **A request Google accepted is never recorded as refused or as not charged.** If Google accepts a request and a later read of it fails for any reason, the request ends as `uncertain` with its ID kept, so it can be looked for again and is not paid for twice.
+- **Only the worker that claimed a request closes its run.** A worker that loses the claim leaves the run alone, and a refusal inside Maple is marked only while the request is still unclaimed. Two workers stepping one run send once.
+- **A confirmed figure cannot be confirmed again after a run that stored nothing.** The token covers the reel's newest run as well as its takes (and, for stills, its stills), so a run whose clip was lost or whose outcome is not known spends the figure too.
+- **The scenes after a request that ended without a clip are never sent**, even if the process died before the run was closed.
+- **"Generate clips" and the Outdated mark use one rule:** a take is current while its scene and plan are unchanged and the still it opened on is still one of the scene's stills.
+- **The key a run was confirmed with is part of what was confirmed.** A key that is removed or replaced afterwards stops the run before anything is sent.
+- **"Look again" holds its request while it looks**, so two at once store the clip once. A take is recorded once for a request, so a take written just before the process died is found again and not doubled.
+- **Room for a clip is set aside in the storage quota from the moment its request is sent** (a megabyte a second and one more), and given back when the clip is stored or the request ends. Stills do the same, with 8 MiB a still.
+- **A generated clip is stored whatever brand its MP4 header names**, because Maple has already read it as a video with a picture track. Uploads from outside are still held to the list of common brands.
+- **A person's stored key carries the person inside the encryption**, so a value copied into another person's row does not open. **A deactivated person's key is removed** when the account is deactivated, and a sweep in the clip worker removes any that could not be removed at the time.
+- **Waits are shorter:** ten minutes for Google to answer a request, five more for a request it is still working on. A request that was out when its worker stopped is closed as uncertain after 45 minutes.
+- **A status Maple does not know means the clip is still being made**, not that it completed without a video.
+- A queued run of stills now waits 45 minutes before it is closed as never started, as clips do, because one run is made at a time.
+
 ### Backup and recovery
 
-Backup manifests are now version 11 and authenticate `content_reel_clips` and `content_reel_clip_runs`; older manifests refuse a restore that holds such records. Verification holds every take to an existing creative of the same project and an MP4 filed under it, every chosen take to a take of its scene, and every run to its creative. Offline cleanup never reclaims a clip a take or a run names, or a picture a take was made with. A restored queued or running run is closed as uncertain and nothing is sent again. A person's key is in `content_studio_settings`, which backups already carry: it is restored encrypted and is readable only with the application key.
+Backup manifests are now version 11 and authenticate `content_reel_clips` and `content_reel_clip_runs`; older manifests refuse a restore that holds such records. Verification holds every take to an existing creative of the same project and an MP4 filed under it, every chosen take to a take of its scene, and every run to its creative. Offline cleanup never reclaims a clip a take or a run names, or a picture a take was made with. A restored queued or running run is closed and nothing is sent again: as uncertain when a request was out, otherwise as failed, or as generated when it had stored something. A person's key is in `content_studio_settings`, which backups already carry: it is restored encrypted and is readable only with the application key.
 
 ### Routes
 
@@ -311,9 +328,9 @@ Nothing new is installed for the connection or the clips: no ffmpeg, no ffprobe,
 
 ### Verified
 
-- `video-provider.test.ts` (22 tests, Google a stand-in): the request as sent, each way a request can end, waiting on a request without sending again, the download and its redirect rules, the estimate arithmetic against the real extension charges.
+- `video-provider.test.ts` (23 tests, Google a stand-in): the request as sent, each way a request can end, waiting on a request without sending again, the download and its redirect rules, the estimate arithmetic against the real extension charges.
 - `video-connection.test.ts` (9): the free test, encrypted storage, nothing of the key sent back, a refused or untestable key not saved, one person's key never seen or used by another, over HTTP.
-- `mp4-lite.test.ts` (3) and `reel-clips.test.ts` (36): the estimate and its caps, confirmation, one request per step with the run's own key, what travels and in what order, the approved still preferred, every end state, lost and uncertain requests looked at again or closed by their own person only, a clip found after its plan changed stored as outdated, a clip kept when the storyboard changes while its request is out, one figure not paying twice, the quota, an idle run, the real-person check on wording and spoken lines, a stopped worker, talking takes in steps with the transcript check, the plan, outdated takes, the chosen take, access.
+- `mp4-lite.test.ts` (3) and `reel-clips.test.ts` (46): the estimate and its caps, confirmation, one request per step with the run's own key, what travels and in what order, the approved still preferred, every end state, lost and uncertain requests looked at again or closed by their own person only, a clip found after its plan changed stored as outdated, a clip kept when the storyboard changes while its request is out, one figure not paying twice, the quota, an idle run, the real-person check on wording and spoken lines, a stopped worker, talking takes in steps with the transcript check, the plan, outdated takes, the chosen take, access.
 - `reel-clips-recovery.test.ts` (5): backup, verification, cleanup and restore.
 - Frontend: `reel-clips.test.mjs` (9) and `video-connection.test.mjs` (4).
 - **Against Google, with calls that cost nothing** (8 December 2026, the owner's key loaded from the local settings file by path, never printed): the models read accepted the key and listed the model, and refused a made-up key with HTTP 400. A request made by hand earlier that day was read by its ID and its file downloaded through the adapter: 2,130,027 bytes, the same size as the hand-saved file, read as 720×1280, 4.0 s, with sound. The download did not redirect.

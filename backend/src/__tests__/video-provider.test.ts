@@ -62,6 +62,20 @@ describe('sending a request',()=>{
   expect(await omni.start(key,ask())).toMatchObject({interactionId:'int_slow',file:{kind:'file',fileId:'slow-1'}});
   expect(fetchMock.mock.calls.map(call=>[call[1].method??'GET',call[0]])).toEqual([['POST',API+'/interactions'],['GET',API+'/interactions/int_slow'],['GET',API+'/interactions/int_slow']]);
  });
+ it('never reports a request Google accepted as refused or not charged: a failing poll ends as uncertain, with the ID kept',async()=>{
+  // Google accepts the request, then answers the next read with a refusal of its own (a limit, a balance, a blocked key).
+  for(const [status,error] of [[429,{status:'RESOURCE_EXHAUSTED',message:'Quota exceeded.'}],[402,{message:'Your prepayment credits are depleted.'}],[403,{status:'PERMISSION_DENIED',message:'Denied.'}],[400,{status:'INVALID_ARGUMENT',message:'The prompt was blocked by safety filters.'}],[503,{status:'UNAVAILABLE',message:'Try later.'}]] as const){
+   fetchMock.mockReset();fetchMock.mockResolvedValueOnce(Response.json({id:'int_accepted',status:'in_progress'})).mockResolvedValueOnce(Response.json({error},{status}));
+   const error_=await failure(omni.start(key,ask()));
+   expect([status,error_.kind,error_.detail.interactionId]).toEqual([status,'uncertain','int_accepted']);expect(error_.message).toMatch(/Google accepted this request, and Maple could not read how it ended/);
+  }
+  // A read that cannot be made at all ends the same way.
+  fetchMock.mockReset();fetchMock.mockResolvedValueOnce(Response.json({id:'int_accepted',status:'in_progress'})).mockRejectedValueOnce(new TypeError('fetch failed'));
+  expect(await failure(omni.start(key,ask()))).toMatchObject({kind:'uncertain',detail:{interactionId:'int_accepted'}});
+  // A status Maple does not know means Google still has the request: it is waited for, not read as finished.
+  fetchMock.mockReset();fetchMock.mockResolvedValueOnce(Response.json({id:'int_new',status:'queued'})).mockResolvedValueOnce(done({uri:'files/new-1'},{id:'int_new'}));
+  expect(await omni.start(key,ask())).toMatchObject({interactionId:'int_new',file:{kind:'file',fileId:'new-1'}});
+ });
  it('gives up as uncertain, keeping the ID, when Google never finishes',async()=>{
   fetchMock.mockImplementation(async()=>Response.json({id:'int_stuck',status:'in_progress'}));
   const error=await failure(omni.start(key,ask()));
@@ -149,10 +163,13 @@ describe('reading an earlier request',()=>{
  it('reads by ID with a GET and sends nothing new',async()=>{
   fetchMock.mockResolvedValueOnce(Response.json({id:'int_abc123',status:'in_progress'}));
   expect(await omni.read(key,'int_abc123')).toEqual({state:'running'});
+  // A status Maple does not know is still being made, never "completed without a video".
+  fetchMock.mockResolvedValueOnce(Response.json({id:'int_abc123',status:'queued'}));
+  expect(await omni.read(key,'int_abc123')).toEqual({state:'running'});
   fetchMock.mockResolvedValueOnce(done({uri:'files/late-1'}));
   expect(await omni.read(key,'int_abc123')).toEqual({state:'done',result:{interactionId:'int_abc123',usage:{outputTokens:23168,inputTokens:1482},file:{kind:'file',fileId:'late-1'}}});
   for(const call of fetchMock.mock.calls){expect(call[0]).toBe(API+'/interactions/int_abc123');expect(call[1].method).toBeUndefined();}
-  expect((await failure(omni.read(key,'../models'))).kind).toBe('unsent');expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect((await failure(omni.read(key,'../models'))).kind).toBe('unsent');expect(fetchMock).toHaveBeenCalledTimes(3);
  });
 });
 

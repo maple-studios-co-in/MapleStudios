@@ -409,8 +409,8 @@ describe('what an independent review of the stills found',()=>{
   const run=await ask(body(quote,{acknowledgeStrip:true}));
   expect(run).toMatchObject({state:'queued',acknowledgeStrip:true});
   // Checking the cost with the confirmation already ticked gives the same token: it is a confirmation, not part of what is confirmed.
-  await db().collection('content_reel_still_runs').deleteMany({});
-  expect((await estimate({sceneIds:['scene-1'],acknowledgeStrip:true})).contextToken).toBe(quote.contextToken);
+  const plain=await estimate({sceneIds:['scene-2']});
+  expect((await estimate({sceneIds:['scene-2'],acknowledgeStrip:true})).contextToken).toBe(plain.contextToken);
  });
  it('keeps a still that was paid for when the storyboard changes while its request is out, marks it outdated and stops the run',async()=>{
   let n=0;const paint=vi.fn(async()=>{
@@ -457,6 +457,29 @@ describe('what an independent review of the stills found',()=>{
   await expect(ask(body(alone))).rejects.toMatchObject({statusCode:409});
   expect((await estimate({sceneIds:['scene-2']})).image.totalHoldMicros).toBe(490000);
  });
+ it('does not let a confirmed figure be confirmed again after a run that stored nothing',async()=>{
+  const quote=await estimate({sceneIds:['scene-1']}),first=body(quote);
+  let n=0;const flaky=vi.fn(async()=>{n++;throw new Error('socket hang up');});
+  const run=await ask(first);await processReelStills(run._id,{generateImage:flaky as never});
+  expect((await runOf(run._id)).state).toBe('uncertain');expect(await stillRows()).toEqual([]);
+  // No still exists, yet the figure was spent on a request with no known outcome: a second confirmation of it is refused.
+  await expect(ask({...first,eventId:randomUUID()})).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(/Check the cost again/)});
+  expect((await ask(first))._id).toBe(run._id);expect(n).toBe(1);
+  expect((await estimate({sceneIds:['scene-1']})).contextToken).not.toBe(quote.contextToken);
+ });
+ it('sets room aside in the storage quota while a still is out, and gives it back',async()=>{
+  let reserved:unknown;
+  const paint=vi.fn(async()=>{reserved=(await db().collection('content_control').findOne({_id:'quota' as never}))?.reservations;return {bytes:shot(1),costMicros:200,usage:{input_tokens:10,output_tokens:5},model:'test'};});
+  const {run}=await generate({sceneIds:['scene-1']},paint as never);
+  expect(reserved).toEqual({['still-'+run.stills[0].requestId]:8*1024*1024});
+  expect((await db().collection('content_control').findOne({_id:'quota' as never}))?.reservations??{}).toEqual({});
+  // No room at the moment of sending: nothing is sent and nothing is set aside in the budget.
+  await db().collection('content_reel_still_runs').deleteMany({});
+  const queued=await queue({sceneIds:['scene-2']});
+  vi.stubEnv('CONTENT_QUOTA_BYTES',String(1024));
+  await processReelStills(queued._id,{generateImage:paint as never});
+  expect(paint).toHaveBeenCalledTimes(1);expect((await runOf(queued._id)).stills[0].state).toBe('unsent');expect((await receipts()).filter(r=>r.state==='reserved')).toEqual([]);
+ });
  it('always shows a run with a request whose outcome is not known, however many runs came after it',async()=>{
   let n=0;const flaky=vi.fn(async()=>{if(++n===1)throw new Error('socket hang up');return {bytes:shot(n),costMicros:200,usage:{},model:'test'};});
   const open=await queue({sceneIds:['scene-1']});await processReelStills(open._id,{generateImage:flaky as never});
@@ -501,12 +524,12 @@ describe('what an independent review of the stills found',()=>{
  it('does not let a run that was never started lock the reel',async()=>{
   const stuck=await queue({sceneIds:['scene-1']});
   await expect(queue({sceneIds:['scene-2']})).rejects.toThrow(/already being generated/);
-  await db().collection('content_reel_still_runs').updateOne({_id:stuck._id as never},{$set:{createdAt:new Date(Date.now()-16*60000).toISOString()}});
+  await db().collection('content_reel_still_runs').updateOne({_id:stuck._id as never},{$set:{createdAt:new Date(Date.now()-46*60000).toISOString()}});
   const next=await queue({sceneIds:['scene-2']});
   expect(await runOf(stuck._id)).toMatchObject({state:'failed',error:'This run was never started, so nothing was sent or set aside. Generate again.'});
   expect(next.state).toBe('queued');
   // The worker's own recovery closes one too, and a run it has closed is never started.
-  await db().collection('content_reel_still_runs').updateOne({_id:next._id as never},{$set:{createdAt:new Date(Date.now()-16*60000).toISOString()}});
+  await db().collection('content_reel_still_runs').updateOne({_id:next._id as never},{$set:{createdAt:new Date(Date.now()-46*60000).toISOString()}});
   await recoverReelStills();
   const paint=painter();await processReelStills(next._id,{generateImage:paint as never});
   expect((await runOf(next._id)).state).toBe('failed');expect(paint).not.toHaveBeenCalled();expect(await receipts()).toEqual([]);

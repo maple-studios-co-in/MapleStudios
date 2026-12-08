@@ -12,7 +12,7 @@ import {ProviderResultError} from './automation-provider.js';
 import {normalizeGeneration} from './generation-settings.js';
 import {calls} from './generation-budget.js';
 import {releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
-import {db,withWrite,assets,items,quotaRoom} from './storage.js';
+import {db,withWrite,assets,items,quotaRoom,reserve as reserveQuota,settle as releaseQuota} from './storage.js';
 import {upload,uploadsEnabled,imageBytes} from './assets.js';
 import {id,type channel as channelSchema} from './workflow.js';
 import {accessContext} from './studio.js';
@@ -117,8 +117,8 @@ async function ensureIndexes(){
 }
 /** The most one stored still is allowed for when a run is checked against the storage quota. */
 const stillRoom=8*1024*1024;
-/** A queued run that no worker picked up is closed after this long, so a reel is never locked by a run that will not start. */
-const queuedForMs=15*60000;
+/** A queued run that no worker picked up is closed after this long, so a reel is never locked by a run that will not start. One run is made at a time, so a run may wait its turn behind a long one. */
+const queuedForMs=45*60000;
 const neverStarted='This run was never started, so nothing was sent or set aside. Generate again.';
 /**
  * Stores something that has already been paid for. A brief storage failure is tried again, twice, because trying again
@@ -130,19 +130,22 @@ export async function storePaid<T>(work:()=>Promise<T>):Promise<T>{
   catch(error){if(attempt>=2||(error instanceof AppError&&error.statusCode<500))throw error;await new Promise(resolve=>setTimeout(resolve,300*(attempt+1)));}
  }
 }
+/** The stills of one scene that a clip can open on: the one in the approved strip, and the newest one. Either may be missing. */
+export type SceneStills={approved?:string;newest?:string};
 /**
- * The still each scene's clip starts from: the one in the approved strip for the storyboard as it is saved now when there is
- * one, otherwise the scene's newest still. A still that is outdated, or that was kept uncut, is not used.
+ * The stills each scene's clip can open on: the one in the approved strip for the storyboard as it is saved now, and the
+ * scene's newest still. A still that is outdated, or that was kept uncut, is neither. Which of the two a clip uses is the
+ * clip's decision: an approved one by default, an unapproved one only when a person chooses that.
  */
 export async function stillsForClips(projectId:string,itemId:string,channel:Channel,reel:{revision:number;scenes:ReelScene[];stills?:{storyboardRevision:number;assetId:string;status:string}[]}){
- const found=new Map<string,{assetId:string;approved:boolean}>(),usable=(still:Still|undefined,scene:ReelScene)=>!!still&&still.sceneHash===sceneHash(scene)&&still.frame?.cropped!==false;
+ const found=new Map<string,SceneStills>(),usable=(still:Still|undefined,scene:ReelScene)=>!!still&&still.sceneHash===sceneHash(scene)&&still.frame?.cropped!==false;
  const last=reel.stills?.at(-1),strip=last&&last.status==='approved'&&last.storyboardRevision===reel.revision?await records().findOne({kind:'strip',projectId,itemId,channel,assetId:last.assetId}) as Strip|null:null;
  const approved=strip?.stills.length?new Map((await records().find({kind:'still',projectId,itemId,channel,assetId:{$in:strip.stills.map(s=>s.assetId)}}).toArray() as Still[]).map(still=>[still.assetId,still])):new Map<string,Still>();
  const current=await currentStills(projectId,itemId,channel);
  for(const scene of reel.scenes){
-  const reviewed=approved.get(strip?.stills.find(s=>s.sceneId===scene.id)?.assetId??'');
-  if(usable(reviewed,scene))found.set(scene.id,{assetId:reviewed!.assetId,approved:true});
-  else if(usable(current.get(scene.id),scene))found.set(scene.id,{assetId:current.get(scene.id)!.assetId,approved:false});
+  const reviewed=approved.get(strip?.stills.find(s=>s.sceneId===scene.id)?.assetId??''),newest=current.get(scene.id);
+  const own:SceneStills={...(usable(reviewed,scene)?{approved:reviewed!.assetId}:{}),...(usable(newest,scene)?{newest:newest!.assetId}:{})};
+  if(own.approved||own.newest)found.set(scene.id,own);
  }
  return found;
 }
@@ -220,7 +223,9 @@ async function stillsContext(req:PolicyRequest,projectId:string,itemId:string,ch
   title:item.title,styleNotes:reel.styleNotes??'',creativeRevision:creative.revision,model:ic.imageModel,imageRevision:ic.revision,settingsRevision:config.revision});
  // What a person confirms is the context together with the stills as they stand: once a run has made its stills, or the
  // still the others follow has changed, the same figure cannot be confirmed again.
- const token=digest({hash,stills:targets.map(scene=>[scene.id,stills.get(scene.id)?.assetId??null]),earlier:earlier?.assetId??null});
+ // The reel's newest run is part of it too: a run that stored nothing still spent its figure, so that figure cannot be confirmed again after it.
+ const newest=await runs().findOne({projectId,itemId,channel},{sort:{createdAt:-1},projection:{_id:1}});
+ const token=digest({hash,stills:targets.map(scene=>[scene.id,stills.get(scene.id)?.assetId??null]),earlier:earlier?.assetId??null,run:newest?._id??null});
  return {item,reel,options,targets,stills,isOutdated,image,character,product,style,styleReferences,who,anchor,earlier,holds,total,review,promptData,model:ic.imageModel,hash,token};
 }
 type Context=Awaited<ReturnType<typeof stillsContext>>;
@@ -308,14 +313,19 @@ async function runReelStills(key:string,deps:{generateImage:typeof generateImage
   // The first still this run stores sets the look for the ones after it, unless the reel already had one to follow.
   let made:Still|undefined;
   for(const [index,entry] of run.stills.entries()){
-   let sent=false,paid:Awaited<ReturnType<typeof generateReferencedImage>>|undefined;
+   let sent=false,paid:Awaited<ReturnType<typeof generateReferencedImage>>|undefined,room=false;
+   // Room for the still is set aside in the storage quota before it is sent, so a paid image has somewhere to go.
+   const ticket='still-'+entry.requestId,release=async()=>{if(room){room=false;await releaseQuota(ticket,stillRoom,0).catch(()=>{});}};
    try{
     const c=await check(),scene=c.reel.scenes.find(s=>s.id===entry.sceneId)!,request=await requestFor(req,c,scene,c.anchor?c.earlier??made:undefined);
+    await reserveQuota(ticket,stillRoom);room=true;
     // Recorded before anything can leave Maple, so an interrupted worker never looks like one that sent nothing.
     await mark(index,{state:'sent'});
     paid=await generateReferencedImage(req,{projectId:run.projectId,requestId:entry.requestId,prompt:request.prompt,references:request.references,size:REEL_FRAME.size,quality:run.imageQuality},{generateImage:(...args)=>{sent=true;return deps.generateImage(...args);},beforeSend:async()=>{await check();}});
     await mark(index,{costMicros:paid.costMicros});
     const framed=frameStill(paid.bytes);
+    // The space set aside is given back; storing the still takes exactly what the file needs.
+    await release();
     // Stored as an ordinary private image of the item, so it is read, backed up and counted like any other. The image is
     // paid for by now, so only two things can still stop it: the item is gone, or this run was closed. A storyboard or a
     // setting that changed while the request was out does not: the still is kept with the scene it was made from, shows
@@ -336,13 +346,15 @@ async function runReelStills(key:string,deps:{generateImage:typeof generateImage
     // Anything else has no known outcome: the guarded call keeps that still's hold for reconciliation.
     else await mark(index,{state:'uncertain',error:'The outcome of this request is not known. Its hold is kept until an owner reconciles it.'});
     break;
-   }
+   }finally{await release();}
   }
  }catch(error){await runs().updateOne({_id:key,state:'running'},{$set:{error:message(error)}});}
  finally{clearInterval(timer);await finishRun(key);}
 }
 async function finishRun(key:string,note?:string){
  const run=await runs().findOne({_id:key,state:'running'});if(!run)return;
+ // Room that was set aside for a still that was out when its worker stopped is given back.
+ for(const still of run.stills)if(still.state==='sent')await releaseQuota('still-'+still.requestId,stillRoom,0).catch(()=>{});
  const stored=run.stills.filter(s=>s.state==='stored').length,stopped=run.stills.find(s=>s.state!=='stored'&&s.state!=='pending');
  const state=run.stills.some(s=>s.state==='uncertain'||s.state==='sent')?'uncertain':stored?'generated':'failed';
  const error=run.error??stopped?.error??note??(state==='uncertain'?'The outcome of a request is not known. Its hold is kept until an owner reconciles it.':undefined);

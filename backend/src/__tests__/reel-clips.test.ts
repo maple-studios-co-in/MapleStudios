@@ -16,7 +16,8 @@ import {upload} from '../modules/content/assets.js';
 import {encrypt} from '../lib/crypto.js';
 import {saveReel,saveReelClipPlan,requestStills,decideStills,readReel,stillsStatus} from '../modules/content/reel.js';
 import {reelStillsEstimate,queueReelStills,processReelStills,composeReelStrip} from '../modules/content/reel-stills.js';
-import {reelClipsEstimate,queueReelClips,processReelClips,recoverReelClips,reelClipsWire,chooseReelClip,resolveReelClip,reelClipPrompt,compareSpeech,timedLines,clipHash,clipCaps} from '../modules/content/reel-clips.js';
+import {reelClipsEstimate,queueReelClips,processReelClips,recoverReelClips,reelClipsWire,chooseReelClip,resolveReelClip,reelClipPrompt,compareSpeech,timedLines,clipHash,clipCaps,clipTiming} from '../modules/content/reel-clips.js';
+import {videoKeyOf,forgetVideoConnection,sweepVideoConnections} from '../modules/content/video-connection.js';
 import {createCharacter,characterSheetEstimate,queueCharacterSheet,processCharacterSheet,chooseCharacterReferences,setCharacterStatus} from '../modules/content/studio-characters.js';
 import {clipPlanFor,reelClipPlanSchema,type ReelScene} from '../modules/content/reel-schema.js';
 import {videoTiming} from '../modules/content/video-provider.js';
@@ -57,7 +58,7 @@ const fetchMock=vi.fn(async(input:unknown,init:{method?:string;headers?:Record<s
  return new Response('unexpected',{status:500});
 });
 const posts=()=>google.sent.filter(call=>call.method==='POST'&&call.url===API+'/interactions');
-const connect=(person:string,key:string)=>db().collection('content_studio_settings').insertOne({_id:'video-user:'+person as never,kind:'video-connection',actor:person,provider:'gemini-omni-flash',keyEnc:encrypt(key),addedAt:'2026-12-08T00:00:00.000Z',testedAt:'2026-12-08T00:00:00.000Z',test:{ok:true,modelListed:true}});
+const connect=(person:string,key:string)=>db().collection('content_studio_settings').insertOne({_id:'video-user:'+person as never,kind:'video-connection',actor:person,provider:'gemini-omni-flash',keyEnc:encrypt(JSON.stringify({person,key})),addedAt:'2026-12-08T00:00:00.000Z',testedAt:'2026-12-08T00:00:00.000Z',test:{ok:true,modelListed:true}});
 const stored=async()=>(await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!;
 const runOf=async(id:string)=>(await db().collection('content_reel_clip_runs').findOne({_id:id as never}))!;
 const takes=()=>db().collection('content_reel_clips').find({kind:'take'}).sort({_id:1}).toArray();
@@ -66,7 +67,7 @@ const wire=(as=req)=>reelClipsWire(as,marketingProject,itemId,channel);
 async function queue(o:Record<string,unknown>={},as=req){
  const quote=await estimate(o,as);
  return queueReelClips(as,marketingProject,itemId,channel,{eventId:randomUUID(),storyboardRevision:quote.storyboardRevision,sceneIds:quote.clips.map(c=>c.sceneId),useStills:quote.useStills,transcript:quote.transcript,contextToken:quote.contextToken,confirmed:true,
-  ...(quote.character?{characterId:quote.character.id}:{}),...(quote.productAssetIds?{productAssetIds:quote.productAssetIds}:{})});
+  ...(quote.character?{characterId:quote.character.id}:{}),...(quote.productAssetIds?{productAssetIds:quote.productAssetIds}:{}),...(quote.unreviewedStills?{unreviewedStills:true}:{})});
 }
 /** Sends every request of a run, one step at a time, as the scheduler would. */
 async function work(id:string,most=20){for(let n=0;n<most;n++){const run=await runOf(id);if(!['queued','running'].includes(run.state))break;await processReelClips(id);}return runOf(id);}
@@ -94,7 +95,8 @@ beforeEach(async()=>{
  await saveReel(req,marketingProject,itemId,channel,0,{scenes:[scene(1),scene(2),scene(3)]});
  await connect(owner,ownerKey);
 });
-afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();vi.restoreAllMocks();Object.assign(videoTiming,original);});
+const gate={...clipTiming};
+afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();vi.restoreAllMocks();Object.assign(videoTiming,original);Object.assign(clipTiming,gate);});
 
 describe('the estimate comes first and sends nothing',()=>{
  it('says the clips, the seconds, the published rate and the total, and whose money it is',async()=>{
@@ -125,7 +127,9 @@ describe('the estimate comes first and sends nothing',()=>{
   expect(first).toMatchObject({state:'queued',actor:owner,provider:'gemini-omni-flash',estimateMicros:834048});
   // The same request again answers with the same run; a different one is refused while this one is open.
   expect((await queueReelClips(req,marketingProject,itemId,channel,{...body,confirmed:true}))._id).toBe(first._id);
-  await expect(queueReelClips(req,marketingProject,itemId,channel,{...body,eventId:randomUUID(),confirmed:true})).rejects.toThrow(/already being generated/);
+  // The figure that was confirmed is spent: a second confirmation of it is refused. A fresh cost check can be confirmed, and is then refused because a run is open.
+  await expect(queueReelClips(req,marketingProject,itemId,channel,{...body,eventId:randomUUID(),confirmed:true})).rejects.toThrow(/Check the cost again/);
+  await expect(queueReelClips(req,marketingProject,itemId,channel,{...body,eventId:randomUUID(),contextToken:(await estimate()).contextToken,confirmed:true})).rejects.toThrow(/already being generated/);
   expect(fetchMock).not.toHaveBeenCalled();
  });
  it('refuses a run larger than the caps and says how many scenes fit',async()=>{
@@ -167,10 +171,15 @@ describe('generating',()=>{
   const chosen=await chooseCharacterReferences(req,marketingProject,draft.id,{revision:1,references:candidates.slice(0,2).map(c=>({sheetId:sheet._id,assetId:c.assetId}))});
   const character=await setCharacterStatus(req,marketingProject,draft.id,{revision:chosen.revision,status:'approved'});
   const stills=await makeStills(),product=await put(picture(9));
-  const quote=await estimate({sceneIds:['scene-2'],characterId:character.id,productAssetIds:[product]});
+  // The scene's still has not been approved in a stills review, so by default it is not sent: the estimate says it is waiting.
+  const plain=await estimate({sceneIds:['scene-2'],characterId:character.id,productAssetIds:[product]});
+  expect(plain.clips[0]!.requests[0]!.images).toBe(3);expect(plain.clips[0]).not.toHaveProperty('still');expect(plain.notices).toEqual({stillNotApproved:[2],exactFirstFrame:false});
+  // Using it is a choice the person makes, and it is part of what they confirm.
+  const quote=await estimate({sceneIds:['scene-2'],characterId:character.id,productAssetIds:[product],unreviewedStills:true});
+  expect(quote.contextToken).not.toBe(plain.contextToken);expect(quote.unreviewedStills).toBe(true);
   expect(quote.images).toEqual({character:2,product:1,most:6});expect(quote.clips[0]).toMatchObject({requests:[{step:0,seconds:4,images:4,estimateMicros:278016+4*1680}],still:{assetId:stills[1],approved:false}});
   expect(quote.notices).toEqual({unreviewedStill:[2],exactFirstFrame:false});
-  await generate({sceneIds:['scene-2'],characterId:character.id,productAssetIds:[product]});
+  const made=await generate({sceneIds:['scene-2'],characterId:character.id,productAssetIds:[product],unreviewedStills:true});expect(made.unreviewedStills).toBe(true);
   const sent=posts()[0]!.body!.input;
   expect(sent.map(part=>part.type)).toEqual(['image','image','image','image','text']);
   expect(sent.slice(0,4).map(part=>part.data)).toEqual([picture(11),picture(12),picture(9),null].map((bytes,i)=>bytes?bytes.toString('base64'):sent[i]!.data));
@@ -238,8 +247,12 @@ describe('generating',()=>{
   const second=await queue();
   await db().collection('content_studio_settings').deleteOne({_id:'video-user:'+owner as never});
   // Without the key the context itself still stands (the connection is not part of the token), so the refusal is the key's.
+  // The key the run was confirmed with is part of what was confirmed: without it, or with another in its place, nothing is sent.
   const after=await work(second._id);
-  expect(after.entries[0]).toMatchObject({state:'unsent',error:expect.stringMatching(/video connection was removed before this clip was sent/)});
+  expect(after.entries[0]).toMatchObject({state:'unsent',error:expect.stringMatching(/your video connection or the settings changed\. Check the cost again/)});
+  await connect(owner,ownerKey);const third=await queue();
+  await db().collection('content_studio_settings').updateOne({_id:'video-user:'+owner as never},{$set:{keyEnc:encrypt(JSON.stringify({person:owner,key:makerKey})),addedAt:'2026-12-09T00:00:00.000Z'}});
+  expect((await work(third._id)).entries[0]).toMatchObject({state:'unsent',error:expect.stringMatching(/your video connection or the settings changed/)});
   expect(fetchMock).not.toHaveBeenCalled();
  });
  it('keeps a clip that is not the asked shape or length, and says so on the take',async()=>{
@@ -303,7 +316,7 @@ describe('a clip that was generated and is not in Maple',()=>{
  });
  it('left out by a worker that stopped is closed as uncertain and never sent again',async()=>{
   const run=await queue({sceneIds:['scene-1','scene-2']});
-  await db().collection('content_reel_clip_runs').updateOne({_id:run._id as never},{$set:{state:'running','entries.0.state':'sent',heartbeatAt:new Date(Date.now()-30*60000).toISOString()}});
+  await db().collection('content_reel_clip_runs').updateOne({_id:run._id as never},{$set:{state:'running','entries.0.state':'sent',heartbeatAt:new Date(Date.now()-46*60000).toISOString()}});
   // While a request is out, nothing else of the run is sent.
   await processReelClips(run._id);expect(fetchMock).not.toHaveBeenCalled();
   await recoverReelClips();
@@ -402,12 +415,16 @@ describe('the plan, the takes and the choice',()=>{
   expect(clipHash(scene(1),clipPlanFor(scene(1)))).not.toBe(clipHash(scene(1),clipPlanFor(scene(1)),'Photographic.'));
  });
  it('marks a take outdated when the still it opened on is replaced',async()=>{
-  await makeStills();await generate({sceneIds:['scene-1']});
+  await makeStills();await generate({sceneIds:['scene-1'],unreviewedStills:true});
   expect((await wire()).scenes[0]!.takes[0]).toMatchObject({outdated:false,madeWith:{productAssetIds:[],stillAssetId:expect.any(String)}});
+  // Nothing is offered by default while the take is current.
+  expect((await estimate()).clips.map(c=>c.sceneId)).toEqual(['scene-2','scene-3']);
   const again=await reelStillsEstimate(req,marketingProject,itemId,channel,{sceneIds:['scene-1']});
   const rerun=await queueReelStills(req,marketingProject,itemId,channel,{eventId:randomUUID(),storyboardRevision:again.storyboardRevision,sceneIds:['scene-1'],imageQuality:again.image.quality,anchor:again.image.earlierStill,contextToken:again.contextToken,confirmed:true});
   await processReelStills(rerun._id,{generateImage:vi.fn(async()=>({bytes:picture(8),costMicros:200,usage:{input_tokens:10,output_tokens:5},model:'test'})) as never});
   expect((await wire()).scenes[0]!.takes[0]!.outdated).toBe(true);
+  // The screen marks the take outdated, and "Generate clips" offers the scene again by the same rule.
+  expect((await estimate()).clips.map(c=>c.sceneId)).toEqual(['scene-1','scene-2','scene-3']);
  });
 });
 
@@ -551,6 +568,142 @@ describe('what the review of the stills taught, applied to clips',()=>{
   await AdminUser.updateOne({_id:owner},{$set:{active:false}});
   const stopped=await work(run._id);
   expect(stopped.state).toBe('failed');expect(stopped.entries[0].state).toBe('unsent');expect(fetchMock).not.toHaveBeenCalled();
+ });
+});
+
+describe('what a second review found',()=>{
+ const body=(quote:Awaited<ReturnType<typeof estimate>>)=>({eventId:randomUUID(),storyboardRevision:quote.storyboardRevision,sceneIds:quote.clips.map(c=>c.sceneId),useStills:quote.useStills,transcript:quote.transcript,contextToken:quote.contextToken,confirmed:true});
+ const ok=(n:number,seconds=4)=>{google.lengths.set('int_'+n,seconds);return Response.json({id:'int_'+n,status:'completed',usage:{total_output_tokens:seconds*5792,total_input_tokens:500},steps:[{content:[{type:'video',uri:`files/file_${n}`}]}]});};
+ it('lets only the worker that claimed a request close its run: two workers stepping one run send once and leave it open',async()=>{
+  const run=await queue();
+  await Promise.all([processReelClips(run._id),processReelClips(run._id),processReelClips(run._id)]);
+  expect(posts()).toHaveLength(1);
+  const after=await runOf(run._id);
+  expect(after.state).toBe('running');expect(after.entries.map((e:{state:string})=>e.state)).toEqual(['stored','pending','pending']);expect(await takes()).toHaveLength(1);
+  // A worker that fails its own preparation after another has claimed the request does not mark or close anything.
+  google.next=[async n=>{
+   await db().collection('content_studio_settings').deleteOne({_id:'video-user:'+owner as never});
+   await processReelClips(run._id);
+   await connect(owner,ownerKey);
+   return ok(n);}];
+  await processReelClips(run._id);
+  expect((await runOf(run._id)).entries.map((e:{state:string})=>e.state)).toEqual(['stored','stored','pending']);expect((await runOf(run._id)).state).toBe('running');
+ });
+ it('does not hold the write gate, or write anything, while the provider is working',async()=>{
+  let active:unknown,during:unknown;
+  google.next=[async n=>{
+   active=(await db().collection('content_control').findOne({_id:'gate' as never}))?.active;
+   during=await runOf(run._id);
+   // A backup that takes the gate while the request is out does not have to wait for it; the result is written when the gate is free again.
+   await db().collection('content_control').updateOne({_id:'gate' as never},{$set:{pauseUntil:new Date(Date.now()+150)}});
+   return ok(n);}];
+  Object.assign(clipTiming,{gatePollMs:60});
+  const run=await queue({sceneIds:['scene-1']});
+  const before=await runOf(run._id);
+  await processReelClips(run._id);
+  expect(active).toEqual([]);
+  expect((during as {entries:{state:string}[]}).entries[0]!.state).toBe('sent');expect((before as {state:string}).state).toBe('queued');
+  expect(await runOf(run._id)).toMatchObject({state:'generated',entries:[{state:'stored'}]});
+ });
+ it('sets room aside in the storage quota from the moment a request is sent, and gives it back when the clip is stored',async()=>{
+  let reserved:unknown;
+  google.next=[async n=>{reserved=(await db().collection('content_control').findOne({_id:'quota' as never}))?.reservations;return ok(n);}];
+  const run=await generate({sceneIds:['scene-1']});
+  expect(reserved).toEqual({['clip-'+run.entries[0].requestId]:5*1024*1024});
+  const quota=await db().collection('content_control').findOne({_id:'quota' as never});
+  expect(quota?.reservations??{}).toEqual({});expect(quota?.bytes).toBe((await assets().findOne({mime:'video/mp4'}))!.size);
+  // A refusal gives it back too.
+  await db().collection('content_reel_clip_runs').deleteMany({});
+  google.next=[()=>Response.json({error:{code:402,message:'Depleted.'}},{status:402})];
+  await generate({sceneIds:['scene-2']});
+  expect((await db().collection('content_control').findOne({_id:'quota' as never}))?.reservations??{}).toEqual({});
+ });
+ it('never sends the scenes after a request that ended without a clip, even if the process died before the run was closed',async()=>{
+  const run=await queue();
+  await db().collection('content_reel_clip_runs').updateOne({_id:run._id as never},{$set:{state:'running','entries.0.state':'refused','entries.0.error':'Google refused this request.'}});
+  await processReelClips(run._id);
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(await runOf(run._id)).toMatchObject({state:'failed',error:'Google refused this request.'});
+ });
+ it('does not let a confirmed figure be confirmed again after a run that stored nothing',async()=>{
+  // A clip that was generated and lost, then a request with no known outcome: neither leaves a take, and both spent the figure.
+  for(const reply of [()=>{google.download=()=>new Response('gone',{status:503});return undefined;},()=>{google.next=[()=>{throw new DOMException('timed out','TimeoutError');}];return undefined;}]){
+   await db().collection('content_reel_clip_runs').deleteMany({});google.download=()=>undefined;
+   const quote=await estimate({sceneIds:['scene-1']}),first=body(quote);reply();
+   const run=await queueReelClips(req,marketingProject,itemId,channel,first);const done=await work(run._id);
+   expect(['lost','uncertain']).toContain(done.entries[0].state);expect(await takes()).toEqual([]);
+   const sent=posts().length;
+   await expect(queueReelClips(req,marketingProject,itemId,channel,{...first,eventId:randomUUID()})).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(/Check the cost again/)});
+   expect((await queueReelClips(req,marketingProject,itemId,channel,first))._id).toBe(run._id);expect(posts()).toHaveLength(sent);
+   expect((await estimate({sceneIds:['scene-1']})).contextToken).not.toBe(quote.contextToken);
+  }
+ });
+ it('shows what a request cost and what the provider said only to the person whose money it was and to people who may see costs',async()=>{
+  const grant=(names:string[])=>names.map(g=>({resource:g.split('.')[0],action:g.split('.')[1],scope:'all'}));
+  const role=await AccessRole.create({name:'Reader',grants:grant(['content.read','content.download'])});
+  await AdminUser.updateOne({_id:maker},{$set:{accessRoles:[{roleId:String(role._id),projectIds:[marketingProject]}]}});
+  google.next=[n=>ok(n),()=>Response.json({error:{status:'RESOURCE_EXHAUSTED',message:'Rate limit exceeded for model gemini-omni-1.2-flash (limit: 40 requests per day on Tier 1).'}},{status:429})];
+  await generate({sceneIds:['scene-1','scene-2']});
+  const mine=await wire(),theirs=await wire(member);
+  expect(mine.runs[0]).toMatchObject({mine:true,estimateMicros:556032,costMicros:278766,error:expect.stringMatching(/40 requests per day/)});
+  expect(mine.runs[0]!.entries[1]).toMatchObject({state:'refused',estimateMicros:278016,error:expect.stringMatching(/Rate limit exceeded/)});expect(mine.scenes[0]!.takes[0]!.costMicros).toBe(278766);
+  // A reader sees how each request ended, in a word, and nothing of the money or of Google's words.
+  expect(theirs.runs[0]).toMatchObject({mine:false,state:'generated'});expect(theirs.runs[0]!.entries.map(e=>e.state)).toEqual(['stored','refused']);
+  expect(JSON.stringify(theirs.runs)).not.toMatch(/Micros|Rate limit|error|canLookAgain/);expect(theirs.scenes[0]!.takes).toHaveLength(1);expect(theirs.scenes[0]!.takes[0]).not.toHaveProperty('costMicros');
+  // Someone who may see generation costs sees them too.
+  await AccessRole.updateOne({_id:role._id},{$set:{grants:grant(['content.read','content.download','generation.costs'])}});
+  const costs=await wire(member);expect(costs.runs[0]).toMatchObject({mine:false,costMicros:278766});expect(costs.scenes[0]!.takes[0]!.costMicros).toBe(278766);
+ });
+ it('stores the clip once when two "Look again" calls arrive together, and once when a take was written before the run knew',async()=>{
+  google.download=()=>new Response('gone',{status:503});
+  const done=await generate({sceneIds:['scene-1']});expect(done.entries[0].state).toBe('lost');
+  google.download=()=>undefined;
+  const look=()=>resolveReelClip(req,marketingProject,itemId,channel,{runId:done._id,index:0,action:'look'});
+  const both=await Promise.allSettled([look(),look()]);
+  expect(both.map(r=>r.status).sort()).toEqual(['fulfilled','rejected']);expect((both.find(r=>r.status==='rejected') as PromiseRejectedResult).reason).toMatchObject({statusCode:409,message:expect.stringMatching(/already being looked for/)});
+  expect(await takes()).toHaveLength(1);expect(await assets().countDocuments({mime:'video/mp4'})).toBe(1);
+  expect((await runOf(done._id)).entries[0]).toMatchObject({state:'stored'});expect((await runOf(done._id)).entries[0]).not.toHaveProperty('looking');
+  // The process died after a take was written and before its run was told: looking again finds that take and adds no second.
+  await db().collection('content_reel_clip_runs').updateOne({_id:done._id as never},{$set:{state:'failed','entries.0.state':'lost'},$unset:{'entries.0.takeId':'','entries.0.assetId':''}});
+  await look();
+  expect(await takes()).toHaveLength(1);expect(await assets().countDocuments({mime:'video/mp4'})).toBe(1);
+  // A look that fails gives the request back, so it can be looked for again.
+  await db().collection('content_reel_clip_runs').deleteMany({});await db().collection('content_reel_clips').deleteMany({});
+  google.download=()=>new Response('gone',{status:503});
+  const again=await generate({sceneIds:['scene-2']});
+  await expect(resolveReelClip(req,marketingProject,itemId,channel,{runId:again._id,index:0,action:'look'})).rejects.toMatchObject({statusCode:409});
+  expect((await runOf(again._id)).entries[0]).not.toHaveProperty('looking');
+ });
+ it('stores a clip whose header names a brand an upload would not take, because Maple has read it as a video',async()=>{
+  google.download=()=>new Response(mp4({seconds:4,brand:'qt  ',fill:2048}));
+  const done=await generate({sceneIds:['scene-1']});
+  expect(done.entries[0].state).toBe('stored');expect((await takes())[0]!.video).toMatchObject({durationMs:4000,width:720,height:1280});
+  // An upload from outside is still held to the list.
+  const bytes=mp4({seconds:4,brand:'qt  '}),outside=Readable.from([bytes]) as unknown as Request;outside.get=((name:string)=>name==='content-type'?'video/mp4':name==='content-length'?String(bytes.length):undefined) as Request['get'];
+  await expect(upload(outside,marketingProject,itemId,async()=>{})).rejects.toThrow(/signature does not match/);
+ });
+ it('removes the key of a person whose account is deactivated, and does not open a value copied from another person\'s row',async()=>{
+  await connect(maker,makerKey);
+  // A value copied from the maker's row into the owner's does not open as the owner's key.
+  const copied=(await db().collection<{_id:string;keyEnc:string}>('content_studio_settings').findOne({_id:'video-user:'+maker}))!.keyEnc;
+  await db().collection('content_studio_settings').updateOne({_id:'video-user:'+owner as never},{$set:{keyEnc:copied}});
+  expect(await videoKeyOf(owner,'gemini-omni-flash')).toBeNull();expect(await videoKeyOf(maker,'gemini-omni-flash')).toBe(makerKey);
+  await forgetVideoConnection(maker);
+  expect(await db().collection('content_studio_settings').findOne({_id:'video-user:'+maker as never})).toBeNull();
+  // The sweep removes what a deactivation could not remove at the time, and leaves active people's keys.
+  await connect(maker,makerKey);await connect(owner,ownerKey).catch(()=>{});
+  await AdminUser.updateOne({_id:maker},{$set:{active:false}});
+  expect(await sweepVideoConnections()).toBe(1);
+  expect(await db().collection('content_studio_settings').findOne({_id:'video-user:'+maker as never})).toBeNull();expect(await db().collection('content_studio_settings').findOne({_id:'video-user:'+owner as never})).not.toBeNull();
+ });
+ it('removes a deactivated person\'s key through the account route',async()=>{
+  vi.stubEnv('CONTENT_WORKSPACE_ENABLED','true');
+  await connect(maker,makerKey);
+  const second=await AdminUser.create({name:'Second Owner',email:'second@test.com',role:'owner',passwordHash:'unused'});
+  const token=signAccessToken({sub:String(second._id),email:'second@test.com',role:'owner',ver:0});
+  const changed=await request(createApp()).patch('/api/v1/auth/admins/'+maker).auth(token,{type:'bearer'}).send({active:false});
+  expect(changed.status,JSON.stringify(changed.body)).toBe(200);
+  expect(await db().collection('content_studio_settings').findOne({_id:'video-user:'+maker as never})).toBeNull();
  });
 });
 

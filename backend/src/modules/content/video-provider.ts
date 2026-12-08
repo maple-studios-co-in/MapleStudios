@@ -53,7 +53,7 @@ export type VideoProvider={
  transcribe?:{model:string;estimateMicros(seconds:number):number;limitBytes:number;run(key:string,mp4:Buffer):Promise<{text:string;tokens?:number}>};
 };
 /** How long to wait between two reads of something the provider is still working on. Tests set this to zero. */
-export const videoTiming={pollMs:5000,startTimeoutMs:900000,readTimeoutMs:30000,downloadTimeoutMs:300000,polls:120};
+export const videoTiming={pollMs:5000,startTimeoutMs:600000,readTimeoutMs:30000,downloadTimeoutMs:300000,polls:60};
 const wait=(ms:number)=>ms>0?new Promise<void>(resolve=>{setTimeout(resolve,ms).unref();}):Promise.resolve();
 const clean=(value:unknown,most=300)=>String(value??'').replace(/[\p{Cc}\s]+/gu,' ').trim().slice(0,most);
 async function boundedText(response:Response,limit:number){
@@ -116,10 +116,13 @@ async function settled(key:string,first:Interaction):Promise<VideoResult>{
   const id=typeof value.id==='string'&&idPattern.test(value.id)?value.id:undefined,detail={...(id?{interactionId:id}:{}),...(usageOf(value)?{usage:usageOf(value)}:{})};
   if(value.status===undefined||value.status==='completed')return resultOf(value);
   if(value.status==='failed'||value.status==='cancelled')throw new VideoProviderError('failed',`Google reported this request as ${value.status}.${value.error?.message?' Google said: “'+clean(value.error.message)+'”':''}`,detail);
+  // Any other status means Google has the request and is still working on it.
   if(!id||n>=videoTiming.polls)throw new VideoProviderError('uncertain','Google accepted this request and had not finished it when Maple stopped waiting.',detail);
   await wait(videoTiming.pollMs);
+  // Google accepted this request, so whatever goes wrong while asking how it ended, it is never reported as refused or
+  // as not charged: its outcome is not known, and its ID is kept so it can be asked for again.
   try{value=await getJson(key,`${API}/interactions/${id}`,64*1024*1024) as Interaction;}
-  catch(error){throw error instanceof VideoProviderError&&error.kind!=='failed'?error:new VideoProviderError('uncertain','Google accepted this request, and Maple could not read how it ended.',detail);}
+  catch{throw new VideoProviderError('uncertain','Google accepted this request, and Maple could not read how it ended.',detail);}
  }
 }
 export const geminiOmniFlash:VideoProvider={
@@ -170,8 +173,9 @@ export const geminiOmniFlash:VideoProvider={
   let value:Interaction;
   try{value=await getJson(key,`${API}/interactions/${interactionId}`,64*1024*1024) as Interaction;}
   catch(error){if(error instanceof VideoProviderError)throw error;throw new VideoProviderError('uncertain','Google could not be reached to read this request.');}
-  if(value.status==='in_progress'||value.status==='requires_action')return {state:'running'};
   if(value.status==='failed'||value.status==='cancelled')throw new VideoProviderError('failed',`Google reported this request as ${value.status}.`,{interactionId});
+  // Only a request Google reports as completed has a result to read. Any other status, known or not, is still being made.
+  if(value.status!==undefined&&value.status!=='completed')return {state:'running'};
   return {state:'done',result:resultOf(value)};
  },
  async fetch(key,file,limit){

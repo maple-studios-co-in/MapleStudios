@@ -18,6 +18,15 @@ import {videoProvider,videoProviders,type VideoProvider} from './video-provider.
 type Row={_id:string;kind:'video-connection';actor:string;provider:string;keyEnc:string;addedAt:string;testedAt:string;test:{ok:boolean;modelListed?:boolean;message?:string}};
 const rows=()=>db().collection<Row>('content_studio_settings');
 const rowKey=(person:string)=>'video-user:'+person;
+/**
+ * The stored value carries the person it belongs to inside the encryption, so a value copied from one person's row into
+ * another's by someone who can write to the database does not open as that other person's key.
+ */
+const seal=(person:string,key:string)=>encrypt(JSON.stringify({person,key}));
+function open(person:string,stored:string):string|null{
+ try{const value=JSON.parse(decrypt(stored)) as {person?:unknown;key?:unknown};return value.person===person&&typeof value.key==='string'&&value.key?value.key:null;}
+ catch{return null;}
+}
 /** A current individual account. The same rule as the personal Figma connection: no content or generation grant is needed to hold a key. */
 async function actor(req:PolicyRequest){
  const a=req.admin;
@@ -48,7 +57,7 @@ export async function saveVideoConnection(req:PolicyRequest,value:unknown){
  if(!tested.ok)throw tested.reason==='refused'?AppError.badRequest(tested.message+' The key was not saved.'):AppError.unavailable(tested.message+' The key was not saved.');
  return withWrite(async()=>{
   await actor(req);
-  const now=new Date().toISOString(),row:Row={_id:rowKey(who),kind:'video-connection',actor:who,provider:provider.id,keyEnc:encrypt(input.apiKey),addedAt:now,testedAt:now,test:{ok:true,modelListed:tested.modelListed}};
+  const now=new Date().toISOString(),row:Row={_id:rowKey(who),kind:'video-connection',actor:who,provider:provider.id,keyEnc:seal(who,input.apiKey),addedAt:now,testedAt:now,test:{ok:true,modelListed:tested.modelListed}};
   await rows().replaceOne({_id:row._id},row,{upsert:true});
   return wire(row);
  });
@@ -57,7 +66,9 @@ export async function saveVideoConnection(req:PolicyRequest,value:unknown){
 export async function testVideoConnection(req:PolicyRequest){
  const who=await actor(req),row=await rows().findOne({_id:rowKey(who),kind:'video-connection'}),provider=row?videoProvider(row.provider):undefined;
  if(!row||!provider)throw AppError.conflict('Add your video connection first.');
- const tested=await provider.validate(decrypt(row.keyEnc));
+ const stored=open(who,row.keyEnc);
+ if(!stored)throw AppError.conflict('Your saved key cannot be read. Add your API key again.');
+ const tested=await provider.validate(stored);
  if(!tested.ok&&tested.reason==='unreachable')throw AppError.unavailable(tested.message);
  return withWrite(async()=>{
   await actor(req);
@@ -74,8 +85,8 @@ export async function removeVideoConnection(req:PolicyRequest){
 }
 /** Whether this person holds a key, and for which provider. Nothing of the key. */
 export async function videoConnectionOf(person:string){
- const row=await rows().findOne({_id:rowKey(person),kind:'video-connection'},{projection:{provider:1,test:1}});
- return row&&videoProvider(row.provider)?{provider:row.provider,tested:row.test.ok}:null;
+ const row=await rows().findOne({_id:rowKey(person),kind:'video-connection'},{projection:{provider:1,test:1,addedAt:1}});
+ return row&&videoProvider(row.provider)?{provider:row.provider,tested:row.test.ok,addedAt:row.addedAt}:null;
 }
 /**
  * The key of one person, for a request that person confirmed. Used by the clip runner only, with the run's own person:
@@ -84,5 +95,21 @@ export async function videoConnectionOf(person:string){
 export async function videoKeyOf(person:string,providerId:string):Promise<string|null>{
  if(!/^[a-f0-9]{24}$/i.test(person))return null;
  const row=await rows().findOne({_id:rowKey(person),kind:'video-connection',provider:providerId});
- return row?decrypt(row.keyEnc):null;
+ return row?open(person,row.keyEnc):null;
+}
+/**
+ * Removes the key of a person who can no longer use it. Called when an account is deactivated, and again by a sweep, so a
+ * key that can never be used does not stay stored or travel in backups.
+ */
+export async function forgetVideoConnection(person:string){
+ if(!/^[a-f0-9]{24}$/i.test(person))return;
+ await withWrite(async()=>{await rows().deleteOne({_id:rowKey(person),kind:'video-connection'});});
+}
+/** Removes the keys of people whose accounts are no longer active. A backstop for a removal that could not be made at the time. */
+export async function sweepVideoConnections(){
+ const held=await rows().find({kind:'video-connection'},{projection:{actor:1}}).limit(500).toArray();if(!held.length)return 0;
+ const active=new Set((await AdminUser.find({_id:{$in:held.map(row=>row.actor)},active:{$ne:false}},{_id:1}).lean()).map(account=>String(account._id)));
+ const gone=held.filter(row=>!active.has(row.actor));
+ for(const row of gone)await forgetVideoConnection(row.actor);
+ return gone.length;
 }
