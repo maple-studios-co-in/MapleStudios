@@ -11,7 +11,7 @@ import {logger} from '../../lib/logger.js';
 import {registerTick} from '../../lib/scheduler.js';
 import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
 import {db,withWrite,assets,items,quotaRoom,reserve as reserveQuota,settle as releaseQuota,beginArchive,archiveNotes,unchargeArchive,abortArchive,endArchive} from './storage.js';
-import {upload,uploadsEnabled,saveAssetTo,assetBytes,validSignature,maxBytes,audioBytes,audioMimes,removeLocalAsset,remoteVideo,claimForArchive,releaseArchiveClaim} from './assets.js';
+import {upload,uploadsEnabled,saveAssetTo,assetBytes,validSignature,maxBytes,audioBytes,audioMimes,removeLocalAsset,remoteVideo,claimForArchive,releaseArchiveClaim,releaseUnownedArchiveClaim} from './assets.js';
 import {imageDimensions} from './studio-provider.js';
 import {readAudio,AudioError} from './audio-lite.js';
 import {estimateBeats,type BeatEstimate} from './beat-lite.js';
@@ -688,6 +688,9 @@ let repairedAt=0;
  * stopped between marking the file and finding that its note had gone. Nothing was taken off the quota under such a
  * mark, so it comes off, by the value it was made under. The note is read after the mark and the render after the note,
  * and a render is marked archived before its note is removed, so a file being archived at this moment is never touched.
+ *
+ * And one thing left by the version before archiving: a render waiting, still counted, because its file is in remote
+ * storage. It is archived here, so the room it takes is given back at the first tick after a deploy.
  */
 export async function repairArchives(){
  await renders().updateMany({archived:{$exists:true},removal:{$exists:true}},{$unset:{removal:''}});
@@ -697,7 +700,17 @@ export async function repairArchives(){
   const assetId=asset._id.toHexString();
   if((await archiveNotes())[assetId])continue;
   if((await renders().findOne({_id:asset.archivedRender.renderId},{projection:{archived:1}}))?.archived)continue;
-  await releaseArchiveClaim(assetId,asset.archivedRender.n);
+  // By the value it was made under; a mark with no value at all, from a build before marks had one, by that fact.
+  if(typeof asset.archivedRender.n==='string'&&asset.archivedRender.n)await releaseArchiveClaim(assetId,asset.archivedRender.n);
+  else await releaseUnownedArchiveClaim(assetId);
+ }
+ // A render that was left waiting because its file is in remote storage, by the version before archiving, is archived now
+ // instead of at the next render of its reel. It was dropped then and nothing has changed that; whether it is in use is
+ // looked at again by the archiving itself. One whose file is also in Maple's own database goes on waiting, as before.
+ for(const render of await renders().find({state:'rendered','removal.reason':'remote',archived:{$exists:false}}).limit(200).toArray()){
+  if(!render.assetId)continue;
+  if(await assetInUse(render.projectId,render.itemId,render.assetId,render._id)){await renders().updateOne({_id:render._id},{$unset:{removal:''}});continue;}
+  await archiveRender(render).catch(error=>{logger.warn({render:render._id,err:error},'reel render: a waiting video could not be archived');});
  }
 }
 /** How a write waits for the gate after a render. Tests shorten it. */

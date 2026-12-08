@@ -481,6 +481,33 @@ describe('a render',()=>{
    expect(await renderOf(made[0]!)).not.toHaveProperty('removal');expect(await renderOf(made[0]!)).toMatchObject({archived:{size:(await renderOf(made[0]!)).size}});
   }finally{Object.assign(archiveTiming,{repairMs:10*60000});}
   expect((await quota()).bytes).toBe(await sizes({archivedRender:{$exists:false}}));
+  // A mark with no value at all, as a build before marks had one wrote it, is cleared the same way when nothing explains it.
+  // Asking to take a mark off with no value takes nothing off, a finished archive's least of all.
+  await assets().updateOne({_id:oid(files[2]!)},{$set:{archivedRender:{renderId:made[2]!,at:new Date()}}} as never);
+  await releaseArchiveClaim(files[0]!,undefined as never);await releaseArchiveClaim(files[2]!,undefined as never);
+  expect(await file(0)).toMatchObject({archivedRender:{n:under}});expect(await file(2)).toHaveProperty('archivedRender');
+  await repairArchives();
+  expect(await file(2)).not.toHaveProperty('archivedRender');expect(await file(0)).toMatchObject({archivedRender:{n:under}});expect((await quota()).bytes).toBe(await sizes({archivedRender:{$exists:false}}));
+ });
+ it('archives, at the first look after a deploy, a render the version before left waiting because its file is in remote storage',async()=>{
+  const {revision}=await ready(),{made,files,quota,sizes,render,file}=remoteRenders(revision);
+  for(let n=0;n<3;n++)await render();
+  // As the version before left them: two renders past the newest three, waiting, still counted. One of them is on the draft.
+  const renders=db().collection('content_reel_renders'),waiting={removal:{waiting:true,size:1,reason:'remote',since:new Date().toISOString()}};
+  for(const n of [0,1])await renders.updateOne({_id:made[n] as never},{$set:{...waiting,createdAt:new Date(Date.now()-86400000+n).toISOString()}});
+  await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{'variants.0.assets':[{id:files[1],mime:'video/mp4',size:1}]}});
+  // One that waits because its removal failed, not because it is remote, is left for the next render of its reel.
+  await renders.updateOne({_id:made[2] as never},{$set:{removal:{...waiting.removal,reason:'failed'}}});
+  expect((await quota()).bytes).toBe(await sizes());
+  await repairArchives();
+  const first=await renderOf(made[0]!);
+  expect(first).toMatchObject({archived:{size:first.size}});expect(first).not.toHaveProperty('removal');expect(await file(0)).toMatchObject({archivedRender:{renderId:made[0]}});
+  // The one on the draft is in use: it is not archived, and it no longer waits.
+  expect(await renderOf(made[1]!)).not.toHaveProperty('archived');expect(await renderOf(made[1]!)).not.toHaveProperty('removal');expect(await file(1)).not.toHaveProperty('archivedRender');
+  expect(await renderOf(made[2]!)).toMatchObject({removal:{reason:'failed'}});expect(await renderOf(made[2]!)).not.toHaveProperty('archived');
+  expect((await quota()).bytes).toBe(await sizes()-first.size);expect((await quota()).archiving??{}).toEqual({});
+  // A second look changes nothing.
+  const settled=await quota();await repairArchives();expect(await quota()).toEqual(settled);
  });
  it('never archives a video that a slide of the item\'s deck shows, and never lets a slide show an archived one',async()=>{
   const {revision}=await ready(),{made,files,quota,sizes,render,file}=remoteRenders(revision);

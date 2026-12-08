@@ -9,6 +9,7 @@ import { db, bucket as mediaBucket } from "../modules/content/storage.js";
 import { finished } from "node:stream/promises";
 import { createItem } from "../modules/content/workflow.js";
 import { encryptFile } from "../../../operations/content/local-backup.mjs";
+import { archivedUncharged } from "../../../operations/content/source-recovery.mjs";
 import {
   validateR2AssetMetadata,
   verifyR2Asset,
@@ -407,6 +408,9 @@ it('accepts nothing else as stored and not charged',async()=>{
   ['any other stored file left out of the quota',()=>addLocal(),/Quota does not match stored media/,dropLocal],
   ['an archived video on a slide of the deck',()=>items.updateOne({},{$set:{studio:{slides:[{id:'s1',type:'video',heading:'',body:'',assetId}],versions:[]}}}),/Archived media is still in use/,()=>items.updateOne({},{$unset:{studio:''}})],
   ['an archived video on a slide of a kept version of the deck',()=>items.updateOne({},{$set:{studio:{slides:[],versions:[{revision:1,slides:[{id:'s1',type:'video',heading:'',body:'',assetId}]}]}}}),/Archived media is still in use/,()=>items.updateOne({},{$unset:{studio:''}})],
+  ['an archived video larger than a render may be',async()=>{const big=25*1024*1024+1;await assets.updateOne({_id:asset._id},{$set:{size:big,'r2Recovery.size':big+36}});await renders.updateOne({},{$set:{size:big,'archived.size':big}});await control().updateOne({_id:'quota'},{$set:{bytes:0}});},/Invalid archived media/,async()=>{await assets.updateOne({_id:asset._id},{$set:{size:90,'r2Recovery.size':asset.r2Recovery.size}});await renders.updateOne({},{$set:{size:90,'archived.size':90}});}],
+  // A file in remote storage with no recovery copy recorded is refused before the archive rule is reached, as any such file is.
+  ['an archived video with no recovery copy recorded',()=>assets.updateOne({_id:asset._id},{$unset:{r2Recovery:''}}),/Invalid R2 original or encrypted recovery reference/,()=>assets.updateOne({_id:asset._id},{$set:{r2Recovery:asset.r2Recovery}})],
   ['a mark that was made under no note',()=>assets.updateOne({_id:asset._id},{$unset:{'archivedRender.n':''}}),/Invalid archived media/,()=>assets.updateOne({_id:asset._id},{$set:mark})],
   ['a render that recorded another size for its video',()=>renders.updateOne({},{$set:{size:91}}),/Archived media lacks the render it was archived for/,()=>renders.updateOne({},{$set:{size:90}})],
   ['a note that says the bytes are off under another value than the mark\'s',()=>control().updateOne({_id:'quota'},{$set:{archiving:{[assetId]:noteOf('uncharged',{n:'22222222-2222-4222-8222-222222222222'})}}}),/Quota note lacks the archived video it was written for/,()=>control().updateOne({_id:'quota'},{$unset:{archiving:''}})],
@@ -416,6 +420,10 @@ it('accepts nothing else as stored and not charged',async()=>{
   ['such a note that is only a number',()=>control().updateOne({_id:'quota'},{$set:{archiving:{[assetId]:90}}} as never),/Invalid quota note of an archived video/,()=>control().updateOne({_id:'quota'},{$unset:{archiving:''}})],
   ['a note that says the bytes are off for a video marked for another render',()=>control().updateOne({_id:'quota'},{$set:{archiving:{[assetId]:noteOf('uncharged',{renderId:'reel-render:other'})}}}),/Quota note lacks the archived video it was written for/,()=>control().updateOne({_id:'quota'},{$unset:{archiving:''}})],
  ];
+ // The archive rule refuses a file with no recovery copy on its own account too, whatever is checked before it.
+ const quota=await control().findOne({_id:'quota'}),marked=(await assets.findOne({_id:asset._id}))!;
+ await expect(archivedUncharged(db(),marked,quota)).resolves.toBe(true);
+ await expect(archivedUncharged(db(),{...marked,r2Recovery:undefined},quota)).rejects.toThrow(/Invalid archived media/);
  for(const [what,change,message,undo] of breaks){
   await change();
   await expect(inspect(db(),metadata),what).rejects.toThrow(message);
@@ -500,6 +508,23 @@ it('settles offline what a rolled-back application left behind, and keeps an arc
  expect(await renders.findOne({})).not.toHaveProperty('archived');expect(await assets.findOne({_id:asset._id})).not.toHaveProperty('archivedRender');
  expect(await control().findOne({_id:'quota'})).toEqual({_id:'quota',bytes:90,reservations:{}});
  await expect(inspect(db(),metadata)).resolves.toEqual({count:1,bytes:90});
+ // Offline reconciliation keeps an archive only when inspection would accept it. Each of these is one it would refuse,
+ // and each is counted again rather than left for inspection to stumble on.
+ const again=async()=>{await items.updateOne({},{$set:{'variants.0.assets':[]}});await renders.updateOne({},{$set:{size:90,archived:{at:archivedAt,size:90}}});await assets.updateOne({_id:asset._id},{$set:{archivedRender:{renderId,n:noteN,at:new Date(archivedAt)}}});await control().updateOne({_id:'quota'},{$set:{bytes:0}});};
+ const short:[string,()=>Promise<unknown>,RegExp][]=[
+  ['a mark made under no note, as a build before marks had a value wrote it',()=>assets.updateOne({_id:asset._id},{$unset:{'archivedRender.n':''}}),/Invalid archived media/],
+  ['a render that recorded another size',()=>renders.updateOne({},{$set:{size:91}}),/Archived media lacks the render it was archived for/],
+  ['a mark with no time',()=>assets.updateOne({_id:asset._id},{$set:{'archivedRender.at':archivedAt}}),/Invalid archived media/],
+ ];
+ for(const [what,change,message] of short){
+  await again();await expect(inspect(db(),metadata),what).resolves.toEqual(uncounted);
+  await change();await expect(inspect(db(),metadata),what).rejects.toThrow(message);
+  await reconcileOffline(db(),100,remote);
+  expect(await renders.findOne({}),what).not.toHaveProperty('archived');expect(await assets.findOne({_id:asset._id}),what).not.toHaveProperty('archivedRender');
+  expect(await control().findOne({_id:'quota'}),what).toEqual({_id:'quota',bytes:90,reservations:{}});
+  await renders.updateOne({},{$set:{size:90}});
+  await expect(inspect(db(),metadata),what).resolves.toEqual({count:1,bytes:90});
+ }
  // The same for one that was put on a slide.
  await items.updateOne({},{$set:{'variants.0.assets':[],studio:{slides:[{id:'s1',type:'video',heading:'',body:'',assetId}],versions:[]}}});
  await renders.updateOne({},{$set:{archived:{at:archivedAt,size:90}}});await assets.updateOne({_id:asset._id},{$set:{archivedRender:{renderId,n:noteN,at:new Date(archivedAt)}}});await control().updateOne({_id:'quota'},{$set:{bytes:0}});

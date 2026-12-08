@@ -626,13 +626,16 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
   if(hasStudioRecovery)await db.collection("content_control").updateOne({_id:"gate"},{$set:{pauseUntil:new Date('9999-12-31T00:00:00Z'),lastBackup:"in_progress"},$setOnInsert:{active:[]}},{upsert:true});
   const renders = db.collection("content_reel_renders"), archivedAssets = db.collection("content_assets");
   // Archiving that was interrupted is settled as not archived: the video is an ordinary stored file again and is counted.
-  // A video stays archived only when its render is archived for exactly its size, it is held in remote storage, and
-  // nothing else names it. The live application archives a dropped render again when the next one is stored.
+  // A video stays archived only when inspection would accept it as one, by the very rule inspection uses
+  // (`archivedUncharged`, with no note open), and nothing else names it. Anything short of that, a mark made under no
+  // note or a size the render did not record included, is counted again, so reconciliation never leaves an archive that
+  // inspection then refuses. The live application archives a dropped render again when the next one is stored.
   for await (const asset of archivedAssets.find({ archivedRender: { $exists: true } })) {
-    const render = await renders.findOne({ _id: asset.archivedRender?.renderId, projectId: asset.projectId, itemId: asset.itemId, state: "rendered", assetId: String(asset._id), "archived.size": asset.size });
-    if (!render || asset.storage !== "r2" || asset.mime !== "video/mp4" || (await archivedInUse(db, asset))) {
+    let kept = false;
+    try { kept = (await archivedUncharged(db, asset, undefined)) && !(await archivedInUse(db, asset)); } catch { kept = false; }
+    if (!kept) {
       await archivedAssets.updateOne({ _id: asset._id }, { $unset: { archivedRender: "" } });
-      if (render) await renders.updateOne({ _id: render._id }, { $unset: { archived: "" } });
+      await renders.updateMany({ projectId: asset.projectId, itemId: asset.itemId, assetId: String(asset._id), archived: { $exists: true } }, { $unset: { archived: "" } });
     }
   }
   for await (const render of renders.find({ archived: { $exists: true } })) {

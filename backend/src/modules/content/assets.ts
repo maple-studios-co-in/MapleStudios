@@ -371,7 +371,14 @@ export async function claimForArchive(projectId: string, itemId: string, assetId
  * again, counted in the quota as before. A mark made under a later note for the same render is left alone.
  */
 export async function releaseArchiveClaim(assetId: string, n: string) {
+  // Without a value there is nothing to match on: a filter with an undefined value would match a missing one, or, on a
+  // connection set to ignore undefined, every mark. Such a call does nothing.
+  if (typeof n !== "string" || !n) return;
   await assets().updateOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), "archivedRender.n": n }, { $unset: { archivedRender: "" } });
+}
+/** Takes off an archived mark that carries no note's value at all. Only a build from before marks had one wrote such a mark. */
+export async function releaseUnownedArchiveClaim(assetId: string) {
+  await assets().updateOne({ _id: new mongoose.mongo.ObjectId(id.parse(assetId)), archivedRender: { $exists: true }, "archivedRender.n": { $not: { $type: "string" } } }, { $unset: { archivedRender: "" } });
 }
 /**
  * Copies one stored file to another parent in the same project: a new private asset with the same bytes and type.
