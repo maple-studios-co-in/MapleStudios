@@ -511,7 +511,7 @@ An independent review of the clips, the edit and the music found two blockers an
 **The rest.**
 - "Attach it as the final MP4" needs the same tick as uploading one when the stills are not approved.
 - One beat is looked for at a time in a process, from the first three minutes of a track; a second request while one runs is refused and can be made again. The estimate itself took 47 ms for three minutes of sound when measured here.
-- A reel keeps its three newest finished videos and any that is attached to a channel draft, an approved version or a publication, or that an edit, a take or another render names. When a new one is stored, each older one loses its file, its share of the quota and its record, under the write gate. Where a file cannot be taken away the render stays, marked as waiting with its size, and the screen says how many are waiting and what they take. That is the case for a file with a copy in remote storage: `docs/platform/r2-private-storage.md` says a remote original and its recovery copy are kept while any retained backup names them, and remote backup archives are not expired, so deleting them at render time would break restoring an earlier backup. Those wait for an owner's decision on retention.
+- A reel keeps its three newest finished videos and any that is attached to a channel draft, an approved version or a publication, or that an edit, a take or another render names. When a new one is stored, each older one is dropped, under the write gate. One whose bytes are in Maple's own database loses its file, its share of the quota and its record. One held in remote storage, which is every render in production, is archived instead: see "Older renders in remote storage are archived" below. Only a file that is in both places (a mirrored copy, from before remote storage was the only store), or one whose removal failed, still waits, marked with its size, and the screen says how many are waiting and what they take.
 - The images of an edit are read before the write gate is entered. A cut asked for a little past the end of its take is held to the take. A request's ID is written down as soon as the provider gives one. An answer with no video that does not say the request completed is of unknown outcome, not blocked. The limits note says only what was observed. The staging path is made absolute.
 
 **Memory.** There is no address-space limit on the video tool's process: too low a limit fails honest renders, and its real use on the server's build is not measured. What it can ask for is bounded instead. A picture or a take is refused as a cut when covering the frame would scale it past four times the frame's area (a 1080 by 4 image would otherwise be scaled to about 518,400 by 1,920 before the crop); an image file must be one image and nothing more, ending at a PNG's closing chunk or a JPEG's end marker; every input has a pixel ceiling; and where the system has one, the process is marked as the first to stop when memory runs short.
@@ -711,13 +711,65 @@ No package was added and no data needs migrating. New collections and their inde
 
 **ffmpeg.** `/usr/bin/ffmpeg` 6.1.1 is installed and has what the capability check asks for among what was read there (the encoders and the filters). The check also asks for four readers (`mov`, `mp3`, `png_pipe`, `jpeg_pipe`); the first render attempt, or `ffmpeg -hide_banner -demuxers`, will say if one is missing. Nothing has rendered on that build yet.
 
-**Backups.** The backup manifest goes from schema 9, which the released tooling writes, to 12 (10 stills, 11 clips, 12 edits, renders, sound tracks and the product library). The nightly run must use the `operations/content` tooling of this release, which it does if it runs from the release checkout.
+**Backups.** The backup manifest goes from schema 9, which the tooling before video wrote, to 13 (10 stills, 11 clips, 12 edits, renders, sound tracks and the product library, 13 archived renders). The release of 8 December (`a29e4e8`) writes schema 12; schema 13 comes with the change that archives older renders, and adds a rule and no collection. The nightly run must use the `operations/content` tooling of this release, which it does if it runs from the release checkout.
 
 - **New tooling, old backups.** A backup taken before the release (schema 9 or earlier) still verifies and restores with the new tooling. It refuses only if the restored database holds records in the new collections, which such a backup cannot vouch for.
 - **Old tooling, new backups: no.** The released tooling accepts schemas 1 to 9 and refuses anything else with "Expected source database and backup manifest are required". A backup taken by this release cannot be verified or restored by the previous release's tooling.
 - **So for a rollback:** roll back the application if needed, but keep this release's `operations/content` folder for backups and restores, or restore from a backup taken before the release. The tooling does not depend on the running application.
 - **If the old tooling must take a backup after a rollback:** it will write a schema 9 manifest that does not vouch for the new collections. It will refuse outright if any asset is filed under a product, which the old tooling sees as a file with no parent. With video generation left off there are no products, clips, edits or renders in production, and the only new records are stills, whose files belong to their creatives as before.
 - **Held room.** A backup taken while a clip is being generated or a video put together verifies with the new tooling (see the review section above). The old tooling would refuse it.
+
+## Older renders in remote storage are archived
+
+Decided on 8 December 2026 as a safe default the owner can change later. Production keeps every file in remote storage only (`CONTENT_R2_PRIMARY=true`), where a finished video has an original and an encrypted recovery copy. A render that fell out of a reel's newest three could not be deleted there, because a retained backup may name its recovery copy and must still restore, so it stayed and kept filling the quota. This was what blocked switching video on.
+
+**What happens now.** When a new render is stored and an older one is no longer among the newest three, is not attached to a draft, an approved version or a publication, and is not named by anything else, it is archived:
+
+- its remote original and its recovery copy stay exactly where they are, and stay in every backup's list of remote objects, so verification is as strict as for a video in use;
+- its record stays, marked `archived` with the time and the file's size, and the file's record is marked with the render it belongs to;
+- it is no longer offered on the edit screen, the file is no longer served (the download route answers 404), and it can no longer be attached to a draft, by the reel's own "attach" or with other files;
+- its bytes come off the content quota. It holds no reservation, so it never counted against the staging allowance (`CONTENT_STAGING_QUOTA_BYTES` limits reservations only).
+
+An archived render is not brought back. A person who wants an older video keeps it by attaching it or downloading it while it is one of the newest three; the screen says so.
+
+**What is not archived.** A render whose bytes are in Maple's own database is deleted, as before: nothing local is ever left uncounted. A file that is in both places waits, visibly and counted, as before. Only a video held in remote storage alone can be stored and not counted.
+
+**The order of the steps, and why.** The quota and the two records are three documents, and this database has no transaction across them, so each step is one that can be repeated:
+
+1. the render is marked as being archived;
+2. the file is claimed: its record is marked, and from that moment it is not served and cannot be attached;
+3. the item is read once more, and if the file is in use after all the claim is given up;
+4. the file's bytes come off the quota in one write that also notes the step on the quota record itself;
+5. the render is marked archived;
+6. the note is removed.
+
+Work that stops between two steps is finished at the next scheduler tick (`finishArchives`, with the write gate held), or undone if the file turned out to be in use. A save that attaches a video holds it first, for ten minutes, and a held file is not claimed; with the second look at the item in step 3, no order of events leaves an archived file on a draft.
+
+**What the backup tooling accepts.** `inspect` and `verify` hold the quota to every stored byte except the videos of archived renders, and accept nothing else as stored and not counted:
+
+- the file must be held in remote storage, be an MP4, and carry the mark; the mark must name a rendered render of the same creative that names this file and is archived for exactly the file's size, or is part-way through being archived;
+- nothing else may name it: no draft, version, publication or history entry, no other render, no edit, no take, no still and no template;
+- part-way through, the bytes are off the quota exactly when the quota's own note says so, so a backup taken between any two steps adds up, and the other total is refused at every step;
+- a note on the quota must name such a file, for exactly its size;
+- a local file with the mark, an archived render with no marked file, one that records another size, and one that is also waiting to be removed are all refused.
+
+Offline reconciliation rebuilds the quota without archived videos, and settles archiving that was interrupted as not archived (the video is counted again; the live application archives it again at the next render of that reel). The manifest is schema 13: it adds no collection, and a schema 1 to 12 restore refuses archived renders, which it cannot vouch for. The released tooling (schema 12) refuses a schema 13 manifest outright; and given a database with an archived render it would refuse on the quota total, so it fails closed either way.
+
+**What it costs.** Remote storage grows by one finished video and its recovery copy for every render past a reel's third: up to 25 MiB each for the original and 25 MiB and 36 bytes for the recovery copy, so at most about 50 MiB a render, and about 25 MiB if only the recovery copy is counted. A hundred renders of one reel is at most about 5 GiB. Nothing bounds this today: the content quota no longer counts these files, and there is no other limit on them. The number of archived renders and their bytes are in `inspect`'s result (`archived`), which is the figure to watch. Both remote objects are kept because verification checks both for every file; keeping the recovery copy alone would halve the cost, and would need `verify` and the single-file restore to be taught that an archived video has no original. That is not built.
+
+**What a later deletion rule would need.** Deleting an archived render's remote copies is safe only once no retained backup names them. `docs/platform/r2-private-storage.md` forbids expiring a per-asset recovery object while any current or retained database backup references it, and remote backup archives are not expired at all today. So a rule needs, in order: a retention period for remote backup archives, with their deletion; then, for an archived render older than the oldest retained backup, removal of its two remote objects, its file record and its render record, by an operator's tool that runs with the write gate held and checks the backups first. The archived mark already says which files such a tool may consider and when each was archived. None of that is built.
+
+**For the owner to look at.** Nothing in the Terms or privacy draft for video says an older video is deleted. If any other notice says that content removed from Maple is deleted at once, it would not be true of an archived render, which is kept in backup storage like the backups themselves.
+
+**Verified.** `reel-edit.test.ts`: an older render in remote storage is archived with the quota exact to the byte, is not offered, served or attachable, and is not counted twice; a held file is not archived; a local render is still deleted; archiving stopped at each step is finished once, and undone for a file found on a draft. `r2-primary-recovery.test.ts`: an archived video is counted as stored and not charged with both remote copies still verified; fifteen ways of being stored and not charged without being exactly that are each refused; every step of archiving adds up and the other total is refused; offline reconciliation settles both ways; a schema 12 manifest is refused.
+
+**Not verified.** Nothing has run against real remote storage or on the release server: the tests mark a file's record as held remotely, and the recovery tests use a stand-in store. The ten-minute hold is not exercised against two real concurrent requests; its two halves are tested apart.
+
+## Two follow-ups to the templates (8 December 2026)
+
+- **No still for the end card.** A template's last scene is a card that Maple draws when the video is put together. The stills screen no longer offers a still for it: it is left out of the cost check, refused by name ("Scene 9 is a card that Maple draws when the video is put together. It has no still."), shown as a card that needs no still, and left off the strip, whose tiles keep their scenes' numbers. A scene is drawn when the reel's template uses it as a card and no clip is planned for it; a person who plans a clip for it after all has made it an ordinary scene again.
+- **Product photos only where the product is.** A run's product pictures used to go with every clip. The ad template's shot of the place alone is written to show no product, so its clip now goes without them: it is planned, priced, worded and sent with none, the take records that, and the cost check says "Scene 4 shows the place without the product, so the product's pictures are not sent with it." The recipe marks such a shot (`product: false`); the presenter template has none. A reel started from a template before this change has no mark and behaves as before.
+- **Seen and left.** A presenter's pictures still travel with every clip of a run, including shots with no person in them. That is the same question for characters and was not asked for.
 
 ## Checked in a browser (8 December 2026)
 
