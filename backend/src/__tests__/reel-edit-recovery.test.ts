@@ -6,7 +6,8 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {finished} from 'node:stream/promises';
 import {backup,verify,inspect,reconcileOffline} from '../../../operations/content/media.mjs';
-import {reelEditCollections,verifyReelEdits} from '../../../operations/content/source-recovery.mjs';
+import {reelEditCollections,verifyReelEdits,renderTicket} from '../../../operations/content/source-recovery.mjs';
+import {renderTicket as appTicket} from '../modules/content/reel-edit.js';
 import {mp4} from './mp4-fixture.js';
 
 /**
@@ -108,6 +109,26 @@ it('closes waiting and running renders on restore, to be made again, and keeps f
  expect(after['render:queued']).toMatchObject({state:'failed',error:'Restored or interrupted render. Render again.'});expect(after['render:running']!.state).toBe('failed');
  expect(after['render:one']!.state).toBe('rendered');expect(after['render:one']!.error).toBeUndefined();
  await expect(inspect(database())).resolves.toMatchObject({count:4});
+});
+const hold=(ticket:string,amount:number)=>database().collection('content_control').updateOne({_id:'quota' as never},{$inc:{bytes:amount},$set:{['reservations.'+ticket]:amount}},{upsert:true});
+const MiB=1024*1024;
+it('backs up and verifies while a render is running, with the room set aside for its video, and only then',async()=>{
+ const {bytes}=await seed(),renders=database().collection('content_reel_renders');
+ await renders.insertOne(render('reel-render:'+owner+':running','running',{startedAt:now}));await hold(renderTicket('reel-render:'+owner+':running'),25*MiB);
+ // The application and the backup tooling name the ticket the same way.
+ expect(renderTicket('reel-render:'+owner+':running')).toBe(appTicket('reel-render:'+owner+':running'));expect(renderTicket('a')).toMatch(/^render-[a-f0-9]{32}$/);
+ await expect(inspect(database())).resolves.toMatchObject({count:4,bytes});
+ const manifest=await snapshot();
+ await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:4,bytes});
+ await reconcileOffline(database(),100,{offlineConfirmed:true});
+ expect((await renders.findOne({_id:'reel-render:'+owner+':running' as never}))!.state).toBe('failed');
+ expect(await database().collection('content_control').findOne({_id:'quota' as never})).toMatchObject({bytes,reservations:{}});
+ // Room held under a render's name is refused when no running render explains it, or when it is not the size of one finished video.
+ await hold(renderTicket('reel-render:'+owner+':running'),25*MiB);
+ await expect(inspect(database())).rejects.toThrow(/Quota reservation lacks the still, clip or render it is held for/);
+ await database().collection('content_control').updateOne({_id:'quota' as never},{$inc:{bytes:-25*MiB},$set:{reservations:{}}});
+ await renders.insertOne(render('reel-render:'+owner+':second','running',{startedAt:now}));await hold(renderTicket('reel-render:'+owner+':second'),24*MiB);
+ await expect(inspect(database())).rejects.toThrow(/Quota reservation lacks/);
 });
 it('does not accept edit records under a manifest that cannot authenticate them',async()=>{
  const manifest=await snapshot();manifest.schema=11;for(const name of [...reelEditCollections,'content_products'])delete manifest.evidence[name];

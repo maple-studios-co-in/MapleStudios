@@ -1,6 +1,6 @@
 import { verifyClientHandoffs } from './client-handoff-recovery.mjs';
 import { verifyProposalParents } from './proposal-recovery.mjs';
-import {studioCollections,studioStyleCollections,studioCharacterCollections,reelStillCollections,reelClipCollections,reelEditCollections,productCollections,verifyProducts,productAssetParent,productAssetReferenced,reelTemplateReferenced,verifyStudioStyles,verifyStudioCharacters,verifyReelStills,verifyReelClips,verifyReelEdits,reelStillReferenced,reelClipReferenced,reelEditReferenced,sourceExtractionBytes,sourceAssetParent,characterAssetParent,characterAssetReferenced,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
+import {studioCollections,studioStyleCollections,studioCharacterCollections,reelStillCollections,reelClipCollections,reelEditCollections,productCollections,workReservation,verifyProducts,productAssetParent,productAssetReferenced,reelTemplateReferenced,verifyStudioStyles,verifyStudioCharacters,verifyReelStills,verifyReelClips,verifyReelEdits,reelStillReferenced,reelClipReferenced,reelEditReferenced,sourceExtractionBytes,sourceAssetParent,characterAssetParent,characterAssetReferenced,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
 // Run with the repository's installed backend dependencies.
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -226,6 +226,14 @@ export async function inspect(db, options = {}) {
     const reservations = quota?.reservations ?? {};
     let reserved = 0;
     for (const [ticket, amount] of Object.entries(reservations)) {
+      // Room set aside for a still or a clip whose request is out, or for a render that is running, is held while
+      // a backup can be taken. Each is accepted only against the record that explains it, for exactly its amount.
+      const held = await workReservation(db, ticket);
+      if (held !== undefined) {
+        if (held === null || amount !== held) throw Error("Quota reservation lacks the still, clip or render it is held for");
+        reserved += amount;
+        continue;
+      }
       const session = await db
         .collection("content_upload_sessions")
         .findOne({

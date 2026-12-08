@@ -1,4 +1,5 @@
 import {createRequire} from 'node:module';
+import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 const require=createRequire(new URL('../../backend/package.json',import.meta.url));
 const {ObjectId}=require('mongoose').mongo;
@@ -186,6 +187,31 @@ export async function reelEditReferenced(db,asset){
  // A sound track a person added, with their word that they may use it, is kept whether or not an edit uses it yet.
  if(await db.collection('content_reel_tracks').findOne({...scope,_id:assetId},{projection:{_id:1}}))return true;
  return !!await db.collection('content_reel_edits').findOne({...scope,$or:[{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId},{'sound.assetId':assetId}]},{projection:{_id:1}});
+}
+const MiB=1024*1024;
+/** The quota ticket of a render: made from the render's ID, so it can be found again and given back if the render's worker stops. */
+export const renderTicket=renderId=>'render-'+createHash('sha256').update(String(renderId)).digest('hex').slice(0,32);
+/**
+ * What a quota reservation that is not an upload is held for, as the number of bytes it must be: the room set aside for a
+ * still or a clip whose request has been sent, or for a render that is running. `undefined` when the ticket is not one of
+ * these; `null` when it is one in name and no such record explains it.
+ */
+export async function workReservation(db,ticket){
+ if(typeof ticket!=='string')return undefined;
+ if(ticket.startsWith('still-')){
+  const requestId=ticket.slice(6);
+  return await db.collection('content_reel_still_runs').findOne({state:'running',stills:{$elemMatch:{requestId,state:'sent'}}},{projection:{_id:1}})?8*MiB:null;
+ }
+ if(ticket.startsWith('clip-')){
+  const requestId=ticket.slice(5),run=await db.collection('content_reel_clip_runs').findOne({state:'running',entries:{$elemMatch:{requestId,state:'sent'}}},{projection:{entries:1}});
+  const entry=run?.entries.find(one=>one.requestId===requestId&&one.state==='sent');
+  return entry&&Number.isSafeInteger(entry.totalSeconds)&&entry.totalSeconds>0?Math.min(25*MiB,(entry.totalSeconds+1)*MiB):null;
+ }
+ if(ticket.startsWith('render-')){
+  for await(const render of db.collection('content_reel_renders').find({state:'running'},{projection:{_id:1}}))if(renderTicket(render._id)===ticket)return 25*MiB;
+  return null;
+ }
+ return undefined;
 }
 /** The product library of a project: each product's name, its photos, its logo and the clips kept of it. */
 export const productCollections=['content_products'];

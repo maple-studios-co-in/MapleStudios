@@ -15,7 +15,7 @@ import {createItem} from '../modules/content/workflow.js';
 import {marketingProject} from '../modules/content/automation.js';
 import {upload} from '../modules/content/assets.js';
 import {saveReel} from '../modules/content/reel.js';
-import {reelEditWire,saveReelEdit,queueReelRender,processReelRender,recoverReelRenders,sweepRenderFolders,renderArguments,cutLengthMs,editLimits,renderTiming,reelEditSchema,addReelTrack,confirmReelTrackRights,findReelTrackBeats,imageProblem} from '../modules/content/reel-edit.js';
+import {reelEditWire,saveReelEdit,queueReelRender,processReelRender,recoverReelRenders,sweepRenderFolders,renderArguments,cutLengthMs,editLimits,renderTiming,reelEditSchema,addReelTrack,confirmReelTrackRights,findReelTrackBeats,imageProblem,renderTicket} from '../modules/content/reel-edit.js';
 import {readAudio} from '../modules/content/audio-lite.js';
 import {estimateBeats} from '../modules/content/beat-lite.js';
 import request from 'supertest';
@@ -283,8 +283,12 @@ describe('a render',()=>{
   await processReelRender(queued._id,{run});expect(calls).toHaveLength(0);expect((await renderOf(queued._id)).state).toBe('queued');
   await db().collection('content_control').updateOne({_id:'gate' as never},{$set:{lastBackup:'reconciled'}});
   await db().collection('content_reel_renders').updateOne({_id:queued._id as never},{$set:{state:'running',startedAt:new Date(Date.now()-25*60000).toISOString()}});
+  // Its worker was killed while it held room for the finished video. Closing the render gives that room back, by the ticket made from its ID.
+  const quota=async()=>(await db().collection<{_id:string;bytes:number;reservations?:Record<string,number>}>('content_control').findOne({_id:'quota'}))!,stored=(await quota()).bytes;
+  await db().collection('content_control').updateOne({_id:'quota' as never},{$inc:{bytes:editLimits.outputBytes},$set:{['reservations.'+renderTicket(queued._id)]:editLimits.outputBytes}});
   await recoverReelRenders();
   expect(await renderOf(queued._id)).toMatchObject({state:'failed',error:'This render stopped before it finished. Render again.'});
+  expect(await quota()).toMatchObject({bytes:stored,reservations:{}});
   // A folder left by a process that was killed is removed once it is older than any render; a fresh one and anything else are left.
   const old=join(staging,'maple-render-'+'a'.repeat(24)),fresh=join(staging,'maple-render-'+'b'.repeat(24)),foreign=join(staging,'someone-elses-folder');
   for(const path of [old,fresh,foreign]){await mkdir(path);await writeFile(join(path,'file'),'x');}

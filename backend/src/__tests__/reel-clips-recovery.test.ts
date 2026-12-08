@@ -121,6 +121,29 @@ it('closes queued and running runs on restore so that nothing is sent again, and
  expect(await runs.countDocuments({state:{$in:['queued','running']}})).toBe(0);expect(await database().collection('content_reel_clips').countDocuments()).toBe(3);
  await expect(inspect(database())).resolves.toMatchObject({count:3});
 });
+const hold=(ticket:string,amount:number)=>database().collection('content_control').updateOne({_id:'quota' as never},{$inc:{bytes:amount},$set:{['reservations.'+ticket]:amount}},{upsert:true});
+const MiB=1024*1024;
+it('backs up and verifies while a clip request is out, with the room set aside for it, and only then',async()=>{
+ const {bytes}=await seed(),runs=database().collection('content_reel_clip_runs');
+ // A request is out: its entry is sent, and room for a 4-second clip (5 MiB) is held under the request's ticket.
+ await runs.insertOne(run('run:out','running',[entry('scene-5','sent'),entry('scene-6','pending')]));await hold('clip-r-scene-5',5*MiB);
+ await expect(inspect(database())).resolves.toMatchObject({count:2,bytes});
+ const manifest=await snapshot();
+ await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:2,bytes});
+ // Restored offline, the run is closed and the room is given back, so the quota is again exactly what is stored.
+ await reconcileOffline(database(),100,{offlineConfirmed:true});
+ expect((await runs.findOne({_id:'run:out' as never}))!.state).toBe('uncertain');
+ expect(await database().collection('content_control').findOne({_id:'quota' as never})).toMatchObject({bytes,reservations:{}});
+ await expect(inspect(database())).resolves.toMatchObject({count:2});
+ // Room that no sent request explains is refused: the wrong amount, a request that is not out, a run that is not running, an unknown ticket.
+ const refused:[string,number,Record<string,unknown>][]=[['clip-r-scene-7',6*MiB,run('run:a','running',[entry('scene-7','sent')])],['clip-r-scene-7',5*MiB,run('run:a','running',[entry('scene-7','pending')])],['clip-r-scene-7',5*MiB,run('run:a','uncertain',[entry('scene-7','sent')])],['clip-r-nobody',5*MiB,run('run:a','running',[entry('scene-7','sent')])]];
+ for(const [ticket,amount,row] of refused){
+  await runs.insertOne(row as never);await hold(ticket,amount);
+  await expect(inspect(database()),ticket+' '+amount).rejects.toThrow(/Quota reservation lacks the still, clip or render it is held for/);
+  await runs.deleteOne({_id:'run:a' as never});await database().collection('content_control').updateOne({_id:'quota' as never},{$inc:{bytes:-amount},$set:{reservations:{}}});
+ }
+ await expect(inspect(database())).resolves.toMatchObject({count:2});
+});
 it('does not accept clip records under a manifest that cannot authenticate them',async()=>{
  const manifest=await snapshot();manifest.schema=10;for(const name of [...reelClipCollections,'content_reel_edits','content_reel_renders','content_reel_tracks','content_products'])delete manifest.evidence[name];
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});

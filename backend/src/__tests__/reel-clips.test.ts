@@ -618,6 +618,14 @@ describe('what a second review found',()=>{
   await generate({sceneIds:['scene-2']});
   expect((await db().collection('content_control').findOne({_id:'quota' as never}))?.reservations??{}).toEqual({});
  });
+ it('claims a request before setting room aside, and says nothing was sent when there is no room',async()=>{
+  // The quota had room when the run was confirmed and has none by the time the request is prepared.
+  const run=await queue({sceneIds:['scene-1']});
+  vi.stubEnv('CONTENT_QUOTA_BYTES',String(1024*1024));
+  const done=await work(run._id);
+  expect(done).toMatchObject({state:'failed',entries:[{state:'unsent'}]});expect(done.entries[0].error).toBeTruthy();
+  expect(posts()).toHaveLength(0);expect((await db().collection('content_control').findOne({_id:'quota' as never}))?.reservations??{}).toEqual({});
+ });
  it('never sends the scenes after a request that ended without a clip, even if the process died before the run was closed',async()=>{
   const run=await queue();
   await db().collection('content_reel_clip_runs').updateOne({_id:run._id as never},{$set:{state:'running','entries.0.state':'refused','entries.0.error':'Google refused this request.'}});

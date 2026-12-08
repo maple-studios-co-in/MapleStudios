@@ -373,7 +373,7 @@ async function prepare(key:string):Promise<Job|null>{
  const index=run.entries.findIndex(entry=>entry.state==='pending'),entry=run.entries[index];
  if(!entry){await finishRun(key);return null;}
  const provider=videoProvider(run.provider);
- let room=false;
+ let claimed=false;
  try{
   if(!provider)throw AppError.conflict('This run names a video provider Maple no longer supports.');
   const req=await actorRequest(run);
@@ -396,21 +396,24 @@ async function prepare(key:string):Promise<Job|null>{
    made={...(c.character?{character:{id:c.character.id,revision:c.character.revision,assetIds:c.who.map(r=>r.assetId)}}:{}),product:c.product.map(r=>r.assetId),...(clip.still?{still:clip.still.assetId}:{})};
   }else made=(await records().findOne({kind:'take',_id:new mongoose.mongo.ObjectId(earlier!.takeId!)}) as Take|null)?.references??made;
   const prompt=reelClipPrompt(clip.scene,clip.plan,c.promptData,{seconds:entry.seconds,images:{character:c.who.length,product:c.product.length,still:!!clip.still},step:entry.step});
-  // Room for the clip is set aside in the storage quota before the request can leave.
-  await reserveQuota(ticketOf(entry),clipRoom(entry.totalSeconds));room=true;
   // Recorded before anything can leave Maple, so an interrupted worker never looks like one that sent nothing. The claim
   // is on the entry's own state, so two workers cannot both send it. A worker that loses the claim leaves the run alone:
   // it belongs to the worker that won.
   if(!(await runs().updateOne({_id:key,state:'running',[`entries.${index}.state`]:'pending'},{$set:{[`entries.${index}.state`]:'sent',[`entries.${index}.made`]:made,heartbeatAt:now()}})).modifiedCount)return null;
-  room=false;
+  claimed=true;
+  // Room for the clip is set aside in the storage quota before the request can leave, and only by the worker that holds
+  // the claim. It is held while the request is out, which is why a backup accepts it against this entry.
+  await reserveQuota(ticketOf(entry),clipRoom(entry.totalSeconds));
   return {key,run,index,entry,provider,apiKey,made,request:{prompt,images,seconds:entry.seconds,resolution:run.resolution,aspect:provider.limits.aspect,...(earlier?{extend:earlier.interactionId!}:{})}};
  }catch(error){
   // Refused inside Maple. The mark applies only while the entry is still unclaimed, and only the worker whose mark
   // applied closes the run: another worker may have claimed this entry and be waiting on the provider.
-  const marked=await runs().updateOne({_id:key,state:'running',[`entries.${index}.state`]:'pending'},{$set:{[`entries.${index}.state`]:'unsent',[`entries.${index}.error`]:error instanceof AppError?error.message:'The clip could not be prepared, so nothing was sent.',heartbeatAt:now()}});
+  // After this worker's own claim nothing has left Maple either: only the room for the clip could not be set aside.
+  if(claimed)await releaseRoom(entry);
+  const marked=await runs().updateOne({_id:key,state:'running',[`entries.${index}.state`]:claimed?'sent':'pending'},{$set:{[`entries.${index}.state`]:'unsent',[`entries.${index}.error`]:error instanceof AppError?error.message:'The clip could not be prepared, so nothing was sent.',heartbeatAt:now()}});
   if(marked.modifiedCount)await finishRun(key);
   return null;
- }finally{if(room)await releaseRoom(entry);}
+ }
 }
 /** Inside the gate again: what became of the request this worker sent. Every write is held to the entry still being the one this worker claimed. */
 async function record(job:Job,outcome:Outcome):Promise<Take|undefined>{

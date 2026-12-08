@@ -121,6 +121,16 @@ it('closes queued and running runs on restore so that nothing is sent again, and
  expect(await runs.countDocuments({state:{$in:['queued','running']}})).toBe(0);expect(await database().collection('content_reel_stills').countDocuments()).toBe(3);
  await expect(inspect(database())).resolves.toMatchObject({count:4});
 });
+it('verifies a backup taken while room is held for a still whose request was sent, and refuses room nothing explains',async()=>{
+ await seed();const runs=database().collection('content_reel_still_runs'),base={projectId,itemId,channel,storyboardRevision:1,actor:owner,tokenVersion:0,imageQuality:'low',anchor:true,acknowledgeStrip:false,contextHash:'a'.repeat(64),reservationMicros:900000,model:'m',createdAt:now};
+ const hold=(ticket:string,amount:number)=>database().collection('content_control').updateOne({_id:'quota' as never},{$inc:{bytes:amount},$set:{['reservations.'+ticket]:amount}},{upsert:true}),MiB=1024*1024;
+ const before=await inspect(database());
+ // A worker that stopped after sending leaves its run running and 8 MiB held under the request's ticket until the run is closed.
+ await runs.insertOne({...base,_id:'run:out' as never,state:'running',stills:[{sceneId:'scene-5',requestId:'s1',state:'sent',holdMicros:410000}]});await hold('still-s1',8*MiB);
+ await expect(inspect(database())).resolves.toEqual(before);
+ await hold('still-nobody',8*MiB);
+ await expect(inspect(database())).rejects.toThrow(/Quota reservation lacks the still, clip or render it is held for/);
+});
 it('does not accept still records under a manifest that cannot authenticate them',async()=>{
  const manifest=await snapshot();manifest.schema=9;for(const name of [...reelStillCollections,'content_reel_clips','content_reel_clip_runs','content_reel_edits','content_reel_renders','content_reel_tracks','content_products'])delete manifest.evidence[name];
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});

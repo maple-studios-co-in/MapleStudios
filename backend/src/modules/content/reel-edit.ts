@@ -70,6 +70,12 @@ const editKey=(itemId:string,channel:Channel)=>itemId+':'+channel;
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const restoreBlocked=async()=>(await db().collection<{_id:string;lastBackup?:string}>('content_control').findOne({_id:'gate'}))?.lastBackup==='in_progress';
 const now=()=>new Date().toISOString();
+/**
+ * The quota ticket of a render: made from the render's ID and nothing else, so the room it holds can be found again and
+ * given back when the render's worker stops, and so a backup taken while it runs can tell what the room is held for.
+ * The backup tooling makes the same name (`renderTicket` in operations/content/source-recovery.mjs).
+ */
+export const renderTicket=(renderId:string)=>'render-'+createHash('sha256').update(renderId).digest('hex').slice(0,32);
 const imageMimes=['image/png','image/jpeg','image/webp'];
 /**
  * Whether an image may be laid into a video: it is the type it claims to be by its own bytes, and no larger than the
@@ -348,7 +354,7 @@ export async function processReelRender(key:string,deps:{run:Runner}={run:runPro
  });
  if(!render)return;
  const gated=async<T>(work:()=>Promise<T>):Promise<T>=>{for(let attempt=0;;attempt++){let entered=false;try{return await withWrite(()=>{entered=true;return work();});}catch(error){if(entered||!(error instanceof AppError&&error.statusCode===503)||attempt>=renderTiming.gateTries)throw error;await new Promise(resolve=>setTimeout(resolve,renderTiming.gatePollMs));}}};
- const folder=join(stagingRoot(),'maple-render-'+randomBytes(12).toString('hex')),ticket='render-'+randomBytes(12).toString('hex');
+ const folder=join(stagingRoot(),'maple-render-'+randomBytes(12).toString('hex')),ticket=renderTicket(key);
  let room=false,problem='The video could not be put together.';
  try{
   const tools=await videoTools();
@@ -413,7 +419,10 @@ export const renderTiming={gateTries:180,gatePollMs:5000};
 /** Closes renders that were queued and never started, or whose worker stopped. Nothing was sent anywhere and nothing is owed. */
 async function expireRenders(at:Date,only:{itemId?:string;channel?:Channel}={}){
  await renders().updateMany({state:'queued',createdAt:{$lt:new Date(at.getTime()-queuedForMs).toISOString()},...only},{$set:{state:'failed',finishedAt:at.toISOString(),error:'This render was never started. Render again.'}});
- await renders().updateMany({state:'running',startedAt:{$lt:new Date(at.getTime()-renderForMs).toISOString()},...only},{$set:{state:'failed',finishedAt:at.toISOString(),error:'This render stopped before it finished. Render again.'}});
+ // A render whose worker stopped still holds the room it set aside for the finished video. It is given back as the render is closed.
+ for await(const stale of renders().find({state:'running',startedAt:{$lt:new Date(at.getTime()-renderForMs).toISOString()},...only},{projection:{_id:1}})){
+  if((await renders().updateOne({_id:stale._id,state:'running'},{$set:{state:'failed',finishedAt:at.toISOString(),error:'This render stopped before it finished. Render again.'}})).modifiedCount)await releaseQuota(renderTicket(stale._id),editLimits.outputBytes,0).catch(()=>{});
+ }
 }
 export async function recoverReelRenders(at=new Date()){
  return withWrite(async()=>{if(await restoreBlocked())return;await expireRenders(at);});
