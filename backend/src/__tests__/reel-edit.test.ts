@@ -303,17 +303,28 @@ describe('a render',()=>{
   await processReelRender(first._id,{run});
   expect(await renderOf(first._id)).toMatchObject({state:'failed',error:'A file this edit uses is no longer stored. Save the edit again, then render.'});expect(calls).toHaveLength(0);expect(await leftovers()).toEqual([]);
  });
- it('keeps the three newest finished videos of a reel and any that is attached, and drops the records of older ones',async()=>{
-  const {revision}=await ready(),{run}=standIn(),made:string[]=[];
-  for(let n=0;n<5;n++){const queued=await queue(revision);await processReelRender(queued._id,{run});made.push(queued._id);expect((await renderOf(queued._id)).state).toBe('rendered');
+ it('keeps the three newest finished videos of a reel and any that is attached, and deletes older ones, file and quota and all',async()=>{
+  const {revision}=await ready(),{run}=standIn(),made:string[]=[],files:string[]=[];
+  const quota=async()=>(await db().collection<{_id:string;bytes:number;reservations?:Record<string,number>}>('content_control').findOne({_id:'quota'}))!,stored=async()=>(await assets().find({itemId}).toArray()).reduce((sum,asset)=>sum+asset.size,0);
+  for(let n=0;n<5;n++){const queued=await queue(revision);await processReelRender(queued._id,{run});made.push(queued._id);const done=await renderOf(queued._id);expect(done.state).toBe('rendered');files.push(done.assetId);
    // The second one is attached to the channel draft as its final MP4 straight after it is made.
-   if(n===1){const video=(await renderOf(queued._id)).assetId;await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{'variants.0.assets':[{id:video,mime:'video/mp4',size:1}]}});}
+   if(n===1)await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{'variants.0.assets':[{id:done.assetId,mime:'video/mp4',size:1}]}});
    await new Promise(resolve=>setTimeout(resolve,5));}
   const left=(await db().collection('content_reel_renders').find({itemId}).sort({createdAt:1}).toArray()).map(row=>String(row._id));
   // The first is gone; the second stays because it is attached; the newest three stay.
   expect(left).toEqual([made[1],made[2],made[3],made[4]]);expect((await wire()).limits.rendersKept).toBe(3);
-  // Only the record is dropped here. The file is then one that nothing names, and the storage cleanup takes it away under its own rules.
-  expect(await assets().countDocuments({mime:'video/mp4',itemId})).toBe(2+5);
+  // Its file is gone with it: the record, the bytes and its share of the quota, so the storage holds what the reel still has and no more.
+  expect(await assets().findOne({_id:new mongoose.mongo.ObjectId(files[0]!)})).toBeNull();expect(await db().collection('content_media.files').findOne({_id:new mongoose.mongo.ObjectId(files[0]!)})).toBeNull();expect(await db().collection('content_media.chunks').countDocuments({files_id:new mongoose.mongo.ObjectId(files[0]!)})).toBe(0);
+  expect(await assets().countDocuments({mime:'video/mp4',itemId})).toBe(2+4);expect(await quota()).toMatchObject({bytes:await stored()});expect((await quota()).reservations??{}).toEqual({});expect((await wire()).waiting).toEqual({count:0,bytes:0,remote:false});
+  // A file with a copy in remote storage is not taken away here: its render stays, marked as waiting, with its size, where a person can see it.
+  await assets().updateOne({_id:new mongoose.mongo.ObjectId(files[2]!)},{$set:{r2:{key:'media/somewhere'}}});
+  const sixth=await queue(revision);await processReelRender(sixth._id,{run});
+  expect(await renderOf(made[2]!)).toMatchObject({state:'rendered',removal:{waiting:true,reason:'remote',size:expect.any(Number)}});expect(await assets().countDocuments({_id:new mongoose.mongo.ObjectId(files[2]!)})).toBe(1);
+  const view=await wire();expect(view.waiting).toEqual({count:1,bytes:(await renderOf(made[2]!)).size,remote:true});expect(view.renders.map(r=>r.id)).not.toContain(made[2]);
+  // Once the remote copy is gone (an operator's doing), the next render takes the rest away.
+  await assets().updateOne({_id:new mongoose.mongo.ObjectId(files[2]!)},{$unset:{r2:''}});
+  const seventh=await queue(revision);await processReelRender(seventh._id,{run});
+  expect(await db().collection('content_reel_renders').findOne({_id:made[2] as never})).toBeNull();expect((await wire()).waiting).toEqual({count:0,bytes:0,remote:false});expect(await quota()).toMatchObject({bytes:await stored()});
   // Records of failed renders are kept to the newest ten.
   await db().collection('content_reel_renders').insertMany(Array.from({length:14},(_,n)=>({_id:'failed:'+n as never,projectId:marketingProject,itemId,channel,actor:owner,editRevision:1,editHash:'x',plan:{cuts:[],totalMs:1,inputBytes:1},state:'failed',error:'x',createdAt:new Date(Date.now()-100000+n).toISOString()})));
   const last=await queue(revision);await processReelRender(last._id,{run});

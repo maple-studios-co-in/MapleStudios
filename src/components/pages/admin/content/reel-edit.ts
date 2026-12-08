@@ -9,7 +9,7 @@ export type EditTrack={assetId:string;name:string;mime:string;size:number;durati
 export type EditRender={id:string;state:'queued'|'running'|'rendered'|'failed';editRevision:number;seconds:number;cuts:number;assetId?:string;mime?:string;size?:number;error?:string;createdAt:string;finishedAt?:string};
 export type EditView={revision:number;storyboardRevision:number|null;tools:{available:true;dissolve:boolean}|{available:false;reason:string};
  limits:{cuts:number;totalSeconds:number;cutMinSeconds:number;cutMaxSeconds:number;width:number;height:number;fps:number;outputBytes:number;rendersKept?:number};
- edit:{revision:number;cuts:EditCut[];sound:EditSound;updatedAt:string}|null;takes:EditTake[];images:{assetId:string;mime:string;size:number}[];tracks?:EditTrack[];renders:EditRender[];capabilities:{edit:boolean;render:boolean};
+ edit:{revision:number;cuts:EditCut[];sound:EditSound;updatedAt:string}|null;takes:EditTake[];images:{assetId:string;mime:string;size:number}[];tracks?:EditTrack[];renders:EditRender[];/** Older finished videos whose files could not be removed yet. */waiting?:{count:number;bytes:number;remote:boolean};capabilities:{edit:boolean;render:boolean};
  /** The cut list of the template the reel was started from, when it was started from one. */
  template?:import('./reel-template').Recipe|null};
 export const editSpeeds=[0.5,1,1.5,2,3,4] as const;
