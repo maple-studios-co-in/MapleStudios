@@ -8,7 +8,7 @@ export type EditTake={id:string;sceneId:string;position:number|null;kind:'silent
 export type EditTrack={assetId:string;name:string;mime:string;size:number;durationMs:number;approximate:boolean;rights:{confirmed:true;at:string;mine:boolean}|{confirmed:false};beats?:{found:true;bpm:number;offsetMs:number;confidence:number;steady:boolean}|{found:false;reason:string}};
 export type EditRender={id:string;state:'queued'|'running'|'rendered'|'failed';editRevision:number;seconds:number;cuts:number;assetId?:string;mime?:string;size?:number;error?:string;createdAt:string;finishedAt?:string};
 export type EditView={revision:number;storyboardRevision:number|null;tools:{available:true;dissolve:boolean}|{available:false;reason:string};
- limits:{cuts:number;totalSeconds:number;cutMinSeconds:number;cutMaxSeconds:number;width:number;height:number;fps:number;outputBytes:number};
+ limits:{cuts:number;totalSeconds:number;cutMinSeconds:number;cutMaxSeconds:number;width:number;height:number;fps:number;outputBytes:number;rendersKept?:number};
  edit:{revision:number;cuts:EditCut[];sound:EditSound;updatedAt:string}|null;takes:EditTake[];images:{assetId:string;mime:string;size:number}[];tracks?:EditTrack[];renders:EditRender[];capabilities:{edit:boolean;render:boolean};
  /** The cut list of the template the reel was started from, when it was started from one. */
  template?:import('./reel-template').Recipe|null};

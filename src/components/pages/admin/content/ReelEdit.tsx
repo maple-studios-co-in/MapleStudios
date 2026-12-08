@@ -42,6 +42,8 @@ export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsE
  const [cuts,setCuts]=useState<EditCut[]|null>(null),[sound,setSound]=useState<EditSound>({kind:'none'}),[dirty,setDirty]=useState(false);
  // The text being typed for one cut, or for a new card, and where it goes.
  const [text,setText]=useState<Record<string,string>>({}),[place,setPlace]=useState<OverlayPlace>('lower'),[card,setCard]=useState(''),[cardSeconds,setCardSeconds]=useState(2);
+ // Attaching while the stills are not approved is an override recorded under the person's name: it takes a tick first, as uploading a final MP4 does.
+ const [acknowledged,setAcknowledged]=useState(false);
  const trackFile=useRef<HTMLInputElement>(null);
  const load=useCallback(async()=>{try{setView(await contentApi<EditView>(base));setError('');}catch(e){setError(message(e));}},[base]);
  useEffect(()=>{void load();},[load,revision]);
@@ -165,10 +167,12 @@ export function ReelEdit({projectId,itemId,path,revision,locked,blocked,uploadsE
   </div>
   {!cuts&&!view.takes.some(take=>take.chosen)&&<p className="text-xs text-muted-foreground">Choose a take for each scene under Clips, then start an edit here.</p>}
   {latest&&<p role="status" className={`text-sm ${latest.state==='failed'?'text-amber-700 dark:text-amber-300':'text-muted-foreground'}`}>{renderLine(latest)}</p>}
+  {view.renders.length>0&&<p className="text-xs text-muted-foreground">Maple keeps the {view.limits.rendersKept??3} newest finished videos of a reel, and any that is attached to the channel draft. An older one is dropped when a new one is made, and its file is removed by the storage cleanup.</p>}
   {ready&&<div className="flex flex-wrap items-start gap-3">
    <Rendered projectId={projectId} render={ready}/>
-   {view.capabilities.edit&&<div className="space-y-1"><Button type="button" size="sm" disabled={busy||locked||blocked||dirty} onClick={()=>void act(async()=>{if(await onAttachFinal(ready.assetId!))setNotice('The finished video is attached to the channel draft as its final MP4.');})}>Attach it as the final MP4</Button>
-    {!stillsApproved&&<p className="text-xs text-amber-700 dark:text-amber-300">The stills strip for this storyboard is not approved. Attaching records that under your name.</p>}</div>}
+   {view.capabilities.edit&&<div className="space-y-2">
+    {!stillsApproved&&<label className="flex max-w-md items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><input type="checkbox" className="mt-1" checked={acknowledged} disabled={busy||locked||blocked||dirty} onChange={e=>setAcknowledged(e.target.checked)}/><span>Stills are not approved for this storyboard. Attach the final MP4 anyway; my name and the time are recorded as an override.</span></label>}
+    <Button type="button" size="sm" disabled={busy||locked||blocked||dirty||(!stillsApproved&&!acknowledged)} onClick={()=>void act(async()=>{if(await onAttachFinal(ready.assetId!)){setAcknowledged(false);setNotice('The finished video is attached to the channel draft as its final MP4.');}})}>Attach it as the final MP4</Button></div>}
   </div>}
  </div>;
 }

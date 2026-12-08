@@ -299,6 +299,22 @@ describe('a render',()=>{
   await processReelRender(first._id,{run});
   expect(await renderOf(first._id)).toMatchObject({state:'failed',error:'A file this edit uses is no longer stored. Save the edit again, then render.'});expect(calls).toHaveLength(0);expect(await leftovers()).toEqual([]);
  });
+ it('keeps the three newest finished videos of a reel and any that is attached, and drops the records of older ones',async()=>{
+  const {revision}=await ready(),{run}=standIn(),made:string[]=[];
+  for(let n=0;n<5;n++){const queued=await queue(revision);await processReelRender(queued._id,{run});made.push(queued._id);expect((await renderOf(queued._id)).state).toBe('rendered');
+   // The second one is attached to the channel draft as its final MP4 straight after it is made.
+   if(n===1){const video=(await renderOf(queued._id)).assetId;await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{'variants.0.assets':[{id:video,mime:'video/mp4',size:1}]}});}
+   await new Promise(resolve=>setTimeout(resolve,5));}
+  const left=(await db().collection('content_reel_renders').find({itemId}).sort({createdAt:1}).toArray()).map(row=>String(row._id));
+  // The first is gone; the second stays because it is attached; the newest three stay.
+  expect(left).toEqual([made[1],made[2],made[3],made[4]]);expect((await wire()).limits.rendersKept).toBe(3);
+  // Only the record is dropped here. The file is then one that nothing names, and the storage cleanup takes it away under its own rules.
+  expect(await assets().countDocuments({mime:'video/mp4',itemId})).toBe(2+5);
+  // Records of failed renders are kept to the newest ten.
+  await db().collection('content_reel_renders').insertMany(Array.from({length:14},(_,n)=>({_id:'failed:'+n as never,projectId:marketingProject,itemId,channel,actor:owner,editRevision:1,editHash:'x',plan:{cuts:[],totalMs:1,inputBytes:1},state:'failed',error:'x',createdAt:new Date(Date.now()-100000+n).toISOString()})));
+  const last=await queue(revision);await processReelRender(last._id,{run});
+  expect(await db().collection('content_reel_renders').countDocuments({itemId,state:'failed'})).toBe(10);expect(await db().collection('content_reel_renders').countDocuments({itemId,state:'rendered'})).toBe(4);
+ });
  it('falls back to a hard cut when the build has no dissolve filter, and says so by what it renders',async()=>{
   assumeVideoTools({...tools,dissolve:false} as VideoTools);
   const {revision}=await ready(),queued=await queue(revision),{run,calls}=standIn();
@@ -455,6 +471,14 @@ describe('the beat of a track',()=>{
   expect(seen).toHaveLength(1);expect(seen[0]!.options).toMatchObject({timeoutMs:60000,lowPriority:true});
   expect(seen[0]!.args.slice(0,12)).toEqual(['-nostdin','-hide_banner','-loglevel','error','-y','-xerror','-protocol_whitelist','file','-f','mp3','-threads','1']);expect(seen[0]!.args.slice(12,13)).toEqual(['-i']);expect(seen[0]!.args.slice(14,-1)).toEqual(['-vn','-ac','1','-ar','11025','-t','180','-threads','1','-f','s16le']);
   expect(seen[0]!.args.filter(arg=>arg.startsWith('/')).every(arg=>/\/maple-render-[a-f0-9]{24}\/(source-0|samples\.pcm)$/.test(arg))).toBe(true);
+  expect(await leftovers()).toEqual([]);
+  // One beat is looked for at a time in a process: a second request while one runs is refused, and can be made again afterwards.
+  let release=()=>{};const waiting:Runner=async(file,args,options)=>{await new Promise<void>(resolve=>{release=resolve;});return run(file,args,options);};
+  const first=findReelTrackBeats(req,marketingProject,itemId,channel,{assetId:one.assetId},{run:waiting});
+  await new Promise(resolve=>setTimeout(resolve,50));
+  await expect(findReelTrackBeats(req,marketingProject,itemId,channel,{assetId:one.assetId},{run})).rejects.toMatchObject({statusCode:409,message:'The beat of another track is being found. Try again in a moment.'});
+  release();expect((await first).track.beats).toMatchObject({found:true});
+  expect((await findReelTrackBeats(req,marketingProject,itemId,channel,{assetId:one.assetId},{run})).track.beats).toMatchObject({found:true});
   expect(await leftovers()).toEqual([]);
   // A track with no beat in it says so, and so does a tool that could not read it; neither is called steady.
   const quiet:Runner=async(_file,args)=>{await writeFile(args.at(-1)!,Buffer.alloc(11025*2*20));return {code:0,signal:null,stdout:'',stderr:'',timedOut:false};};
