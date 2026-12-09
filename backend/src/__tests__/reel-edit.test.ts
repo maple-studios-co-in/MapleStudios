@@ -17,7 +17,7 @@ import {upload,download,assetBytes,saveAssetTo,holdForAttach,attachHoldMs,releas
 import {saveDeck} from '../modules/content/studio.js';
 import {archivedInUse} from '../../../operations/content/media.mjs';
 import {saveReel,attachFinalMp4} from '../modules/content/reel.js';
-import {reelEditWire,saveReelEdit,queueReelRender,processReelRender,recoverReelRenders,sweepRenderFolders,assetInUse,repairArchives,archiveTiming,renderArguments,openOptions,workFormat,type WorkFile,cutLengthMs,editLimits,renderTiming,reelEditSchema,addReelTrack,confirmReelTrackRights,findReelTrackBeats,imageProblem,imageEnd,shapeProblem,cutImageProblem,renderTicket} from '../modules/content/reel-edit.js';
+import {reelEditWire,saveReelEdit,queueReelRender,rendersPerDay,processReelRender,recoverReelRenders,sweepRenderFolders,assetInUse,repairArchives,archiveTiming,renderArguments,openOptions,workFormat,type WorkFile,cutLengthMs,editLimits,renderTiming,reelEditSchema,addReelTrack,confirmReelTrackRights,findReelTrackBeats,imageProblem,imageEnd,shapeProblem,cutImageProblem,renderTicket} from '../modules/content/reel-edit.js';
 import {readAudio} from '../modules/content/audio-lite.js';
 import {estimateBeats} from '../modules/content/beat-lite.js';
 import request from 'supertest';
@@ -288,6 +288,27 @@ describe('a render',()=>{
   await db().collection('content_reel_renders').deleteMany({});
   const queued=await queue(saved.edit.revision),{run,calls}=standIn();await processReelRender(queued._id,{run});
   expect(await renderOf(queued._id)).toMatchObject({state:'failed',error:'The file chosen for the sound has no sound in it. Choose another, or render without sound.'});expect(calls).toHaveLength(0);expect(await leftovers()).toEqual([]);
+ });
+ it('lets one reel start twenty renders in any 24 hours, not counting failed ones or another reel\'s',async()=>{
+  const {revision}=await ready();
+  expect(rendersPerDay).toBe(20);
+  const at=(minutesAgo:number)=>new Date(Date.now()-minutesAgo*60000).toISOString();
+  const row=(n:number,over:Record<string,unknown>={})=>({_id:'reel-render:limit:'+n,projectId:marketingProject,itemId,channel,actor:'limit',editRevision:revision,editHash:'x',plan:{},state:'rendered',createdAt:at(n+1),...over});
+  const rows=db().collection('content_reel_renders');
+  // Nineteen in the window, one older than a day, one failed, one of another reel: there is room for one more.
+  await rows.insertMany([...Array.from({length:19},(_,n)=>row(n)),row(100,{createdAt:at(24*60+5)}),row(101,{state:'failed'}),row(102,{itemId:'another-reel'})] as never[]);
+  const first=await queue(revision);
+  expect(first.state).toBe('queued');
+  // The waiting one is the twentieth, so the next is refused, whoever asks, with nothing written.
+  await rows.updateOne({_id:first._id as never},{$set:{state:'rendered'}});
+  const before=await rows.countDocuments({});
+  await expect(queue(revision)).rejects.toMatchObject({statusCode:429,message:'This reel has been rendered 20 times in the last 24 hours. Try again later.'});
+  expect(await rows.countDocuments({})).toBe(before);
+  // The same request again is still answered with its render, not refused.
+  expect((await queueReelRender(req,marketingProject,itemId,channel,{eventId:first._id.split(':').at(-1),revision}))._id).toBe(first._id);
+  // When one of the twenty is more than a day old there is room again.
+  await rows.updateOne({_id:'reel-render:limit:0' as never},{$set:{createdAt:at(24*60+1)}});
+  expect((await queue(revision)).state).toBe('queued');
  });
  it('renders the edit as it was saved, one render per reel and one at a time for the whole server',async()=>{
   const {revision,a}=await ready();

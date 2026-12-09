@@ -434,6 +434,8 @@ export async function queueReelRender(req:PolicyRequest,projectId:string,itemId:
   const saved=await edits().findOne({_id:editKey(itemId,channel),projectId});
   if(!saved)throw AppError.conflict('Save the edit first.');
   if(saved.revision!==input.revision)throw AppError.conflict('The edit changed. Reload before rendering.');
+  // createdAt is an ISO time in UTC, so it compares as text.
+  if(await renders().countDocuments({projectId,itemId,channel,state:{$ne:'failed'},createdAt:{$gt:new Date(Date.now()-24*3600000).toISOString()}},{limit:rendersPerDay})>=rendersPerDay)throw AppError.tooMany('This reel has been rendered '+rendersPerDay+' times in the last 24 hours. Try again later.');
   const plan=await resolveEdit(projectId,itemId,channel,{cuts:saved.cuts,sound:saved.sound},tools,saved.updatedAt===seen?.updatedAt?checked:undefined);
   if(await quotaRoom()<editLimits.outputBytes)throw new AppError(413,'QUOTA','Content storage has no room for the finished video. Free some storage first.');
   await renders().createIndex({itemId:1,channel:1},{name:'reel_active_render',unique:true,partialFilterExpression:{state:{$in:['queued','running']}}});
@@ -552,6 +554,8 @@ export async function processReelRender(key:string,deps:{run:Runner}={run:runPro
 }
 /** How many finished videos of one reel are kept, besides any that is attached to a draft. */
 export const rendersKept=3;
+/** How many renders one reel may start in any 24 hours. Archived renders are off the quota and nothing deletes them, so this is what bounds their growth. A failed render stores nothing and is not counted. */
+export const rendersPerDay=20;
 /**
  * Drops the older finished videos of a reel when a new one is stored: the newest few are kept, and so is any that is
  * attached to a channel draft, an approved version or a publication, or that anything else names. Each is up to 25 MiB,
