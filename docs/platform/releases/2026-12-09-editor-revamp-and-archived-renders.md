@@ -58,3 +58,26 @@ Video generation (`CONTENT_VIDEO_CLIPS_ENABLED` is not set). The owner-approved 
 ## The release server
 
 Free disk after the release: 11 GB (95% used).
+
+## Follow-up, 9 December 2026, 01:06 to 01:07 UTC: a limit on renders, Terms 1.4, and video switched on
+
+The owner's words: "Add the render limit and switch video on".
+
+| Step | What | Time (UTC) |
+| --- | --- | --- |
+| Full release | `3f325d4f679122585ef9a380a4fa1193c9de9ffe`, previous `7eaeb35`. Both builds swapped, both services restarted. | 01:06 |
+| Switch on | `CONTENT_VIDEO_CLIPS_ENABLED=true` added to the API's settings file and the API restarted. The file as it was is beside it, `.env.before-video-clips-20261209`, owner-only. | 01:07 |
+
+- **The limit (`2ae2389`).** One reel may start twenty renders in any 24 hours (`rendersPerDay` in `reel-edit.ts`). Failed renders are not counted; a repeat of an accepted request is still answered with its render; the twenty-first is refused with 429 and one sentence. It deletes nothing: archived renders still only grow, by at most about 1 GiB a day for one reel rendered without pause. Written here, in the release checkout, and not read by an independent reviewer.
+- **Terms 1.4 and the privacy notice (`3f325d4`).** The wording the owner approved on 8 December ("Approve with change"), applied from the kept patch. Section 3 of the Terms is now "Your own Canva, Figma and Google accounts" with a paragraph on video made on a person's own Google key; the privacy notice has the matching paragraph. Both are dated 9 December 2026, the day they went live, where the patch said 8 December.
+- **Checks.** Local: both type-checks, lint, frontend 258, operations 9, production build; backend 1,323 passed, 1 skipped and 1 failed in the full run (`business-documents.test.ts`, a record just created answered 404), which passed alone, 13 of 13: the known local flake. Server candidate: 1,323 passed, 2 skipped across 118 files; both builds passed. Release: no pending jobs or active writes; backups authenticated (`pre-carousel-3f325d4f`, `cms-3f325d4f.enc`); routes, `healthz`, `readyz` and the live access checks passed. Receipt: `/home/deploy/private/video-on-3f325d4f/`.
+- **After the switch.** The API answered ready two seconds after the restart, its scheduler started with the stills, clips and renders ticks, and its error log is empty. `/terms` shows version 1.4 and the Google heading; `/privacy` is dated 9 December 2026. The API reads its settings file when it starts, the same way the earlier switches reached it.
+
+Not verified: any video screen on the live site as a signed-in person (the connection card, the Clips block, the template panel); typing a key into the connection card; a clip, a template or a render on the live site; a render on the release server's ffmpeg outside the test.
+
+To switch video off without a release: remove the `CONTENT_VIDEO_CLIPS_ENABLED` line from the API's settings file (or restore `.env.before-video-clips-20261209`) and restart the API. Keys already saved stay sealed and unused; takes already made can still be edited and rendered.
+
+## Seen the same night: a draft from the idea inbox that would not start
+
+The owner pressed "Create draft & assign task" on a topic of 6 December at 00:33 UTC, before either release, and "Retry draft" four times after. Each request was accepted and the job failed again within a few minutes. The idea screen shows only "Needs attention"; the job's reason is listed under Settings, Content generation. The reason was not read (it needs a sign-in or a read of the production database). The likeliest, from the code: a topic's evidence must be newer than the freshness window (72 hours by default), and a topic of 6 December is past it, so the worker answers "This topic needs fresh verified evidence. Generate a new topic batch and select a current topic before retrying." Also seen in the log: `GET …/ideas/:id/references` answers 400 for every topic opened. Neither was changed by these releases.
+
