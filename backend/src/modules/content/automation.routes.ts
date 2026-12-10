@@ -34,8 +34,11 @@ async function context(req:Request,resource:string,action:string,write=false) {
 automationRoutes.get(base+"/ideas",async(req,res)=>{
  const {projectId}=await context(req,'ideas','read');
  const topicRows=await ideas().find({projectId,archived:{$ne:true},deleted:{$ne:true}}).sort({createdAt:-1,_id:1}).limit(100).toArray();
- const deliveries=await jobs().find({projectId,kind:'draft',ideaId:{$in:topicRows.map(i=>i._id)}},{projection:{_id:1,ideaId:1,channel:1,format:1,state:1,itemId:1,taskId:1}}).limit(1500).toArray();
- res.json({ideas:topicRows,deliveries,capabilities:{select:await can(req,'ideas','select',{projectId})&&await can(req,'generation','run',{projectId}),dismiss:await can(req,'ideas','update',{projectId}),retry:await can(req,'generation','run',{projectId}),feedback:await can(req,'content','review',{projectId})}});
+ const retry=await can(req,'generation','run',{projectId});
+ // Why a draft stopped is a sentence the worker wrote. It goes to the people who may retry it or read generation, the same people the settings page shows it to.
+ const reasons=retry||await can(req,'generation','read',{projectId});
+ const deliveries=(await jobs().find({projectId,kind:'draft',ideaId:{$in:topicRows.map(i=>i._id)}},{projection:{_id:1,ideaId:1,channel:1,format:1,state:1,itemId:1,taskId:1,error:1}}).limit(1500).toArray()).map(({error,...job})=>reasons&&error&&['failed','generated'].includes(job.state)?{...job,error}:job);
+ res.json({ideas:topicRows,deliveries,capabilities:{select:await can(req,'ideas','select',{projectId})&&retry,dismiss:await can(req,'ideas','update',{projectId}),retry,feedback:await can(req,'content','review',{projectId})}});
 });
 automationRoutes.get(base+"/automation",async(req,res)=>{
  const {projectId,project}=await context(req,'generation','read');

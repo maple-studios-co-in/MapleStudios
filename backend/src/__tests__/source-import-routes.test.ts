@@ -86,3 +86,17 @@ it('uses a private source parent compatible with the existing R2 object-key vali
  expect(r.status).toBe(201);const asset=await db().collection('content_assets').findOne({_id:new (await import('mongoose')).default.mongo.ObjectId(r.body.reference.asset.id)});
  expect(()=>mediaObjectKey(projectId,asset!.itemId,String(asset!._id))).not.toThrow();expect(asset!.itemId).toBe(r.body.reference._id);
 });
+it('lists and adds references on a generated topic, whose id is not a database id',async()=>{
+ const _id=projectId+':ideas:2026-12-06:0';
+ await db().collection('content_ideas').insertOne({_id,projectId,title:'A generated topic',angle:'An angle',sources:[],createdAt:new Date().toISOString(),managerId:actor,state:'new',revision:1,provenance:{provider:'anthropic',model:'test',runId:'test'}} as never);
+ const path=`/ideas/${encodeURIComponent(_id)}/references`;
+ const listed=await call('get',path);expect(listed.status,JSON.stringify(listed.body)).toBe(200);expect(listed.body.references).toEqual([]);
+ const png=Buffer.from('89504e470d0a1a0a0000000d494844520000000100000001','hex');
+ const added=await call('post',path).set('Content-Type','image/png').set('X-Source-Name','example.png').set('X-Topic-Revision','1').set('X-Source-Metadata',encodeURIComponent(JSON.stringify({purpose:'visual_inspiration',owner:'Client',rightsDeclaration:'Reference only, no republishing permission'}))).send(png);
+ expect(added.status,JSON.stringify(added.body)).toBe(201);expect(added.body.idea.revision).toBe(2);
+ expect((await call('get',path)).body.references).toHaveLength(1);
+ // A topic of another project, or none, is still not found; an empty or oversized id is refused.
+ expect((await call('get',`/ideas/${encodeURIComponent('another:ideas:2026-12-06:0')}/references`)).status).toBe(404);
+ expect((await call('get',`/ideas/${'x'.repeat(251)}/references`)).status).toBe(400);
+});
+

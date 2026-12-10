@@ -93,7 +93,9 @@ sourceImportRoutes.post(base+'/source-imports/:sourceId/confirm',async(req,res)=
  res.status(201).json({idea});
 }));
 async function topicAccess(req:Request,action:string,write=false){
- const projectId=await scope(req,action,write);const ideaId=id.parse(req.params.ideaId);
+ const projectId=await scope(req,action,write);
+ // A topic's id is not always a database id: a generated topic is named by its project, day and place in the batch.
+ const ideaId=z.string().min(1).max(250).parse(req.params.ideaId);
  const idea=await ideas().findOne({_id:ideaId,projectId,deleted:{$ne:true}});
  if(!idea)throw AppError.notFound();await scope(req,action,write,idea.managerId);
  if(write&&(idea.archived||idea.state!=='new'||await jobs().findOne({projectId,ideaId})))throw AppError.conflict('Add references before this topic enters production.');
