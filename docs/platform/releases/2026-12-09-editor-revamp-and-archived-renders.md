@@ -81,3 +81,16 @@ To switch video off without a release: remove the `CONTENT_VIDEO_CLIPS_ENABLED` 
 
 The owner pressed "Create draft & assign task" on a topic of 6 December at 00:33 UTC, before either release, and "Retry draft" four times after. Each request was accepted and the job failed again within a few minutes. The idea screen shows only "Needs attention"; the job's reason is listed under Settings, Content generation. The reason was not read (it needs a sign-in or a read of the production database). The likeliest, from the code: a topic's evidence must be newer than the freshness window (72 hours by default), and a topic of 6 December is past it, so the worker answers "This topic needs fresh verified evidence. Generate a new topic batch and select a current topic before retrying." Also seen in the log: `GET …/ideas/:id/references` answers 400 for every topic opened. Neither was changed by these releases.
 
+
+## Follow-up, 10 December 2026, 13:27 UTC: the idea screen says why a draft stopped, and references open on a generated topic
+
+Released as `2f4578f` on the owner's word, over `3f325d4`. Two fixes for what was seen above.
+
+- **Why a draft stopped.** The idea screen's list of drafts now carries the sentence the worker wrote when a draft failed or stopped short, and shows it under "Needs attention" or "Draft ready to finish". It goes only to people who may retry a draft or read the generation settings (the same people the settings page shows it to), and only while the draft is in one of those two states. Everyone else still sees the state alone.
+- **References on a generated topic.** `GET` and `POST …/ideas/:ideaId/references` checked the topic's id as a database id and answered 400 for every topic the generator made, whose id is its project, day and place in the batch. The id is now read as plain text of up to 250 characters; who may read or add is checked as before.
+- **Checks.** Local: both type-checks, lint, frontend 258, production build; a new backend test for each fix; backend full run 1,325 passed, 1 skipped and 1 failed (`idea-library.test.ts`, a delete of a record just created answered 404, on a route this change does not touch), which passed alone three times: the known local flake. Server candidate: 1,325 passed, 2 skipped across 118 files, none failed; both builds passed. Release: no pending jobs or active writes; backups authenticated (`pre-carousel-2f4578f6`, `cms-2f4578f6.enc`); web and API ready and the live access checks passed. Receipt: `/home/deploy/private/idea-reason-2f4578f6/`.
+- **After the release.** The API shut down on request, started again and its scheduler started; `readyz` answers 200; the home page and `/terms` answer 200 from outside; the log since the restart holds no warning but the expected disconnect at shutdown, and no 5xx answer; the error log is empty. The live checkout has no changed tracked file.
+
+Not verified: either fix on the live site as a signed-in person. The reason the owner's draft of 9 December failed has still not been read; the idea screen now shows it beside the topic.
+
+The 9 December 20:45 UTC nightly backup, the first with schema 13, completed and its remote copy was read back and verified.
