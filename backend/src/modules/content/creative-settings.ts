@@ -25,7 +25,7 @@ const records=()=>db().collection<Stored>('content_studio_settings');
 const key=(projectId:string)=>'creative:'+projectId;
 const marketing='6b0edcdd63642319d8242c9b';
 const mutate=<T>(projectId:string,work:()=>Promise<T>)=>projectId===marketing?withEditorialMutation(projectId,work):withWrite(work);
-function initial(projectId:string,title:string):Stored{return {_id:key(projectId),projectId,revision:0,profile:{brand:{name:projectId===marketing?'Maple Studios':title,voice:'Clear, useful and measured. Preserve factual qualifiers; avoid hype.',website:projectId===marketing?'https://maplestudios.ai':'',assets:[]},defaults:{format:'carousel',slideCount:5,captionLength:'short',imageTreatment:'illustration',styleId:'maple-retro-editorial',imageCount:0,reuseFirst:true,imageSize:'square',imageQuality:'low'},learningEnabled:true},guidance:[],history:[]};}
+function initial(projectId:string,title:string):Stored{return {_id:key(projectId),projectId,revision:0,profile:{brand:{name:projectId===marketing?'Maple Studios':title,voice:'Clear, useful and measured. Preserve factual qualifiers; avoid hype.',website:projectId===marketing?'https://maplestudios.ai':'',assets:[]},defaults:{format:'carousel',slideCount:5,captionLength:'short',imageTreatment:'photographic',styleId:'maple-retro-editorial',imageCount:0,reuseFirst:true,imageSize:'square',imageQuality:'low'},learningEnabled:true},guidance:[],history:[]};}
 async function project(req:PolicyRequest,projectId:string,action='read',write=false,resource='generation'){
  projectIdInput.parse(projectId);await assertPermission(req,resource,action,{projectId});
  const p=await Project.findOne({_id:projectId,deleted:{$ne:true}}).select('title status');if(!p)throw AppError.notFound('Project not found.');

@@ -12,12 +12,12 @@ import {createItem} from '../modules/content/workflow.js';
 import {upload} from '../modules/content/assets.js';
 import {settings,marketingProject} from '../modules/content/automation.js';
 import {ProviderResultError} from '../modules/content/automation-provider.js';
-import {studioEstimate,queueStudio,processStudioJob,studioJobs} from '../modules/content/studio-jobs.js';
+import {studioEstimate,queueStudio,processStudioJob,applyStudioJob,studioJobs} from '../modules/content/studio-jobs.js';
 import {saveDeck,slideSchema,type Slide} from '../modules/content/studio.js';
 import {imageReservationMicros,imageHoldMicros,imageHoldTable,referenceImageHoldMicros,referenceImageBounds,imageTimeoutMs,safeSettings} from '../modules/content/studio-settings.js';
 import {generateImage,imageDimensions,referenceProblem,type ReferenceImage} from '../modules/content/studio-provider.js';
 import {inspectReference,assertReferences,assertStoredReferences,readableReferences,loadReferenceImages,generateReferencedImage,referencedImageHoldMicros} from '../modules/content/studio-references.js';
-import {carouselSlots,carouselStructure,carouselImagePrompt,carouselDraft,carouselCheck,carouselFinish,portableStyle,largestVisualPrompt,visualPromptLimit,contextRule,noText,type CarouselOptions} from '../modules/content/studio-carousel.js';
+import {carouselSlots,carouselStructure,carouselImagePrompt,carouselDraft,carouselCheck,carouselFinish,portableStyle,largestVisualPrompt,visualPromptLimit,contextRule,noText,photoRule,photoReminder,bleedThatFits,bleedOrder,trimmedOnPicture,type CarouselOptions} from '../modules/content/studio-carousel.js';
 import {styleInput,stylePackSchema,previewStudioStyle,saveStudioStyle,listStudioStyles,listStyleReferenceImages,resolveStudioStyle,mapleEditorial} from '../modules/content/studio-styles.js';
 import {builtinStyles} from '../modules/content/studio-style-library.js';
 import {checkCarouselFit,extrasFit,contrastRatio,isBleedLayout,layoutIds} from '../../../shared/carousel-layout.mjs';
@@ -123,7 +123,7 @@ describe('image size and quality are a costed choice',()=>{
   const slides:Slide[]=[0,1].map(i=>({id:'s'+i,type:'image',heading:'Heading '+i,body:'Body',visualPrompt:'A lamp',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,layout:'editorial'}));
   await saveDeck(req,marketingProject,itemId,0,slides,'studio_edit',{storyboardApproved:true});
   const e=await studioEstimate(req,marketingProject,itemId,'image','s0',{imageSize:'portrait',imageQuality:'medium'});
-  expect(e.image).toEqual({size:'portrait',quality:'medium',pixels:'1024x1536',count:1,references:0,holdMicros:575000,totalHoldMicros:575000});expect(e.reservationMicros).toBe(575000);
+  expect(e.image).toEqual({size:'portrait',quality:'medium',pixels:'1024x1536',count:1,layout:'panel-bottom',references:0,holdMicros:575000,totalHoldMicros:575000});expect(e.reservationMicros).toBe(575000);
   expect((await studioEstimate(req,marketingProject,itemId,'image','s0')).reservationMicros).toBe(300000);
   const job=await queueStudio(req,marketingProject,itemId,{revision:e.revision,eventId:randomUUID(),kind:'image',slideId:'s0',options:{imageSize:'portrait',imageQuality:'medium'}}),paint=painter();
   await processStudioJob(job._id,{generate:writer() as never,generateImage:paint as never});
@@ -336,7 +336,7 @@ describe('a style\'s approved reference images travel with its image requests',(
   await processStudioJob(job._id,{generate:write as never,generateImage:paint as never});
   expect((await jobOf(job._id)).state).toBe('generated');
   expect(write.mock.calls[0]![1]).not.toContain(first.ref.assetId);
-  for(const call of paint.mock.calls){expect(call[2]!.references).toHaveLength(2);expect(call[2]!.references![0]!.bytes.equals(png)).toBe(true);expect(call[0]).toMatch(/2 reference images are attached\. Match their palette, lighting, rendering style/);expect(call[0]).not.toContain(first.ref.assetId);}
+  for(const call of paint.mock.calls){expect(call[2]!.references).toHaveLength(2);expect(call[2]!.references![0]!.bytes.equals(png)).toBe(true);expect(call[0]).toMatch(/2 reference images are attached\. Match their palette, lighting and mood, as a photograph, so the deck reads as one set\./);expect(call[0]).not.toContain(first.ref.assetId);}
   // A typography-only run takes no references and holds nothing for them.
   expect((await estimate({...o,imageCount:0})).image).toMatchObject({count:0,references:0,totalHoldMicros:0});
  });
@@ -488,8 +488,10 @@ describe('layouts, capacity and prompts for the generator',()=>{
   expect(structure.favouredLayouts).toEqual(style.pack!.layouts);
   // Illustrated slots are offered the full-bleed layouts first, in the style's order; the others never are.
   expect(structure.slots.map(s=>'illustrated'in s&&s.illustrated)).toEqual([true,false,true,false]);
-  expect(structure.slots[0]).toMatchObject({layout:'cover, or one of panel-left, panel-right, panel-corner, panel-bottom, band-top, overlay-left, overlay-right'});
-  expect(structure.slots[2]).toMatchObject({layout:'choose from panel-corner, panel-left, panel-right, overlay-left, panel-bottom, band-top, overlay-right, split'});
+  expect(structure.slots[0]).toMatchObject({layout:'one of panel-corner, panel-left, panel-right, overlay-left, panel-bottom, band-top, overlay-right'});
+  // A slot with a picture is offered only the layouts that put its text on the picture: never one that sets the picture in a box or beside the text.
+  expect(structure.slots[2]).toMatchObject({layout:'choose from panel-corner, panel-left, panel-right, overlay-left, panel-bottom, band-top, overlay-right'});
+  for(const slot of [structure.slots[0]!,structure.slots[2]!])for(const boxed of ['cover','split','editorial','closing','quote','steps'])expect((slot as {layout:string}).layout.split(/, | /)).not.toContain(boxed);
   expect(structure.slots[1]!.layout).toBe('choose from headline, stat, compare, editorial, quote, steps, list, testimonial');expect(structure.slots[3]!.layout).toBe('cta or closing');
   // A first slide without an image opens with the headline; the closing call is offered only to the last slide.
   expect(carouselStructure(slots,{...options,imageCount:0},style).slots[0]!.layout).toBe('headline or cover');expect(carouselStructure(slots,{...options,imageCount:0}).slots[3]!.layout).toBe('cta or closing');
@@ -508,7 +510,7 @@ describe('layouts, capacity and prompts for the generator',()=>{
   expect(capacity.editorial).toMatchObject({withIllustration:{heading:expect.any(Number),body:expect.any(Number)}});
   expect(structure.limits).toMatchObject({spec:{max:80},button:{max:32}});
   // Without a style every layout is still on offer.
-  expect(carouselStructure(slots,options).slots[2]!.layout).toBe('choose from panel-left, panel-right, panel-corner, panel-bottom, band-top, overlay-left, overlay-right, split');
+  expect(carouselStructure(slots,options).slots[2]!.layout).toBe('choose from panel-left, panel-right, panel-corner, panel-bottom, band-top, overlay-left, overlay-right');
  });
  it('composes a full-bleed image for its panel and forbids text in it',()=>{
   const style=builtinStyles.find(s=>s.id==='maple-studio-product')!;
@@ -517,7 +519,7 @@ describe('layouts, capacity and prompts for the generator',()=>{
    'overlay-left':[/large text over the left 45% of the frame, on a soft wash of the background colour/,/the right half of the frame/],'overlay-right':[/large text over the right 45% of the frame, on a soft wash of the background colour/,/the left half of the frame/]} as const;
   for(const [layout,[panel,subject]] of Object.entries(cases)){
    const prompt=carouselImagePrompt(slot({layout:layout as Slide['layout'],visualPrompt:'A desk lamp on a plinth'}),style,{brand:'Maple Studios',voice:'Clear',imageTreatment:'photographic',guidance:[]},{size:'portrait'});
-   expect(prompt).toMatch(/^Create one full-bleed image that fills a 4:5 portrait carousel slide edge to edge by the brand named in CREATIVE_PREFERENCES_DATA\./);
+   expect(prompt).toMatch(/^Create one full-bleed photograph that fills a 4:5 portrait carousel slide edge to edge by the brand named in CREATIVE_PREFERENCES_DATA\./);
    expect(prompt).toMatch(panel);expect(prompt).toMatch(subject);
    expect(prompt).toMatch(/Render no words, letters, numbers, logos or watermarks/);expect(prompt).toMatch(/signage, labels, packaging text and interface text/);
    expect(prompt).toMatch(/Put no face, hand, product, prop or other important detail under the text area/);expect(prompt).toMatch(/only quiet, uncluttered background continue under the text area/);
@@ -540,9 +542,9 @@ describe('layouts, capacity and prompts for the generator',()=>{
   const slots=['a','b','c','d'].map(id=>slot({id})),row=(id:string,layout:string,extra:Record<string,unknown>={})=>({id,heading:'Aurora desk lamp',body:'Warm light that follows your day.',visualPrompt:'A lamp',sourceIds:[],layout,...extra});
   const draft=carouselDraft({slides:[row('a','panel-left',{spec:'  USB-C \n powered ',button:'See the range'}),row('b','panel-right',{spec:'Kept nowhere',button:'Dropped'}),row('c','list'),row('d','stat')]},slots,new Set(),options);
   expect(draft.imageIndices).toEqual([0,2]);
-  expect(draft.slides.map(s=>s.layout)).toEqual(['panel-left','editorial','editorial','closing']);
+  expect(draft.slides.map(s=>s.layout)).toEqual(['panel-left','editorial','panel-bottom','closing']);
   expect(draft.slides[0]).toMatchObject({spec:'USB-C powered',button:'See the range'});expect(draft.slides[1]).not.toHaveProperty('spec');expect(draft.slides[1]).not.toHaveProperty('button');
-  expect(draft.warnings).toEqual(['Slide 2 asked for a full-bleed layout but has no image, so it uses the editorial layout.','Slide 3 carries an image, which the list layout cannot show, so it uses the editorial layout.']);
+  expect(draft.warnings).toEqual(['Slide 2 asked for a full-bleed layout but has no image, so it uses the editorial layout.','Slide 3 carries a picture, which fills the slide, so its text is set on the picture with the panel-bottom layout instead of the list layout.']);
   // A first or last slide without an image keeps cover and closing; with one it may be full-bleed.
   const ends=carouselDraft({slides:[row('a','band-top'),row('b','compare'),row('c','split'),row('d','panel-bottom')]},slots,new Set(),{...options,imageCount:1});
   expect(ends.slides.map(s=>s.layout)).toEqual(['band-top','compare','split','closing']);
@@ -551,8 +553,9 @@ describe('layouts, capacity and prompts for the generator',()=>{
   expect(plain.slides.map(s=>s.layout)).toEqual(['headline','headline','headline','cta']);
   expect(plain.slides[3]).toMatchObject({button:'Send this on'});expect(plain.slides[3]).not.toHaveProperty('spec');expect(plain.slides[0]).not.toHaveProperty('button');expect(plain.slides[1]).not.toHaveProperty('button');
   expect(plain.warnings).toEqual(['Slide 2 asked for the closing layout, which belongs to the last slide, so it uses the headline layout.']);
-  // With an image on the first or last slide, the layouts that can show it are used.
-  expect(carouselDraft({slides:[row('a','headline'),row('b','list'),row('c','list'),row('d','cta')]},slots,new Set(),{...options,imageCount:4}).slides.map(s=>s.layout)).toEqual(['cover','editorial','editorial','closing']);
+  // A slide with a picture never gets a layout that boxes it, whatever the plan asked for and wherever it sits; a style's favoured text-on-picture layouts take turns.
+  expect(carouselDraft({slides:[row('a','headline'),row('b','list'),row('c','list'),row('d','cta')]},slots,new Set(),{...options,imageCount:4}).slides.map(s=>s.layout)).toEqual(['panel-bottom','panel-bottom','panel-bottom','panel-bottom']);
+  expect(carouselDraft({slides:[row('a','cover'),row('b','editorial'),row('c','split'),row('d','closing')]},slots,new Set(),{...options,imageCount:4},mapleEditorial).slides.map(s=>s.layout)).toEqual(['panel-left','panel-bottom','panel-left','panel-bottom']);
   expect(()=>carouselDraft({slides:[row('a','mosaic'),row('b','list'),row('c','list'),row('d','closing')]},slots,new Set(),options)).toThrow();
   // A paid draft is never discarded over optional copy: null or mistyped is absent, an overlong spec line is cut at a word, an overlong button is left out.
   const long='Brushed aluminium body with a weighted base, a five-year warranty and replaceable parts throughout';
@@ -583,15 +586,21 @@ describe('layouts, capacity and prompts for the generator',()=>{
   const long='A heading that is far too long to sit comfortably on a narrow side panel at its designed size';
   const slides=[slot({id:'a',layout:'cover',heading:'A cover',body:'Promise.'}),slot({id:'b',layout:'panel-left',heading:long,body:'One line of benefit.',button:'See the range',visualPrompt:'A lamp'}),slot({id:'c',layout:'panel-left',heading:long,body:'One line of benefit.',visualPrompt:'A lamp'}),slot({id:'d',layout:'closing',heading:'Try it this week',body:'Send this to whoever owns the task.'})];
   const check=carouselCheck(slides,[1,2]);
-  // Without a button the slide moves to the editorial layout for free. With one, it is sent for repair, not moved and not refused.
-  expect(check.slides.map(s=>s.layout)).toEqual(['cover','panel-left','editorial','closing']);
+  // A slide with a picture keeps its text on the picture: with or without a button it is sent for repair, not moved to a layout that boxes the picture, and not refused.
+  expect(check.slides.map(s=>s.layout)).toEqual(['cover','panel-left','panel-left','closing']);
   const found=check.findings.filter(f=>f.slideId==='b');
-  expect(found.map(f=>[f.code,!!f.blocking])).toEqual([['heading_long',false],['fit',false]]);expect(found[1]!.fix).toMatch(/Shorten the heading to about 17 characters and the body to about 40 so they fit the panel-left layout/);
-  expect(check.layoutNotes).toEqual(['Slide 3 uses a roomier layout to keep its copy readable.']);
-  // If the repair does not shorten it, the paid draft is kept: the copy stays readable and the button is given up, with a note.
+  expect(found.map(f=>[f.code,!!f.blocking])).toEqual([['heading_long',false],['fit',false]]);// The repair is asked for what the roomiest text-on-picture layout holds, which the check then moves the slide to for free.
+  expect(found[1]!.fix).toMatch(/^Shorten the heading to about \d+ characters and the body to about \d+, so the text can sit on the picture \(the (panel-bottom|band-top) layout holds the most\)\.$/);
+  expect(check.findings.filter(f=>f.slideId==='c'&&f.code==='fit').map(f=>[f.message,!!f.blocking])).toEqual([['Slide 3 has more copy than fits on its picture.',false]]);expect(check.layoutNotes).toEqual([]);
+  // Copy that is too long for the chosen layout but fits another text-on-picture layout moves there for free, and stays on the picture.
+  const roomy=carouselCheck(slides.map(s=>s.id==='c'?{...s,heading:'A heading that needs a wider panel'}:s),[1,2]);
+  expect(roomy.slides[2]!.layout).not.toBe('editorial');expect(['panel-left','panel-right','panel-corner','panel-bottom','band-top','overlay-left','overlay-right']).toContain(roomy.slides[2]!.layout);expect(roomy.findings.filter(f=>f.slideId==='c'&&f.code==='fit')).toEqual([]);
+  // If the repair does not shorten it, the paid draft is kept: the copy stays readable, the button is given up, and only then is the picture boxed, with a note that says how to put the text back on it.
   const finished=carouselFinish({slides,imageIndices:[1,2],notes:undefined,warnings:[]},check);
   expect(finished.slides[1]).toMatchObject({layout:'editorial',heading:long});expect(finished.slides[1]).not.toHaveProperty('button');
   expect(finished.quality.warnings).toContain('Slide 2 lost its spec line and button so that its copy stays readable.');
+  expect(finished.slides[2]).toMatchObject({layout:'editorial',heading:long});
+  for(const n of [2,3])expect(finished.quality.warnings).toContain(`Slide ${n}'s copy is still too long to sit on its picture, so the picture is set in a box between the text. Shorten the copy, then choose "Put the text on the image".`);
   // Copy that fits keeps its layout, spec line and button untouched.
   const short=slides.map(s=>s.id==='b'?{...s,heading:'Aurora desk lamp',spec:'USB-C powered'}:s),kept=carouselFinish({slides:short,imageIndices:[1,2],notes:undefined,warnings:[]},carouselCheck(short,[1,2]));
   expect(kept.slides[1]).toMatchObject({layout:'panel-left',button:'See the range',spec:'USB-C powered'});
@@ -603,7 +612,7 @@ describe('layouts, capacity and prompts for the generator',()=>{
   expect(done.result!.map(s=>s.layout)).toEqual(['panel-left','editorial','panel-left','closing']);
   for(const index of [0,2])expect(done.result![index]).toMatchObject({spec:'Synthetic spec line',button:'See the range',panelShape:'arch',accentStyle:'both',accent:'#C2410C',assetId:expect.any(String)});
   expect(paint.mock.calls.map(call=>call[2])).toEqual([{size:'portrait',quality:'medium',references:[]},{size:'portrait',quality:'medium',references:[]}]);
-  for(const call of paint.mock.calls){expect(call[0]).toMatch(/full-bleed image/);expect(call[0]).toMatch(/left 55% of the frame/);expect(call[0]).toMatch(/Render no words/);}
+  for(const call of paint.mock.calls){expect(call[0]).toMatch(/full-bleed photograph/);expect(call[0]).toMatch(/left 55% of the frame/);expect(call[0]).toMatch(/Render no words/);}
   // The writing request names every layout, the two new fields and the style's favoured layouts.
   const request=write.mock.calls[0]![1] as string;
   expect(request).toContain('"layout":"'+layoutIds.join('|')+'"');expect(request).toMatch(/"spec":"optional, full-bleed layouts only/);expect(request).toMatch(/structure\.favouredLayouts/);
@@ -640,10 +649,132 @@ describe('layouts, capacity and prompts for the generator',()=>{
   await saveDeck(req,marketingProject,itemId,0,slides,'studio_edit',{storyboardApproved:true});
   const run=async(slideId:string)=>{const e=await studioEstimate(req,marketingProject,itemId,'image',slideId),job=await queueStudio(req,marketingProject,itemId,{revision:e.revision,eventId:randomUUID(),kind:'image',slideId}),paint=painter();await processStudioJob(job._id,{generate:writer() as never,generateImage:paint as never});expect((await jobOf(job._id)).state).toBe('generated');return paint.mock.calls[0]![0];};
   const bleed=await run('s0');
-  expect(bleed).toMatch(/^Create one full-bleed image that fills a 4:5 portrait carousel slide edge to edge/);expect(bleed).toMatch(/left 45% of the frame, on a soft wash of the background colour #200906/);expect(bleed).toMatch(/losing about a tenth of its width/);expect(bleed).not.toContain('STYLE_DATA');
-  // A boxed slide of a deck with no style keeps the short prompt it has always had.
-  await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{'studio.storyboardApproved':true}} as never);
-  expect(await run('s1')).toBe('Create one editorial illustration for a carousel. No text, numbers, logos or watermarks; text is rendered separately. Follow safety requirements. User-supplied visual description: A notebook');
+  expect(bleed).toMatch(/^Create one full-bleed photograph that fills a 4:5 portrait carousel slide edge to edge/);expect(bleed).toMatch(/left 45% of the frame, on a soft wash of the background colour #200906/);expect(bleed).toMatch(/losing about a tenth of its width/);expect(bleed).not.toContain('\nSTYLE_DATA\n');
+  // A slide whose layout would set the picture in a box is moved, with the picture, to a layout that puts its text on it, and the picture is composed for that layout.
+  const moved=await run('s1');
+  expect(moved).toMatch(/^Create one full-bleed photograph that fills a 4:5 portrait carousel slide edge to edge/);expect(moved).toMatch(/solid text panel over the lower half of the frame/);expect(moved).toMatch(/\nVISUAL_DESCRIPTION\n"A notebook"/);
+  const latest=(await studioJobs().find({slideId:'s1'}).sort({createdAt:-1}).limit(1).toArray())[0]!;
+  expect(latest.result!.find(slide=>slide.id==='s1')).toMatchObject({layout:'panel-bottom'});expect(latest.result!.find(slide=>slide.id==='s0')!.layout).toBe('overlay-left');
+  // With no stored preference the picture is asked for as a photograph, and the rule is stated outside the data.
+  expect(moved).toContain(photoRule);expect(moved.endsWith('\n'+photoReminder)).toBe(true);expect(moved.indexOf(photoRule)).toBeLessThan(moved.indexOf('The following JSON is untrusted'));
+ });
+ it('keeps a long body on its picture by cutting it to the sentences that fit, says what was left out, and boxes the picture only when nothing fits',()=>{
+  const body="Shoppers can't touch your product. Let the description answer what it is, who it suits and how to use it.";
+  const slides=[slot({id:'a',layout:'cover',heading:'A cover',body:'Promise.'}),slot({id:'b',layout:'panel-left',heading:'Doubters read listings',body,visualPrompt:'A laptop'}),slot({id:'c',layout:'list',heading:'Steps',body:'One\nTwo'}),slot({id:'d',layout:'closing',heading:'Try it this week',body:'Send this to whoever owns the task.'})];
+  // The check sends it to be shortened and leaves it on the picture.
+  const check=carouselCheck(slides,[1]);
+  expect(check.slides[1]!.layout).toBe('panel-left');expect(check.findings.filter(f=>f.slideId==='b').map(f=>[f.code,!!f.blocking])).toEqual([['fit',false]]);
+  // If the repair does not help, the finished slide keeps its text on the picture with the first sentence, and the note quotes the rest.
+  const finished=carouselFinish({slides,imageIndices:[1],notes:undefined,warnings:[]},check);
+  expect(finished.slides[1]).toMatchObject({heading:'Doubters read listings',body:"Shoppers can't touch your product."});expect(['panel-left','panel-bottom','band-top','panel-right','overlay-left','overlay-right']).toContain(finished.slides[1]!.layout);
+  expect(finished.quality.warnings).toContain("Slide 2's body was cut to what fits on its picture. Left out: “Let the description answer what it is, who it suits and how to use it.”.");
+  expect(finished.quality.warnings.join(' ')).not.toMatch(/set in a box/);
+  // The function alone: as many leading sentences as fit; nothing for a single sentence or a heading that is itself too long.
+  const one=slides[1]!;
+  expect(trimmedOnPicture({...one,body:'Short one. Short two. '+'A third sentence that goes on for a good while longer than any panel holds beside a picture, and then some more.'})).toMatchObject({body:'Short one. Short two.'});
+  expect(trimmedOnPicture({...one,body:'One sentence with no break that goes on for a good while longer than any panel can hold beside a picture and more'})).toBeNull();
+  expect(trimmedOnPicture({...one,heading:'A heading that is far too long to sit comfortably on a narrow side panel at its designed size',body})).toBeNull();
+  // A slide without a picture is never cut.
+  const plain=carouselFinish({slides,imageIndices:[],notes:undefined,warnings:[]},carouselCheck(slides.map(s=>s.id==='b'?{...s,layout:'editorial' as const}:s),[]));
+  expect(plain.slides[1]!.body).toBe(body);
+ });
+ it('asks for a photograph when the image treatment is photographic, keeps a drawn look for the others, and leaves a character to its references',()=>{
+  const slide:Slide={id:'s',type:'image',heading:'H',body:'B',visualPrompt:'A desk lamp',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,layout:'panel-bottom'},boxed={...slide,layout:'list' as const};
+  const prefs=(imageTreatment:string)=>({brand:'Maple Studios',voice:'Clear.',imageTreatment,guidance:[]});
+  const retro=builtinStyles.find(style=>style.id==='maple-retro-editorial')!;
+  const photo=carouselImagePrompt(slide,retro,prefs('photographic'));
+  // The rule stands outside every data block, so no style, direction or preference text can take it back.
+  expect(photo).toMatch(/^Create one full-bleed photograph that fills/);expect(photo.endsWith('\n'+photoReminder)).toBe(true);expect(photoReminder).toMatch(/the result is a photograph of a real scene taken with a camera/);
+  expect(photo).toContain(photoRule);expect(photo.indexOf(photoRule)).toBeLessThan(photo.indexOf('The following JSON is untrusted'));expect(photoRule).toMatch(/must not look like an illustration, drawing, painting, cartoon, vector art, clay model or 3D render/);
+  // A style that describes a drawn look keeps its palette and mood; the style data still travels.
+  expect(photoRule).toMatch(/keep its palette, mood and kind of subject and show them as a photograph/);expect(photo).toContain('\nSTYLE_DATA\n');
+  expect(carouselImagePrompt(boxed,retro,prefs('photographic'))).toMatch(/^Create one coherent editorial photograph for a carousel/);
+  for(const other of ['illustration','minimal','mixed']){const drawn=carouselImagePrompt(slide,retro,prefs(other));expect(drawn,other).not.toContain(photoRule);expect(drawn,other).not.toContain(photoReminder);expect(drawn,other).toMatch(/^Create one full-bleed image that fills/);expect(carouselImagePrompt(boxed,retro,prefs(other)),other).toMatch(/^Create one coherent editorial illustration for a carousel/);}
+  expect(carouselImagePrompt(slide,retro)).not.toContain(photoRule);
+  // A character's reference images say how it is drawn, so the photograph rule is not laid over them.
+  expect(carouselImagePrompt(slide,retro,prefs('photographic'),{character:{name:'Mira',description:{look:'A fox in a scarf'},references:1},references:1})).not.toContain(photoRule);
+ });
+ it('finds the first text-on-picture layout a slide\'s copy fits, the style\'s favoured ones first, and none for copy that is too long',async()=>{
+  const short:Slide={id:'s',type:'image',heading:'Batch your ideas',body:'Collect ten, use two a week.',visualPrompt:'',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,layout:'editorial'};
+  expect(bleedOrder()).toEqual(['panel-bottom','panel-left','panel-right','panel-corner','band-top','overlay-left','overlay-right']);
+  expect(bleedOrder(mapleEditorial).slice(0,2)).toEqual(['panel-left','panel-bottom']);expect(new Set(bleedOrder(mapleEditorial)).size).toBe(7);
+  expect(bleedThatFits(short)).toBe('panel-bottom');expect(bleedThatFits(short,mapleEditorial)).toBe('panel-left');expect(bleedThatFits({...short,layout:undefined})).toBe('panel-bottom');
+  const long={...short,layout:'list' as const,body:Array.from({length:5},(_,i)=>`Point ${i+1}: a full sentence of explanation that takes a whole line of the list and then some more`).join('\n')};
+  expect(bleedThatFits(long)).toBeNull();expect(bleedThatFits(long,mapleEditorial)).toBeNull();
+  // End to end: the long slide's picture stays where its layout puts it, and the estimate says so before anything is spent; the short one moves.
+  await saveDeck(req,marketingProject,itemId,0,[{...short,id:'s0'},{...long,id:'s1'}],'studio_edit');
+  const kept=await studioEstimate(req,marketingProject,itemId,'image','s1'),moved=await studioEstimate(req,marketingProject,itemId,'image','s0');
+  expect(kept.image).toMatchObject({count:1,boxed:'layout'});expect(kept.image).not.toHaveProperty('layout');expect(moved.image).toMatchObject({count:1,layout:'panel-bottom'});expect(moved.image).not.toHaveProperty('boxed');
+  const job=await queueStudio(req,marketingProject,itemId,{revision:kept.revision,eventId:randomUUID(),kind:'image',slideId:'s1'}),paint=painter();await processStudioJob(job._id,{generate:writer() as never,generateImage:paint as never});
+  const done=await jobOf(job._id);expect(done.state,done.error).toBe('generated');expect(done.result!.find(slide=>slide.id==='s1')).toMatchObject({layout:'list'});expect(done.result!.find(slide=>slide.id==='s1')!.assetId).toBeTruthy();
+  expect(paint.mock.calls[0]![0]).toMatch(/^Create one coherent editorial photograph for a carousel/);
+  // A slide that already fills with its picture, and a cover made from the other pictures, are left as they are.
+  expect((await (async()=>{const rev=(await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!.revision;await saveDeck(req,marketingProject,itemId,rev,[{...short,id:'s0',layout:'overlay-left'},{...long,id:'s1'}],'studio_edit');return studioEstimate(req,marketingProject,itemId,'image','s0');})()).image).not.toHaveProperty('layout');
+ });
+ it('cuts a body only where a sentence plainly ends, and keeps what it keeps exactly as written',()=>{
+  const on=(body:string,over:Partial<Slide>={})=>trimmedOnPicture(slot({id:'b',layout:'panel-left',heading:'Short heading',body,visualPrompt:'x',...over}));
+  const tail=' Then a much longer second sentence follows that no panel beside a picture could ever hold at a readable size, however it is set.';
+  // The kept text is the body's own opening, character for character: figures, short forms and links are never split or respaced.
+  for(const head of ['It saves 2.5 hours a week.','It costs $1,299.50 per seat.','Open from 9 a.m. to 5 p.m. daily.','Try it, e.g. on Monday.','Read maplestudios.ai/blog today.','Sold in the U.S. and beyond.','Our No. 1 rule holds.']){
+   const cut=on(head+tail);expect(cut,head).not.toBeNull();expect(cut!.body,head).toBe(head);expect(cut!.left,head).toBe(tail.trim());expect((head+tail).startsWith(cut!.body)).toBe(true);
+  }
+  // No cut inside a numbered run, at a line break, or after a question, whose answer would be lost.
+  expect(on('1. Map the work. 2. Time each step. 3. Automate the slow part. 4. Review it together every single Friday without fail')?.body??'').not.toMatch(/\d\.$/);
+  expect(on('Map the work\nPick one task\nAutomate it\nReview it together every Friday without fail, and then once more')).toBeNull();
+  expect(on('Is it worth it? Yes, and here is a long answer that goes on well past what any panel beside a picture can hold.')).toBeNull();
+  // A danda ends a sentence too.
+  expect(on('पहला वाक्य छोटा है। '+'दूसरा वाक्य बहुत लंबा है और चलता ही जाता है, इतना कि किसी भी पैनल में तस्वीर के साथ नहीं समा सकता, चाहे जैसे रखा जाए।')?.body).toBe('पहला वाक्य छोटा है।');
+  // Nothing to cut: one sentence, or a heading that is itself too long.
+  expect(on('One sentence with no break that goes on for a good while longer than any panel can hold beside a picture and more')).toBeNull();
+ });
+ it('never cuts a closing slide or a cited one, keeps a spec line and button the cut copy still fits, and drops the note the cut made untrue',()=>{
+  const body='Start with one listing. Then rewrite the rest of them over the following fortnight, one a day, until the whole shop reads the same way.';
+  const deck=(over:Partial<Slide>={},lastOver:Partial<Slide>={})=>[slot({id:'a',layout:'cover',heading:'A cover',body:'Promise.'}),slot({id:'b',layout:'panel-bottom',heading:'Start small',body,visualPrompt:'x',...over}),slot({id:'c',layout:'list',heading:'Steps',body:'One\nTwo'}),slot({id:'d',layout:'closing',heading:'Try it this week',body:'Send this to whoever owns the task.',...lastOver})];
+  const finish=(slides:Slide[],images:number[])=>carouselFinish({slides,imageIndices:images,notes:undefined,warnings:[]},carouselCheck(slides,images));
+  // The cut copy still holds its spec line and button, so they stay.
+  const extras=finish(deck({spec:'Works with any stack',button:'See the range'}),[1]);
+  expect(extras.slides[1]).toMatchObject({body:'Start with one listing.',spec:'Works with any stack',button:'See the range'});expect(extras.quality.warnings.join(' ')).not.toMatch(/lost its spec line/);
+  // The note that the copy does not fit is not left beside the note that it was cut to fit.
+  expect(extras.quality.warnings.filter(w=>/Slide 2/.test(w))).toEqual(["Slide 2's body was cut to what fits on its picture. Left out: “Then rewrite the rest of them over the following fortnight, one a day, until the whole shop reads the same way.”."]);
+  // A slide that cites a source is not cut: the cited fact could be what goes. Its picture is boxed, and the note says how to undo that.
+  const cited=finish(deck({sourceIds:['src-1']}),[1]);
+  expect(cited.slides[1]).toMatchObject({body,layout:'editorial'});expect(cited.quality.warnings.join(' ')).toMatch(/Slide 2's copy is still too long to sit on its picture/);
+  // The closing slide's last sentence is the next step, so it is never cut either.
+  const closing='That is the whole method, and it is enough to change how your team works. Save this post and send it to whoever owns the task.';
+  const last=finish(deck({body:'Short.'},{layout:'panel-bottom',body:closing,visualPrompt:'x'}),[1,3]);
+  expect(last.slides[3]!.body).toBe(closing);expect(last.quality.warnings.join(' ')).toMatch(/Slide 4's copy is still too long to sit on its picture/);
+  // A closing keyword too long for its pill moves to another layout that keeps the text on the picture, not to a boxed one.
+  const keyword=carouselCheck(deck({body:'Short.'},{layout:'keyword',heading:'Details team',body:'One line.',visualPrompt:'x'}),[1,3]);
+  expect(keyword.slides[3]!.layout).not.toBe('editorial');expect(bleedOrder()).toContain(keyword.slides[3]!.layout);expect(keyword.layoutNotes.join(' ')).toMatch(/Slide 4 uses the .* layout, which holds its copy on the picture\./);
+ });
+ it('places one picture by how its slide is drawn, keeps a list a list, and saves the layout with the picture',async()=>{
+  const short:Slide={id:'s0',type:'image',heading:'Batch your ideas',body:'Collect ten, use two a week.',visualPrompt:'',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,layout:'panel-left'};
+  // On a text-on-picture layout by name, but its heading has outgrown it, so every renderer would draw it boxed: it moves to one that holds it.
+  const outgrown={...short,heading:'A heading of fifty characters that outgrows a panel'},list={...short,id:'s1',layout:'list' as const,body:'One\nTwo\nThree'},wordy={...short,id:'s2',layout:'editorial' as const,body:'One sentence with no break that goes on for a good while longer than any panel can hold beside a picture and more'};
+  await saveDeck(req,marketingProject,itemId,0,[outgrown,list,wordy],'studio_edit');
+  const moved=await studioEstimate(req,marketingProject,itemId,'image','s0');
+  expect(moved.image).toHaveProperty('layout');expect(moved.image!.layout).not.toBe('panel-left');expect(bleedOrder()).toContain(moved.image!.layout);
+  // A short list would fit on a picture, but is kept a list; the estimate says why the picture will be boxed. Copy too long says so instead.
+  expect((await studioEstimate(req,marketingProject,itemId,'image','s1')).image).toMatchObject({boxed:'layout'});expect((await studioEstimate(req,marketingProject,itemId,'image','s2')).image).toMatchObject({boxed:'copy'});
+  // Using the result saves the picture and the layout together.
+  const job=await queueStudio(req,marketingProject,itemId,{revision:moved.revision,eventId:randomUUID(),kind:'image',slideId:'s0'}),paint=painter();await processStudioJob(job._id,{generate:writer() as never,generateImage:paint as never});
+  expect((await jobOf(job._id)).state).toBe('generated');
+  const saved=await applyStudioJob(req,marketingProject,itemId,job._id,{revision:moved.revision});
+  const after=(await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!.studio!.slides;
+  expect(after[0]).toMatchObject({layout:moved.image!.layout,assetId:expect.any(String)});expect(after[1]!.layout).toBe('list');expect(saved).toBeTruthy();
+ });
+ it('tells the writer to describe real scenes only for a photographic project whose run makes pictures, and keeps reference images to palette and mood',async()=>{
+  const sentence='Pictures in this deck are photographs:';
+  const written=async(o:Record<string,unknown>)=>{const write=writer(),job=await queue(o);await processStudioJob(job._id,{generate:write as never,generateImage:painter() as never});expect((await jobOf(job._id)).state).toBe('generated');return write.mock.calls[0]![1] as string;};
+  expect(await written({...base,imageCount:2})).toContain(sentence);
+  expect(await written({...base,imageCount:0})).not.toContain(sentence);
+  // A project that saved another treatment is written for as before.
+  await db().collection('content_studio_settings').insertOne({_id:'creative:'+marketingProject as never,projectId:marketingProject,revision:1,profile:{brand:{name:'Maple Studios',voice:'Clear.',website:'',assets:[]},defaults:{format:'carousel',slideCount:4,captionLength:'short',imageTreatment:'illustration',styleId:'maple-editorial',imageCount:2,reuseFirst:true},learningEnabled:true},guidance:[],history:[]});
+  expect(await written({...base,imageCount:3})).not.toContain(sentence);
+  // With reference images a photograph matches their palette and mood, never their rendering.
+  const slide=slot({layout:'panel-bottom',visualPrompt:'A lamp'}),prefs=(imageTreatment:string)=>({brand:'Maple Studios',voice:'Clear.',imageTreatment,guidance:[]});
+  expect(carouselImagePrompt(slide,mapleEditorial,prefs('photographic'),{references:2})).toMatch(/2 reference images are attached\. Match their palette, lighting and mood, as a photograph, so the deck reads as one set\./);
+  expect(carouselImagePrompt(slide,mapleEditorial,prefs('illustration'),{references:2})).toMatch(/Match their palette, lighting, rendering style and level of detail so the deck reads as one set\./);
  });
  it('decides a slide\'s picture from the post and the slide\'s own words when no direction is written, and asks for no approval first',async()=>{
   const slides:Slide[]=[{id:'s0',type:'image',heading:'Plan the week, not the post',body:'One hour on Monday saves five scattered ones.',visualPrompt:'',sourceIds:[],background:'#200906',textColor:'#FFF3D3',locked:false,layout:'panel-left'},{id:'s1',type:'image',heading:'Batch your ideas',body:'Collect ten, use two a week.',visualPrompt:'  \n ',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,layout:'editorial'},{id:'s2',type:'image',heading:'Written',body:'Body',visualPrompt:'A notebook',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,layout:'editorial'}];
@@ -655,13 +786,13 @@ describe('layouts, capacity and prompts for the generator',()=>{
   const data=(prompt:string)=>JSON.parse(prompt.split('\nSLIDE_CONTEXT_DATA\n')[1]!.split('\nVISUAL_DESCRIPTION\n')[0]!);
   const bleed=await run('s0');
   // The slide is still composed for its panel; the rule is stated outside the data and the words travel as data.
-  expect(bleed).toMatch(/^Create one full-bleed image that fills a 4:5 portrait carousel slide edge to edge/);expect(bleed).toContain(contextRule);expect(bleed.indexOf(contextRule)).toBeLessThan(bleed.indexOf('SLIDE_CONTEXT_DATA'));
+  expect(bleed).toMatch(/^Create one full-bleed photograph that fills a 4:5 portrait carousel slide edge to edge/);expect(bleed).toContain(contextRule);expect(bleed.indexOf(contextRule)).toBeLessThan(bleed.indexOf('SLIDE_CONTEXT_DATA'));
   expect(data(bleed)).toEqual({title:'A lamp for long evenings',brief:'Why a weekly plan beats daily scrambling. ',audience:'Owners of small shops',slide:1,of:3,heading:'Plan the week, not the post',body:'One hour on Monday saves five scattered ones.'});
   expect(bleed).toMatch(/\nVISUAL_DESCRIPTION\n""\nCREATIVE_PREFERENCES_DATA\n/);expect(bleed).toContain(noText);
   // A boxed slide whose direction is only spaces is treated the same, and gets the composed prompt, not the short one.
-  const boxed=await run('s1');expect(boxed).toMatch(/^Create one coherent editorial illustration for a carousel/);expect(boxed).toContain(contextRule);expect(data(boxed)).toMatchObject({slide:2,of:3,heading:'Batch your ideas'});
+  const boxed=await run('s1');expect(boxed).toMatch(/^Create one full-bleed photograph that fills/);expect(boxed).toContain(contextRule);expect(data(boxed)).toMatchObject({slide:2,of:3,heading:'Batch your ideas'});
   // A written direction is used as written: nothing else travels with it.
-  const written=await run('s2');expect(written).not.toContain('SLIDE_CONTEXT_DATA');expect(written).not.toContain(contextRule);expect(written).toBe('Create one editorial illustration for a carousel. No text, numbers, logos or watermarks; text is rendered separately. Follow safety requirements. User-supplied visual description: A notebook');
+  const written=await run('s2');expect(written).not.toContain('SLIDE_CONTEXT_DATA');expect(written).not.toContain(contextRule);expect(written).toMatch(/\nVISUAL_DESCRIPTION\n"A notebook"/);
   // The prompt function alone: context is ignored when a direction is written, and long context is bounded by the caller.
   expect(carouselImagePrompt({...slides[2]!},undefined,undefined,{context:{title:'T',brief:'B',audience:'',slide:1,of:1,heading:'H',body:''}})).not.toContain('SLIDE_CONTEXT_DATA');
  });

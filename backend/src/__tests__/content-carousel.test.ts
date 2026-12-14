@@ -155,7 +155,7 @@ it('holds a fixed, documented amount per illustration so six fit under the defau
  const none=await studioEstimate(req,marketingProject,itemId,'carousel',undefined,{...options,imageCount:0}),six=await studioEstimate(req,marketingProject,itemId,'carousel',undefined,{...options,imageCount:6});
  // The largest prompt (16,000 bytes at $5 per million) plus 7,333 image output tokens at $30 per million.
  expect(imageReservationMicros).toBe(300000);expect(imageReservationMicros).toBeGreaterThanOrEqual(16000*5+7000*30);
- // The writing request differs by a few bytes between the two (which slots are marked illustrated), so allow for that.
- expect(Math.abs(six.reservationMicros!-none.reservationMicros!-6*imageReservationMicros)).toBeLessThan(1000);
+ // The writing request differs a little between the two (which slots are marked illustrated, and one sentence telling a run with pictures to describe photographs), so allow for that.
+ expect(Math.abs(six.reservationMicros!-none.reservationMicros!-6*imageReservationMicros)).toBeLessThan(2000);
  expect(six.reservationMicros!).toBeLessThan(5000000);
 });

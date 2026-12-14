@@ -78,7 +78,7 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
           )}
           <p role="status" className="min-w-0 flex-1 basis-64 text-sm max-sm:basis-full">
             <span className="font-medium">{words.ready}</span>{" "}
-            <span className="text-muted-foreground">{readyJob.kind === "carousel" ? `${readyJob.result.length} slides. ` : ""}Using it replaces {readyJob.kind === "image" ? "this slide's image" : "your unprotected slides"} and saves.{checks ? ` ${checks === 1 ? "One thing" : `${checks} things`} to check first, under details.` : ""}</span>
+            <span className="text-muted-foreground">{readyJob.kind === "carousel" ? `${readyJob.result.length} slides. ` : ""}Using it replaces {readyJob.kind === "image" ? "this slide's image, moving its text onto the picture where it fits," : "your unprotected slides"} and saves.{checks ? ` ${checks === 1 ? "One thing" : `${checks} things`} to check first, under details.` : ""}</span>
             {readyJob.kind === "storyboard" && <span className="block truncate text-xs text-muted-foreground">{readyJob.result.map((value) => value.heading).filter(Boolean).join(" · ")}</span>}
           </p>
           {s.canApply && <Button type="button" size="sm" disabled={!!blocked || !!busy} onClick={() => s.applyJob(readyJob)}><Check className="size-4" aria-hidden="true" />{busy === "apply" ? "Using it…" : words.use}</Button>}

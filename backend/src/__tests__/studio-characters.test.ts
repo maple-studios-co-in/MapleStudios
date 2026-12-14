@@ -497,8 +497,8 @@ describe('a run may name one approved character of its project',()=>{
    return {e,job:await jobOf(job._id),call:paint.mock.calls[0]!};
   };
   const without=await run();
-  expect(without.job.state).toBe('generated');expect(without.job).not.toHaveProperty('character');expect(without.e).not.toHaveProperty('character');expect(without.e.image).toEqual({size:'square',quality:'low',pixels:'1024x1024',count:1,references:0,holdMicros:300000,totalHoldMicros:300000});
-  expect(without.call[0]).toBe('Create one editorial illustration for a carousel. No text, numbers, logos or watermarks; text is rendered separately. Follow safety requirements. User-supplied visual description: Mira reading beside a desk lamp');expect(without.call[2]).toMatchObject({references:[]});
+  expect(without.job.state).toBe('generated');expect(without.job).not.toHaveProperty('character');expect(without.e).not.toHaveProperty('character');expect(without.e.image).toEqual({size:'square',quality:'low',pixels:'1024x1024',count:1,layout:'panel-bottom',references:0,holdMicros:300000,totalHoldMicros:300000});
+  expect(without.call[0]).toMatch(/^Create one full-bleed photograph that fills/);expect(without.call[0]).toMatch(/\nVISUAL_DESCRIPTION\n"Mira reading beside a desk lamp"/);expect(without.call[0]).not.toContain('CHARACTER_DATA');expect(without.call[2]).toMatchObject({references:[]});
   await db().collection('content_items').updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{'studio.storyboardApproved':true}});
   const item=await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)});
   // The first job's result was not applied, so the deck is unchanged and a second request can be estimated.

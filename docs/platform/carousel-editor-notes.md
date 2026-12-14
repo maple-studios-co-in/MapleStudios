@@ -1155,6 +1155,13 @@ Seen in a local browser on 14 December against a throwaway database with real ke
 
 An independent read-only review on 14 December found no way for untrusted text to act as instructions and no bypass of permissions, holds or the cost confirmation. What it found and what was done: a self-applied illustration could silently make another running or waiting result unusable and close a dialog in use (fixed as above); the audience travelled with a character run unchecked (now checked); the automatic count could be refused outright for someone who cannot make images, and for one collage-cover shape (it steps back to none); a result that had to wait was applied later when edits were undone (decided once now). Left as limits: a project can no longer save "no illustrations" as its default, since a saved nought means automatic in the editor (the server still reads it as none for a request that names no count); the button for one illustration does nothing but open the screen while edits are unsaved, and the screen says to save first; one illustration replaces a picture already on that slide without showing it first, with the earlier version kept under Results; older sections of this file still describe the approval step as it was when they were written.
 
+### Later the same day: pictures fill the slide and are photographs
+
+The owner saw the first automatic decks and did not want a picture "in between in the center", and asked for "real images". The server rules are in `carousel-engine-contract.md` section 17. In the editor:
+
+- The cost of one picture says where it will sit: "The picture fills the slide and the slide's text moves onto it", or, when the slide's copy is too long for any text-on-picture layout, that the picture will be set in a box and to shorten the copy first. Nothing else in the editor changed; "Put the text on the image" is still offered for pictures added by hand.
+- Seen in a local browser with real pictures, four runs: after the last fix both pictured slides of a new five-slide deck filled their slides with photographs and the text on a side panel; the cost screen for a closing slide with long copy carried the warning before anything was spent. Screens 7 to 9 in `artifacts/auto-images-screens/`. Not seen: one picture moving a short slide onto a text-on-picture layout (covered by `carousel-engine.test.ts`), a body cut to its first sentence in a real run, and anything on the live site.
+
 ## Not verified in a browser
 
 Production could not be signed in to. What was seen was a local dev build of this branch with a

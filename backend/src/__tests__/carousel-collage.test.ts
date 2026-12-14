@@ -88,10 +88,10 @@ describe('a run decides on a collage cover before it writes or spends',()=>{
  it('tells the generator the cover is a collage with no illustration, and offers the keyword only where the style favours it',async()=>{
   const item=await stored(),slots=carouselSlots(item,options({imageCount:4}),favours),structure=carouselStructure(slots,options({imageCount:4}),favours);
   expect(structure.slots[0]).toMatchObject({role:'cover',layout:'collage',illustrated:false});
-  expect(structure.slots[4]).toMatchObject({role:'closing',illustrated:true,layout:'keyword, closing, or one of panel-left, panel-right, panel-corner, panel-bottom, band-top, overlay-left, overlay-right'});
-  // A style that does not favour the keyword is not offered it: the last slot reads as it did before the layout existed, for every built-in style and with no style.
-  const three=Array.from({length:3},(_,i)=>slot({id:'s'+i})),before='closing, or one of panel-left, panel-right, panel-corner, panel-bottom, band-top, overlay-left, overlay-right';
-  for(const style of [...builtinStyles,undefined])expect(carouselStructure(three,options({slideCount:3,imageCount:3,styleId:style?.id??'maple-editorial'}),style).slots[2]!.layout,style?.id).toBe(before);
+  expect(structure.slots[4]).toMatchObject({role:'closing',illustrated:true});expect(structure.slots[4]!.layout).toMatch(/^keyword, or one of /);expect(structure.slots[4]!.layout).not.toMatch(/closing/);for(const id of ['panel-left','panel-right','panel-corner','panel-bottom','band-top','overlay-left','overlay-right'])expect(structure.slots[4]!.layout).toContain(id);
+  // A style that does not favour the keyword is not offered it: an illustrated last slot is offered the text-on-picture layouts and nothing else, for every built-in style and with no style.
+  const three=Array.from({length:3},(_,i)=>slot({id:'s'+i})),before=/^one of (?:(?:panel-left|panel-right|panel-corner|panel-bottom|band-top|overlay-left|overlay-right)(?:, )?){7}$/;
+  for(const style of [...builtinStyles,undefined])expect(carouselStructure(three,options({slideCount:3,imageCount:3,styleId:style?.id??'maple-editorial'}),style).slots[2]!.layout,style?.id).toMatch(before);
   expect(structure.layouts.collage).toMatch(/builds from the pictures on the other slides/);expect(structure.layouts.collage).toMatch(/leave its visualPrompt empty/);
   expect(structure.layouts.keyword).toMatch(/one keyword set very large in a pill/);expect(structure.layouts.keyword).toMatch(/must fit on one line/);
   expect(Object.keys(structure.layouts)).toEqual(layoutIds);
@@ -106,20 +106,21 @@ describe('a run decides on a collage cover before it writes or spends',()=>{
   expect(draft.slides.map(s=>s.layout)).toEqual(['collage','panel-left','panel-right','panel-left','keyword']);expect(draft.imageIndices).toEqual([1,2,3,4]);expect(draft.warnings).toEqual([]);
   // The cover has no image of its own, so it keeps no illustration direction, whatever the plan wrote for it; the others keep theirs.
   expect(draft.slides.map(s=>s.visualPrompt)).toEqual(['','A lamp on a plinth','A lamp on a plinth','A lamp on a plinth','A lamp on a plinth']);
-  // The same plan for a style that does not favour the keyword closes as it did before: an illustrated last slide is a closing slide.
+  // The same plan for a style that does not favour the keyword: an illustrated last slide keeps its picture full-bleed, on one of the style's text-on-picture layouts.
   const every=options({imageCount:5,styleId:'maple-editorial'}),plainSlots=carouselSlots(item,every,mapleEditorial);
-  for(const style of [mapleEditorial,undefined])expect(carouselDraft(plan(plainSlots,['cover','panel-left','panel-right','panel-left','keyword']),plainSlots,new Set(),every,style).slides[4]!.layout).toBe('closing');
+  for(const [style,layout] of [[mapleEditorial,'panel-left'],[undefined,'panel-bottom']] as const)expect(carouselDraft(plan(plainSlots,['cover','panel-left','panel-right','panel-left','keyword']),plainSlots,new Set(),every,style).slides[4]!.layout).toBe(layout);
   const finished=carouselFinish(draft,carouselCheck(draft.slides,draft.imageIndices));
   expect(finished.slides[0]).toMatchObject({layout:'collage',heading:'Heading 1'});expect(finished.slides[0]!.assetId).toBeUndefined();expect(finished.slides[4]).toMatchObject({layout:'keyword',heading:'GUIDE'});
   // A keyword asked for a last slide without an image is the closing call; one asked for in the middle is moved, with a note.
   const two=options(),some=carouselSlots(item,two,favours),moved=carouselDraft(plan(some,['collage','keyword','collage','list','keyword']),some,new Set(),two,favours);
-  expect(moved.imageIndices).toEqual([1,3]);expect(moved.slides.map(s=>s.layout)).toEqual(['collage','editorial','headline','editorial','cta']);
-  expect(moved.warnings).toEqual(['Slide 2 asked for the closing keyword, which belongs to the last slide, so it uses the editorial layout.','Slide 3 asked for the collage cover, which opens a deck, so it uses the headline layout.','Slide 4 carries an image, which the list layout cannot show, so it uses the editorial layout.']);
+  expect(moved.imageIndices).toEqual([1,3]);expect(moved.slides.map(s=>s.layout)).toEqual(['collage','panel-left','headline','panel-left','cta']);
+  expect(moved.warnings).toEqual(['Slide 2 carries a picture, which fills the slide, so its text is set on the picture with the panel-left layout instead of the keyword layout.','Slide 3 asked for the collage cover, which opens a deck, so it uses the headline layout.','Slide 4 carries a picture, which fills the slide, so its text is set on the picture with the panel-left layout instead of the list layout.']);
   // A collage asked for where the run did not decide on one is an opening headline; an illustrated cover stays a cover.
   const plain=options({styleId:'maple-editorial',imageCount:0}),none=carouselSlots(item,plain,mapleEditorial);
   expect(carouselDraft(plan(none,['collage','list','list','list','cta']),none,new Set(),plain).slides[0]!.layout).toBe('headline');
   const lit=options({styleId:'maple-editorial',imageCount:1}),first=carouselSlots(item,lit,mapleEditorial);
-  expect(carouselDraft(plan(first,['collage','list','list','list','cta']),first,new Set(),lit).slides[0]!.layout).toBe('cover');
+  // An illustrated cover that asked for a collage the run cannot give keeps its picture full-bleed.
+  expect(carouselDraft(plan(first,['collage','list','list','list','cta']),first,new Set(),lit).slides[0]!.layout).toBe('panel-bottom');
  });
  it('does not let the repair pass move a slide onto the collage cover, the closing keyword or the closing call',async()=>{
   const item=await stored(),four=options({imageCount:4}),slots=carouselSlots(item,four,favours);
@@ -176,7 +177,7 @@ describe('a run that opens on a collage cover, end to end',()=>{
   expect(collageState(done.result!,0)).toMatchObject({mode:'collage',sources:done.result!.slice(1).map((s,i)=>({slide:i+1,assetId:s.assetId}))});
   // The writing request was told: the first slot is a collage with no illustration, and the last may close on the keyword.
   const sentSlots=JSON.parse((write.mock.calls[0]![1] as string).split('INPUT_DATA\n')[1]!).structure.slots;
-  expect(sentSlots[0]).toMatchObject({layout:'collage',illustrated:false});expect(sentSlots[4].layout).toMatch(/^keyword, closing, or one of/);
+  expect(sentSlots[0]).toMatchObject({layout:'collage',illustrated:false});expect(sentSlots[4].layout).toMatch(/^keyword, or one of/);
   // The closing image was composed for the pill.
   expect((paint.mock.calls as unknown as [string][]).at(-1)![0]).toMatch(/one very large keyword pill/);
  });

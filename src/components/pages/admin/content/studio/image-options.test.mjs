@@ -166,3 +166,13 @@ test("an automatic count steps back to none only on a refusal that is about the 
   ]) assert.equal(illustrationsUnavailable(about), true, about);
   for (const other of [undefined, "", "Enable content generation in Settings first.", "The conservative reservation exceeds the saved per-run cap.", "Forbidden", "Save or reload the latest deck first."]) assert.equal(illustrationsUnavailable(other), false, String(other));
 });
+
+test("the cost of one picture says where it will sit: on the slide with the text over it, or in a box when the copy is too long", () => {
+  const base = { size: "square", quality: "low", pixels: "1024x1024", count: 1, references: 0, holdMicros: 300000, totalHoldMicros: 300000 };
+  assert.ok(imageEstimateLines({ ...base, layout: "panel-bottom" }, money).includes("The picture fills the slide and the slide's text moves onto it."));
+  const boxed = imageEstimateLines({ ...base, boxed: "copy" }, money);
+  assert.ok(boxed.some((line) => /too long to sit on a picture/.test(line) && /Shorten the copy first/.test(line)));
+  assert.ok(imageEstimateLines({ ...base, boxed: "layout" }, money).some((line) => /list, columns or a figure/.test(line) && /Choose a text-on-picture layout first/.test(line)));
+  // A slide that already fills with its picture says neither.
+  for (const line of imageEstimateLines(base, money)) assert.ok(!/fills the slide|in a box/.test(line), line);
+});
