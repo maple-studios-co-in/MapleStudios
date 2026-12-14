@@ -2,6 +2,7 @@ import { permissionsSummary } from "../access/policy.js";
 import { forgetVideoConnection } from "../content/video-connection.js";
 import { withAccessMutation } from "../access/mutations.js";
 import {employeeSetupRoutes} from "./employee-setup.js";
+import {passwordResetRoutes,withdrawReset,withdrawResetsMadeBy} from "./password-reset.js";
 import { z } from "zod";
 import { AppError } from "../../lib/AppError.js";
 import { Router } from "express";
@@ -27,6 +28,7 @@ import * as auth from "./auth.service.js";
 
 export const authRoutes = Router();
 authRoutes.use(employeeSetupRoutes);
+authRoutes.use(passwordResetRoutes);
 
 authRoutes.post(
   "/login",
@@ -110,10 +112,14 @@ authRoutes.patch(
     const admin = await AdminUser.findOneAndUpdate(
       { _id: id, tokenVersion: previous.tokenVersion },
       { $set: input, $inc: { tokenVersion: 1 },
-        ...(previous.setupPending ? { $unset: { setupTokenHash: 1, setupExpiresAt: 1 } } : {}) },
+        // A change to someone's access also takes away a reset link that was waiting for them.
+        $unset: { ...withdrawReset, ...(previous.setupPending ? { setupTokenHash: 1, setupExpiresAt: 1 } : {}) } },
       { new: true, runValidators: true },
     );
     if (!admin) throw AppError.conflict("Account changed. Reload and try again.");
+    // Links this account made for other people go with the change: an owner who is disabled or no longer an owner
+    // must not leave a way back in.
+    await withdrawResetsMadeBy(id);
     // A deactivated person's own video key can never be used again, so it is removed. If the content store cannot be
     // written just now, the clip worker's sweep removes it.
     if (admin.active === false) await forgetVideoConnection(id).catch(() => {});
@@ -152,7 +158,11 @@ authRoutes.post(
       throw AppError.unauthorized("Current password is incorrect.");
     admin.passwordHash = await hashPassword(input.password);
     admin.tokenVersion += 1;
+    // They know their password after all, so a reset link waiting for them is withdrawn.
+    admin.set({ resetTokenHash: undefined, resetExpiresAt: undefined, resetIssuedBy: undefined, resetIssuedById: undefined });
     await admin.save();
+    // Links they made as an owner go too: a password is often changed because someone else may have known it.
+    await withdrawResetsMadeBy(String(admin._id));
     res.json({ ok: true });
   },
 );

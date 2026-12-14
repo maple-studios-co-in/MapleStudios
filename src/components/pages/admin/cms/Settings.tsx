@@ -17,12 +17,16 @@ type Account = {
   active: boolean;
   setupPending?: boolean;
 };
+type ResetLink = { id: string; name: string; email: string; expiresAt: string; resetUrl: string };
 export default function Settings() {
   const { account, signOut } = useAdmin();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  // A reset link is shown once, here, to the owner who made it. It is not kept in the page after they leave.
+  const [reset, setReset] = useState<ResetLink | null>(null);
+  const [copied, setCopied] = useState(false);
   const [draft, setDraft] = useState({
     name: "",
     email: "",
@@ -50,6 +54,9 @@ export default function Settings() {
     setBusy(true);
     setError("");
     setMessage("");
+    // Any other change to accounts can withdraw a waiting link, so a link already on screen is not left there.
+    setReset(null);
+    setCopied(false);
     try {
       await fn();
       setMessage(success);
@@ -130,6 +137,7 @@ export default function Settings() {
             <h2 className="mb-3 text-xl">Sign-in accounts</h2>
             <p className="mb-4 text-sm text-[#6b6259]">
               Owners manage access. Reusable roles below control module permissions. Creating an employee record does not grant sign-in access.
+              If someone has forgotten their password, make them a reset link here.
             </p>
             {accounts.map((a) => (
               <div
@@ -143,7 +151,7 @@ export default function Settings() {
                   <Badge>{a.setupPending ? "setup pending" : a.active ? a.role : "disabled"}</Badge>
                 </div>
                 {a.id !== account.id ? (
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Select
                       aria-label={`Role for ${a.email}`}
                       disabled={busy || a.setupPending}
@@ -177,6 +185,45 @@ export default function Settings() {
                       }
                     >
                       {a.setupPending ? "Cancel invitation" : a.active ? "Disable" : "Enable"}
+                    </Btn>
+                    {a.active && !a.setupPending ? (
+                      <Btn
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            const link = await teamRequest<Omit<ResetLink, "id">>(`/auth/admins/${a.id}/password-reset`, "POST", {});
+                            setReset({ ...link, id: a.id });
+                          }, "Reset link made. Nothing has been emailed.")
+                        }
+                      >
+                        Reset link
+                      </Btn>
+                    ) : null}
+                  </div>
+                ) : null}
+                {reset?.id === a.id ? (
+                  <div className="w-full rounded-lg border border-[#d8c3a5] p-4">
+                    <p className="text-sm">
+                      Give this link to {reset.name} privately. It works once and expires{" "}
+                      {new Date(reset.expiresAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST. Their current
+                      password keeps working until they use it. Making another link, disabling them or changing their role here cancels
+                      this one. It also stops working if your own access or password changes.
+                    </p>
+                    <label className="mt-2 block text-sm">
+                      Private reset link
+                      <input readOnly value={reset.resetUrl} className="my-2 w-full rounded border p-2" onFocus={(e) => e.target.select()} />
+                    </label>
+                    <Btn
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(reset.resetUrl);
+                          setCopied(true);
+                        } catch {
+                          setError("Select and copy the private link above.");
+                        }
+                      }}
+                    >
+                      {copied ? "Copied" : "Copy private link"}
                     </Btn>
                   </div>
                 ) : null}

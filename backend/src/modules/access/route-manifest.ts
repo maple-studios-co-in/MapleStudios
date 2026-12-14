@@ -185,6 +185,22 @@ export const routeManifest:RoutePermission[] = [
   },
   {
     "method": "POST",
+    "path": "/api/v1/auth/admins/:id/password-reset",
+    "public": false,
+    "authority": "owner",
+    "permissions": [],
+    "note": "Explicit owner boundary. Makes a reset link for another account; the handler refuses the caller's own."
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/password-reset",
+    "public": true,
+    "authority": "public",
+    "permissions": [],
+    "note": "Explicit public boundary. Needs an unexpired reset link; sign-in rate limit."
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/auth/login",
     "public": true,
     "authority": "public",

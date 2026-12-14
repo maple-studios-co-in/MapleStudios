@@ -222,6 +222,9 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           >
             {signingIn ? "Signing in…" : "Sign in"}
           </button>
+          <p className="mt-4 text-center font-sans-luxury text-[12.5px] leading-[1.5] text-[#8b8178]">
+            Forgotten your password? Ask a Maple Studios owner for a reset link.
+          </p>
         </motion.form>
       </div>
     );

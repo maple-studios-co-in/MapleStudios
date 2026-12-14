@@ -32,7 +32,7 @@ export function createApp(): Express {
       serializers: {
         req: (req) => {
           // Keep query strings out of offer logs, including rejected URL searches.
-          if (/^\/api\/v1\/(?:team\/(?:offers|self)|auth\/employee-setup|content(?:-delivery)?|connect|webhooks\/whatsapp|admin\/whatsapp)(?:[/?]|$)/i.test(req.url)) {
+          if (/^\/api\/v1\/(?:team\/(?:offers|self)|auth\/(?:employee-setup|password-reset|admins\/[^/?]+\/password-reset)|content(?:-delivery)?|connect|webhooks\/whatsapp|admin\/whatsapp)(?:[/?]|$)/i.test(req.url)) {
             req.url = req.url.split("?")[0];
             req.query = undefined;
           }

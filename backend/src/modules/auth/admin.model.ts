@@ -23,6 +23,12 @@ export interface IAdmin {
   setupExpiresAt?: Date;
   setupIssuedBy?: string;
   setupCompletedAt?: Date;
+  /** A reset link an owner made for this account: its digest, when it stops working, and who made it. */
+  resetTokenHash?: string;
+  resetExpiresAt?: Date;
+  resetIssuedBy?: string;
+  resetIssuedById?: string;
+  passwordResetAt?: Date;
   lastLoginAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
@@ -66,6 +72,12 @@ const AdminSchema = new Schema<IAdmin>(
     setupExpiresAt: Date,
     setupIssuedBy: String,
     setupCompletedAt: Date,
+    // Not indexed: there are few accounts, and a link is looked up only when someone uses one.
+    resetTokenHash: { type: String, select: false },
+    resetExpiresAt: Date,
+    resetIssuedBy: String,
+    resetIssuedById: String,
+    passwordResetAt: Date,
     lastLoginAt: { type: Date },
   },
   {
