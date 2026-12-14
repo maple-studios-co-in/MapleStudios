@@ -1,7 +1,6 @@
 "use client";
 
-import { Check, Sparkles } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CharacterPicker } from "./CharacterPicker";
@@ -22,22 +21,19 @@ export function AssistedCreation({ s, className }: { s: StudioController; classN
   // Why one image cannot be estimated for this slide right now, so the greyed button is never a puzzle.
   // A cover drawn from the other slides' pictures does not show an image of its own, so none is generated for it.
   const coverFromDeck = !!slide && collageInfo(slide.layout, s.slides, s.index)?.mode === "collage";
-  const imageBlocked = !slide ? "" : coverFromDeck ? "This cover is made from the other slides' pictures and shows no image of its own, so no illustration is generated for it." : !clean ? "" : !studio.deck.storyboardApproved ? "Approve the copy first; then an illustration can be costed."
+  const imageBlocked = !slide ? "" : coverFromDeck ? "This cover is made from the other slides' pictures and shows no image of its own, so no illustration is generated for it." : !clean ? ""
     : slide.locked ? "This slide is protected from AI edits, so no image is generated for it."
     : slide.type !== "image" ? "A video slide takes no generated image."
-    : !slide.visualPrompt.trim() ? "Write a visual direction for this slide; then its illustration can be costed."
     : "";
+  // With no visual direction written, the picture is decided from the post and this slide's own words.
+  const fromContext = !!slide && !imageBlocked && clean && !slide.visualPrompt.trim();
   return (
     <section className={cn("space-y-3", className)} aria-label="Generate part of the carousel">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary" aria-hidden="true" />Generate part of it</h4>
-        <Badge variant={studio.deck.storyboardApproved && !s.dirty ? "secondary" : "outline"}>{studio.deck.storyboardApproved && !s.dirty ? "Copy approved" : "Copy not approved yet"}</Badge>
-      </div>
-      <p className="text-xs leading-5 text-muted-foreground">New copy for the unprotected slides, or one illustration for slide {s.index + 1}. Check the cost, then confirm below; you see the result before it changes anything. An illustration needs the copy approved first.</p>
+      <h4 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary" aria-hidden="true" />Generate part of it</h4>
+      <p className="text-xs leading-5 text-muted-foreground">New copy for the unprotected slides, or one illustration for slide {s.index + 1}. Check the cost, then confirm below. New copy is shown before it changes anything; an illustration goes onto its slide when it is ready, and the version before it is kept under Results.</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || s.requestInProgress("storyboard") || s.slides.every((value) => value.locked)} onClick={() => void s.getEstimate("storyboard")}>New copy: check the cost</Button>
-        <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || studio.deck.storyboardApproved} onClick={s.approveStoryboard}><Check className="size-4" aria-hidden="true" />Approve the copy</Button>
-        <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || !studio.deck.storyboardApproved || !slide || coverFromDeck || slide.locked || slide.type !== "image" || !slide.visualPrompt.trim() || s.requestInProgress("image", slide.id)} onClick={() => void s.getEstimate("image")}>Illustration{slide ? ` for slide ${s.index + 1}` : ""}: check the cost</Button>
+        <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || !slide || coverFromDeck || slide.locked || slide.type !== "image" || s.requestInProgress("image", slide.id)} onClick={() => void s.getEstimate("image")}>Illustration{slide ? ` for slide ${s.index + 1}` : ""}: check the cost</Button>
       </div>
       <div className="space-y-1.5">
         <ImageChoiceFields value={s.imageChoice} disabled={!!busy || !!pending || s.defaultsLoading} onChange={s.setImageChoice} />
@@ -50,7 +46,8 @@ export function AssistedCreation({ s, className }: { s: StudioController; classN
         )}
       </div>
       {imageBlocked && <p className="text-xs leading-5 text-muted-foreground">{imageBlocked}</p>}
-      {s.hasRunningJob && <p className="text-xs text-muted-foreground">A request of this kind is already running. Wait for it to finish, or cancel it under Results.</p>}
+      {fromContext && <p className="text-xs leading-5 text-muted-foreground">This slide has no visual direction, so the picture is decided from the post and the slide&apos;s own words. Write one on the slide to say what it should show.</p>}
+      {s.hasRunningJob && <p className="text-xs text-muted-foreground">A request is already running. Wait for it to finish, or cancel it under Results; an illustration is not started beside another request, because using one result makes the other unusable.</p>}
       {!clean && <p className="text-xs text-muted-foreground">Save your edits before checking a cost.</p>}
     </section>
   );

@@ -7,8 +7,8 @@ import { message } from "../../business/api";
 import { afterConflict, hasCarouselEdits } from "../carousel-draft";
 import { carouselRequest, estimateQuery, sameRequest, type CarouselBrief, type ImageChoice, type SkillChoice } from "../carousel-brief";
 import { characterViews, keptCharacter, type CharacterView } from "./character-options";
-import { costCheckIsDue, opensGenerate, refusalDropsEstimate, resultAtStake, saveWarning } from "./generate-flow";
-import { clampIllustrations, defaultImageChoice, fallbackImageChoice, illustrationRoom, imageEstimateStale, imageQuery, imageRequest, withImageChoice } from "./image-options";
+import { appliedItselfNotice, appliesItself, arrivesApplied, costCheckIsDue, opensGenerate, refusalDropsEstimate, resultAtStake, resultBlock, saveWarning } from "./generate-flow";
+import { automaticIllustrations, clampIllustrations, defaultImageChoice, illustrationsUnavailable, fallbackImageChoice, illustrationRoom, imageEstimateStale, imageQuery, imageRequest, withImageChoice } from "./image-options";
 import type { CopywritingSkills } from "../copywriting";
 import { renderSlide } from "../carousel-renderer";
 import { canRedo, canUndo, createHistory, record, redo, select, undo, type History } from "./editor-history";
@@ -53,7 +53,7 @@ function readDismissed(key = dismissedKey): string[] {
   try { const saved = JSON.parse(window.sessionStorage.getItem(key) ?? "[]"); return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string").slice(-200) : []; } catch { return []; }
 }
 
-export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty, onUpload, onSaved, reportDirty, onBusy, locked = false, start, onStartUsed }: StudioProps) {
+export function useCarouselStudio({ item, projectId, active, canEdit, canUpload, uploadsEnabled, otherDirty, onUpload, onSaved, reportDirty, onBusy, locked = false, start, onStartUsed }: StudioProps) {
   const path = `/projects/${projectId}/items/${item.id}/studio`;
   const [dialog, setDialog] = useState<StudioDialog>(null);
   const [generateStep, setGenerateStep] = useState<GenerateStep>("make");
@@ -80,7 +80,13 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   const [confirmRefusal, setConfirmRefusal] = useState<{ kind: JobKind; text: string } | null>(null);
   // Whether the project keeps a slide's existing image in a new run. It decides how many slides can take a new illustration.
   const [reuseFirst, setReuseFirst] = useState(false);
-  const [generationOptions, setGenerationOptions] = useState<CarouselOptions>({ slideCount: 5, imageCount: 0, styleId: "maple-retro-editorial" });
+  const [chosenOptions, setGenerationOptions] = useState<CarouselOptions>({ slideCount: 5, imageCount: 0, styleId: "maple-retro-editorial" });
+  // Until someone picks a number, a run asks for as many illustrations as suit the deck. A project that saved a number starts from it.
+  const [autoImages, setAutoImages] = useState(true);
+  // Results asked for on this visit that go onto the slides by themselves: one illustration, or a carousel for a deck that had no slides.
+  const autoApply = useRef(new Set<string>());
+  // Why an automatic count stepped back to none, said beside the choice.
+  const [autoNote, setAutoNote] = useState("");
   // Size and quality of generated illustrations, for a complete carousel and for a single image alike.
   const [imageChoice, setImageChoiceState] = useState<ImageChoice>(fallbackImageChoice);
   // Approved characters of the project, or null where the server offers none (older server, or no access).
@@ -189,6 +195,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
           slideCount: saved.defaults.slideCount, imageCount: clampIllustrations(saved.defaults.imageCount, saved.defaults.slideCount),
           styleId: activeStyles.some((s) => s.id === startStyle.current) ? startStyle.current! : activeStyles.some((s) => s.id === saved.defaults.styleId) ? saved.defaults.styleId : activeStyles[0]?.id ?? "",
         });
+        setAutoImages(!(saved.defaults.imageCount > 0));
         setImageChoiceState(defaultImageChoice(saved.defaults));
       }
       setReuseFirst((saved.defaults as { reuseFirst?: unknown }).reuseFirst === true);
@@ -259,8 +266,10 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   useEffect(() => { if (active) void loadJobs(); }, [active, loadJobs]);
   const hasRunningJob = jobs.some((job) => ["queued", "running"].includes(job.state));
   const hasReadyJob = jobs.some((job) => job.state === "generated");
-  const requestInProgress = (kind: JobKind, slideId?: string) =>
-    jobs.some((job) => ["queued", "running"].includes(job.state) && job.kind === kind && (kind !== "image" || job.slideId === slideId));
+  // An illustration goes onto its slide when it is ready, which makes any other result for the same slides unusable,
+  // so one is not started while anything else is running, whichever slide it is for.
+  const requestInProgress = (kind: JobKind, ...[]: [slideId?: string]) =>
+    jobs.some((job) => ["queued", "running"].includes(job.state) && (kind === "image" || job.kind === kind));
   useEffect(() => {
     if (!active || !hasRunningJob) return;
     const timer = window.setInterval(() => void loadJobs(), 3500);
@@ -419,6 +428,11 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
   }
 
   const chosenCharacter = keptCharacter(characterId, characters);
+  // Judged on the saved deck, which is what a run starts from.
+  const room = illustrationRoom(studio?.deck.slides ?? [], chosenOptions.slideCount, reuseFirst);
+  // Someone who cannot add media here, or a server whose uploads are not ready, would be refused any illustration: automatic asks for none.
+  const imageCount = autoImages ? (canUpload && uploadsEnabled ? automaticIllustrations(chosenOptions.slideCount, room.free) : 0) : chosenOptions.imageCount;
+  const generationOptions = useMemo(() => ({ ...chosenOptions, imageCount }), [chosenOptions, imageCount]);
   const requestOptions = { ...generationOptions, ...imageChoice, characterId: chosenCharacter };
   const currentRequest = carouselRequest(requestOptions, briefDraft, skillChoice);
   const latestRequest = useRef(currentRequest);
@@ -434,6 +448,14 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
       const next = { ...current, ...patch };
       return { ...next, imageCount: clampIllustrations(next.imageCount, next.slideCount) };
     });
+    dropEstimate();
+  }
+  /** A number of illustrations, none, or as many as suit the deck. */
+  function setIllustrations(value: number | "auto") {
+    generationTouched.current = true;
+    setAutoNote("");
+    setAutoImages(value === "auto");
+    if (value !== "auto") setGenerationOptions((current) => ({ ...current, imageCount: clampIllustrations(value, current.slideCount) }));
     dropEstimate();
   }
   /** A character adds its reference images to every illustration and to the hold, so any estimate on screen is dropped. */
@@ -464,6 +486,14 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
         setEstimate({ ...next, kind, ...(kind === "carousel" ? { options: currentRequest } : kind === "image" ? { imageOptions: imageRequest(imageChoice, chosenCharacter) } : {}), ...(slideId ? { slideId } : {}) });
         if (kind === "carousel") setGenerateStep((step) => (step === "results" || step === "part" ? step : "cost"));
       } catch (e) {
+        // A count nobody chose is not worth a refusal: where only the illustrations are refused, the run is costed without them and the reason is said.
+        if (kind === "carousel" && autoImages && asked.imageCount > 0 && illustrationsUnavailable(message(e))) {
+          generationTouched.current = true;
+          setAutoImages(false);
+          setGenerationOptions((current) => ({ ...current, imageCount: 0 }));
+          setAutoNote(`No illustrations in this run. ${message(e)}`);
+          return;
+        }
         // An estimate reserves nothing and changes nothing, so a refusal is kept beside the button that asked.
         setEstimateError({ kind, text: message(e) });
       }
@@ -489,6 +519,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
           { _id: job.id, kind: request.kind, state: job.state, revision: request.revision, ...(request.slideId ? { slideId: request.slideId } : {}) },
           ...current.filter((existing) => existing._id !== job.id),
         ]);
+        if (appliesItself(request.kind, studio?.deck.slides.length ?? 1)) autoApply.current.add(job.id);
         setPending(null);
         dropEstimate();
         // Back to the slides: progress and then the result are shown there, with one action to use it.
@@ -504,12 +535,13 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
       }
     });
   }
-  function applyJob(job: Job) {
+  function applyJob(job: Job, itself = false) {
     if (!studio) return;
     void run("apply", async () => {
       await accept(
         await contentApi<Studio>(`${path}/jobs/${encodeURIComponent(job._id)}/apply`, "POST", { revision: studio.deck.revision }),
-        "The generated result is now on your slides and saved. Check each slide, then export it or send it for review.",
+        itself ? appliedItselfNotice(job.kind, slides.findIndex((value) => value.id === job.slideId) + 1, job.quality?.warnings.length ?? 0)
+          : "The generated result is now on your slides and saved. Check each slide, then export it or send it for review.",
       );
       setDialog(null);
       await loadJobs();
@@ -522,14 +554,6 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
       setNotice("Cancellation requested. A provider call already in progress may still incur a charge.");
     });
   }
-  function approveStoryboard() {
-    if (!studio) return;
-    void run("approve", async () => accept(
-      await contentApi<Studio>(`${path}/storyboard-approval`, "POST", { revision: studio.deck.revision }),
-      "Slide copy approved. Illustrations can now be generated for it.",
-    ));
-  }
-
   // A cover made of the deck's other pictures is exported and attached as it is drawn on the canvas.
   const deckForRender = { slides, asset: (value: Slide) => allAssets.find((asset) => asset.id === value.assetId) };
   async function raster(slidesToExport: Slide[]) {
@@ -635,13 +659,15 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     setRestoredRevision(version.revision);
     setNotice(`Revision ${version.revision} loaded as an unsaved draft. Protected current slides are unchanged. Save carousel to apply it.`);
   }
-  function openGenerate(stepTo?: GenerateStep) {
+  /** `check: "image"` opens the one-illustration screen with the selected slide's cost already being checked, so one confirmation is all that is left. */
+  function openGenerate(stepTo?: GenerateStep, check?: "image") {
     const next = stepTo ?? (hasRunningJob || !!pending ? "results" : "make");
     setGenerateStep(next);
     setDialog("generate");
     // A refusal from an earlier visit is not what this one is about; the cost is checked afresh.
     if (estimateError) dropEstimate();
     setConfirmRefusal(null);
+    if (check === "image" && slide && !slide.locked && slide.type === "image") void getEstimate("image");
   }
   /** Sets the layout of the named slide, or of every unprotected slide, to what `pick` returns for it. One undo step. */
   function setLayouts(pick: (value: Slide) => string | null | undefined, only?: string) {
@@ -699,8 +725,6 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     callbacks.current.onStartUsed?.();
   }, [start, studio, defaultsLoading, active, canGenerate, stylesError]);
   const previewVersion = studio?.deck.versions?.find((version) => version.revision === previewRevision);
-  // Judged on the saved deck, which is what a run starts from.
-  const room = illustrationRoom(studio?.deck.slides ?? [], generationOptions.slideCount, reuseFirst);
   // With the Generate screen open and no cost on it, the cost is checked without being asked: on opening,
   // and again a moment after a choice changes. A check asks the server for a figure; it sets nothing aside.
   // It is not repeated after a refusal, nor for a request the editor already knows will be refused.
@@ -716,6 +740,21 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-armed by each choice that changes the request
   }, [costCheckDue, generationOptions, imageChoice, chosenCharacter, skillChoice]);
+  // What this visit asked for and can go straight onto the slides does, the moment it arrives. Whether it may is decided
+  // once, then: a result that has to wait stays an offer and is not applied later when whatever was in the way goes.
+  const arrived = jobs.find((job) => autoApply.current.has(job._id) && job.state === "generated" && !!job.result);
+  useEffect(() => {
+    if (!arrived || busy || !studio) return;
+    autoApply.current.delete(arrived._id);
+    const forThisDeck = (job: Job) => job.revision === undefined || job.revision === studio.deck.revision;
+    const others = jobs.filter((job) => job._id !== arrived._id);
+    if (!forThisDeck(arrived) || !arrivesApplied({
+      block: resultBlock({ canApply: canEdit, dirty, otherDirty, conflict }), locked, pending: !!pending, dialogOpen: !!dialog || attachConfirm,
+      otherRunning: others.some((job) => ["queued", "running"].includes(job.state)), otherReady: others.some((job) => job.state === "generated" && !!job.result && forThisDeck(job)),
+    })) return;
+    applyJob(arrived, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- decided once per result, when it arrives and nothing else is being done
+  }, [arrived?._id, busy]);
 
   return {
     item, projectId, path, studio, slides, selected, slide, index, allAssets, assetFor, loadMedia,
@@ -725,10 +764,10 @@ export function useCarouselStudio({ item, projectId, active, canEdit, otherDirty
     canUndo: editable && canUndo(history), canRedo: editable && canRedo(history), undoEdit, redoEdit,
     change, changeSlide, changeAll, copyLookFrom, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
     dialog, setDialog, generateStep, setGenerateStep, openGenerate, setLayouts, readyJob, runningJob, dismissResult, discardEdits, keepBoxed, boxedKept: !!studio && boxedKept.includes(studio.deck.deckId),
-    styles, stylesError, defaultsLoading, generationOptions, setGeneration, imageChoice, setImageChoice, imageEstimateCurrent, characters, characterId: chosenCharacter, setCharacter, briefDraft, setBriefDraft,
+    styles, stylesError, defaultsLoading, generationOptions, illustrationsAuto: autoImages, illustrationsNote: autoNote, setGeneration, setIllustrations, imageChoice, setImageChoice, imageEstimateCurrent, characters, characterId: chosenCharacter, setCharacter, briefDraft, setBriefDraft,
     skillLibrary, skillChoice, setSkillChoice, activeSkills,
     estimate, estimateError, confirmRefusal, costCheckDue, resultStake: resultAtStake(jobs, studio?.deck.revision), illustrationRoom: room, estimateCurrent, requiredQuestion, getEstimate, queue, requestInProgress, hasRunningJob, hasReadyJob,
-    jobs, jobsError, loadJobs, expandedResultId, setExpandedResultId, applyJob, cancelJob, approveStoryboard,
+    jobs, jobsError, loadJobs, expandedResultId, setExpandedResultId, applyJob, cancelJob,
     previewRevision, setPreviewRevision, previewVersion, restoreVersion,
     format, setFormat, exportImages, exportFigma, importFigma,
     channel, setChannel, attachConfirm, setAttachConfirm, attachedAssets, attachSlides, uploadMedia,

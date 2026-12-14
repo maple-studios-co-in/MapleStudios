@@ -243,7 +243,7 @@ test("the editor's menus, the layout chooser and the panel never fetch or embed 
 test("a generating control in the bar or the panel is rendered only where generating is allowed", () => {
   const panel = readFileSync(new URL("./ContextPanel.tsx", import.meta.url), "utf8");
   // Every call that opens the cost screen for a run sits behind `s.canGenerate`.
-  for (const line of panel.split("\n").filter((entry) => /openGenerate\("(make|part)"\)/.test(entry))) assert.ok(line.includes("s.canGenerate") || panel.slice(Math.max(0, panel.indexOf(line) - 400), panel.indexOf(line)).includes("s.canGenerate"), line.trim().slice(0, 90));
+  for (const line of panel.split("\n").filter((entry) => /openGenerate\("(make|part)"(, "image")?\)/.test(entry))) assert.ok(line.includes("s.canGenerate") || panel.slice(Math.max(0, panel.indexOf(line) - 400), panel.indexOf(line)).includes("s.canGenerate"), line.trim().slice(0, 90));
   const bar = readFileSync(new URL("./PromptBar.tsx", import.meta.url), "utf8");
   assert.ok(bar.includes("canGenerate: s.canGenerate"));
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadModule } from "./load-module.mjs";
-const { imageSizes, imageQualities, maxIllustrations, fallbackImageChoice, defaultImageChoice, illustrationChoices, clampIllustrations, withImageChoice, imageRequest, imageQuery, imageEstimateStale, imageEstimateLines, describeChoice, illustrationRoom, illustrationRoomMessage, isIllustrationRoomRefusal } = loadModule("./image-options.ts", import.meta.url);
+const { imageSizes, imageQualities, maxIllustrations, fallbackImageChoice, defaultImageChoice, illustrationChoices, clampIllustrations, withImageChoice, imageRequest, imageQuery, imageEstimateStale, imageEstimateLines, describeChoice, automaticIllustrations, illustrationsUnavailable, illustrationRoom, illustrationRoomMessage, isIllustrationRoomRefusal } = loadModule("./image-options.ts", import.meta.url);
 const money = (micros) => `$${(micros / 1_000_000).toFixed(2)}`;
 
 test("the choices on offer are the ones the estimate route accepts", () => {
@@ -119,4 +119,50 @@ test("the server's refusal for too many illustrations is recognised by its own w
   assert.equal(isIllustrationRoomRefusal("This style opens on a collage cover, which is made from the other slides' pictures and takes no illustration of its own, so this deck has room for 1 new illustration. Reduce the image count or remove an existing image."), true);
   assert.equal(isIllustrationRoomRefusal("The deck changed. Reload before starting generation."), false);
   assert.equal(isIllustrationRoomRefusal(undefined), false);
+});
+
+test("with no number chosen, a run asks for about half the slides and never more than the deck has room for", () => {
+  // A fresh deck: every slide is free.
+  assert.deepEqual([2, 3, 4, 5, 6, 8, 10].map((slides) => automaticIllustrations(slides, slides)), [1, 2, 2, 3, 3, 4, 5]);
+  // One free slide is left over where it can be, so a style that opens on a cover made from the others is not refused.
+  for (let slides = 2; slides <= 10; slides++) for (let free = 2; free <= slides; free++) assert.ok(automaticIllustrations(slides, free) <= free - 1, `${slides}/${free}`);
+  assert.equal(automaticIllustrations(5, 2), 1);
+  assert.equal(automaticIllustrations(5, 1), 1);
+  // No room, no slides, or nonsense: none, so nothing is asked for that would be refused.
+  for (const [slides, free] of [[5, 0], [0, 5], [5, -1], [NaN, 3], [5, NaN]]) assert.equal(automaticIllustrations(slides, free), 0);
+  // Whatever it returns is a count the cost screen also offers by hand.
+  for (let slides = 2; slides <= 10; slides++) assert.ok(illustrationChoices(slides).includes(automaticIllustrations(slides, slides)));
+});
+
+test("the editor starts a run on the automatic count, and a slide's image needs neither an approval nor a written direction", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+  const hook = read("./useCarouselStudio.ts");
+  assert.ok(hook.includes("const [autoImages, setAutoImages] = useState(true);"));
+  // A project that saved a number starts from it; a saved nought is the automatic choice.
+  assert.ok(hook.includes("setAutoImages(!(saved.defaults.imageCount > 0));"));
+  // Choosing a number, or none, by hand turns the automatic count off.
+  assert.ok(hook.includes('setAutoImages(value === "auto");'));
+  // Someone who would be refused any illustration is not asked for one by a count nobody chose.
+  assert.ok(hook.includes("autoImages ? (canUpload && uploadsEnabled ? automaticIllustrations(chosenOptions.slideCount, room.free) : 0) : chosenOptions.imageCount"));
+  // Only what this visit asked for goes onto the slides by itself; whether it may is decided once, by the rule tested in generate-flow.
+  assert.ok(hook.includes("if (appliesItself(request.kind, studio?.deck.slides.length ?? 1)) autoApply.current.add(job.id);"));
+  assert.ok(hook.indexOf("autoApply.current.delete(arrived._id);") < hook.indexOf("applyJob(arrived, true);"));
+  assert.ok(hook.includes("arrivesApplied({"));
+  // An illustration is not started beside any other running request.
+  assert.ok(hook.includes('(kind === "image" || job.kind === kind));'));
+  const part = read("./AssistedCreation.tsx");
+  for (const gone of ["storyboardApproved", "approveStoryboard", "Approve the copy", "visualPrompt.trim() ||"]) assert.ok(!part.includes(gone), gone);
+  assert.ok(part.includes("decided from the post and the slide&apos;s own words"));
+  const panel = read("./ContextPanel.tsx");
+  assert.equal(panel.split('s.openGenerate("part", "image")').length - 1, 2);
+});
+
+test("an automatic count steps back to none only on a refusal that is about the illustrations", () => {
+  for (const about of [
+    "There are not enough empty, unprotected slides for new illustrations. Reduce the image count or remove an existing image.",
+    "This style opens on a collage cover, which is made from the other slides' pictures and takes no illustration of its own, so this deck has room for 0 new illustrations. Reduce the image count or remove an existing image.",
+    "Enable the OpenAI image connector in Settings.", "Private media recovery must be ready first.",
+  ]) assert.equal(illustrationsUnavailable(about), true, about);
+  for (const other of [undefined, "", "Enable content generation in Settings first.", "The conservative reservation exceeds the saved per-run cap.", "Forbidden", "Save or reload the latest deck first."]) assert.equal(illustrationsUnavailable(other), false, String(other));
 });

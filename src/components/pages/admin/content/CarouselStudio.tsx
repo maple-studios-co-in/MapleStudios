@@ -233,7 +233,9 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
   const canEditInPlace = selection.level === "element" && !!selection.part && !!drawn && drawn.slideId === slide?.id && drawn.fields.includes(selection.part);
   const act = (action: BarAction) => {
     if (action === "generate") s.openGenerate("make");
-    else if (action === "copy" || action === "illustration") s.openGenerate("part");
+    else if (action === "copy") s.openGenerate("part");
+    // The selected slide's cost is checked on the way in, so one confirmation is all that is left.
+    else if (action === "illustration") s.openGenerate("part", "image");
     else if (action === "results") s.openGenerate("results");
     else if (action === "style") { select({ level: "carousel", part: null, sub: "style" }); if (!wide) setSheet(true); }
     else if (action === "layout") setChooser(true);

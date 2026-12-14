@@ -17,7 +17,7 @@ import {saveDeck,slideSchema,type Slide} from '../modules/content/studio.js';
 import {imageReservationMicros,imageHoldMicros,imageHoldTable,referenceImageHoldMicros,referenceImageBounds,imageTimeoutMs,safeSettings} from '../modules/content/studio-settings.js';
 import {generateImage,imageDimensions,referenceProblem,type ReferenceImage} from '../modules/content/studio-provider.js';
 import {inspectReference,assertReferences,assertStoredReferences,readableReferences,loadReferenceImages,generateReferencedImage,referencedImageHoldMicros} from '../modules/content/studio-references.js';
-import {carouselSlots,carouselStructure,carouselImagePrompt,carouselDraft,carouselCheck,carouselFinish,portableStyle,largestVisualPrompt,visualPromptLimit,type CarouselOptions} from '../modules/content/studio-carousel.js';
+import {carouselSlots,carouselStructure,carouselImagePrompt,carouselDraft,carouselCheck,carouselFinish,portableStyle,largestVisualPrompt,visualPromptLimit,contextRule,noText,type CarouselOptions} from '../modules/content/studio-carousel.js';
 import {styleInput,stylePackSchema,previewStudioStyle,saveStudioStyle,listStudioStyles,listStyleReferenceImages,resolveStudioStyle,mapleEditorial} from '../modules/content/studio-styles.js';
 import {builtinStyles} from '../modules/content/studio-style-library.js';
 import {checkCarouselFit,extrasFit,contrastRatio,isBleedLayout,layoutIds} from '../../../shared/carousel-layout.mjs';
@@ -644,5 +644,25 @@ describe('layouts, capacity and prompts for the generator',()=>{
   // A boxed slide of a deck with no style keeps the short prompt it has always had.
   await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{'studio.storyboardApproved':true}} as never);
   expect(await run('s1')).toBe('Create one editorial illustration for a carousel. No text, numbers, logos or watermarks; text is rendered separately. Follow safety requirements. User-supplied visual description: A notebook');
+ });
+ it('decides a slide\'s picture from the post and the slide\'s own words when no direction is written, and asks for no approval first',async()=>{
+  const slides:Slide[]=[{id:'s0',type:'image',heading:'Plan the week, not the post',body:'One hour on Monday saves five scattered ones.',visualPrompt:'',sourceIds:[],background:'#200906',textColor:'#FFF3D3',locked:false,layout:'panel-left'},{id:'s1',type:'image',heading:'Batch your ideas',body:'Collect ten, use two a week.',visualPrompt:'  \n ',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,layout:'editorial'},{id:'s2',type:'image',heading:'Written',body:'Body',visualPrompt:'A notebook',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,layout:'editorial'}];
+  // Saved as an ordinary edit, so the copy is not approved. Nothing asks for it to be.
+  await saveDeck(req,marketingProject,itemId,0,slides,'studio_edit');
+  await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{brief:'Why a weekly plan beats daily scrambling.\u0007',audience:'Owners of small shops'}} as never);
+  expect((await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!.studio!.storyboardApproved).toBe(false);
+  const run=async(slideId:string)=>{const e=await studioEstimate(req,marketingProject,itemId,'image',slideId),job=await queueStudio(req,marketingProject,itemId,{revision:e.revision,eventId:randomUUID(),kind:'image',slideId}),paint=painter();await processStudioJob(job._id,{generate:writer() as never,generateImage:paint as never});const done=await jobOf(job._id);expect(done.state,done.error).toBe('generated');return paint.mock.calls[0]![0] as string;};
+  const data=(prompt:string)=>JSON.parse(prompt.split('\nSLIDE_CONTEXT_DATA\n')[1]!.split('\nVISUAL_DESCRIPTION\n')[0]!);
+  const bleed=await run('s0');
+  // The slide is still composed for its panel; the rule is stated outside the data and the words travel as data.
+  expect(bleed).toMatch(/^Create one full-bleed image that fills a 4:5 portrait carousel slide edge to edge/);expect(bleed).toContain(contextRule);expect(bleed.indexOf(contextRule)).toBeLessThan(bleed.indexOf('SLIDE_CONTEXT_DATA'));
+  expect(data(bleed)).toEqual({title:'A lamp for long evenings',brief:'Why a weekly plan beats daily scrambling. ',audience:'Owners of small shops',slide:1,of:3,heading:'Plan the week, not the post',body:'One hour on Monday saves five scattered ones.'});
+  expect(bleed).toMatch(/\nVISUAL_DESCRIPTION\n""\nCREATIVE_PREFERENCES_DATA\n/);expect(bleed).toContain(noText);
+  // A boxed slide whose direction is only spaces is treated the same, and gets the composed prompt, not the short one.
+  const boxed=await run('s1');expect(boxed).toMatch(/^Create one coherent editorial illustration for a carousel/);expect(boxed).toContain(contextRule);expect(data(boxed)).toMatchObject({slide:2,of:3,heading:'Batch your ideas'});
+  // A written direction is used as written: nothing else travels with it.
+  const written=await run('s2');expect(written).not.toContain('SLIDE_CONTEXT_DATA');expect(written).not.toContain(contextRule);expect(written).toBe('Create one editorial illustration for a carousel. No text, numbers, logos or watermarks; text is rendered separately. Follow safety requirements. User-supplied visual description: A notebook');
+  // The prompt function alone: context is ignored when a direction is written, and long context is bounded by the caller.
+  expect(carouselImagePrompt({...slides[2]!},undefined,undefined,{context:{title:'T',brief:'B',audience:'',slide:1,of:1,heading:'H',body:''}})).not.toContain('SLIDE_CONTEXT_DATA');
  });
 });

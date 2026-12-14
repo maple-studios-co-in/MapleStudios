@@ -524,6 +524,25 @@ describe('a run may name one approved character of its project',()=>{
   await expect(studioEstimate(req,marketingProject,itemId,'image','s0',{characterId:character.id} as never)).rejects.toMatchObject({statusCode:400,message:/Remove “narendra modi” from the illustration direction of this slide/});
   expect((await studioEstimate(req,marketingProject,itemId,'image','s0')).image).toMatchObject({count:1,references:0});
   expect((await studioEstimate(req,marketingProject,itemId,'image','s1',{characterId:character.id} as never)).character).toMatchObject({name:'Mira'});
+  // With no direction written the picture is decided from the slide's own words and the post's, so those are what is checked.
+  const saved=(await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!.revision;
+  await saveDeck(req,marketingProject,itemId,saved,[{...slides[0]!,heading:'What Elon Musk does at 5am',visualPrompt:''},slides[1]!],'studio_edit');
+  await expect(studioEstimate(req,marketingProject,itemId,'image','s0',{characterId:character.id} as never)).rejects.toMatchObject({statusCode:400,message:'A run that uses a character may not name or describe a real person or an existing character. Remove “elon musk” from the heading of this slide, write a visual direction for this slide, or generate without a character.'});
+  // The body, and the post's title, brief and audience, travel with it too, so each is read.
+  const now=async()=>(await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!.revision,itemSet=(set:Record<string,string>)=>db().collection('content_items').updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:set}),refused=(where:RegExp)=>expect(studioEstimate(req,marketingProject,itemId,'image','s0',{characterId:character.id} as never)).rejects.toMatchObject({statusCode:400,message:where});
+  await saveDeck(req,marketingProject,itemId,await now(),[{...slides[0]!,heading:'Mornings',body:'Wake up like Narendra Modi.',visualPrompt:''},slides[1]!],'studio_edit');
+  await refused(/Remove “narendra modi” from the body of this slide, write a visual direction/);
+  await saveDeck(req,marketingProject,itemId,await now(),[{...slides[0]!,heading:'Mornings',body:'Wake up early.',visualPrompt:''},slides[1]!],'studio_edit');
+  expect((await studioEstimate(req,marketingProject,itemId,'image','s0',{characterId:character.id} as never)).character).toMatchObject({name:'Mira'});
+  for(const [field,where] of [['title',/from the title, write/],['brief',/from the brief, write/],['audience',/from the audience, write/]] as const){
+   await itemSet({[field]:'Fans of Taylor Swift'});await refused(where);
+   await itemSet({[field]:field==='title'?'A lamp for long evenings':''});
+  }
+  // With a direction written, only the direction is read: the same audience is left alone, as it always was.
+  await itemSet({audience:'Fans of Taylor Swift'});
+  expect((await studioEstimate(req,marketingProject,itemId,'image','s1',{characterId:character.id} as never)).character).toMatchObject({name:'Mira'});
+  await itemSet({audience:''});
+  expect((await studioEstimate(req,marketingProject,itemId,'image','s0')).image).toMatchObject({count:1,references:0});
   expect(await calls()).toBe(before);expect(await studioJobs().countDocuments()).toBe(0);
  });
  it('replaces an illustration direction from the writing model that names a real person before any image is asked for',async()=>{

@@ -53,6 +53,22 @@ export function resultBlock(state: { canApply: boolean; dirty: boolean; otherDir
   if (state.otherDirty) return { reason: "Another section of this item has unsaved edits. Discard those to use this result. Saving anything on this item first makes the result unusable.", action: null };
   return null;
 }
+/** What goes onto the slides by itself when it is ready: one illustration, or a complete carousel for a deck that has no saved slides. */
+export const appliesItself = (kind: string, savedSlides: number) => kind === "image" || (kind === "carousel" && savedSlides === 0);
+/**
+ * Decided once, when such a result arrives, and never again for the same result. It is applied only when nothing
+ * else is at stake: nothing blocks it, no other request for these slides is running or waiting to be used (using
+ * one result makes the others unusable), nothing is being confirmed and no dialog is open. Otherwise it waits as
+ * the offer it always was, and is not applied later behind the person's back.
+ */
+export function arrivesApplied(state: { block: ResultBlock | null; locked: boolean; pending: boolean; dialogOpen: boolean; otherRunning: boolean; otherReady: boolean }) {
+  return !state.block && !state.locked && !state.pending && !state.dialogOpen && !state.otherRunning && !state.otherReady;
+}
+/** What is said once a result has gone onto the slides by itself. A carousel's notes are pointed to, because nobody was shown them first. */
+export function appliedItselfNotice(kind: string, slideNumber: number, checks: number) {
+  if (kind === "image") return `The illustration is on slide ${slideNumber} and saved. The version before it is kept under Results.`;
+  return `Your carousel is on the slides and saved. Check each slide${checks ? `; the generator left ${checks} thing${checks === 1 ? "" : "s"} to check, under Results` : ""}, then export it or send it for review.`;
+}
 /** Said while a run is in progress, so the result is still usable when it arrives. */
 export const whileRunning = "Do not save changes to this item until it arrives: the result is made for the slides as they are saved now, and a save makes it unusable.";
 

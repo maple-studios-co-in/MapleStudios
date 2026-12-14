@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadModule } from "./load-module.mjs";
-const { costCheckIsDue, refusalDropsEstimate, resultAtStake, saveWarning, resultBlock, whileRunning, opensGenerate } = loadModule("./generate-flow.ts", import.meta.url);
+const { costCheckIsDue, refusalDropsEstimate, resultAtStake, saveWarning, resultBlock, whileRunning, opensGenerate, appliesItself, arrivesApplied, appliedItselfNotice } = loadModule("./generate-flow.ts", import.meta.url);
 
 const due = { open: true, onResults: false, canGenerate: true, loaded: true, defaultsLoading: false, stylesFailed: false, hasStyle: true, hasEstimate: false, refused: false, clean: true, busy: false, pending: false, running: false, locked: false, overRoom: false, partOnly: false };
 
@@ -69,4 +69,33 @@ test("a cost and its refusal are always dropped together, wherever the studio dr
   const bare = source.split("\n").filter((line) => /setEstimate\(null\)|setEstimateError\(null\)/.test(line) && !/function dropEstimate|const dropEstimate/.test(line));
   assert.deepEqual(bare, [], "use dropEstimate() so a refusal never outlives the request it was about");
   assert.match(source, /dropEstimate/);
+});
+
+test("one illustration, or a carousel for a deck with no saved slides, goes onto the slides by itself; nothing else does", () => {
+  assert.equal(appliesItself("image", 0), true);
+  assert.equal(appliesItself("image", 7), true);
+  assert.equal(appliesItself("carousel", 0), true);
+  // A carousel that would replace saved slides, and new copy, wait to be used.
+  assert.equal(appliesItself("carousel", 1), false);
+  assert.equal(appliesItself("storyboard", 0), false);
+  assert.equal(appliesItself("storyboard", 5), false);
+});
+
+test("a result that applies itself does so only when nothing else is at stake", () => {
+  const free = { block: null, locked: false, pending: false, dialogOpen: false, otherRunning: false, otherReady: false };
+  assert.equal(arrivesApplied(free), true);
+  // Unsaved edits, a conflict or a role that cannot change the deck: it waits as an offer.
+  assert.equal(arrivesApplied({ ...free, block: { reason: "You have unsaved edits on these slides.", action: "discard" } }), false);
+  // Using one result makes every other result for the same slides unusable, so nothing is applied over another request.
+  assert.equal(arrivesApplied({ ...free, otherRunning: true }), false);
+  assert.equal(arrivesApplied({ ...free, otherReady: true }), false);
+  // Nor while the person is confirming something, has a dialog open, or the item is locked.
+  for (const key of ["pending", "dialogOpen", "locked"]) assert.equal(arrivesApplied({ ...free, [key]: true }), false, key);
+});
+
+test("what is said after a result applied itself names the slide, and points to a carousel's notes nobody was shown first", () => {
+  assert.equal(appliedItselfNotice("image", 3, 0), "The illustration is on slide 3 and saved. The version before it is kept under Results.");
+  assert.equal(appliedItselfNotice("carousel", 0, 0), "Your carousel is on the slides and saved. Check each slide, then export it or send it for review.");
+  assert.match(appliedItselfNotice("carousel", 0, 1), /left 1 thing to check, under Results/);
+  assert.match(appliedItselfNotice("carousel", 0, 4), /left 4 things to check, under Results/);
 });

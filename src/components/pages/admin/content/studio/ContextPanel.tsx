@@ -256,12 +256,12 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
         <div className="flex flex-wrap gap-2">{upload(`${field}-upload`, slide.type === "video" ? "Upload a video" : "Upload an image")}</div>
         <div className="space-y-1.5">
           <Label htmlFor={`${field}-prompt`}>Visual direction</Label>
-          <Textarea id={`${field}-prompt`} rows={4} value={slide.visualPrompt} maxLength={3000} placeholder="What the picture should show. Text is added separately." onChange={(event) => s.change({ visualPrompt: event.target.value }, "visualPrompt")} />
+          <Textarea id={`${field}-prompt`} rows={4} value={slide.visualPrompt} maxLength={3000} placeholder="Optional: what the picture should show. Left empty, it is decided from the post and this slide's words." onChange={(event) => s.change({ visualPrompt: event.target.value }, "visualPrompt")} />
         </div>
         {s.canGenerate && slide.type === "image" && (
           <div className="space-y-1.5">
-            <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part")}><Sparkles className="size-4" aria-hidden="true" />Generate an illustration for this slide</Button>
-            <p className="text-xs leading-4 text-muted-foreground">Opens the cost screen. Nothing is made or spent until you confirm there.</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part", "image")}><Sparkles className="size-4" aria-hidden="true" />Generate an illustration for this slide</Button>
+            <p className="text-xs leading-4 text-muted-foreground">Shows the cost, once any edits are saved. Nothing is made or spent until you confirm it; the picture then goes onto this slide by itself.</p>
           </div>
         )}
         <div className="space-y-1.5">
@@ -376,7 +376,7 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
               {guidance.kind === "needs-image" && slide.type === "image" && s.canEditDeck && (
                 <div className="flex flex-wrap gap-2">
                   {upload(`${field}-guide-upload`, "Upload an image")}
-                  {s.canGenerate && <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part")}><Sparkles className="size-4" aria-hidden="true" />Generate this image</Button>}
+                  {s.canGenerate && <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part", "image")}><Sparkles className="size-4" aria-hidden="true" />Generate this image</Button>}
                   <Button type="button" size="sm" variant="ghost" onClick={() => open("image")}>Choose an uploaded image</Button>
                 </div>
               )}

@@ -13,7 +13,7 @@ import { AssistedCreation, PartConfirm } from "./AssistedCreation";
 import { CharacterPicker } from "./CharacterPicker";
 import { characterEstimateLine } from "./character-options";
 import { ImageChoiceFields } from "./ImageChoiceFields";
-import { illustrationChoices, illustrationRoomMessage, imageEstimateLines, isIllustrationRoomRefusal } from "./image-options";
+import { automaticIllustrations, illustrationChoices, illustrationRoomMessage, imageEstimateLines, isIllustrationRoomRefusal } from "./image-options";
 import { ResultsPanel, usableResult } from "./ResultsPanel";
 import { resultBlock } from "./generate-flow";
 import { StudioAlerts } from "./StudioAlerts";
@@ -29,8 +29,12 @@ const readOnlyBrief: ["platform" | "proof", string][] = [["platform", "Platform"
  * Generating a carousel is one screen and one confirmation. Opening it checks the cost with the
  * project's usual choices, so the first thing shown is what will be made, what the generator will work
  * from and what it costs. Every other choice sits under "More options". Nothing is set aside or spent
- * before the person confirms, and nothing changes the slides before they use the result.
+ * before the person confirms. A first carousel for an empty deck goes onto the slides when it is ready;
+ * anything that would replace saved slides waits until they use it.
  */
+/** The automatic choice in words: how many illustrations it comes to for this deck, decided from the post and each slide. */
+const automaticLabel = (count: number) => count ? `Automatic · ${count} illustration${count === 1 ? "" : "s"}` : "Automatic · none for this run";
+
 export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: StudioController; styleList: StyleView[]; layouts?: LayoutOption[]; onCloseAutoFocus?: (event: Event) => void }) {
   const field = useId();
   const theme = useEditorTheme();
@@ -84,7 +88,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
       <DialogContent style={surface(theme)} className={cn("maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground sm:max-w-3xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader className="border-b p-4 pr-12 text-left sm:p-5 sm:pr-12">
           <DialogTitle className="flex items-center gap-2"><Sparkles className="size-5 text-primary" aria-hidden="true" />{s.canGenerate ? "Generate with AI" : "Results and versions"}</DialogTitle>
-          <DialogDescription>{s.canGenerate ? "Check the cost, then confirm. Nothing is spent before you confirm, and your slides change only when you use the result." : "Generated results and saved versions for this carousel."}</DialogDescription>
+          <DialogDescription>{s.canGenerate ? "Check the cost, then confirm. Nothing is spent before you confirm. A first carousel, or one illustration, goes onto the slides when it is ready; anything that would replace saved slides waits for you to use it." : "Generated results and saved versions for this carousel."}</DialogDescription>
           {s.canGenerate && (
             <div className="studio-segments mt-2 inline-flex max-w-full flex-wrap gap-1 self-start rounded-lg p-1" role="group" aria-label="Whole carousel, a part, or results">
               {tabs.map((tab) => (
@@ -111,9 +115,11 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor={`${field}-image-count`}>Generated illustrations</Label>
-                        <select id={`${field}-image-count`} className={selectClass} aria-invalid={roomNote ? true : undefined} aria-describedby={roomNote ? `${field}-image-room` : undefined} value={generationOptions.imageCount} onChange={(event) => s.setGeneration({ imageCount: Number(event.target.value) })}>
+                        <select id={`${field}-image-count`} className={selectClass} aria-invalid={roomNote ? true : undefined} aria-describedby={roomNote ? `${field}-image-room` : undefined} value={s.illustrationsAuto ? "auto" : generationOptions.imageCount} onChange={(event) => s.setIllustrations(event.target.value === "auto" ? "auto" : Number(event.target.value))}>
+                          <option value="auto">{automaticLabel(s.illustrationsAuto ? generationOptions.imageCount : automaticIllustrations(generationOptions.slideCount, s.illustrationRoom.free))}</option>
                           {illustrationChoices(generationOptions.slideCount).map((n) => <option key={n} value={n}>{n === 0 ? "None · text only, or the images already there" : `${n} illustration${n === 1 ? "" : "s"}`}</option>)}
                         </select>
+                        {s.illustrationsNote && <p role="status" className={cn("text-xs leading-5", warnText)}>{s.illustrationsNote} Choose a number here to ask for them anyway.</p>}
                         {roomNote && <p id={`${field}-image-room`} role={roomRefused ? "alert" : "status"} className={cn("text-xs leading-5", roomRefused ? "text-destructive" : warnText)}>{roomNote}</p>}
                       </div>
                     </fieldset>

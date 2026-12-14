@@ -30,6 +30,16 @@ export function illustrationChoices(slideCount: number): number[] {
   const most = Math.max(0, Math.min(maxIllustrations, Math.floor(slideCount) || 0));
   return Array.from({ length: most + 1 }, (_, n) => n);
 }
+/**
+ * How many illustrations a run asks for when nobody chose a number: about half the slides, so pictures and
+ * typographic slides alternate. Never more than the deck has room for, and where it can, one free slide is
+ * left over, because a style that opens on a cover made from the other pictures gives that cover none of its own.
+ */
+export function automaticIllustrations(slideCount: number, free: number): number {
+  const count = Math.max(0, Math.floor(slideCount) || 0), room = Math.max(0, Math.floor(free) || 0);
+  if (!count || !room) return 0;
+  return Math.min(Math.max(1, Math.round(count / 2)), maxIllustrations, room > 1 ? room - 1 : room);
+}
 /** How many slides of the next run can take a new illustration, and why the others cannot. */
 export type IllustrationRoom = { free: number; protectedSlides: number; keptImages: number };
 /**
@@ -62,6 +72,11 @@ export function illustrationRoomMessage(room: IllustrationRoom, slideCount: numb
   const choose = room.free <= 0 ? "Choose no illustrations" : `Choose ${room.free} or fewer`;
   return `${can}${reasons ? `: ${reasons}` : ""}. ${choose}${fixes ? `, or ${fixes} and save first` : ""}.`;
 }
+/**
+ * A refusal that is about the illustrations alone, where the same run without them would be accepted: no room for
+ * them, the image connection switched off, or uploads not ready. An automatic count steps back to none on these.
+ */
+export const illustrationsUnavailable = (message: string | undefined) => isIllustrationRoomRefusal(message) || (!!message && /image connector|media recovery must be ready/i.test(message));
 export const clampIllustrations = (imageCount: number, slideCount: number) => Math.max(0, Math.min(imageCount, slideCount, maxIllustrations));
 
 /** A change to the size or quality that keeps the other and ignores anything the route would refuse. */
