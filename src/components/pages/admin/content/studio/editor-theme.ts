@@ -2,12 +2,7 @@
 
 import { useSyncExternalStore, type CSSProperties } from "react";
 
-/**
- * The editor's surface. The item view around it is light; the editor draws on Maple's own warm
- * neutral darks, with Maple's rose for selection, by setting the same CSS variables the rest of the
- * app reads. Nothing outside the editor's own root, and the dialogs and menus it opens, is changed.
- * Light is kept as a choice in the editor's title menu and is remembered in this browser only.
- */
+/** Local to the editor and its portals. An explicit choice wins over the white default. */
 export type EditorTheme = "dark" | "light";
 
 const vars = (values: Record<string, string>) => values as unknown as CSSProperties;
@@ -25,14 +20,26 @@ const dark = vars({
   "--destructive": "#f07683",
   // A field is told from the surface by its border alone, so that border is 3:1 on the background; plain dividers stay quiet.
   "--border": "#2f2a2f", "--input": "#6a6068", "--ring": "#e07a95",
-  "--studio-stage": "#0e0c0e", "--studio-select": "#e07a95", "--studio-hover": "#3d3239",
+  "--studio-dot": "#2c282d", "--studio-stage": "#100f11", "--studio-select": "#e07a95", "--studio-hover": "#3d3239",
   "--studio-warn": "#f0b45a", "--studio-ok": "#6fcf97",
   scrollbarColor: "#3b343a #141214",
 });
 const light = vars({
   colorScheme: "light",
-  "--studio-stage": "#f1eef0", "--studio-select": "#9f334d", "--studio-hover": "#f4e4e9",
-  "--studio-warn": "#b45309", "--studio-ok": "#047857",
+  caretColor: "#1d2027",
+  "--background": "#ffffff", "--foreground": "#1d2027",
+  "--card": "#ffffff", "--card-foreground": "#1d2027",
+  "--popover": "#ffffff", "--popover-foreground": "#1d2027",
+  "--primary": "#972f4c", "--primary-foreground": "#ffffff",
+  "--secondary": "#f0f1f4", "--secondary-foreground": "#272a33",
+  "--muted": "#f5f6f8", "--muted-foreground": "#596170",
+  "--accent": "#fbeef2", "--accent-foreground": "#822741",
+  "--destructive": "#b4233c",
+  "--border": "#e3e5ea", "--input": "#868b98", "--ring": "#a33858",
+  "--studio-dot": "#e0e2e8", "--studio-stage": "#f6f7f9",
+  "--studio-select": "#972f4c", "--studio-hover": "#f7e7ec",
+  "--studio-warn": "#9c460b", "--studio-ok": "#06724f",
+  scrollbarColor: "#acb2bf #f6f7f9",
 });
 export const surface = (theme: EditorTheme): CSSProperties => (theme === "dark" ? dark : light);
 
@@ -48,7 +55,7 @@ const listeners = new Set<() => void>();
 let current: EditorTheme | null = null;
 function read(): EditorTheme {
   if (current) return current;
-  try { current = window.localStorage.getItem(key) === "light" ? "light" : "dark"; } catch { current = "dark"; }
+  try { current = window.localStorage.getItem(key) === "dark" ? "dark" : "light"; } catch { current = "light"; }
   return current;
 }
 export function setEditorTheme(theme: EditorTheme) {
@@ -57,9 +64,9 @@ export function setEditorTheme(theme: EditorTheme) {
   listeners.forEach((listener) => listener());
 }
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
-/** The editor's theme, shared by the item view's frame and the editor inside it. Dark until the person chooses otherwise. */
+/** The editor's theme, shared by the item view's frame and the editor inside it. */
 export function useEditorTheme(): EditorTheme {
-  return useSyncExternalStore(subscribe, read, () => "dark" as const);
+  return useSyncExternalStore(subscribe, read, () => "light" as const);
 }
 
 /** True at widths where the panel sits beside the canvas; below that it is a sheet from the bottom. */

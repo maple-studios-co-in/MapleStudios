@@ -104,13 +104,14 @@ const slideHeight = 1350, slideWidth = 1080;
 /**
  * How large the filmstrip draws its slides when nobody has zoomed. A wide stage shows several, as tall
  * as it allows under the hint and the label row (68px) and above the floating bar (72px); the
- * filmstrip's own padding is the same two numbers. A narrow stage shows one, as wide as the stage: a
- * phone's leftover height would make it too small to read, so there the stage scrolls up and down.
+ * filmstrip's own padding is the same two numbers. On a phone the slide fits the width and scrolls.
+ * A narrow canvas between the desktop rail and the inspector still needs to fit both dimensions.
  */
-export function stripZoom(stage: { width: number; height: number }, room = { top: 68, bottom: 72, side: 24 }): number {
+export function stripZoom(stage: { width: number; height: number; phone?: boolean }, room = { top: 68, bottom: 72, side: 24 }): number {
   const byHeight = (stage.height - room.top - room.bottom) / slideHeight;
   const byWidth = (stage.width - room.side * 2) / slideWidth;
-  const zoom = stage.width < 640 ? byWidth : byHeight;
+  const phone = stage.phone ?? stage.width < 640;
+  const zoom = phone ? byWidth : Math.min(byWidth, byHeight);
   return Number.isFinite(zoom) ? Math.min(1, Math.max(0.12, zoom)) : 0.4;
 }
 

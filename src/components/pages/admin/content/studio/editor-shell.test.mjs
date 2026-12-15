@@ -72,7 +72,7 @@ test("the primary button is Save while there are edits to save and Export once t
 test("the filmstrip fits its slides to the stage's height, and a phone's single slide to its width", () => {
   const desktop = stripZoom({ width: 1130, height: 700 });
   assert.ok(Math.abs(desktop - (700 - 68 - 72) / 1350) < 1e-9);
-  // Wide stages are limited by height alone, so several slides show side by side.
+  // With enough horizontal room, height determines the fitted zoom.
   assert.equal(stripZoom({ width: 700, height: 700 }), desktop);
   // A phone's leftover height does not shrink the slide: it is as wide as the stage and the stage scrolls.
   const phone = stripZoom({ width: 375, height: 560 });
@@ -80,6 +80,13 @@ test("the filmstrip fits its slides to the stage's height, and a phone's single 
   assert.equal(stripZoom({ width: 375, height: 260 }), phone);
   assert.equal(stripZoom({ width: 4000, height: 4000 }), 1);
   assert.equal(stripZoom({ width: 0, height: 0 }), 0.12);
+});
+
+test("a short desktop with both side panels fits the slide, while a phone stays readable", () => {
+  const stage = { width: 580, height: 586 };
+  assert.equal(stripZoom({ ...stage, phone: false }), (586 - 140) / 1350);
+  assert.equal(stripZoom({ ...stage, phone: true }), (580 - 48) / 1080);
+  assert.equal(stripZoom({ width: 660, height: 1400, phone: false }), (660 - 48) / 1080);
 });
 
 const options = [

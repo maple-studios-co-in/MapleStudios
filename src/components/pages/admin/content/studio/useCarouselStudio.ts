@@ -1,5 +1,6 @@
 "use client";
 
+import { collageInfo } from "./layout-module";
 import { fileStem, slideFile } from "./file-names";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { contentApi, readAsset, uploadAsset, channels, type Asset, type Channel, type Item } from "../api";
@@ -59,6 +60,7 @@ function readDismissed(key = dismissedKey): string[] {
 export function useCarouselStudio({ item, projectId, active, canEdit, canUpload, uploadsEnabled, otherDirty, onUpload, onSaved, reportDirty, onBusy, locked = false, start, onStartUsed }: StudioProps) {
   const path = `/projects/${projectId}/items/${item.id}/studio`;
   const [dialog, setDialog] = useState<StudioDialog>(null);
+  const [partKind, setPartKind] = useState<"image" | "storyboard">("storyboard");
   const [generateStep, setGenerateStep] = useState<GenerateStep>("make");
   const [studio, setStudio] = useState<Studio | null>(null);
   const [history, setHistory] = useState<History<Slide[]>>(() => createHistory<Slide[]>([], ""));
@@ -175,6 +177,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   // refuses a cost check anywhere else, so no generate control is offered where it could only be refused.
   // When that widens, or the capability starts to say so itself, this second condition goes.
   const canGenerate = !!studio?.capabilities.generate && canEdit && item.projectId === marketingProjectId;
+  const canGeneratePicture = canGenerate && canUpload && uploadsEnabled && slide?.type === "image" && !slide.locked
+    && collageInfo(slide.layout, slides, index)?.mode !== "collage";
   // What the account and the deck's state allow, whatever is running right now.
   const mayEdit = canEditDeck && !conflict && !pending && !locked;
   // Edits stay possible while the studio's own save is in flight, so typing is not interrupted by Cmd/Ctrl+S.
@@ -441,7 +445,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   const latestRequest = useRef(currentRequest);
   latestRequest.current = currentRequest;
   /** A single-image estimate made for another size or quality is not one to generate from. */
-  const imageEstimateCurrent = estimate?.kind !== "image" || !imageEstimateStale(estimate.imageOptions, imageChoice, chosenCharacter);
+  const imageEstimateCurrent = estimate?.kind !== "image" || (canGeneratePicture && estimate.slideId === slide?.id && !imageEstimateStale(estimate.imageOptions, imageChoice, chosenCharacter));
   const estimateCurrent = estimate?.kind === "carousel" && sameRequest(estimate.options, currentRequest);
   const requiredQuestion = estimate?.kind === "carousel" ? estimate.brief?.questions?.find((question) => question.required) : undefined;
   const activeSkills = skillLibrary?.skills.filter((skill) => skill.status === "active") ?? [];
@@ -474,6 +478,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     dropEstimate();
   }
   async function getEstimate(kind: JobKind) {
+    if (kind === "image" && !canGeneratePicture) return;
     if (!(kind === "carousel" ? generationClean : clean) || !studio || requestInProgress(kind, kind === "image" ? slide?.id : undefined)) return;
     dropEstimate();
     const asked = currentRequest;
@@ -503,6 +508,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     });
   }
   async function queue() {
+    if (!pending && estimate && (estimate.reservationMicros === undefined || estimate.revision !== studio?.deck.revision)) return;
+    if (!pending && generateStep === "part" && estimate?.kind !== partKind) return;
     if ((!estimate && !pending)
       || (!pending && !imageEstimateCurrent)
       || (!pending && !(estimate?.kind === "carousel" ? generationClean : clean))
@@ -662,15 +669,18 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     setRestoredRevision(version.revision);
     setNotice(`Revision ${version.revision} loaded as an unsaved draft. Protected current slides are unchanged. Save carousel to apply it.`);
   }
-  /** `check: "image"` opens the one-illustration screen with the selected slide's cost already being checked, so one confirmation is all that is left. */
+  /** Each action opens its own review. An earlier estimate never carries over to another scope. */
   function openGenerate(stepTo?: GenerateStep, check?: "image") {
     const next = stepTo ?? (hasRunningJob || !!pending ? "results" : "make");
+    if (next === "part") {
+      setPartKind(check ?? "storyboard");
+      dropEstimate();
+    }
     setGenerateStep(next);
     setDialog("generate");
     // A refusal from an earlier visit is not what this one is about; the cost is checked afresh.
     if (estimateError) dropEstimate();
     setConfirmRefusal(null);
-    if (check === "image" && slide && !slide.locked && slide.type === "image") void getEstimate("image");
   }
   /** Sets the layout of the named slide, or of every unprotected slide, to what `pick` returns for it. One undo step. */
   function setLayouts(pick: (value: Slide) => string | null | undefined, only?: string) {
@@ -766,7 +776,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     error, notice, busy: busy || (locked ? "item" : ""), setError, setNotice,
     canUndo: editable && canUndo(history), canRedo: editable && canRedo(history), undoEdit, redoEdit,
     change, changeSlide, changeAll, copyLookFrom, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
-    dialog, setDialog, generateStep, setGenerateStep, openGenerate, setLayouts, readyJob, runningJob, dismissResult, discardEdits, keepBoxed, boxedKept: !!studio && boxedKept.includes(studio.deck.deckId),
+    dialog, setDialog, partKind, canGeneratePicture, generateStep, setGenerateStep, openGenerate, setLayouts, readyJob, runningJob, dismissResult, discardEdits, keepBoxed, boxedKept: !!studio && boxedKept.includes(studio.deck.deckId),
     styles, stylesError, defaultsLoading, generationOptions, illustrationsAuto: autoImages, illustrationsNote: autoNote, setGeneration, setIllustrations, imageChoice, setImageChoice, imageEstimateCurrent, characters, characterId: chosenCharacter, setCharacter, briefDraft, setBriefDraft,
     skillLibrary, skillChoice, setSkillChoice, activeSkills,
     estimate, estimateError, confirmRefusal, costCheckDue, resultStake: resultAtStake(jobs, studio?.deck.revision), illustrationRoom: room, estimateCurrent, requiredQuestion, getEstimate, queue, requestInProgress, hasRunningJob, hasReadyJob,

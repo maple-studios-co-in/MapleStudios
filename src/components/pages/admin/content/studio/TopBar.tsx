@@ -26,8 +26,8 @@ export type EditorFrame = {
   onReview?: () => void;
 };
 
-const icon = "flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:pointer-events-none disabled:opacity-35 max-sm:size-10 [&_svg]:size-4";
-const quiet = "flex h-8 shrink-0 items-center gap-1.5 rounded-lg border bg-card px-2.5 text-[13px] font-medium outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4";
+const icon = "flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:pointer-events-none disabled:opacity-35 max-sm:size-10 [&_svg]:size-4";
+const quiet = "flex h-9 shrink-0 items-center gap-1.5 rounded-lg border bg-card px-2.5 text-[13px] font-medium outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4";
 
 /**
  * The editor's one top row: the way back and the item's title (a menu that leads to every other step),
@@ -57,12 +57,12 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
   const state = !s.canEditDeck ? "View only" : saving ? "Saving…" : status.startsWith("Starter") ? "Nothing saved yet" : status;
   // Both sides ask for the same room, so the steps sit in the middle while there is room; when there is not, the right side keeps its width and the title gives way.
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-2 sm:px-3">
+    <header className="flex h-14 shrink-0 items-center gap-1 border-b bg-background px-1 sm:h-16 sm:gap-3 sm:px-4">
       <div className="flex min-w-0 flex-1 basis-0 items-center gap-1">
         <button type="button" className={icon} aria-label="Back to Content" title="Back to Content" onClick={frame.onBack}><ArrowLeft aria-hidden="true" /></button>
-        <span className="shrink-0 text-[13px] text-muted-foreground max-lg:hidden">Content <span aria-hidden="true" className="px-1">/</span></span>
+        <span className="shrink-0 text-[13px] text-muted-foreground max-[1370px]:hidden">Content <span aria-hidden="true" className="px-1">/</span></span>
         <Menu label="This item" trigger={
-          <button type="button" aria-label={`${frame.title}. Steps and more`} className="flex h-8 min-w-0 items-center gap-1 rounded-lg px-1.5 text-[13px] font-medium outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:h-10">
+          <button type="button" aria-label={`${frame.title}. Steps and more`} className="flex h-9 min-w-0 items-center gap-1 rounded-lg px-1.5 text-sm font-semibold outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:h-10">
             <span className="truncate">{frame.title}</span><ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           </button>
         }>
@@ -83,7 +83,6 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
           {frame.onReview && <MenuItem disabled={frame.disabled} onSelect={frame.onReview}><Send aria-hidden="true" />Open review</MenuItem>}
           <MenuItem disabled={!!busy || !!pending} onSelect={s.reload}><RefreshCw aria-hidden="true" />Reload the saved deck</MenuItem>
           <MenuItem onSelect={onHelp}><Keyboard aria-hidden="true" />Keyboard shortcuts</MenuItem>
-          <MenuItem onSelect={() => setEditorTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}{theme === "dark" ? "Light editor" : "Dark editor"}</MenuItem>
         </Menu>
         <p role="status" title={studio ? `1080 × 1350 · ${s.slides.length} slides · Revision ${studio.deck.revision}` : undefined}
           className={cn("flex shrink-0 items-center gap-1 text-xs", s.dirty && !saving ? warnText : "text-muted-foreground")}>
@@ -93,11 +92,11 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
       </div>
 
       <nav aria-label="Steps of this item" className="shrink-0 max-md:hidden">
-        <ol className="flex items-center gap-0.5 rounded-xl border bg-card p-0.5 max-xl:hidden">
+        <ol className="flex items-center gap-1 max-xl:hidden">
           {frame.stages.map((stage) => (
             <li key={stage.id}>
               <button type="button" aria-current={stage.id === "design" ? "step" : undefined} disabled={frame.disabled && stage.id !== "design"} title={stage.fact ? `${stage.label}: ${stage.fact}` : undefined} onClick={() => { if (stage.id !== "design") frame.onStage(stage.id); }}
-                className={cn("h-7 rounded-lg px-3 text-[13px] font-medium outline-offset-1 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-45", stage.id === "design" ? "bg-secondary text-secondary-foreground" : "text-muted-foreground hover:text-foreground")}>
+                className={cn("h-9 rounded-lg px-3 text-[13px] font-medium outline-offset-1 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-45", stage.id === "design" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
                 {stage.label}
               </button>
             </li>
@@ -111,6 +110,10 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
       </nav>
 
       <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-1 max-md:flex-none">
+        <button type="button" className={icon} aria-label={theme === "light" ? "Use dark theme" : "Use white theme"}
+          title={theme === "light" ? "Use dark theme" : "Use white theme"} onClick={() => setEditorTheme(theme === "light" ? "dark" : "light")}>
+          {theme === "light" ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
+        </button>
         {s.canEditDeck && (
           <div className="flex items-center" role="group" aria-label="History">
             <button type="button" className={icon} aria-label="Undo" title="Undo (Cmd/Ctrl + Z)" disabled={!s.canUndo} onClick={s.undoEdit}><Undo2 aria-hidden="true" /></button>
@@ -120,26 +123,26 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
         <button type="button" className={cn(quiet, "max-md:hidden")} aria-label="Preview the slides" title="Preview the slides one at a time" onClick={onPreview}><Play aria-hidden="true" /><span className="max-lg:sr-only">Preview</span></button>
         {frame.platform && platform && (
           frame.platform.options.length > 1 ? (
-            <Menu align="end" label="Platform" trigger={<button type="button" className={cn(quiet, "max-[899px]:hidden")} aria-label={`Platform: ${platform}, 4:5. Change platform`}>{platform}<span className="font-normal text-muted-foreground">· 4:5</span><ChevronDown className="text-muted-foreground" aria-hidden="true" /></button>}>
+            <Menu align="end" label="Platform" trigger={<button type="button" className={cn(quiet, "max-[899px]:hidden")} aria-label={`Platform: ${platform}, 4:5. Change platform`}>{platform}<span className="font-normal text-muted-foreground"> · 4:5</span><ChevronDown className="text-muted-foreground" aria-hidden="true" /></button>}>
               <MenuLabel>Slides are 1080 × 1350 on every platform</MenuLabel>
               {frame.platform.options.map((option) => <MenuChoice key={option.value} chosen={option.value === frame.platform!.value} disabled={frame.disabled && option.value !== frame.platform!.value} onSelect={() => { if (option.value !== frame.platform!.value) frame.platform!.onChange(option.value); }}>{option.label}</MenuChoice>)}
             </Menu>
-          ) : <p className={cn(quiet, "max-[899px]:hidden")}>{platform}<span className="font-normal text-muted-foreground">· 4:5</span></p>
+          ) : <p className="px-2 text-xs font-medium text-muted-foreground max-[1370px]:hidden">{platform}<span className="font-normal text-muted-foreground"> · 4:5</span></p>
         )}
         <div className="flex shrink-0 items-stretch" role="group" aria-label={primary === "save" ? "Save and export" : "Export"}>
           {primary === "save" ? (
             <button type="button" disabled={!s.canSave} title="Save (Cmd/Ctrl + S)" onClick={() => { if (settled()) s.save(); }}
-              className="flex h-8 items-center gap-1.5 rounded-l-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground outline-offset-1 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-50 max-sm:h-10 [&_svg]:size-4">
+              className="flex h-9 items-center gap-1.5 rounded-l-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground outline-offset-1 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-50 max-sm:h-10 [&_svg]:size-4">
               <Save aria-hidden="true" />{saving ? "Saving…" : "Save"}
             </button>
           ) : (
             <button type="button" onClick={() => { if (settled()) s.setDialog("export"); }}
-              className="flex h-8 items-center gap-1.5 rounded-l-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground outline-offset-1 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:h-10 [&_svg]:size-4">
+              className="flex h-9 items-center gap-1.5 rounded-l-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground outline-offset-1 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:h-10 [&_svg]:size-4">
               <Download aria-hidden="true" /><span className="max-sm:sr-only">{mayExport ? "Download" : "Handoff"}</span>
             </button>
           )}
           <Menu align="end" label="Save and export" trigger={
-            <button type="button" aria-label="More ways to save and export" className="flex h-8 w-7 items-center justify-center rounded-r-lg border-l border-primary-foreground/25 bg-primary text-primary-foreground outline-offset-1 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:h-10 max-sm:w-10"><ChevronDown className="size-4" aria-hidden="true" /></button>
+            <button type="button" aria-label="More ways to save and export" className="flex h-9 w-8 items-center justify-center rounded-r-lg border-l border-primary-foreground/25 bg-primary text-primary-foreground outline-offset-1 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:h-10 max-sm:w-10"><ChevronDown className="size-4" aria-hidden="true" /></button>
           }>
             {s.canEditDeck && <MenuItem disabled={!s.canSave} hint="Cmd/Ctrl + S" onSelect={s.save}><Save aria-hidden="true" />Save carousel</MenuItem>}
             <MenuItem onSelect={() => s.setDialog("export")}><Download aria-hidden="true" />Export and hand off</MenuItem>

@@ -10,6 +10,7 @@ import { canAccess, type PermissionAccount } from "@/lib/admin/permissions";
 import { message } from "../business/api";
 import { contentApi, itemCollection, type Item } from "./api";
 import { startIntent, startRequest, startTopicLimit, type StartIntent } from "./carousel-start";
+import { surface, useEditorTheme } from "./studio/editor-theme";
 import { StylePicker } from "./studio/StylePicker";
 import { styleViews, type StyleView } from "./studio/picker-data";
 import { marketingProjectId, touchTargets } from "./studio/types";
@@ -31,6 +32,7 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
   onOther?: () => void;
 }) {
   const field = useId();
+  const theme = useEditorTheme();
   const [topic, setTopic] = useState("");
   const [styles, setStyles] = useState<StyleView[]>([]);
   const [styleId, setStyleId] = useState("");
@@ -76,7 +78,7 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
   const submitLabel = busy ? "Creating…" : mayGenerate ? "Check cost" : "Create carousel";
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
-      <DialogContent className={`maple-studio flex max-h-[94dvh] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-2xl ${touchTargets}`}>
+      <DialogContent style={surface(theme)} className={`maple-studio flex max-h-[94dvh] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-2xl ${touchTargets}`}>
         <DialogHeader className="px-5 pt-5 pr-12 text-left sm:px-7 sm:pt-6">
           <DialogTitle className="flex items-center gap-2 text-xl tracking-tight">
             <Layers className="size-5 text-primary" aria-hidden="true" />New carousel
@@ -101,7 +103,7 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs leading-5 text-muted-foreground">
                 {mayGenerate && <p>Next, review the cost. You’ll confirm before spending.</p>}
-                {onOther && <button type="button" disabled={busy} onClick={onOther} className="rounded text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">Create another format</button>}
+                {onOther && <button type="button" disabled={busy} onClick={onOther} className="rounded text-[var(--studio-select)] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">Create another format</button>}
               </div>
               <Button type="submit" disabled={busy} className="ml-auto max-sm:w-full">{submitLabel}<ArrowRight aria-hidden="true" /></Button>
             </div>
