@@ -242,7 +242,7 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
     if (action === "generate") s.openGenerate("make");
     else if (action === "copy") s.openGenerate("part");
     // The selected slide's cost is checked on the way in, so one confirmation is all that is left.
-    else if (action === "illustration") s.openGenerate("part", "image");
+    else if (action === "illustration") s.openGenerate("part", "image", selection.level === "carousel" ? "all" : "one");
     else if (action === "results") s.openGenerate("results");
     else if (action === "style") { select({ level: "carousel", part: null, sub: "style" }); if (!wide) setSheet(true); }
     else if (action === "layout") setChooser(true);

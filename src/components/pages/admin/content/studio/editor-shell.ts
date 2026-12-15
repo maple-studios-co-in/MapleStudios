@@ -83,6 +83,7 @@ export function barActions(state: BarState): BarAction[] {
   const actions: BarAction[] = [];
   if (state.level === "carousel") {
     if (state.canGenerate) actions.push("generate", "copy");
+    if (state.canGenerate && state.imageSlide) actions.push("illustration");
     if (state.canEdit) actions.push("style");
   } else if (state.level === "slide") {
     if (state.canGenerate && state.imageSlide) actions.push("illustration");
