@@ -1,10 +1,12 @@
 export type Tool = "brush" | "erase" | "box";
 export type Point = { x: number; y: number };
 export type Stroke = { tool: Tool; size: number; points: Point[] };
-export type MaskHistory = { strokes: Stroke[]; cursor: number };
+export type ObjectMode = "replace" | "add" | "subtract";
+type ObjectStroke = { tool: "object"; mode: ObjectMode; bits: Uint8Array };
+export type MaskHistory = { strokes: (Stroke | ObjectStroke)[]; cursor: number };
 export const emptyMask: MaskHistory = { strokes: [], cursor: 0 };
 
-export function addStroke(history: MaskHistory, stroke: Stroke): MaskHistory {
+export function addStroke(history: MaskHistory, stroke: Stroke | ObjectStroke): MaskHistory {
   const strokes = [...history.strokes.slice(0, history.cursor), stroke];
   return { strokes, cursor: strokes.length };
 }
@@ -41,9 +43,32 @@ export function paint(mask: Uint8Array, width: number, height: number, stroke: S
   }
 }
 
+// Pack one bit per source pixel so undo/redo never needs to run the model again.
+export function objectStroke(mask: Uint8Array, mode: ObjectMode): ObjectStroke {
+  const bits = new Uint8Array(Math.ceil(mask.length / 8));
+  for (let i = 0; i < mask.length; i++) if (mask[i]) bits[i >> 3] |= 1 << (i & 7);
+  return { tool: "object", mode, bits };
+}
+
 export function raster(width: number, height: number, history: MaskHistory) {
   const mask = new Uint8Array(width * height);
-  for (let i = 0; i < history.cursor; i++) paint(mask, width, height, history.strokes[i]);
+  // A replacement supersedes everything before it, including expensive paths.
+  let start = history.cursor;
+  while (start > 0) {
+    const previous = history.strokes[--start];
+    if (previous.tool === "object" && previous.mode === "replace") break;
+  }
+  for (let i = start; i < history.cursor; i++) {
+    const stroke = history.strokes[i];
+    if (stroke.tool !== "object") {
+      paint(mask, width, height, stroke);
+      continue;
+    }
+    const value = stroke.mode === "subtract" ? 0 : 1;
+    for (let j = 0; j < mask.length; j++) {
+      if (stroke.bits[j >> 3] & (1 << (j & 7))) mask[j] = value;
+    }
+  }
   return mask;
 }
 

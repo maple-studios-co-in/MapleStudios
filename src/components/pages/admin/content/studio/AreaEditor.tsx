@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type PointerEvent, type KeyboardEvent } from "react";
-import { Brush, Eraser, Scan, Undo2, Redo2, Eye, EyeOff, Minus, Plus, ChevronLeft, Check, Hand, LockKeyhole } from "lucide-react";
+import { Brush, Eraser, Scan, Undo2, Redo2, Eye, EyeOff, Minus, Plus, ChevronLeft, Check, Hand, LockKeyhole, MousePointerSquareDashed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { addStroke, alphaMask, emptyMask, paint, pixel, raster, type MaskHistory, type Point, type Stroke, type Tool } from "./mask-paint";
+import { useObjectPicker } from "./useObjectPicker";
+import { objectStroke, type ObjectMode, addStroke, alphaMask, emptyMask, paint, pixel, raster, type MaskHistory, type Point, type Stroke, type Tool } from "./mask-paint";
 import { PartConfirm } from "./AssistedCreation";
 import { surface, type EditorTheme } from "./editor-theme";
 import { ImageChoiceFields } from "./ImageChoiceFields";
@@ -18,7 +19,8 @@ type Selection = { history: MaskHistory; count: number; total: number };
 type Source = { id: string; image: HTMLImageElement; width: number; height: number };
 type Props = { s: StudioController; targets: Slide[]; anchor: string; theme: EditorTheme; initialPrompt: string;
   otherDrafts: boolean; onBack: () => void; onCloseAutoFocus?: (event: Event) => void };
-const tools = [["brush", "Brush", Brush], ["box", "Rectangle", Scan], ["erase", "Erase", Eraser], ["pan", "Pan", Hand]] as const;
+type ActiveTool = Tool | "pan" | "object";
+const tools = [["object", "Object", MousePointerSquareDashed], ["brush", "Brush", Brush], ["box", "Rectangle", Scan], ["erase", "Erase", Eraser], ["pan", "Pan", Hand]] as const;
 const button = "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg p-2 text-xs font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 aria-pressed:bg-accent aria-pressed:text-accent-foreground";
 const hint = "text-xs leading-5 text-muted-foreground";
 
@@ -74,9 +76,9 @@ function overlay(node: HTMLCanvasElement, mask: Uint8Array) {
   return count;
 }
 
-function Drawing({ source, history, commit, readOnly, hidden, tool, size, zoom }: {
+function Drawing({ source, history, commit, readOnly, hidden, tool, size, zoom, pick }: {
   source: Source; history: MaskHistory; commit: (next: Selection) => void; readOnly: boolean;
-  hidden: boolean; tool: Tool | "pan"; size: number; zoom: number;
+  hidden: boolean; pick: (p: Point) => void; tool: ActiveTool; size: number; zoom: number;
 }) {
   const { image, width, height } = source;
   const background = useRef<HTMLCanvasElement>(null);
@@ -113,6 +115,7 @@ function Drawing({ source, history, commit, readOnly, hidden, tool, size, zoom }
   };
   const start = (p: Point, pointer: number) => {
     if (readOnly || hidden || tool === "pan") return;
+    if (tool === "object") { pick(p); return; }
     const stroke = { tool, size, points: [p] };
     const bitmap = raster(width, height, history);
     paint(bitmap, width, height, stroke);
@@ -169,15 +172,15 @@ function Drawing({ source, history, commit, readOnly, hidden, tool, size, zoom }
       (box.scrollTop + box.clientHeight/2)*ratio - box.clientHeight/2);
   }, [zoom]);
   const scale = Math.max(.01, fit) * zoom;
-  const radius = Math.max(5, size * scale);
+  const radius = tool === "object" ? 14 : Math.max(5, size * scale);
   return <div ref={viewport} className="relative min-h-0 flex-1 overflow-auto bg-[var(--studio-stage)]">
     <div className="flex min-h-full min-w-full items-center justify-center p-3" style={{ width: width * scale + 24, height: height * scale + 24 }}>
       <div className="relative shrink-0 shadow-md" style={{ width: width * scale, height: height * scale }}>
         <canvas ref={background} aria-hidden="true" width={width} height={height} className="absolute inset-0 size-full" />
         <canvas ref={layer} width={width} height={height} tabIndex={readOnly ? -1 : 0}
-          aria-label="Select pixels. Move with arrow keys, Shift moves ten pixels. Press Space to start and finish."
+          aria-label={tool === "object" ? "Select pixels. Move with arrow keys and press Space to select an object." : "Select pixels. Move with arrow keys, Shift moves ten pixels. Press Space to start and finish."}
           className={cn("absolute inset-0 size-full touch-none focus-visible:outline-2 focus-visible:outline-ring", hidden && "opacity-0",
-            tool === "pan" ? "cursor-grab active:cursor-grabbing" : tool === "box" ? "cursor-crosshair" : !hidden && !readOnly && "cursor-none")}
+            tool === "pan" ? "cursor-grab active:cursor-grabbing" : tool === "object" && readOnly ? "cursor-progress" : tool === "box" ? "cursor-crosshair" : !hidden && !readOnly && "cursor-none")}
           onFocus={() => show(keyboard.current)} onBlur={() => { cursor.current!.style.display = "none"; end(true); }}
           onKeyDown={key} onPointerDown={event => {
             if (event.button !== 0 || !event.isPrimary) return;
@@ -215,14 +218,16 @@ export function AreaEditor({ s, targets, anchor, theme, initialPrompt, otherDraf
   const [selections, update] = useState<Record<string, Selection>>({});
   const [text, setText] = useState(initialPrompt);
   const [hidden, hide] = useState(false);
-  const [tool, setTool] = useState<Tool | "pan">("brush");
+  const [tool, setTool] = useState<ActiveTool>("object");
+  const [mode, setMode] = useState<ObjectMode>("replace");
+  const picker = useObjectPicker();
   const [size, setSize] = useState(90);
   const [zoom, magnify] = useState(1);
   const [preparing, setPreparing] = useState(false);
   const [error, fail] = useState("");
   const reviewing = picturePlan?.mode === "mask";
   const busy = preparing || !!s.busy || !!s.pending;
-  const disabled = busy || reviewing || !s.editable;
+  const disabled = busy || !!picker.status || reviewing || !s.editable;
   const current = source?.id === active.id ? source : undefined;
   const history = selections[active.id]?.history ?? emptyMask;
   const count = selections[active.id]?.count ?? 0;
@@ -242,8 +247,28 @@ export function AreaEditor({ s, targets, anchor, theme, initialPrompt, otherDraf
     update(old => ({ ...old, [active.id]: value }));
     hide(false);
   };
+  const pick = (point: Point) => {
+    if (!current || disabled) return;
+    void picker.pick(current.image, point, mask => {
+      const next = addStroke(history, objectStroke(mask, count ? mode : "replace"));
+      const bitmap = raster(current.width, current.height, next);
+      const selected = bitmap.reduce((sum, v) => sum + v, 0);
+      if (selected === bitmap.length) {
+        picker.setNotice("That covers the whole picture. Try another point or use Brush.");
+        return;
+      }
+      if (selected === count && mode !== "replace") {
+        picker.setNotice(mode === "add" ? "That object is already selected." : "That object is outside the selection.");
+        return;
+      }
+      if (!selected || !count) setMode("replace");
+      commit({ history: next, total: bitmap.length, count: selected });
+    });
+  };
   const restore = (cursor: number) => {
     if (!current || disabled || cursor < 0 || cursor > history.strokes.length) return;
+    picker.setNotice("");
+    if (cursor === 0) setMode("replace");
     const next = { ...history, cursor };
     commit({ history: next, total: current.width * current.height, count: raster(current.width, current.height, next).reduce((sum,v) => sum + v, 0) });
   };
@@ -286,27 +311,27 @@ export function AreaEditor({ s, targets, anchor, theme, initialPrompt, otherDraf
           <DialogTitle className="text-base">{reviewing ? "Review area edit" : "Edit an area"}</DialogTitle>
           <span className="text-sm text-muted-foreground">· Slide {position(active)}</span>
         </div>
-        <DialogDescription className="sr-only">Paint the area to edit on the original image. Slide text stays separate.</DialogDescription>
+        <DialogDescription className="sr-only">Click an object or paint the area to edit on the original image. Slide text stays separate.</DialogDescription>
       </DialogHeader>
       <div className="flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[minmax(0,1fr)_310px]">
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden max-md:min-h-[min(38dvh,370px)] md:border-r">
-          <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b px-2 py-1.5 sm:px-4 sm:py-2 [scrollbar-width:thin]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden max-md:min-h-[min(46dvh,440px)] md:border-r">
+          <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b px-2 py-1.5 max-sm:gap-0 max-sm:px-0.5 sm:px-4 sm:py-2 [scrollbar-width:thin]">
             {!reviewing && tools.map(([key,label,Icon]) => <button key={key} aria-label={label} title={label}
               aria-pressed={tool===key} disabled={disabled} className={button}
-              onClick={() => {setTool(key);hide(false);}}><Icon className="size-4" /><span className="max-lg:hidden">{label}</span></button>)}
-            {!reviewing && <div className="mx-1 h-5 w-px shrink-0 bg-border" />}
+              onClick={() => {setTool(key);hide(false);picker.setNotice("");}}><Icon className="size-4" /><span className="max-[1130px]:hidden">{label}</span></button>)}
+            {!reviewing && <div className="mx-1 h-5 w-px shrink-0 bg-border max-sm:hidden" />}
             {!reviewing && <button title="Undo" aria-label="Undo selection" disabled={disabled || !history.cursor} className={button} onClick={() => restore(history.cursor-1)}><Undo2 className="size-4" /></button>}
             {!reviewing && <button title="Redo" aria-label="Redo selection" disabled={disabled || history.cursor === history.strokes.length} className={button} onClick={() => restore(history.cursor+1)}><Redo2 className="size-4" /></button>}
-            <button aria-pressed={hidden} title={hidden ? "Show selection" : "Hide selection"} aria-label={hidden ? "Show selection" : "Hide selection"} className={cn(button,"ml-auto")} onClick={() => hide(!hidden)}>
-              {hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}<span className="max-lg:hidden">{hidden ? "Show" : "Hide"} selection</span>
+            <button disabled={!!picker.status} aria-pressed={hidden} title={hidden ? "Show selection" : "Hide selection"} aria-label={hidden ? "Show selection" : "Hide selection"} className={cn(button,"ml-auto")} onClick={() => hide(!hidden)}>
+              {hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}<span className="max-[1130px]:hidden">{hidden ? "Show" : "Hide"} selection</span>
             </button>
           </div>
-          {current ? <Drawing key={current.id} source={current} history={history} commit={commit} readOnly={disabled}
+          {current ? <Drawing key={current.id} source={current} history={history} pick={pick} commit={commit} readOnly={disabled}
             hidden={hidden} tool={reviewing ? "pan" : tool} size={size} zoom={zoom} />
             : <div className="grid flex-1 place-items-center text-sm text-muted-foreground">{error ? "Preview unavailable" : "Loading picture…"}</div>}
           <div className="flex shrink-0 items-center justify-between gap-1 border-t px-3 py-0.5 text-xs text-muted-foreground sm:px-5">
-            <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-[#e92070]" />
-              {current && count ? (100*count/current.width/current.height).toLocaleString(undefined,{maximumFractionDigits:2}) + "% selected" : "No selection"}</span>
+            <span aria-live="polite" className="flex items-center gap-1.5"><span className={cn("size-2.5 rounded-sm bg-[#e92070]", picker.status && "motion-safe:animate-pulse")} />
+              {picker.status || (current && count ? (100*count/current.width/current.height).toLocaleString(undefined,{maximumFractionDigits:2}) + "% selected" : "No selection")}</span>
             {current && <span className="max-sm:hidden">{current.width} × {current.height} px</span>}
             <div className="flex items-center">
               <button aria-label="Zoom out" className={button} disabled={zoom===1} onClick={() => zoomBy(-.5)}><Minus className="size-4" /></button>
@@ -321,19 +346,30 @@ export function AreaEditor({ s, targets, anchor, theme, initialPrompt, otherDraf
           {targets.length>1 && <div className="space-y-2">
             <p className="text-sm font-medium">Selected areas · {ready} of {targets.length}</p>
             <div className="flex flex-wrap gap-1">{targets.map(t => <button key={t.id} className={cn(button,"border")} aria-pressed={active===t}
-              onClick={() => {select(t);hide(false);magnify(1);fail("");}}>
+              disabled={!!picker.status} onClick={() => {select(t);hide(false);magnify(1);fail("");setMode("replace");picker.setNotice("");}}>
               Slide {position(t)} {complete(t.id) && <Check className="size-3.5" aria-label="Area selected" />}
             </button>)}</div>
           </div>}
           {!reviewing && <div className="space-y-2">
             {current && count === current.width * current.height && <p role="alert" className="text-sm text-destructive">Leave some of the picture outside the selection.</p>}
             <div className="flex items-center justify-between gap-3">
-              <span className="text-sm font-semibold">{tool === "box" ? "Rectangle" : tool === "pan" ? "Pan" : tool === "brush" ? "Brush size" : "Eraser size"}</span>
+              <span className="text-sm font-semibold">{tool === "object" ? "Select object" : tool === "box" ? "Rectangle" : tool === "pan" ? "Pan" : tool === "brush" ? "Brush size" : "Eraser size"}</span>
               {(tool === "brush" || tool === "erase") && <span className="text-xs tabular-nums">{size} px</span>}
-              <button className="text-xs font-medium text-[var(--studio-select)] underline disabled:opacity-50" disabled={!count || disabled} onClick={() => restore(0)}>Clear</button>
+              {picker.status ? <button className={button} onClick={picker.cancel}>Cancel</button> :
+                <button className="text-xs font-medium text-[var(--studio-select)] underline disabled:opacity-50" disabled={!count || disabled} onClick={() => restore(0)}>Clear</button>}
             </div>
             {(tool === "brush" || tool === "erase") && <input aria-label="Tool size" type="range" min={1} max={300} value={size} onChange={e=>setSize(e.currentTarget.valueAsNumber)} className="block w-full accent-primary" />}
-            <p className={hint}>{hidden ? "Show the selection to resume drawing." : tool === "box" ? "Drag to mark a rectangular area." : tool === "pan" ? "Zoom in, then drag to move around the image." : tool === "erase" ? "Brush over the pink area to remove it from the selection." : "Paint over the part you want to change. Zoom in for fine details."}</p>
+            {tool === "object" && count > 0 && <div className="flex gap-1 rounded-xl border p-1" role="group" aria-label="Next object">
+              {(["replace", "add", "subtract"] as const).map(value =>
+                <button key={value} aria-pressed={mode === value} disabled={disabled} className={cn(button,"flex-1")}
+                  onClick={() => { setMode(value); picker.setNotice(""); hide(false); }}>{value[0].toUpperCase() + value.slice(1)}</button>)}
+            </div>}
+            {tool === "object" && picker.notice && <p role="alert" className="text-xs leading-5 text-destructive">{picker.notice}</p>}
+            <p className={hint}>{picker.status ? "You can cancel and use Brush instead." : hidden ? "Show the selection to resume drawing." : tool === "object" ?
+              !count ? "Click an object to select it. The first click loads about 17 MB. Selection runs on this device."
+                : mode === "replace" ? "Click another object to replace this selection. Use Brush or Erase to refine the edges."
+                : mode === "add" ? "Click another object to include it in the selection." : "Click an object to remove it from the selection."
+              : tool === "box" ? "Drag to mark a rectangular area." : tool === "pan" ? "Zoom in, then drag to move around the image." : tool === "erase" ? "Brush over the pink area to remove it from the selection." : "Paint over the part you want to change. Zoom in for fine details."}</p>
           </div>}
           <div className="space-y-2">
             <label htmlFor={field} className="text-sm font-semibold">What should change?</label>
@@ -345,7 +381,7 @@ export function AreaEditor({ s, targets, anchor, theme, initialPrompt, otherDraf
           </div>
           {!reviewing && <details className={hint}>
             <summary className="cursor-pointer font-medium">Keyboard controls</summary>
-            <p>Focus the picture, move with the arrows and press Space to start or finish a stroke. Hold Shift to move 10 pixels. Use ⌘ or Ctrl + Z to undo.</p>
+            <p>Focus the picture, move with the arrows and press Space to select an object or start and finish a stroke. Hold Shift to move 10 pixels. Use ⌘ or Ctrl + Z to undo.</p>
           </details>}
           {reviewing ? <>
             <Button variant="outline" className="w-full" disabled={busy} onClick={() => { s.clearPicturePlan(targets,anchor); hide(false); }}>Change area or prompt</Button>
