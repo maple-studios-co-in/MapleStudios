@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500">
+  <rect width="400" height="500" fill="#ed4923"/>
+  <g transform="translate(217 337) rotate(13) scale(.91)" stroke="#182f31" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-107-45q-64-59-54 94t99 68L40 89q86 46 88-39t-26-116Z" fill="#172e31"/>
+    <path d="M-132-18q-29-9-8 88t58 15M-105 108l-3 53-25 14m55-58v69" fill="none"/>
+    <path d="M-86-64q-52 78-37 171l-9 34q69 33 178 5l60-42-19-179Z" fill="#e2aa50"/>
+    <path d="M-65-65q-30 144 4 220m-60-67q22 12 44 5m-42-31 41 8m-44 57 51 8m116 8-5-174" fill="none"/>
+    <rect x="-154" y="7" width="45" height="95" rx="13" fill="#91bdba"/>
+    <rect x="-147" y="-6" width="31" height="18" rx="4" fill="#163032"/>
+    <path d="M-157 47q32 18 65 3l-6 64q-29 9-49-6Z" fill="#f8d897"/>
+    <path d="M-89-71q-20-40 26-45l120 5q67-6 57 51L89-5Q32 17-77-16Z" fill="#ffdfa0"/>
+    <path d="M-66-96q89 2 145 10M-72-50Q36-27 109-52m-163-40-9 24m146-21-4 30" fill="none"/>
+    <path d="M-41-58-28 77l15-3-7-129M72-49 55 65l16 3L92-53" fill="#182f31"/>
+    <rect x="-45" y="-6" width="38" height="23" rx="4" fill="#fff0d0"/>
+    <rect x="52" y="-6" width="38" height="22" rx="4" fill="#fff0d0"/>
+    <rect x="-49" y="37" width="133" height="91" rx="20" fill="#fed488"/>
+    <path d="M-39 65H75M-29 80v24m3-30v7M-116 138q63 24 163 7" fill="none"/>
+    <path d="m26 77 19 16-16 18-18-16Z" fill="#f6743f"/>
+    <g transform="translate(-17 -118) rotate(-9)">
+      <rect x="-133" y="-27" width="254" height="66" rx="32" fill="#91bfbb"/>
+      <ellipse cx="97" cy="6" rx="31" ry="33" fill="#487b7c"/>
+      <path d="M116-2Q99-26 84-6T99 24q16-8 5-18t-9 5" fill="none"/>
+      <path d="M-92-27q-12 31 0 66h19q-14-36 0-66ZM35-27q-14 32 0 66h18q-13-37 0-66Z" fill="#193231"/>
+      <path d="M-38-29q4-39 51 0" fill="none" stroke-width="10"/>
+      <path d="M-61-14H7M-45 23h62" fill="none" stroke="#fff0c6" stroke-width="3"/>
+    </g>
+  </g>
+  <path fill="none" stroke="#fff0d0" stroke-width="4" stroke-linecap="round" d="m307 136 9-21m12 33 24-14m-13 33 21-1M37 302l-18-11m14 31-22 3"/>
+</svg>

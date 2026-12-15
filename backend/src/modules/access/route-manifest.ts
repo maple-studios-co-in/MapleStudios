@@ -14,6 +14,8 @@ export const routeManifest:RoutePermission[] = [
 {"method": "POST", "path": "/api/v1/content/projects/:projectId/campaign-plans", "public": false, "authority": "permission", "permissions": ["content.read", "content.create", "generation.read", "generation.run"]},
 {"method": "POST", "path": "/api/v1/content/projects/:projectId/campaign-plans/estimate", "public": false, "authority": "permission", "permissions": ["content.read", "content.create", "generation.read", "generation.run"]},
 {"method": "POST", "path": "/api/v1/content/projects/:projectId/campaign-plans/:eventId/drafts", "public": false, "authority": "permission", "permissions": ["content.read", "content.create", "generation.read", "generation.run"]},
+{method:"POST",path:"/api/v1/waitlist",public:true,authority:"public",permissions:[]},
+{method:"GET",path:"/api/v1/waitlist",public:false,authority:"owner",permissions:[]},
 {method:"GET",path:"/api/v1/admin/leads/:id/enquiries",public:false,authority:"permission",permissions:["leads.read"],note:"Only explicitly linked enquiries under current lead read scope."},
 {method:"GET",path:"/api/v1/business/clients/:id/sales-handoffs",public:false,authority:"permission",permissions:["clients.read"],note:"Immutable completed handoffs; evidence and terms additionally require commercial.read."},
 {method:"GET",path:"/api/v1/admin/leads/:id/proposals",public:false,authority:"permission",permissions:["salesProposals.read"],note:"Handler additionally requires current lead read scope and proposal read permission."},

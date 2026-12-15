@@ -28,6 +28,7 @@ export const api = Router();
 
 api.use(publicLimiter);
 api.use(routeGate);
+import { waitlistRoutes } from "./modules/waitlist/routes.js"; api.use("/waitlist", waitlistRoutes);
 api.use("/content-delivery", contentDeliveryRoutes);
 api.use("/admin/whatsapp", whatsappAdmin);
 
