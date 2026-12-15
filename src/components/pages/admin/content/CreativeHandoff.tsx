@@ -151,21 +151,27 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
  return <details className="rounded-xl border bg-card p-4" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
   <summary className="cursor-pointer text-sm font-semibold">Edit with Canva, Figma or Adobe</summary>
   <div className="mt-4 space-y-4 [&_button]:h-auto [&_button]:min-h-8 [&_button]:max-w-full [&_button]:py-1.5 [&_button]:text-left [&_button]:whitespace-normal">
-   <p className="text-xs text-muted-foreground">Link a working design for this {channel} draft. Finish editing in your design tool, then upload the finished exports here for review. Saving a link shares that link with people who can access this draft; it does not change the design’s sharing permissions.</p>
+   <label className="grid gap-2 text-sm font-medium sm:max-w-xs">Design tool
+     <select className={selectClass} disabled={disabled||busy} value={provider}
+       onChange={e=>{if(url.trim()&&!window.confirm("Discard this unsaved design link and switch tools?"))return;setUrl("");setProvider(e.target.value as Link['provider']);setPrivateDesign(undefined);setError("");setNotice("");}}>
+       <option value="canva">Canva</option><option value="figma">Figma</option><option value="adobe">Adobe Express</option>
+     </select>
+   </label>
+   <p className="text-xs leading-5 text-muted-foreground">Link a design to this {channel} draft or start one below. Collaborators can see saved links. Access to the file still depends on its sharing settings.</p>
    {error&&said==='panel'&&<p role="alert" className="text-sm text-destructive">{error}</p>}
    {notice&&said==='panel'&&<p role="status" className="text-sm">{notice}</p>}
    <div className="flex flex-wrap items-center gap-2">
     <a className={`text-xs underline ${linkText}`} href="/admin/connections" target="_blank" rel="noopener noreferrer">My connections (new tab)</a>
     <Button type="button" size="sm" variant="ghost" disabled={disabled||busy} onClick={()=>void refresh()}>Refresh connections and links</Button>
-    <span className="text-xs text-muted-foreground">Canva: {config?config.canva.connected?'connected':config.canva.configured?'connect your account':'app setup required':'checking connection'}</span>
-    <span className="text-xs text-muted-foreground">Figma: {figma?figma.connected?'connected':figma.reconnect?'reconnect your account':figma.configured?'connect your account':'app setup required':figma===null?'status unavailable':'checking connection'}</span>
+    {provider==='canva'&&<><span className="text-xs text-muted-foreground">Canva: {config?config.canva.connected?'connected':config.canva.configured?'connect your account':'app setup required':'checking connection'}</span></>}
+    {provider==='figma'&&<><span className="text-xs text-muted-foreground">Figma: {figma?figma.connected?'connected':figma.reconnect?'reconnect your account':figma.configured?'connect your account':'app setup required':figma===null?'status unavailable':'checking connection'}</span></>}
    </div>
-   <fieldset disabled={disabled||busy||!data?.canEdit} className="grid gap-2 sm:grid-cols-[112px_1fr_auto]">
-    <select aria-label="Design tool" className={selectClass} value={provider} onChange={e=>setProvider(e.target.value as Link['provider'])}><option value="canva">Canva</option><option value="figma">Figma</option><option value="adobe">Adobe</option></select>
+   <fieldset disabled={disabled||busy||!data?.canEdit} className="grid gap-2 sm:grid-cols-[1fr_auto]">
+
     <Input aria-label="Design URL" type="url" value={url} onChange={e=>setUrl(e.target.value)} placeholder="Paste an existing design link"/>
     <Button type="button" variant="outline" disabled={!url} onClick={()=>void action(async current=>{const links=await contentApi<Links>(base+'/handoffs','PUT',{revision,provider,url,linkVersion:data?.links.find(l=>l.provider===provider)?.version??0});if(current()){setData(links);setUrl('');setPrivateDesign(undefined);setNotice('Design link saved.');}})}>Save link</Button>
    </fieldset>
-   {data?.links.map(link=><div key={link.provider} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
+   {data?.links.filter(link=>link.provider===provider).map(link=><div key={link.provider} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
     <Badge variant="secondary">{providerNames[link.provider]}</Badge><a href={link.url} target="_blank" rel="noopener noreferrer" className={`text-sm underline ${linkText}`}>Open design</a>
     {link.provider!=='adobe'&&<Button type="button" size="sm" variant="outline" disabled={disabled||busy||(link.provider==='canva'&&!config?.canva.connected)||(link.provider==='figma'&&!!figma&&!figma.connected)} onClick={()=>void inspect(link.provider as 'canva'|'figma')}>Check with my {link.provider==='canva'?'Canva':'Figma'} account</Button>}
     {link.stale&&<span className="text-xs text-muted-foreground">Content has changed since this design was linked. Review the design against the latest draft.</span>}
@@ -178,29 +184,29 @@ function Handoff({projectId,itemId,revision,channel,disabled=false,onBusy,onSave
    <div className="space-y-2 border-t pt-3">
     <p className="text-sm font-medium">Start an editable design</p>
     <div className="flex flex-wrap gap-2">
-     <Button type="button" size="sm" disabled={disabled||busy||!data?.canEdit||!config?.canva.connected} onClick={()=>void sendDeck()}>Send saved deck to Canva</Button>
+     {provider==='canva'&&<><Button type="button" size="sm" disabled={disabled||busy||!data?.canEdit||!config?.canva.connected} onClick={()=>void sendDeck()}>Send saved deck to Canva</Button>
      <Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canEdit||!config?.canva.connected} onClick={()=>void action(async current=>{const links=await contentApi<Links>(base+'/canva/designs','POST',{revision,requestId:createRequest.current??(createRequest.current=crypto.randomUUID())});if(current()){setData(links);setPrivateDesign(undefined);createRequest.current=null;setNotice('Blank Canva design created. Open it to add your content; Canva removes unedited blank designs after seven days.');}})}>Create blank Canva design</Button>
-     {importJob&&<Button type="button" size="sm" variant="outline" disabled={disabled||busy} onClick={()=>void action(current=>followImport(importJob,current))}>Check Canva import</Button>}
-     <Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canDownload} onClick={()=>void downloadFigma()}>Download editable Figma deck</Button>
-     <a href="/downloads/maple-content-figma.zip" download className={`inline-flex items-center px-2 text-xs underline ${linkText}`}>Figma plugin</a>
-     <Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canEdit||!config?.adobe.enabled} onClick={()=>void action(async current=>{if(!config)return;const sdk=await adobe(config.adobe.clientId,config.adobe.appName);if(current())sdk.editor.create({canvasSize:{width:1080,height:format==='mp4'?1920:1350}},{callbacks:{onError:()=>setError('Adobe could not open this editor. Check app approval and allowed domains.'),onCancel:()=>setNotice('Adobe editor closed.')}},[{id:'download',label:'Download',action:{target:'download'},style:{uiType:'button'}}]);})}>Open Adobe Express</Button>
+     {importJob&&<Button type="button" size="sm" variant="outline" disabled={disabled||busy} onClick={()=>void action(current=>followImport(importJob,current))}>Check Canva import</Button>}</>}
+     {provider==='figma'&&<><Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canDownload} onClick={()=>void downloadFigma()}>Download editable Figma deck</Button>
+     <a href="/downloads/maple-content-figma.zip" download className={`inline-flex items-center px-2 text-xs underline ${linkText}`}>Figma plugin</a></>}
+     {provider==='adobe'&&<Button type="button" size="sm" variant="outline" disabled={disabled||busy||!data?.canEdit||!config?.adobe.enabled} onClick={()=>void action(async current=>{if(!config)return;const sdk=await adobe(config.adobe.clientId,config.adobe.appName);if(current())sdk.editor.create({canvasSize:{width:1080,height:format==='mp4'?1920:1350}},{callbacks:{onError:()=>setError('Adobe could not open this editor. Check app approval and allowed domains.'),onCancel:()=>setNotice('Adobe editor closed.')}},[{id:'download',label:'Download',action:{target:'download'},style:{uiType:'button'}}]);})}>Open Adobe Express</Button>}
     </div>
-    {config&&!config.canva.connected&&data?.canEdit&&<p className="text-xs text-muted-foreground">The Canva actions need your own Canva account. Connect it in My connections, then refresh here.</p>}
-    {config&&!config.adobe.enabled&&<p className="text-xs text-muted-foreground">Adobe Express is not set up for this workspace yet.</p>}
-    <p className="text-xs text-muted-foreground">Sending the deck copies this draft’s saved carousel text, colours and still images to your own Canva account as a new editable design, and links it here. Nothing is sent until you choose it. Canva may substitute fonts; video slides are left for you to place.</p>
-    <p className="text-xs text-muted-foreground">The Figma deck contains saved carousel text, colours and supported layouts as editable layers. Install the plugin from its included README and import the JSON. Return supported edits through Carousel Studio’s Figma import; upload finished frame exports separately. Images and video need manual placement. Connecting Figma enables file checks; it does not write designs.</p>
+    {provider==='canva'&&<>{config&&!config.canva.connected&&data?.canEdit&&<p className="text-xs text-muted-foreground">The Canva actions need your own Canva account. Connect it in My connections, then refresh here.</p>}</>}
+    {provider==="adobe"&&config&&!config.adobe.enabled&&<p className="text-xs text-muted-foreground">Adobe Express is not set up for this workspace yet.</p>}
+    {provider==='canva'&&<><p className="text-xs text-muted-foreground">Sending the deck copies this draft’s saved carousel text, colours and still images to your own Canva account as a new editable design, and links it here. Nothing is sent until you choose it. Canva may substitute fonts; video slides are left for you to place.</p></>}
+    {provider==='figma'&&<><p className="text-xs text-muted-foreground">The Figma deck contains saved carousel text, colours and supported layouts as editable layers. Install the plugin from its included README and import the JSON. Return supported edits through Carousel Studio’s Figma import; upload finished frame exports separately. Images and video need manual placement. Connecting Figma enables file checks; it does not write designs.</p></>}
    </div>
-   {figma?.frameRender?.enabled&&figmaLink&&data?.canEdit&&<div className="space-y-2 border-t pt-3">
+   {provider==='figma'&&figma?.frameRender?.enabled&&figmaLink&&data?.canEdit&&<div className="space-y-2 border-t pt-3">
     <p className="text-sm font-medium">Attach finished frames from Figma</p>
     <p className="text-xs text-muted-foreground">Maple asks Figma to render the slide frames you returned with the Maple Content plugin, using your own Figma connection, and adds them to this draft’s review assets. Frames are requested only when you choose this. Video slides are left out.</p>
     {figma.frameRender.granted?<div><Button type="button" size="sm" disabled={disabled||busy} onClick={()=>void attachFigmaFrames()}>Attach Figma frames to the {channel} draft</Button></div>:<p className="text-xs text-muted-foreground">Reconnect Figma in My connections to allow this. Your existing connection only reads file names and update times.</p>}
    </div>}
-   {offersCanvaTextReturn(config,canvaLink,data)&&<CanvaTextReturn textReturn={textReturn} disabled={disabled||busy} running={running} error={said==='return'?error:''} notice={said==='return'?notice:''} outcome={returned} onRead={()=>void readCanvaText()} onCheck={()=>{if(textReturn)void action(current=>followReturn(textReturn.jobId,current),'check');}} onApply={()=>void applyCanvaText()}/>}
-   {needsCanvaForTextReturn(config,canvaLink,data)&&<div className="space-y-2 border-t pt-3">
+   {provider==='canva'&&offersCanvaTextReturn(config,canvaLink,data)&&<CanvaTextReturn textReturn={textReturn} disabled={disabled||busy} running={running} error={said==='return'?error:''} notice={said==='return'?notice:''} outcome={returned} onRead={()=>void readCanvaText()} onCheck={()=>{if(textReturn)void action(current=>followReturn(textReturn.jobId,current),'check');}} onApply={()=>void applyCanvaText()}/>}
+   {provider==='canva'&&needsCanvaForTextReturn(config,canvaLink,data)&&<div className="space-y-2 border-t pt-3">
     <p className="text-sm font-medium">Bring text edits back from Canva</p>
     <p className="text-xs text-muted-foreground">Connect your own Canva account in My connections to read this design’s text back into the saved slides. The link on this draft stays as it is.</p>
    </div>}
-   {config?.canva.connected&&canvaLink&&data?.canDownload&&<div className="space-y-2 border-t pt-3">
+   {provider==='canva'&&config?.canva.connected&&canvaLink&&data?.canDownload&&<div className="space-y-2 border-t pt-3">
     <p className="text-sm font-medium">Export from Canva</p>
     <p className="text-xs text-muted-foreground">Regular quality, all pages. Canva plan limits and element licenses still apply. Download links expire within 24 hours. Attach a finished PNG, JPG or PDF export to this draft here, or download it and upload it yourself.{channel==='instagram'?' Instagram carousels need JPG.':''}</p>
     <div className="flex flex-wrap gap-2">

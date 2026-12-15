@@ -45,6 +45,7 @@ type EditorProps = {
   uploadsEnabled: boolean;
   currentUser: { id: string; role: string };
   initial: Row | null;
+  initialFormat?: string;
   /** Set when the item was just made from the one-box start: open the carousel studio, full screen, with this style, and the cost check where the box offered generating. */
   start?: { styleId?: string; generate?: boolean };
   onSave: (item: Item) => void;
@@ -235,7 +236,8 @@ function ReviewSnapshot({ snapshot, projectId, person }: {
   );
 }
 
-function BriefForm({ item, projectId, people, canEdit, canAssign, onSubmit }: {
+function BriefForm({ item, projectId, people, canEdit, canAssign, onSubmit, initialFormat }: {
+  initialFormat?: string;
   projectId:string;
   item: Item | null;
   people: Person[];
@@ -243,9 +245,9 @@ function BriefForm({ item, projectId, people, canEdit, canAssign, onSubmit }: {
   canAssign: boolean;
   onSubmit: (changes: Record<string,unknown>) => void;
 }) {
-  const [preferredFormat,setPreferredFormat]=useState(item?.format??'');
+  const [preferredFormat,setPreferredFormat]=useState(item?.format ?? initialFormat ?? '');
   const formatTouched=useRef(false);
-  useEffect(()=>{if(item)return;let live=true;void contentApi<{defaults:{format:string}}>(`/projects/${projectId}/creative-defaults`).then(r=>{if(live&&!formatTouched.current)setPreferredFormat(r.defaults.format);}).catch(()=>{});return()=>{live=false;};},[projectId,item]);
+  useEffect(()=>{if(item || initialFormat)return;let live=true;void contentApi<{defaults:{format:string}}>(`/projects/${projectId}/creative-defaults`).then(r=>{if(live&&!formatTouched.current)setPreferredFormat(r.defaults.format);}).catch(()=>{});return()=>{live=false;};},[projectId,item,initialFormat]);
   const [owner, setOwner] = useState(item?.ownerId ?? "unassigned");
   const [contributors, setContributors] = useState(item?.contributorIds ?? []);
   const [selectedChannels, setSelectedChannels] = useState<Channel[]>([]);
@@ -558,7 +560,7 @@ type ActiveUpload={path:string;file:File;resume:UploadResume;resolve:(asset:Asse
 type UploadView=UploadProgress & {name:string;state:'running'|'paused'|'failed'|'checking'|'cancelling'|'cancel_failed';error?:string};
 const uploadSize=(bytes:number)=>bytes>=1024**3?(bytes/1024**3).toFixed(1)+' GiB':(bytes/1024**2).toFixed(1)+' MiB';
 
-export default function ItemEditor({ project, people, uploadsEnabled, currentUser, initial, start, onSave, onClose, onAccessLost, restoreFocus }: EditorProps) {
+export default function ItemEditor({ project, people, uploadsEnabled, currentUser, initial, initialFormat, start, onSave, onClose, onAccessLost, restoreFocus }: EditorProps) {
   const opening = useRef(start);
   // Handed to the studio once. After the studio has acted on it, a studio that is mounted again starts as usual.
   const [studioStart, setStudioStart] = useState(start);
@@ -767,7 +769,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
             ) : initialId && !item ? (
               <Button variant="outline" onClick={() => { setInitialLoading(true); setFailure(""); setInitialAttempt((current) => current + 1); }}>Retry loading item</Button>
             ) : !item ? (
-              <BriefForm projectId={project.id} key={reloadKey} item={null} people={assignable} canEdit={lead} canAssign={project.capabilities.assignContent===true}
+              <BriefForm projectId={project.id} key={reloadKey} item={null} initialFormat={initialFormat} people={assignable} canEdit={lead} canAssign={project.capabilities.assignContent===true}
                 onSubmit={(fields) => void mutate(() => contentApi(path, "POST", fields), "Content item created.")} />
             ) : (
               <Tabs value={tab} className={immersive ? "min-h-0 flex-1 gap-0" : "gap-4"}>

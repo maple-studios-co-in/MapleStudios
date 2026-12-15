@@ -13,6 +13,7 @@ import { useAdmin } from "../AdminShell";
 import { useApi, useList } from "../growth/api";
 import { PLATFORMS, PLATFORM_LABEL, type Platform, type SocialAccount, type SocialPost } from "../growth/types";
 import { message } from "../business/api";
+import { WorkspaceLink } from "./WorkspaceLink";
 import { formatInstant } from "./api";
 
 export default function Channels() {
@@ -39,6 +40,7 @@ export default function Channels() {
     finally { setBusy(false); }
   }
   return <div className="space-y-6">
+    {canAccess(account,"content","read") && <WorkspaceLink view="publishing">Back to publishing</WorkspaceLink>}
     <div className="space-y-2"><h2 className="text-xl font-semibold">Connected channels</h2><p className="max-w-prose text-sm text-muted-foreground">Connect your destination accounts here. Choose a project’s Instagram account and schedule its approved version from the content item.</p><p className="text-sm text-muted-foreground">Automatic publishing currently supports Instagram when enabled. Connecting LinkedIn or X does not enable approved-content publishing to those channels.</p></div>
     {connected && <p role="status" className="rounded-md border p-3 text-sm">{PLATFORM_LABEL[connected as Platform] ?? "Account"} connected. Open an approved content item to choose its project’s destination.</p>}
     {params.get("error") && <p role="alert" className="text-sm text-destructive">The account could not be connected. Please try again.</p>}
@@ -56,6 +58,7 @@ export default function Channels() {
         {canAccess(account, "socialAccounts", "connect") && <Button variant="outline" disabled={busy} onClick={() => void connect(platform)}>{accounts.items.some(a => a.platform === platform) ? "Connect or reconnect" : "Connect"} {PLATFORM_LABEL[platform]}</Button>}
       </CardContent></Card>)}</div>
     </>}
+
     {canAccess(account, "socialPosts", "read") && <PreviousPosts />}
     <Dialog open={!!disconnect} onOpenChange={open => { if (!open && !busy) setDisconnect(null); }}><DialogContent className="maple-studio"><DialogHeader><DialogTitle>Disconnect @{disconnect?.handle.replace(/^@/, "")}?</DialogTitle><DialogDescription>Content stays in the planner. Scheduled posts using this account will not publish until a valid destination is connected. Existing posts on the social platform stay published.</DialogDescription></DialogHeader><Button variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? "Disconnecting…" : "Disconnect account"}</Button></DialogContent></Dialog>
   </div>;

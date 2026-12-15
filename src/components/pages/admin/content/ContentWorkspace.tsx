@@ -2,66 +2,48 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { CalendarDays, CheckCheck, Film, Lightbulb, Radio, Send, Settings2 } from "lucide-react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useSearchParams } from "next/navigation";
+import { ChevronRight, Settings2 } from "lucide-react";
 import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
 import ContentPlanner from "./ContentPlanner";
 import { touchTargets } from "./studio/types";
 import Channels from "./Channels";
+import { contentPath, contentView } from "./project-home";
+import { cn } from "@/lib/utils";
+
+const names = { home:"Home", topics:"Ideas", production:"Library", review:"Review queue", calendar:"Planner", publishing:"Publishing", channels:"Channels" };
 
 export default function ContentWorkspace() {
   const { account } = useAdmin();
-  const router = useRouter();
   const params = useSearchParams();
-  const canReadContent = canAccess(account, "content", "read");
-  const canReadChannels = canAccess(account, "socialAccounts", "read") || canAccess(account, "socialPosts", "read");
-  const canReadIdeas = canAccess(account, "ideas", "read");
-  const canReadSettings = canAccess(account, "generation", "read");
-  // The planner fills these with the project switcher and the primary action, so the page has one header.
+  const content = canAccess(account, "content", "read");
+  const channels = canAccess(account, "socialAccounts", "read") || canAccess(account, "socialPosts", "read");
+  const ideas = canAccess(account, "ideas", "read");
+  const settings = canAccess(account, "generation", "read");
   const [projectSlot, setProjectSlot] = useState<HTMLElement | null>(null);
   const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
-  const requested = params.get("view");
-  const view = requested === "channels" && canReadChannels ? "channels"
-    : canReadContent ? requested === "topics" && canReadIdeas ? "topics" : requested === "publishing" || requested === "review" || requested === "calendar" ? requested : "production" : "channels";
-  function changeView(next: string) {
-    const query = new URLSearchParams(params.toString());
-    query.set("view", next);
-    query.delete("item");
-    query.delete("connected");
-    query.delete("error");
-    router.replace(`/admin/content?${query}`, { scroll: false });
-  }
-  return <div className={`maple-workspace maple-studio studio-canvas min-w-0 space-y-5 text-foreground ${touchTargets}`}>
-    <header className="studio-heading flex flex-wrap items-center gap-x-4 gap-y-3">
-      <div className="mr-auto flex min-w-0 items-center gap-3">
-        <span className="studio-heading-icon"><Film className="size-5" aria-hidden="true"/></span>
-        <div className="min-w-0 space-y-0.5">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Content</h1>
-          <p className="max-w-prose text-sm text-muted-foreground">From the first idea to the final post.</p>
-        </div>
-      </div>
-      <div className="flex w-full min-w-0 flex-wrap items-center gap-2 lg:w-auto lg:justify-end">
-        <div ref={setProjectSlot} className="w-full min-w-0 empty:hidden sm:w-64" />
-        {canReadSettings && <Link href={`/admin/content/settings${params.get("project") ? `?project=${encodeURIComponent(params.get("project")!)}` : ""}`} className="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-md border bg-card px-3 text-sm font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"><Settings2 className="size-4" aria-hidden="true"/>Creative settings</Link>}
-        <div ref={setActionSlot} className="empty:hidden" />
-      </div>
+  const view = contentView(params.get("view"), content, ideas, channels);
+  const project = params.get("project");
+  const subpage = view && view !== "home" && content;
+  return <div className={cn("maple-workspace maple-studio min-w-0 bg-background text-foreground",touchTargets)}>
+    <header className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-3 border-b pb-4">
+      <h1 className="mr-auto flex min-w-0 items-center gap-2 text-xl font-semibold tracking-tight sm:text-2xl">
+        {subpage ? <>
+          <Link href={contentPath(params.toString(),"home")} aria-label="Content home" className="rounded-md text-sm font-medium text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-ring">Content</Link>
+          <ChevronRight className="size-4 text-muted-foreground" aria-hidden/>
+          <span className="text-base sm:text-xl">{names[view]}</span>
+        </> : "Content"}
+      </h1>
+      <div ref={setProjectSlot} className="order-last min-w-0 basis-full empty:hidden sm:order-none sm:basis-56" />
+      {settings && <Link href={`/admin/content/settings${project ? `?project=${encodeURIComponent(project)}` : ""}`}
+        aria-label="Creative settings" title="Creative settings"
+        className="inline-flex size-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+        <Settings2 aria-hidden className="size-4"/>
+      </Link>}
+      <div ref={setActionSlot} className="empty:hidden" />
     </header>
-    {!canReadContent && !canReadChannels && <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">Open Creative settings to manage the projects available to your role.</p>}
-    <Tabs value={view} onValueChange={changeView} className="min-w-0 gap-5">
-      <div className="max-w-full overflow-x-auto pb-1"><TabsList className="studio-view-tabs max-sm:[&_[data-slot=tabs-trigger]]:min-h-10!" aria-label="Content workflow">
-        {canReadContent && canReadIdeas && <TabsTrigger value="topics"><Lightbulb aria-hidden="true" />Topics</TabsTrigger>}
-        {canReadContent && <TabsTrigger value="production"><Film aria-hidden="true" />Production</TabsTrigger>}
-        {canReadContent && <TabsTrigger value="review"><CheckCheck aria-hidden="true" />Review</TabsTrigger>}
-        {canReadContent && <TabsTrigger value="calendar"><CalendarDays aria-hidden="true" />Calendar</TabsTrigger>}
-        {canReadContent && <TabsTrigger value="publishing"><Send aria-hidden="true" />Publishing</TabsTrigger>}
-        {canReadChannels && <TabsTrigger value="channels"><Radio aria-hidden="true" />Channels</TabsTrigger>}
-      </TabsList></div>
-      {canReadContent && <TabsContent value={view === "channels" ? "production" : view} className="min-w-0">
-        {view !== "channels" && <ContentPlanner workspaceView={view} projectSlot={projectSlot} actionSlot={actionSlot} />}
-      </TabsContent>}
-      {canReadChannels && <TabsContent value="channels" className="min-w-0"><Channels /></TabsContent>}
-    </Tabs>
+    {!view ? <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">Open Creative settings to manage the projects available to your role.</p> :
+      view === "channels" ? <Channels /> : <ContentPlanner key={view} workspaceView={view} projectSlot={projectSlot} actionSlot={actionSlot} />}
   </div>;
 }
