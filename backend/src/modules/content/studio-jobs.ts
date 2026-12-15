@@ -1,3 +1,4 @@
+import {loadMask,validateMask} from './studio-mask.js';
 import {planPictures,pictureSchema,type PictureRequest,type PictureStep} from './studio-pictures.js';
 import {creativeGenerationContext} from './creative-settings.js';
 import {studioEditorialRules} from './learning.js';
@@ -107,6 +108,10 @@ INPUT_DATA\n${JSON.stringify(base)}`;
   await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});
   if(picture){
    await assertPermission(req,'generation','costs',{projectId});
+   if(picture.mode==='mask'){
+    await readStudio(req,projectId,itemId,'read');
+    await readStudio(req,projectId,itemId,'download');
+   }
    if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');
    if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');
    pictures=await planPictures(req,{projectId,slides,picture,style,preferences:imagePreferences,item,imageOptions,character:imageRequest.character,characterRefs:characterReferences,styleRefs:styleReferences.usable});
@@ -144,9 +149,10 @@ export async function studioEstimate(req:PolicyRequest,projectId:string,itemId:s
  // The image choice and what it holds: size, quality, how many reference images travel with each request, and the hold per image and in total.
  // For one picture: the layout the slide moves to so the picture fills it, or why it will sit in a box: `copy` too long for every such layout, or a `layout` (a list, a comparison) that is kept.
  const placing=kind!=='image'?{}:c.imageLayout?{layout:c.imageLayout}:c.imageBoxed?{boxed:c.imageBoxed}:{};
+ for(const step of c.pictures)if(step.mask)await validateMask(projectId,itemId,step.mask);
  const image=c.pictures.length?{
   size:c.imageOptions.size,quality:c.imageOptions.quality,pixels:imageSizes[c.imageOptions.size],count:imageCount,
-  targets:c.pictures.map(step=>({slideId:step.id,editing:step.editing,layout:step.layout,boxed:step.boxed,references:step.references.length,
+  targets:c.pictures.map(step=>({slideId:step.id,editing:step.editing,...(step.mask?{masked:true}:{}),layout:step.layout,boxed:step.boxed,references:step.references.length,
     displaced:step.displaced,...(costs?{holdMicros:step.holdMicros}:{})})),...(costs?{totalHoldMicros:c.reservation}:{})
  }:kind==='storyboard'?undefined:{size:c.imageOptions.size,quality:c.imageOptions.quality,pixels:imageSizes[c.imageOptions.size],count:imageCount,...placing,references:imageCount?c.references.length:0,...(c.character?{characterReferences:imageCount?c.characterReferences:0}:{}),...(c.referencesSkipped?{referencesSkipped:c.referencesSkipped}:{}),...(c.referencesDisplaced?{referencesDisplaced:c.referencesDisplaced}:{}),...(costs?{holdMicros:c.imageHold,totalHoldMicros:imageCount*c.imageHold}:{})};
  return {...(c.pictures.length?{contextToken:c.hash}:{}),...(image?{image}:{}),...(c.character?{character:{id:c.character.id,name:c.character.name,revision:c.character.revision,references:c.character.references.length}}:{}),...(kind==='carousel'?{contextToken:c.hash,slideCount:c.options!.slideCount,imageCount:c.options!.imageCount,
@@ -266,6 +272,7 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
    // deck by loading just the references for one request at each boundary.
    const checked=new Set<string>();
    for(const step of c.pictures){
+    if(step.mask&&totalImages>1)await validateMask(job.projectId,job.itemId,step.mask);
     const fresh=step.references.filter(r=>!checked.has(r.assetId));
     if(fresh.length)await loadReferenceImages(await actorRequest(job),fresh,job.projectId);
     fresh.forEach(r=>checked.add(r.assetId));
@@ -274,14 +281,16 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
     await recheck();
     const row=await studioJobs().findOne(activeFilter());
     if(!row||(row.pipelineCostMicros??0)+step.holdMicros>c.reservation)throw AppError.conflict('The next picture exceeds the confirmed cost.');
-    const references=step.references.length?await loadReferenceImages(await actorRequest(job),step.references,job.projectId):[];
+    const masked=step.mask?await loadMask(job.projectId,job.itemId,step.mask,c.imageOptions.size):undefined;
+    const references=masked?[{mime:'image/png' as const,bytes:masked.image,generated:true as const}]:step.references.length?await loadReferenceImages(await actorRequest(job),step.references,job.projectId):[];
     await studioJobs().updateOne(activeFilter(),{$set:{progress:progress(`Creating picture ${index+1} of ${totalImages}`,index)}});
     const response=await trackedCall('image:'+step.id,c.model,()=>deps.generateImage(step.prompt,{
      model:c.model,revision:c.imageRevision,beforeSend:async()=>{await recheck();}
-    },{...c.imageOptions,references}));
+    },{...c.imageOptions,references,...(masked?{mask:masked.alpha}:{})}));
     await recheck();
-    const stream=Readable.from([response.bytes]) as unknown as Request;
-    stream.get=((name:string)=>name==='content-type'?'image/png':name==='content-length'?String(response.bytes.length):undefined) as Request['get'];
+    const bytes=masked?masked.finish(response.bytes):response.bytes;
+    const stream=Readable.from([bytes]) as unknown as Request;
+    stream.get=((name:string)=>name==='content-type'?'image/png':name==='content-length'?String(bytes.length):undefined) as Request['get'];
     const asset=await upload(stream,job.projectId,job.itemId,async()=>{await recheck();});
     const at=result.findIndex(s=>s.id===step.id);
     result[at]={...result[at]!,assetId:asset.id,...(step.layout?{layout:step.layout}:{})};

@@ -1,3 +1,5 @@
+import {PNG} from 'pngjs';
+import {prepareMask} from '../modules/content/studio-mask.js';
 import http from 'supertest';
 import {createApp} from '../app.js';
 import {signAccessToken} from '../middleware/auth.js';
@@ -10,7 +12,7 @@ import {AdminUser} from '../modules/auth/admin.model.js';
 import {Project} from '../modules/business/business.model.js';
 import {items,db} from '../modules/content/storage.js';
 import {createItem} from '../modules/content/workflow.js';
-import {upload} from '../modules/content/assets.js';
+import {upload,imageBytes} from '../modules/content/assets.js';
 import {settings,marketingProject as project} from '../modules/content/automation.js';
 import {studioEstimate,queueStudio,processStudioJob,applyStudioJob,studioJobs,cancelStudioJob} from '../modules/content/studio-jobs.js';
 import {saveDeck,type Slide} from '../modules/content/studio.js';
@@ -21,9 +23,9 @@ import type {PolicyRequest} from '../modules/access/policy.js';
 const actor='100000000000000000000001';
 const req:PolicyRequest={admin:{id:actor,email:'owner@example.invalid',role:'owner',tokenVersion:0}};
 const png=readFileSync(new URL('../../assets/carousel/maple-mark.png',import.meta.url));
-const store=async(projectId:string,id:string)=>{
- const stream=Readable.from([png]) as unknown as Request;
- stream.get=((name:string)=>name==='content-type'?'image/png':name==='content-length'?String(png.length):undefined) as Request['get'];
+const store=async(projectId:string,id:string,pngBytes=png)=>{
+ const stream=Readable.from([pngBytes]) as unknown as Request;
+ stream.get=((name:string)=>name==='content-type'?'image/png':name==='content-length'?String(pngBytes.length):undefined) as Request['get'];
  return (await upload(stream,projectId,id,async()=>{})).id;
 };
 let itemId:string,assetId:string;
@@ -161,5 +163,93 @@ it('passes the original and multiple references through the actual multipart ada
   const files=(init.body as FormData).getAll('image[]') as File[];
   expect(files).toHaveLength(i+1);
   for(const file of files)expect(Buffer.from(await file.arrayBuffer()).equals(png)).toBe(true);
+ }
+});
+
+function bitmap(width:number,height:number,fill:(x:number,y:number)=>number){
+ const value=new PNG({width,height});
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++)value.data.writeUInt32BE(fill(x,y),4*(y*width+x));
+ return PNG.sync.write(value);
+}
+it('restores every unselected RGBA pixel even when the model replaces the entire image',()=>{
+ const w=127,h=89,chosen=(x:number,y:number)=>(x-40)**2+(y-30)**2<100||x===126&&y===88;
+ const base=bitmap(w,h,(x,y)=>x*16777216+y*65536+((x+y)%256));
+ const selection=bitmap(w,h,(x,y)=>chosen(x,y)?0:255);
+ const mask=prepareMask(base,selection,'portrait');
+ const output=bitmap(1024,1536,()=>0xe1a35aff);
+ const result=PNG.sync.read(mask.finish(output)),original=PNG.sync.read(base);
+ expect([result.width,result.height]).toEqual([w,h]);
+ let changed=0;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const offset=(y*w+x)*4;
+  if(chosen(x,y)){original.data.writeUInt32BE(0xe1a35aff,offset);changed++;}
+ }
+ expect(changed).toBe(mask.count);
+ expect(result.data.equals(original.data)).toBe(true);
+ expect(()=>mask.finish(base)).toThrow(/dimensions/);
+});
+it('refuses empty, entire, fuzzy, corrupt and mismatched selections',()=>{
+ const base=bitmap(80,70,()=>0xff);
+ for(const alpha of [0,125,255])expect(()=>prepareMask(base,bitmap(80,70,()=>alpha),'square')).toThrow();
+ expect(()=>prepareMask(base,bitmap(80,71,()=>0),'square')).toThrow(/dimensions/);
+ expect(()=>prepareMask(base,Buffer.from('bad'),'square')).toThrow();
+ const huge=Buffer.from(base);huge.writeUInt32BE(50000,16);
+ expect(()=>prepareMask(huge,base,'square')).toThrow();
+});
+it('maps masks to the exact target IDs and uses only authorized selections on the current item',async()=>{
+ const {width,height}=PNG.sync.read(png);
+ const selection=bitmap(width,height,(x,y)=>x===11&&y===10?0:255);
+ const id=await store(project,itemId,selection);
+ const other=(await items().insertOne(createItem(project,{title:'Another deck',channels:['instagram']},actor))).insertedId.toHexString();
+ const foreign=await store(project,other,selection);
+ const p={...picture('mask',['s1']),maskIds:[id]};
+ await expect(estimate({...p,maskIds:[foreign]})).rejects.toThrow();
+ await expect(estimate({...p,slideIds:['s1','s0']})).rejects.toThrow();
+ await expect(estimate({...p,mode:'edit'})).rejects.toThrow();
+ const quote=await estimate(p);
+ expect(quote).toMatchObject({reservationMicros:460000,image:{targets:[{slideId:'s1',masked:true}]}});
+ const different=await store(project,itemId,bitmap(width,height,(x,y)=>x===9&&y===9?0:255));
+ const value=await request(p);
+ await expect(queueStudio(req,project,itemId,{...value,options:{picture:{...p,maskIds:[different]}}})).rejects.toThrow(/estimate|cost/i);
+ const output=bitmap(1024,1024,()=>0x123456ff);
+ const network=vi.fn(async(_url:string,_init:RequestInit)=>new Response(JSON.stringify({
+  data:[{b64_json:output.toString('base64')}],usage:{input_tokens:100,output_tokens:10},
+ }),{status:200}));
+ vi.stubGlobal('fetch',network);
+ const job=await queueStudio(req,project,itemId,value);
+ await processStudioJob(job._id);
+ expect(network).toHaveBeenCalledTimes(1);
+ const [url,init]=network.mock.calls[0]!;
+ expect(url).toBe('https://api.openai.com/v1/images/edits');
+ const form=init.body as FormData;
+ expect(form.getAll('image[]')).toHaveLength(1);
+ expect(form.get('prompt')).toContain('transparent area');
+ const alpha=PNG.sync.read(Buffer.from(await (form.get('mask') as File).arrayBuffer()));
+ expect([alpha.width,alpha.height]).toEqual([1024,1024]);
+ expect(alpha.data.some((v,i)=>i%4===3&&v===0)).toBe(true);
+ const result=await row(job._id);
+ expect(result?.state).toBe('generated');
+ const file=await imageBytes(project,itemId,result!.result![1]!.assetId!,25000000);
+ const original=PNG.sync.read(png);
+ original.data.writeUInt32BE(0x123456ff,(width*10+11)*4);
+ expect(PNG.sync.read(file!.bytes).data.equals(original.data)).toBe(true);
+ expect(result?.result?.[0]?.assetId).toBe(assetId);
+});
+
+it('applies each independent selection only to its matching slide under one confirmation',async()=>{
+ const source=PNG.sync.read(png);
+ const selections=await Promise.all([1,2].map(n=>store(project,itemId,bitmap(source.width,source.height,(x,y)=>x===n&&y===2?0:255))));
+ const p={...picture('mask',['s0','s1']),maskIds:selections};
+ const job=await queueStudio(req,project,itemId,await request(p));
+ const bytes=bitmap(1024,1024,()=>0x2982bbff);
+ const generateImage=vi.fn(async()=>({...returned,bytes}));
+ await processStudioJob(job._id,{generate,generateImage});
+ const finished=await row(job._id);
+ expect(finished).toMatchObject({state:'generated',reservationMicros:920000,costMicros:400});
+ for(let i=0;i<2;i++){
+  const file=await imageBytes(project,itemId,finished!.result![i]!.assetId!,25000000);
+  const expected=Buffer.from(source.data);
+  expected.writeUInt32BE(0x2982bbff,(source.width*2+i+1)*4);
+  expect(PNG.sync.read(file!.bytes).data.equals(expected)).toBe(true);
  }
 });

@@ -192,3 +192,14 @@ test("batch estimates bind mode, ordered slide IDs and uploads, and never includ
   }
   assert.equal(imageEstimateStale(saved, choice), true);
 });
+
+test("an area estimate binds the ordered selection files to their slides", () => {
+  const choice = { imageSize: "portrait", imageQuality: "medium" };
+  const maskIds = ["a".repeat(24), "b".repeat(24)];
+  const plan = { mode: "mask", slideIds: ["left", "right"], referenceIds: [], maskIds };
+  const query = new URLSearchParams(imageQuery(choice, undefined, plan));
+  assert.equal(query.get("maskIds"), maskIds.join(","));
+  assert.equal(query.get("pictureMode"), "mask");
+  const approved = imageRequest(choice, undefined, plan);
+  assert.equal(imageEstimateStale(approved, choice, undefined, { ...plan, maskIds: [...maskIds].reverse() }), true);
+});

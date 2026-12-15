@@ -47,8 +47,8 @@ export function PartConfirm({ s, onClose, confirmOtherDrafts }: { s: StudioContr
   const picture = partKind === "image";
   const plan = picture ? s.picturePlan : undefined;
   const count = plan?.slideIds.length ?? 1;
-  const action = plan?.mode === "edit" ? "Edit" : "Generate";
-  const target = count > 1 ? action + " " + count + " pictures" : plan?.mode === "edit" ? "Edit slide " + (s.index + 1) : "Generate for slide " + (s.index + 1);
+  const action = plan?.mode === "edit" || plan?.mode === "mask" ? "Edit" : "Generate";
+  const target = count > 1 ? action + " " + count + " pictures" : action === "Edit" ? "Edit slide " + (s.index + 1) : "Generate for slide " + (s.index + 1);
   const allowed = picture ? s.canGeneratePicture && (!plan || plan.slideIds[0] === slide?.id && plan.slideIds.every(id => s.pictureIds.includes(id))) : s.slides.some((entry) => !entry.locked);
   const part = estimate?.kind === partKind && estimate.revision === studio?.deck.revision && s.imageEstimateCurrent && !pending ? estimate : null;
   const price = part?.reservationMicros === undefined ? null : costDisplay(part.reservationMicros);
@@ -80,7 +80,7 @@ export function PartConfirm({ s, onClose, confirmOtherDrafts }: { s: StudioContr
           <summary className="cursor-pointer rounded text-sm focus-visible:outline-2 focus-visible:outline-ring">Maximum cost <strong>{price.ceiling}</strong> · Cost breakdown</summary>
           <p className="mt-2 text-xs leading-5 text-muted-foreground">The project reserves {price.exact}. You pay only for what’s used.</p>
           {part?.image?.targets?.map(t => <p key={t.slideId} className="text-xs leading-5 text-muted-foreground">
-            Slide {s.slides.findIndex(slide => slide.id === t.slideId) + 1} · {t.editing ? "Edit original" : "New picture"} · {t.references} input images{t.holdMicros !== undefined && " · " + costDisplay(t.holdMicros).exact}
+            Slide {s.slides.findIndex(slide => slide.id === t.slideId) + 1} · {t.masked ? "Edit selection" : t.editing ? "Edit original" : "New picture"} · {t.masked ? "Original and mask" : t.references + " input images"}{t.holdMicros !== undefined && " · " + costDisplay(t.holdMicros).exact}
             {!!t.displaced && " · " + t.displaced + " style references omitted"}
           </p>)}
           {lines.map((line) => <p key={line} className="text-xs leading-5 text-muted-foreground">{line}</p>)}

@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { costDisplay } from "./cost-display";
+import { AreaEditor } from "./AreaEditor";
 import { PartConfirm } from "./AssistedCreation";
 import { CharacterPicker } from "./CharacterPicker";
 import { surface, useEditorTheme } from "./editor-theme";
@@ -100,6 +101,7 @@ export function PictureStudio({ s, onCloseAutoFocus }: Props) {
   const theme = useEditorTheme();
   const id = useId();
   const { slides, slide, studio, selected, assetFor, loadMedia } = s;
+  const [areas, setAreas] = useState<Slide[]>();
   const [files, setFiles] = useState<File[]>([]);
   const [originals] = useState(slides);
   const [anchor] = useState(selected);
@@ -186,6 +188,8 @@ export function PictureStudio({ s, onCloseAutoFocus }: Props) {
     finally { if (request.current === token) setLoading(false); }
   };
   const adjacent = (offset: number) => setView(targets[(targets.indexOf(current) + offset + count) % count].id);
+  if (areas) return <AreaEditor s={s} targets={areas} anchor={anchor} theme={theme} onCloseAutoFocus={onCloseAutoFocus}
+    initialPrompt={drafts.edit ?? ""} onBack={() => setAreas(undefined)} otherDrafts={Object.keys(drafts).some(k => k !== "edit")} />;
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
       <DialogContent style={surface(theme)} onCloseAutoFocus={onCloseAutoFocus} className={cn("maple-workspace maple-studio flex max-h-[94dvh] flex-col gap-0 overflow-hidden rounded-2xl bg-background p-0 text-foreground sm:max-w-[min(94vw,960px)] max-sm:[&>button.absolute]:right-1 max-sm:[&>button.absolute]:top-0.5 max-sm:[&>button.absolute]:grid max-sm:[&>button.absolute]:place-items-center", touchTargets)}>
@@ -282,6 +286,7 @@ export function PictureStudio({ s, onCloseAutoFocus }: Props) {
               {(mode === "edit" || mode === "add") && canPreview && <div role="group" aria-label="Method" className={group}>
                 <button aria-pressed={!!local} className={segment} onClick={() => setLocal({ ...localTools, [mode]: true })}>{mode === "edit" ? "Adjust picture" : "Upload element"}</button>
                 <button aria-pressed={!local} className={segment} onClick={() => setLocal({ ...localTools, [mode]: false })}>Use a prompt</button>
+                {mode === "edit" && <button className={segment} disabled={!count || !!s.busy} onClick={() => setAreas(targets)}>Select area</button>}
               </div>}
               {upload && <div className="space-y-2">
                 <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-input p-3 text-sm hover:bg-muted focus-within:ring-2 focus-within:ring-ring">

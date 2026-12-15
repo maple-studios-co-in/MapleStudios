@@ -40,7 +40,7 @@ export function referenceProblem(reference:ReferenceImage):string|null{
  if(!size||Math.min(size.width,size.height)<minSide||Math.max(size.width,size.height)>maxSide||Math.max(size.width,size.height)>maxRatio*Math.min(size.width,size.height))return 'Reference images must be 64 to 4,096 pixels on each side and no more than three times as long as they are wide.';
  return null;
 }
-export type ImageRequest=Partial<ImageOptions>&{references?:ReferenceImage[]};
+export type ImageRequest=Partial<ImageOptions>&{references?:ReferenceImage[];mask?:Buffer};
 const extension={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'} as const;
 /**
  * One image per request, at the size and quality the caller reserved for. No auto sizes, retries or silent provider fallback.
@@ -55,6 +55,12 @@ export async function generateImage(prompt:string,expected?:{model?:string;revis
  options=imageOptionsSchema.parse({size:request.size,quality:request.quality});
  if(references.length>referenceImageLimit)throw AppError.badRequest(`Use at most ${referenceImageLimit} reference images.`);
  for(const reference of references){const problem=referenceProblem(reference);if(problem)throw AppError.badRequest(problem);}
+ if(request.mask){
+  const first=references[0],size=imageDimensions('image/png',request.mask);
+  if(references.length!==1||first?.mime!=='image/png'||!validSignature('image/png',request.mask)||request.mask.length>=4*1024*1024||
+   request.mask[25]!==6||!size||imageSizes[options.size]!==size.width+'x'+size.height||
+   JSON.stringify(size)!==JSON.stringify(imageDimensions(first.mime,first.bytes)))throw AppError.badRequest('Invalid selection dimensions or format.');
+ }
  await expected?.beforeSend?.();
  }catch(error){throw new ProviderResultError(error instanceof AppError?error.message:'Image configuration could not be verified. No image request was sent.',0,{notSent:true});}
  // Every field the configured models accept that can change what is generated or what it costs is stated, never left to a provider default.
@@ -63,6 +69,7 @@ export async function generateImage(prompt:string,expected?:{model?:string;revis
  if(references.length){
   const form=new FormData();for(const [name,value] of Object.entries(fields))form.append(name,String(value));
   references.forEach((reference,i)=>form.append('image[]',new Blob([new Uint8Array(reference.bytes)],{type:reference.mime}),`reference-${i+1}.${extension[reference.mime]}`));
+  if(request.mask)form.append('mask',new Blob([new Uint8Array(request.mask)],{type:'image/png'}),'selection.png');
   result=await fetch('https://api.openai.com/v1/images/edits',{method:'POST',redirect:'error',signal:AbortSignal.timeout(timeout),headers:{Authorization:'Bearer '+key},body:form});
  }else result=await fetch('https://api.openai.com/v1/images/generations',{method:'POST',redirect:'error',signal:AbortSignal.timeout(timeout),headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(fields)});
  if(!result.ok){if(result.status<500){
