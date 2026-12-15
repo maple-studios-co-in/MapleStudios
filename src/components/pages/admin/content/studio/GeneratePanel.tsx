@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { briefFieldValue, briefSourceLabel, editableBrief, guidanceSummary, skillSummary } from "../carousel-brief";
+import { costDisplay } from "./cost-display";
 import { AssistedCreation, PartConfirm } from "./AssistedCreation";
 import { CharacterPicker } from "./CharacterPicker";
 import { characterEstimateLine } from "./character-options";
@@ -20,7 +21,7 @@ import { StudioAlerts } from "./StudioAlerts";
 import { StylePicker } from "./StylePicker";
 import { linkText, surface, useEditorTheme, warnText } from "./editor-theme";
 import type { LayoutOption, StyleView } from "./picker-data";
-import { checkboxClass, selectClass, touchTargets, usd } from "./types";
+import { checkboxClass, selectClass, touchTargets } from "./types";
 import type { StudioController } from "./useCarouselStudio";
 
 const readOnlyBrief: ["platform" | "proof", string][] = [["platform", "Platform"], ["proof", "Proof"]];
@@ -50,7 +51,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   // the control out of the hand that is using it. Anything else that is running does lock them.
   const locked = defaultsLoading || (!!busy && busy !== "estimate") || !!pending || hasRunningJob;
   const carousel = estimate?.kind === "carousel" && !pending ? estimate : null;
-  const imageLines = imageEstimateLines(carousel?.image, usd);
+  const imageLines = imageEstimateLines(carousel?.image, (amount) => costDisplay(amount).exact);
   const characterLine = characterEstimateLine(carousel?.character);
   // A refused cost check is shown where it can be acted on: under the illustration count when that is
   // what the server refused, otherwise beside the button that asked.
@@ -71,7 +72,8 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   const cannotCheck = defaultsLoading || !generationClean || !!busy || !!pending || hasRunningJob || !!s.stylesError || !styleList.length;
   // The options open by themselves when one of them is what stands in the way.
   // When the check is refused before there is a cost to show, the brief lines it may be about are in there too.
-  const showMore = moreOpen || !!roomNote || !!s.stylesError || (!!refusal && !carousel);
+  const price = carousel?.reservationMicros !== undefined && s.estimateCurrent ? costDisplay(carousel.reservationMicros) : null;
+  const showMore = !!s.requiredQuestion || carousel?.ready === false || moreOpen || !!roomNote || !!s.stylesError || (!!refusal && !carousel);
   // A cost that has just arrived cannot be confirmed for a moment, so a second click meant for
   // "Check the cost again" never lands on a figure nobody has read.
   const confirm = () => { if (Date.now() - arrived.current >= 700) void s.queue(); };
@@ -79,18 +81,18 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   const usable = usableResult(s);
   const usableBlock = resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict });
   const tabs: { id: "generate" | "part" | "results"; label: string }[] = [
-    { id: "generate", label: "Whole carousel" },
-    { id: "part", label: "Copy or one illustration" },
+    { id: "generate", label: "Carousel" },
+    { id: "part", label: "Text or picture" },
     { id: "results", label: `Results${hasRunningJob ? " · Running" : s.hasReadyJob ? " · Ready" : ""}` },
   ];
   return (
     <Dialog open={s.dialog === "generate"} onOpenChange={(open) => s.setDialog(open ? "generate" : null)}>
-      <DialogContent style={surface(theme)} className={cn("maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground sm:max-w-3xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
-        <DialogHeader className="border-b p-4 pr-12 text-left sm:p-5 sm:pr-12">
-          <DialogTitle className="flex items-center gap-2"><Sparkles className="size-5 text-primary" aria-hidden="true" />{s.canGenerate ? "Generate with AI" : "Results and versions"}</DialogTitle>
-          <DialogDescription>{s.canGenerate ? "Check the cost, then confirm. Nothing is spent before you confirm. A first carousel, or one illustration, goes onto the slides when it is ready; anything that would replace saved slides waits for you to use it." : "Generated results and saved versions for this carousel."}</DialogDescription>
+      <DialogContent style={surface(theme)} className={cn("maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground rounded-2xl sm:max-w-2xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
+        <DialogHeader className="border-b p-4 text-left sm:p-5 sm:pr-12">
+          <DialogTitle className="flex items-center gap-2 pr-8"><Sparkles className="size-5 text-[var(--studio-select)]" aria-hidden="true" />{screen === "generate" ? "Review your carousel" : screen === "part" ? "Generate text or a picture" : "Results and versions"}</DialogTitle>
+          <DialogDescription>{screen === "results" ? "Generated results and saved versions for this carousel." : "Nothing is spent until you confirm."}</DialogDescription>
           {s.canGenerate && (
-            <div className="studio-segments mt-2 inline-flex max-w-full flex-wrap gap-1 self-start rounded-lg p-1" role="group" aria-label="Whole carousel, a part, or results">
+            <div className="studio-segments mt-2 inline-flex max-w-full flex-wrap gap-1 self-start rounded-lg p-1 max-sm:[&_button]:px-1.5 max-sm:[&_button]:text-xs" role="group" aria-label="Whole carousel, a part, or results">
               {tabs.map((tab) => (
                 <Button key={tab.id} type="button" size="sm" variant={screen === tab.id ? "secondary" : "ghost"} aria-pressed={screen === tab.id} onClick={() => s.setGenerateStep(tab.id === "generate" ? "make" : tab.id)}>{tab.label}</Button>
               ))}
@@ -101,11 +103,81 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
           <StudioAlerts s={s} />
           {screen === "generate" && (
             <section className="space-y-4" aria-label="Generate with AI">
-              <div className="rounded-lg border bg-background p-4">
-                <p className="text-sm font-medium">{defaultsLoading ? "Loading this project's usual choices…" : summary}</p>
-                <details className="mt-2" open={showMore} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
-                  <summary className={cn("cursor-pointer text-sm underline-offset-4 hover:underline", linkText)}>More options</summary>
+              <div className="rounded-xl border bg-card p-4 sm:p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 basis-48">
+                    <h3 className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{item.title}</h3>
+                    <p className="mt-1 text-sm text-muted-foreground">{defaultsLoading ? "Loading settings…" : summary}</p>
+                  </div>
+                  {price && <div role="status" className="sm:text-right">
+                    <p className="text-xs text-muted-foreground">Maximum cost</p>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums">{price.ceiling}</p>
+                  </div>}
+                </div>
+                {price && <p className="mt-4 border-t pt-3 text-sm text-muted-foreground">You pay only for what’s used. The rest returns to the project budget.</p>}
+                {carousel && carousel.reservationMicros === undefined && <p role="status" className="mt-3 text-sm">Your role cannot see costs. Ask an owner to check this request.</p>}
+              </div>
+              {!carousel && (checking || s.costCheckDue) && (
+                <div role="status" className="space-y-2 rounded-lg border p-4">
+                  <p className="text-sm text-muted-foreground">Checking the cost…</p>
+                  <Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/2" />
+                </div>
+              )}
+
+              {carousel && s.requiredQuestion && (
+                <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+                  {s.requiredQuestion.question} Answer in the brief below, then recheck the cost.
+                </p>
+              )}
+              <div className="rounded-xl border px-4 py-3">
+                <details open={showMore} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
+                  <summary className={cn("cursor-pointer rounded text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring underline-offset-4 hover:underline", linkText)}>More options</summary>
                   <div className="mt-3 space-y-4">
+                    {carousel && price && (
+                      <div className="rounded-lg border bg-background p-4">
+                        <p className="text-sm font-medium">Cost breakdown</p>
+                        <p className="mt-1 text-sm leading-6">The project reserves <strong>{price.exact}</strong> for this request{carousel.repairReserveMicros ? <>, including up to {costDisplay(carousel.repairReserveMicros).exact} for one correction</> : null}.</p>
+                        {imageLines.length > 0 && <ul className="mt-2 space-y-0.5 text-sm leading-6" aria-label="Illustrations in this run">{imageLines.map((line) => <li key={line}>{line}</li>)}</ul>}
+                        {characterLine && <p className="mt-1 text-sm leading-6">{characterLine}</p>}
+                        {carousel.collageCover && <p className="mt-1 text-sm leading-6">This style&apos;s cover is made from the other slides&apos; pictures, so every illustration here goes to the other slides.</p>}
+                        <p className="mt-2 text-xs text-muted-foreground">Written by {carousel.model}.</p>
+                      </div>
+                    )}
+
+                    {carousel?.brief && (
+                      <div className="space-y-3 rounded-lg border p-4">
+                        <div>
+                          <p className="text-sm font-medium">Writing brief</p>
+                          <p className="mt-1 text-xs leading-5 text-muted-foreground">Clear a field to restore its default. Check the cost again after editing.</p>
+                        </div>
+                        <fieldset disabled={!!busy || hasRunningJob} className="grid gap-3 sm:grid-cols-2">
+                          {editableBrief.map(([key, label]) => {
+                            const entry = carousel.brief!.fields[key], asked = carousel.brief!.questions?.find((question) => question.field === key);
+                            const edited = key in briefDraft && (briefDraft[key] ?? "").trim() !== (carousel.options?.brief?.[key] ?? "");
+                            return (
+                              <div key={key} className="space-y-1">
+                                <Label htmlFor={`${field}-resolved-${key}`}>{label}</Label>
+                                <Input id={`${field}-resolved-${key}`} maxLength={300} aria-invalid={asked?.required && !edited ? true : undefined} aria-describedby={`${field}-resolved-${key}-source`}
+                                  placeholder={entry.source === "missing" ? (asked?.required ? "Needed before generating" : "Left to the generator, which will say what it chose") : entry.source === "request" ? "" : entry.value}
+                                  value={briefFieldValue(briefDraft, key, entry)} onChange={(event) => s.setBriefDraft((current) => ({ ...current, [key]: event.target.value }))} />
+                                <p id={`${field}-resolved-${key}-source`} className="text-xs text-muted-foreground">{edited ? "Changed. Check the cost again to use it." : briefSourceLabel[entry.source]}</p>
+                              </div>
+                            );
+                          })}
+                        </fieldset>
+                        <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[8rem_1fr]">
+                          {readOnlyBrief.map(([key, label]) => { const entry = carousel.brief!.fields[key]; return (
+                            <div key={key} className="contents">
+                              <dt className="text-muted-foreground">{label}</dt>
+                              <dd>{entry.value || "—"} <span className="text-muted-foreground">({briefSourceLabel[entry.source]})</span></dd>
+                            </div>
+                          ); })}
+                        </dl>
+                        {!!carousel.brief.gaps.length && <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">{carousel.brief.gaps.map((gap, n) => <li key={n}>{gap}</li>)}</ul>}
+                        <p className="text-xs leading-5 text-muted-foreground">{skillSummary(carousel.skills, carousel.guidance)} {guidanceSummary(carousel.guidance)}</p>
+                      </div>
+                    )}
+
                     <fieldset disabled={locked} className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-2">
                         <Label htmlFor={`${field}-slide-count`}>Slides</Label>
@@ -175,61 +247,9 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                   </div>
                 </details>
               </div>
-
-              {!carousel && (checking || s.costCheckDue) && (
-                <div role="status" className="space-y-2 rounded-lg border p-4">
-                  <p className="text-sm text-muted-foreground">Checking the cost…</p>
-                  <Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/2" />
-                </div>
-              )}
-
-              {carousel && (
-                <div className="rounded-lg border bg-background p-4">
-                  <p className="text-sm font-medium">What it costs</p>
-                  <p className="mt-1 text-sm leading-6">{carousel.reservationMicros === undefined ? "Your role cannot see costs. Ask an owner to check this request." : <>Set aside from this project&apos;s budget: <strong>{usd(carousel.reservationMicros)}</strong>, for the copy and the illustrations{carousel.repairReserveMicros ? <>, with up to {usd(carousel.repairReserveMicros)} of it for one correction if the self-check finds a problem</> : null}. Only what the run uses is charged; the rest is released.</>}</p>
-                  {imageLines.length > 0 && <ul className="mt-2 space-y-0.5 text-sm leading-6" aria-label="Illustrations in this run">{imageLines.map((line) => <li key={line}>{line}</li>)}</ul>}
-                  {characterLine && <p className="mt-1 text-sm leading-6">{characterLine}</p>}
-                  {carousel.collageCover && <p className="mt-1 text-sm leading-6">This style&apos;s cover is made from the other slides&apos; pictures, so every illustration here goes to the other slides.</p>}
-                  <p className="mt-2 text-xs text-muted-foreground">Written by {carousel.model}.</p>
-                </div>
-              )}
-
-              {carousel?.brief && (
-                <div className="space-y-3 rounded-lg border p-4">
-                  <div>
-                    <p className="text-sm font-medium">What the generator will work from</p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">Change a line and check the cost again; clear it to go back to what is shown under it. Facts are never assumed: with no source there are no statistics or quotations. Who it is for and the takeaway are kept when you use the result.</p>
-                  </div>
-                  {s.requiredQuestion && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">One thing is needed before generating. {s.requiredQuestion.question} Answer it below, then check the cost again.</p>}
-                  <fieldset disabled={!!busy || hasRunningJob} className="grid gap-3 sm:grid-cols-2">
-                    {editableBrief.map(([key, label]) => {
-                      const entry = carousel.brief!.fields[key], asked = carousel.brief!.questions?.find((question) => question.field === key);
-                      const edited = key in briefDraft && (briefDraft[key] ?? "").trim() !== (carousel.options?.brief?.[key] ?? "");
-                      return (
-                        <div key={key} className="space-y-1">
-                          <Label htmlFor={`${field}-resolved-${key}`}>{label}</Label>
-                          <Input id={`${field}-resolved-${key}`} maxLength={300} aria-invalid={asked?.required && !edited ? true : undefined} aria-describedby={`${field}-resolved-${key}-source`}
-                            placeholder={entry.source === "missing" ? (asked?.required ? "Needed before generating" : "Left to the generator, which will say what it chose") : entry.source === "request" ? "" : entry.value}
-                            value={briefFieldValue(briefDraft, key, entry)} onChange={(event) => s.setBriefDraft((current) => ({ ...current, [key]: event.target.value }))} />
-                          <p id={`${field}-resolved-${key}-source`} className="text-xs text-muted-foreground">{edited ? "Changed. Check the cost again to use it." : briefSourceLabel[entry.source]}</p>
-                        </div>
-                      );
-                    })}
-                  </fieldset>
-                  <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[8rem_1fr]">
-                    {readOnlyBrief.map(([key, label]) => { const entry = carousel.brief!.fields[key]; return (
-                      <div key={key} className="contents">
-                        <dt className="text-muted-foreground">{label}</dt>
-                        <dd>{entry.value || "—"} <span className="text-muted-foreground">({briefSourceLabel[entry.source]})</span></dd>
-                      </div>
-                    ); })}
-                  </dl>
-                  {!!carousel.brief.gaps.length && <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">{carousel.brief.gaps.map((gap, n) => <li key={n}>{gap}</li>)}</ul>}
-                  <p className="text-xs leading-5 text-muted-foreground">{skillSummary(carousel.skills, carousel.guidance)} {guidanceSummary(carousel.guidance)}</p>
-                </div>
-              )}
-
-              <p className="text-xs leading-5 text-muted-foreground">Protected and video slides stay as they are. Approval for publishing is separate.</p>
+              <p className="text-xs leading-5 text-muted-foreground">
+                {studio.deck.slides.length ? "You’ll review the result before replacing saved slides. Protected slides and videos stay unchanged." : "Your first draft opens in the editor when it’s ready."} Nothing is published.
+              </p>
             </section>
           )}
           {screen === "part" && <AssistedCreation s={s} />}
@@ -264,14 +284,14 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
               {/* Re-check is pinned to the left at a fixed width and the confirmation to the right, whatever either says, so a second click meant for one can never land on the other. */}
               {saveFirst
                 ? <Button className="w-48 max-sm:w-full" disabled={!!busy} onClick={s.save}>{busy === "save" ? "Saving…" : "Save and check the cost"}</Button>
-                : <Button variant="outline" className="w-48 max-sm:w-full" disabled={cannotCheck} onClick={() => void s.getEstimate("carousel")}>{checking ? "Checking the cost…" : carousel ? "Check the cost again" : "Check the cost"}</Button>}
+                : <Button variant="outline" className="w-36 max-sm:flex-1" disabled={cannotCheck} onClick={() => void s.getEstimate("carousel")}>{checking ? "Checking…" : carousel ? "Recheck cost" : "Check cost"}</Button>}
               <Button variant="ghost" disabled={busy === "generation"} onClick={() => s.setDialog(null)}>Not now</Button>
-              <Button className="ml-auto max-sm:w-full" disabled={!carousel || !s.estimateCurrent || !!busy || !generationClean || hasRunningJob || carousel.reservationMicros === undefined || !carousel.contextToken || carousel.ready === false} onClick={confirm}>
-                <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : `Generate carousel${carousel && s.estimateCurrent && carousel.reservationMicros !== undefined ? ` · sets aside ${usd(carousel.reservationMicros)}` : ""}`}
+              <Button className="ml-auto max-sm:w-full" disabled={!carousel || !s.estimateCurrent || !!busy || !generationClean || hasRunningJob || carousel.reservationMicros === undefined || !carousel.contextToken || carousel.ready === false || !!s.requiredQuestion} onClick={confirm}>
+                <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : `Generate${price ? ` · up to ${price.ceiling}` : ""}`}
               </Button>
             </div>
-            {carousel && !s.estimateCurrent && <p role="status" className="text-sm text-muted-foreground">You changed something, so the cost above is out of date. Check it again to generate.</p>}
-            {!carousel && !checking && !s.costCheckDue && !refusal && !saveFirst && <p className="text-xs text-muted-foreground">Check the cost to see what will be made and what is set aside. Nothing is spent by checking.</p>}
+            {carousel && !s.estimateCurrent && <p role="status" className="text-sm text-muted-foreground">Your settings changed. Recheck the cost to continue.</p>}
+            {!carousel && !checking && !s.costCheckDue && !refusal && !saveFirst && <p className="text-xs text-muted-foreground">Check the cost to see the maximum charge. Nothing is spent by checking.</p>}
           </div>
         )}
       </DialogContent>

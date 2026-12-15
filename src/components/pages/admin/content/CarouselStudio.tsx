@@ -246,7 +246,7 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
     <ContextPanel s={s} selection={selection} onSelection={select} slide={slide} report={report} layouts={layouts} styleList={styleList} drawn={drawn} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled}
       textOnImage={textOnImage} boxed={boxed} onTextOnImageAll={textOnImageAll} fits={fitsLayout} deck={around} owner={account?.role === "owner"} onStage={frame.onStage}
       onChooseLayout={() => { setSheet(false); setChooser(true); }} onEditOnSlide={(field) => { setSheet(false); setEditing(field); }} onHighlight={setHighlight}
-      className={wide ? "w-[310px] shrink-0 border-l" : "h-full"} />
+      className={wide ? "w-[288px] shrink-0 border-l lg:w-[320px]" : "h-full"} />
   );
   return (
     <section ref={root} tabIndex={-1} aria-label="Carousel editor" style={look} className={cn("flex h-full min-h-0 min-w-0 flex-col bg-background text-foreground outline-none", touchTargets)}>
@@ -254,7 +254,7 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
       {/* Stays mounted behind a dialog, so focus returns to the button here that opened it. */}
       <div className="shrink-0 space-y-2 px-3 py-2 empty:hidden max-md:max-h-[38dvh] max-md:overflow-y-auto">
         {!dialog && <StudioAlerts s={s} show="others" />}
-        <NextStep s={s} starter={starter} boxed={boxed} noAi={noAi} onReview={frame.onReview}
+        <NextStep s={s} starter={starter} boxed={boxed} noAi={noAi}
           onWrite={() => { const first = slides[0]; if (first) pickPart(first.id, "heading"); }} onTextOnImage={textOnImageAll} />
       </div>
       {slide && report ? (
@@ -272,7 +272,7 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
               onSelect={pickSlide} onAdd={() => { s.add(); }} onDrop={s.moveTo} />
             {!wide && (
               <button type="button" onClick={() => setSheet(true)} className="flex h-12 shrink-0 items-center justify-between gap-3 border-t bg-card px-4 text-left text-[13px] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--studio-select)]">
-                <span className="min-w-0"><span className="block truncate font-medium">{scopeLabel(selection, s.index + 1)}</span><span className="block truncate text-xs text-muted-foreground">{selection.level === "carousel" ? "Style, words, footer and pictures" : selection.level === "slide" ? "Layout, text, image and colours" : "Text, size and fit"}</span></span>
+                <span className="min-w-0"><span className="block truncate font-medium">{scopeLabel(selection, s.index + 1)}</span><span className="block truncate text-xs text-muted-foreground">{selection.level !== "element" ? "Text, picture, look and layout" : "Text, size and fit"}</span></span>
                 <ChevronUp className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               </button>
             )}
@@ -284,10 +284,19 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
       )}
       {!wide && (
         <Sheet open={sheet} onOpenChange={setSheet}>
-          <SheetContent side="bottom" style={look} onCloseAutoFocus={restoreFocus} className={cn("maple-workspace maple-studio h-[58dvh] gap-0 rounded-t-2xl border-t bg-background p-0 text-foreground [&>button]:hidden", touchTargets)}>
+          <SheetContent side="bottom" showCloseButton={false} overlayClassName="bg-black/80" style={look} onCloseAutoFocus={restoreFocus} className={cn("maple-workspace maple-studio h-[clamp(min(20rem,85dvh),51dvh,85dvh)] gap-0 rounded-t-2xl border-t bg-background p-0 text-foreground", touchTargets)}>
+            {/* Show the whole current slide while the sheet covers the filmstrip. Keep taps outside the sheet available for dismissal. */}
+            {slide && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-full flex h-[calc(100dvh-100%)] items-center justify-center bg-[var(--studio-stage)] py-3">
+                <div className="aspect-[4/5] h-full max-w-[92vw]">
+                  <SlideCanvas slide={slide} index={s.index} total={slides.length} asset={s.assetFor(slide)} loadMedia={s.loadMedia}
+                    previewAllowed={studio.capabilities.export} deck={around} size="mid" delay={100} label={`Preview of slide ${s.index + 1}`} />
+                </div>
+              </div>
+            )}
             <SheetTitle className="sr-only">{scopeLabel(selection, s.index + 1)}</SheetTitle>
-            <SheetDescription className="sr-only">What you can change for the selection. Use the bar at the top of this sheet, or press Escape, to close it.</SheetDescription>
-            <div className="flex shrink-0 justify-center pt-2"><button type="button" aria-label="Close the panel" onClick={() => setSheet(false)} className="flex h-6 w-16 items-center justify-center"><span className="h-1 w-10 rounded-full bg-border" aria-hidden="true" /></button></div>
+            <SheetDescription className="sr-only">What you can change for the selection. Choose Done or press Escape to close the panel.</SheetDescription>
+            <div className="flex shrink-0 items-center justify-end border-b px-4"><button type="button" aria-label="Done, close the panel" onClick={() => setSheet(false)} className="rounded text-sm font-medium text-[var(--studio-select)] focus-visible:outline-2 focus-visible:outline-ring">Done</button></div>
             <div className="min-h-0 flex-1">{panel}</div>
           </SheetContent>
         </Sheet>

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Check, Download, ImageIcon, PenLine, Save, Send, Sparkles } from "lucide-react";
+import { Check, ImageIcon, PenLine, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { warnBox } from "./editor-theme";
 import { resultBlock, whileRunning } from "./generate-flow";
@@ -22,10 +22,10 @@ function Bar({ tone = "plain", children }: { tone?: "plain" | "accent"; children
 
 /**
  * One line above the slides that says what to do next, with one action: watch a run, use its result,
- * start an empty carousel, save, put the text on a boxed picture, then export or send for review.
+ * start an empty carousel or put text on a picture. Ordinary saves and downloads live in the header.
  * It never offers an action the account or the item's state does not allow.
  */
-export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onReview }: {
+export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage }: {
   s: StudioController;
   /** Nothing is saved yet and the starter slides are untouched. */
   starter: boolean;
@@ -35,8 +35,6 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
   noAi: string;
   onWrite: () => void;
   onTextOnImage: () => void;
-  /** Opens the item's Review step, where the item view offers one. */
-  onReview?: () => void;
 }) {
   const { studio, busy, pending, readyJob, runningJob } = s;
   if (!studio || pending || s.conflict) return null;
@@ -98,8 +96,8 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
   if (starter) {
     return s.canGenerate ? (
       <Bar tone="accent">
-        <p className="min-w-0 flex-1 text-sm max-sm:basis-full"><span className="font-medium">This carousel is empty.</span> <span className="text-muted-foreground">Generate it with AI and check the cost first, or write on the two starter slides below.</span></p>
-        <Button type="button" size="sm" onClick={() => s.openGenerate("make")}><Sparkles className="size-4" aria-hidden="true" />Generate with AI</Button>
+        <p className="min-w-0 flex-1 text-sm max-sm:basis-full"><span className="font-medium">Start your draft.</span> <span className="text-muted-foreground">Check the cost of generating slides or write your own.</span></p>
+        <Button type="button" size="sm" onClick={() => s.openGenerate("make")}><Sparkles className="size-4" aria-hidden="true" />Check cost</Button>
         <Button type="button" size="sm" variant="outline" disabled={!s.mayEdit} onClick={onWrite}><PenLine className="size-4" aria-hidden="true" />Write it myself</Button>
       </Bar>
     ) : (
@@ -113,12 +111,9 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
     );
   }
   if (s.dirty) {
-    return (
-      <Bar>
-        <p className="min-w-0 flex-1 text-sm max-sm:basis-full"><span className="font-medium">You have unsaved changes.</span> <span className="text-muted-foreground">Save to keep them and to export or generate.{s.resultStake === "ready" ? " A generated result under Results was made for the saved slides; saving makes it unusable." : ""}</span></p>
-        <Button type="button" size="sm" variant="outline" disabled={!s.canSave} onClick={s.save}><Save className="size-4" aria-hidden="true" />{busy === "save" ? "Saving…" : "Save carousel"}</Button>
-      </Bar>
-    );
+    return s.resultStake === "ready" ? (
+      <Bar><p role="status" className="text-sm">Saving your edits will make the previous AI result unavailable. Check Results before saving.</p></Bar>
+    ) : null;
   }
   if (boxed > 0 && !s.boxedKept) {
     return (
@@ -130,12 +125,5 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
       </Bar>
     );
   }
-  if (!studio.deck.slides.length) return null;
-  return (
-    <Bar>
-      <p className="min-w-0 flex-1 text-sm max-sm:basis-full"><span className="font-medium">Saved.</span> <span className="text-muted-foreground">Next, export the slides{onReview ? " or send this for review" : ""}.</span></p>
-      <Button type="button" size="sm" variant="outline" onClick={() => s.setDialog("export")}><Download className="size-4" aria-hidden="true" />Export</Button>
-      {onReview && <Button type="button" size="sm" variant="outline" onClick={onReview}><Send className="size-4" aria-hidden="true" />Send for review</Button>}
-    </Bar>
-  );
+  return null;
 }

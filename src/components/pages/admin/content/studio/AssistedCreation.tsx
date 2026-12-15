@@ -8,7 +8,7 @@ import { characterEstimateLine } from "./character-options";
 import { ImageChoiceFields } from "./ImageChoiceFields";
 import { collageInfo } from "./layout-module";
 import { imageEstimateLines } from "./image-options";
-import { usd } from "./types";
+import { costDisplay } from "./cost-display";
 import type { StudioController } from "./useCarouselStudio";
 
 /**
@@ -63,25 +63,34 @@ export function PartConfirm({ s }: { s: StudioController }) {
   const part = estimate && estimate.kind !== "carousel" && !pending ? estimate : null;
   const refused = s.confirmRefusal && s.confirmRefusal.kind !== "carousel" ? s.confirmRefusal.text : "";
   const unchecked = s.estimateError && s.estimateError.kind !== "carousel" ? s.estimateError.text : "";
-  const lines = part ? [...imageEstimateLines(part.image, usd), characterEstimateLine(part.character)].filter(Boolean) : [];
+  const price = part?.reservationMicros !== undefined && s.imageEstimateCurrent ? costDisplay(part.reservationMicros) : null;
+  const lines = part ? [...imageEstimateLines(part.image, (amount) => costDisplay(amount).exact), characterEstimateLine(part.character)].filter(Boolean) : [];
   return (
     <div className="space-y-2 border-t bg-card p-4 sm:px-5">
       {refused && <p role="alert" className="text-sm text-destructive">Nothing was started or set aside. {refused}</p>}
       {unchecked && <p role="alert" className="text-sm text-destructive">The cost could not be checked. {unchecked}</p>}
       {part && (
         <div className="space-y-0.5 text-sm leading-6">
-          <p>{part.reservationMicros === undefined
-            ? "Your role cannot see costs. Ask an owner to check this request."
-            : <><span className="font-medium">{part.kind === "image" ? `One illustration for slide ${s.slides.findIndex((value) => value.id === part.slideId) + 1}` : "New slide copy"}.</span> Set aside from this project&apos;s budget: <strong>{usd(part.reservationMicros)}</strong>. Only what it uses is charged; the rest is released.</>}</p>
-          {lines.map((line) => <p key={line} className="text-xs leading-5 text-muted-foreground">{line}</p>)}
+          <p className="font-medium">{part.kind === "image" ? `One picture for slide ${s.slides.findIndex((value) => value.id === part.slideId) + 1}` : "New slide text"}</p>
+          {part.reservationMicros === undefined && <p>Your role cannot see costs. Ask an owner to check this request.</p>}
+          {price && (
+            <>
+              <p>Maximum cost <strong>{price.ceiling}</strong>. You pay only for what’s used.</p>
+              <details className="max-h-[18dvh] overflow-y-auto">
+                <summary className="cursor-pointer rounded text-sm focus-visible:outline-2 focus-visible:outline-ring">Cost breakdown</summary>
+                <p className="text-xs leading-5 text-muted-foreground">The project reserves {price.exact} for this request.</p>
+                {lines.map((line) => <p key={line} className="text-xs leading-5 text-muted-foreground">{line}</p>)}
+              </details>
+            </>
+          )}
           {!s.imageEstimateCurrent && <p role="status" className="text-xs leading-5 text-muted-foreground">You changed the size, quality or character, so this cost is out of date. Check it again above.</p>}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" disabled={busy === "generation"} onClick={() => s.setDialog(null)}>Not now</Button>
-        {!part && !refused && !unchecked && <p className="min-w-0 flex-1 text-xs text-muted-foreground">Check a cost above to see what is set aside. Nothing is spent by checking.</p>}
+        {!part && !refused && !unchecked && <p className="min-w-0 flex-1 text-xs text-muted-foreground">Check the cost above. You’ll confirm before spending.</p>}
         <Button className="ml-auto max-sm:w-full" disabled={!part || !!busy || !clean || !s.imageEstimateCurrent || part.reservationMicros === undefined || s.requestInProgress(part.kind, part.slideId)} onClick={() => void s.queue()}>
-          <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : `Generate ${part?.kind === "image" ? "illustration" : part ? "copy" : "it"}${part && part.reservationMicros !== undefined ? ` · sets aside ${usd(part.reservationMicros)}` : ""}`}
+          <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : `Generate ${part?.kind === "image" ? "picture" : part ? "text" : "it"}${price ? ` · up to ${price.ceiling}` : ""}`}
         </Button>
       </div>
     </div>
