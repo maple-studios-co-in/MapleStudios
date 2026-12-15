@@ -176,3 +176,19 @@ test("the cost of one picture says where it will sit: on the slide with the text
   // A slide that already fills with its picture says neither.
   for (const line of imageEstimateLines(base, money)) assert.ok(!/fills the slide|not fill the slide/.test(line), line);
 });
+
+test("batch estimates bind mode, ordered slide IDs and uploads, and never include free text", () => {
+  const choice = { imageSize: "square", imageQuality: "low" };
+  const picture = { mode: "reference", slideIds: ["one", "three"], referenceIds: ["a".repeat(24)] };
+  const query = new URLSearchParams(imageQuery(choice, undefined, picture));
+  assert.equal(query.get("slideIds"), "one,three");
+  assert.equal(query.get("pictureMode"), "reference");
+  assert.equal(query.get("referenceIds"), picture.referenceIds[0]);
+  const saved = imageRequest(choice, undefined, picture);
+  assert.deepEqual(saved.picture, picture);
+  assert.equal(imageEstimateStale(saved, choice, undefined, picture), false);
+  for (const change of [{ mode: "edit" }, { referenceIds: [] }, { slideIds: ["one"] }]) {
+    assert.equal(imageEstimateStale(saved, choice, undefined, { ...picture, ...change }), true);
+  }
+  assert.equal(imageEstimateStale(saved, choice), true);
+});

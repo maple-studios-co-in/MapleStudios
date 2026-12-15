@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { costDisplay } from "./cost-display";
 import { PartConfirm } from "./AssistedCreation";
 import { CharacterPicker } from "./CharacterPicker";
 import { surface, useEditorTheme } from "./editor-theme";
@@ -26,8 +27,22 @@ const focus = "rounded-lg focus-visible:outline-2 focus-visible:outline-ring dis
 const segment = focus + " px-2 py-2 text-xs font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-[var(--studio-select)] aria-pressed:shadow-sm sm:text-sm";
 const group = "flex gap-1 rounded-xl bg-muted p-1 [&>button]:flex-1";
 const hint = "text-xs leading-5 text-muted-foreground";
-const empty = { name: "", image: undefined, palette: [] };
-type Input = { name: string; image?: HTMLImageElement; palette: string[] };
+const empty: Input = { name: "", image: undefined, palette: [] };
+type Input = { name: string; image?: HTMLImageElement; palette: string[]; previews?: HTMLImageElement[] };
+
+function ReferenceStrip({ pictures }: { pictures: HTMLImageElement[] }) {
+  return <div className="flex shrink-0 gap-1" aria-label="References">
+    {pictures.map((image, i) => <canvas key={i} width={100} height={100} className="size-10 rounded-lg border bg-card"
+      aria-label={"Reference " + (i + 1)} role="img" ref={canvas => {
+        const ctx = canvas?.getContext("2d");
+        if (!ctx) return;
+        const scale = 100 / Math.max(image.naturalWidth, image.naturalHeight);
+        const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+        ctx.clearRect(0, 0, 100, 100);
+        ctx.drawImage(image, (100 - w) / 2, (100 - h) / 2, w, h);
+      }} />)}
+  </div>;
+}
 type Local = "edit" | "mockup" | "add";
 type Props = { s: StudioController; onCloseAutoFocus?: (event: Event) => void };
 
@@ -85,6 +100,10 @@ export function PictureStudio({ s, onCloseAutoFocus }: Props) {
   const theme = useEditorTheme();
   const id = useId();
   const { slides, slide, studio, selected, assetFor, loadMedia } = s;
+  const [files, setFiles] = useState<File[]>([]);
+  const [originals] = useState(slides);
+  const [anchor] = useState(selected);
+  const plan = s.picturePlan;
   const [mode, setMode] = useState<PictureMode>("generate");
   const [scope, setScope] = useState(s.pictureScope);
   const [picked, pick] = useState([selected]);
@@ -106,21 +125,21 @@ export function PictureStudio({ s, onCloseAutoFocus }: Props) {
     [assetFor, loadMedia, local, input.image, settings]);
   if (!slide || !studio) return null;
   const skipped = new Set(slides.filter(entry => !s.pictureIds.includes(entry.id)).map(entry => entry.id));
-  const needsPicture = local === "edit";
+  const needsPicture = mode === "edit";
   const eligible = pictureTargets(slides, "all", selected, picked, skipped, needsPicture);
-  const targets = pictureTargets(slides, scope, selected, picked, skipped, needsPicture);
+  const targets = plan ? slides.filter(t => plan.slideIds.includes(t.id)) : pictureTargets(slides, scope, anchor, picked, skipped, needsPicture);
   const count = targets.length;
   const current = targets.find(t => t.id === view) ?? targets[0] ?? slide;
   const position = slides.indexOf(current);
   const single = scope === "one";
-  const direct = mode === "generate" && single;
+  const direct = mode === "generate" && single && selected === anchor;
   const key = direct ? "slide:" + selected : mode;
   const text = drafts[key] ?? (direct ? slide.visualPrompt : "");
-  const entries = targets.map(t => ({ id: t.id, visualPrompt: picturePrompt(t, mode, text, input.palette, single) }));
+  const entries = targets.map(t => ({ id: t.id, visualPrompt: picturePrompt(originals.find(v => v.id === t.id) ?? t, mode, text, input.palette, single) }));
   const tooLong = entries.some(p => p.visualPrompt.length > 3000);
-  const promptReady = direct && text === slide.visualPrompt && !!count;
+  const promptReady = !!plan || direct && text === slide.visualPrompt && !!count;
   const disabled = !!s.pending || !!s.busy && s.busy !== "estimate" || !s.mayEdit;
-  const working = s.busy === "pictures";
+  const working = s.busy === "pictures" || s.busy === "references";
   const valid = count > 0 && !loading && (!upload || !!input.image) && (local ? !needsPicture ||
     settings.light !== 100 || settings.contrast !== 100 || settings.colour !== 100 : !tooLong && (direct || mode === "reference" || !!text.trim()));
   const countLabel = count === 1 ? "slide " + (slides.indexOf(targets[0]) + 1) : count + " slides";
@@ -129,39 +148,40 @@ export function PictureStudio({ s, onCloseAutoFocus }: Props) {
   const changeScope = (next: PictureScope) => { setScope(next); setView(selected); };
   const close = () => {
     if (working || s.busy === "generation") return;
-    if (Object.keys(drafts).length && !window.confirm("Discard the picture instructions you haven’t applied?")) return;
+    if ((plan ? unused : Object.keys(drafts).length > 0) && !window.confirm("Discard the picture instructions you haven’t applied?")) return;
     s.setDialog(null);
-  };
-  const review = (target: string) => {
-    s.selectSlide(target);
-    setView(target);
-    setScope("one");
-    setMode("generate");
   };
   const unused = Object.keys(drafts).some(entry => local || entry !== key);
   const apply = () => {
     if (!valid || disabled || s.busy) return;
-    if (unused && !window.confirm("Discard unapplied instructions from the other tools and continue?")) return;
+    if (local && unused && !window.confirm("Discard unapplied instructions from the other tools and continue?")) return;
     if (local) void s.placePictures(targets.map(t => t.id), build);
-    else {
-      s.preparePictures(entries);
-      setDrafts({});
-      const first = targets.includes(slide) ? slide : targets[0];
-      setView(first.id);
-      setScope("one");
-      setMode("generate");
-    }
+    else if (mode !== "mockup") void s.preparePictures(entries, mode, files);
   };
-  const read = async (file: File) => {
+  const read = async (chosen: File[]) => {
+    const file = chosen[0];
+    if (!file) return;
     const token = ++request.current;
     setLoading(true);
     fail("");
     setInputs(old => ({ ...old, [mode]: undefined }));
     try {
-      const image = await decodePicture(file);
+      const previews: HTMLImageElement[] = [];
+      if (mode === "reference") {
+        if (chosen.length > 3) throw Error("Choose up to three reference images.");
+        for (const source of chosen) {
+          if (source.size > 4 * 1024 * 1024) throw Error("Each reference must be at most 4 MB.");
+          const img = await decodePicture(source);
+          previews.push(img);
+          const small = Math.min(img.naturalWidth, img.naturalHeight), large = Math.max(img.naturalWidth, img.naturalHeight);
+          if (small < 64 || large > 4096 || large > 3 * small) throw Error("Choose a picture with sides of 64–4096 pixels and a ratio up to 3:1.");
+        }
+        if (request.current === token) setFiles(chosen);
+      }
+      const image = previews[0] ?? await decodePicture(file);
       const palette = mode === "reference" ? colours(image) : [];
       if (mode === "reference" && !palette.length) throw Error("This reference is transparent. Choose another picture.");
-      if (request.current === token) setInputs(old => ({ ...old, [mode]: { image, name: file.name, palette } }));
+      if (request.current === token) setInputs(old => ({ ...old, [mode]: { image, name: chosen.map(f => f.name).join(", "), palette, previews } }));
     } catch (e) { if (request.current === token) fail(e instanceof Error ? e.message : "Choose another picture."); }
     finally { if (request.current === token) setLoading(false); }
   };
@@ -189,13 +209,48 @@ export function PictureStudio({ s, onCloseAutoFocus }: Props) {
             </div>
           </div>
           <div className="min-w-0 space-y-4 p-4 sm:overflow-y-auto sm:p-5 [scrollbar-width:thin]">
-            <div className="grid grid-cols-5 gap-0.5 border-b pb-2" role="group" aria-label="Picture tools">
-              {modes.map(([value, name, Icon]) => <button key={value} aria-pressed={value === mode} disabled={disabled || loading || value === "mockup" && !canPreview}
+            {!plan && <div className="grid grid-cols-5 gap-0.5 border-b pb-2" role="group" aria-label="Picture tools">
+              {modes.map(([value, name, Icon]) => <button key={value} aria-pressed={value === mode} disabled={disabled || loading || ["mockup", "reference", "edit", "add"].includes(value) && !canPreview}
                 className={cn(focus, "flex min-w-0 flex-col items-center justify-start gap-1.5 py-2 text-[11px] font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-accent aria-pressed:text-accent-foreground sm:text-xs lg:text-sm")}
                 onClick={() => { setMode(value); fail(""); }}><Icon aria-hidden="true" className="size-5" />{name}</button>)}
-            </div>
+            </div>}
             <StudioAlerts s={s} show="others" />
-            <fieldset disabled={disabled} className="min-w-0 space-y-4">
+            {plan && <section className="space-y-3" aria-label="Review pictures">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-semibold">{count === 1 ? "Review picture" : "Review " + count + " pictures"}</h3>
+                <Button size="sm" variant="outline" disabled={!!s.busy || !!s.pending} onClick={() => s.clearPicturePlan(originals, anchor)}>Change selection</Button>
+              </div>
+              <p className={hint}>{count > 1 ? "One confirmation covers these slides. Pictures apply together when ready." : "The original version stays available in Results."} If you’re editing when the pictures arrive, they wait in Results.</p>
+              {!!plan.referenceIds.length && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-accent p-3 text-xs text-accent-foreground">
+                <ReferenceStrip pictures={input.previews ?? []} />
+                <p className="min-w-32 flex-1 [overflow-wrap:anywhere]">{plan.referenceIds.length} reference {plan.referenceIds.length === 1 ? "file" : "files"} sent with each picture on confirmation · {input.name}</p>
+              </div>}
+              <div className="space-y-2">
+                {targets.map(entry => {
+                  const n = slides.indexOf(entry);
+                  const detail = s.estimate?.kind === "image" && s.imageEstimateCurrent ? s.estimate.image?.targets?.find(t => t.slideId === entry.id) : undefined;
+                  const editing = plan.mode === "edit" || plan.mode === "add" && !!entry.assetId;
+                  return <button key={entry.id} aria-pressed={entry === current} onClick={() => setView(entry.id)}
+                    className={cn(focus,"flex w-full items-center gap-3 border p-2 text-left hover:bg-muted aria-pressed:border-ring aria-pressed:bg-accent")}>
+                    <div className="w-12 shrink-0 overflow-hidden rounded"><SlideCanvas slide={entry} index={n} total={slides.length} asset={assetFor(entry)}
+                      deck={{ slides, assetFor }} loadMedia={loadMedia} previewAllowed={canPreview} size="thumb" label={"Slide " + (n + 1)} /></div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold">
+                        <span>Slide {n + 1} · {editing ? "Edit original" : "New picture"}</span>
+                        {detail?.holdMicros !== undefined && <span>{costDisplay(detail.holdMicros).exact}</span>}
+                      </div>
+                      <p className="line-clamp-2 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">{entry.visualPrompt || entry.heading}</p>
+                      {detail?.layout && <p className={hint}>Switches to a full-picture layout</p>}
+                    </div>
+                  </button>;
+                })}
+              </div>
+              <details className="text-sm"><summary className="cursor-pointer">Full instructions</summary>
+                {targets.map(t => <p className="mt-2 whitespace-pre-wrap text-xs [overflow-wrap:anywhere]" key={t.id}><strong>Slide {slides.indexOf(t) + 1}</strong>{" · "}{t.visualPrompt || t.heading}</p>)}
+              </details>
+              <ImageChoiceFields value={s.imageChoice} disabled={!!s.busy || !!s.pending} onChange={s.setImageChoice} />
+            </section>}
+            <fieldset hidden={!!plan} disabled={disabled || !!plan} className="min-w-0 space-y-4">
               <div className="space-y-2">
                 <div className="flex justify-between text-sm font-medium"><span>Apply to</span><span role="status" className="text-[var(--studio-select)]">{count} of {slides.length} slides</span></div>
                 <div role="group" aria-label="Apply to" className={cn(group, "[&>button:nth-child(2)]:flex-[1.45]")}>
@@ -230,20 +285,20 @@ export function PictureStudio({ s, onCloseAutoFocus }: Props) {
               </div>}
               {upload && <div className="space-y-2">
                 <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-input p-3 text-sm hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
-                  <input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp" onChange={e => {
-                    const file = e.target.files?.[0];
-                    if (file) void read(file);
+                  <input type="file" multiple={mode === "reference"} className="sr-only" accept="image/png,image/jpeg,image/webp" onChange={e => {
+                    const chosen = Array.from(e.target.files ?? []);
+                    if (chosen.length) void read(chosen);
                     e.target.value = "";
                   }} />
-                  {input.image ? <ImagePlus className="size-5 shrink-0" /> : <Upload className="size-5 shrink-0 text-[var(--studio-select)]" />}
-                  <span className="min-w-0"><span className="block truncate font-medium">{loading ? "Reading file…" : input.name || (mode === "mockup" ? "Choose a screenshot" : mode === "reference" ? "Choose a reference image" : "Choose an element")}</span>
-                    <span className={hint}>{input.image ? "Choose a different file" : "PNG, JPEG or WebP up to 12 MB"}</span>
+                  {input.previews?.length ? <ReferenceStrip pictures={input.previews} /> : input.image ? <ImagePlus className="size-5 shrink-0" /> : <Upload className="size-5 shrink-0 text-[var(--studio-select)]" />}
+                  <span className="min-w-0"><span className="block truncate font-medium">{loading ? "Reading file…" : input.name || (mode === "mockup" ? "Choose a screenshot" : mode === "reference" ? "Choose reference images" : "Choose an element")}</span>
+                    <span className={hint}>{input.image ? "Change files" : mode === "reference" ? "Up to three images · 4 MB each" : "PNG, JPEG or WebP up to 12 MB"}</span>
                   </span>
                 </label>
                 {failed && <p className="text-sm text-destructive" role="alert">{failed}</p>}
                 {mode === "reference" && <>
                   <div className="flex overflow-hidden rounded-lg">{input.palette.map(hex => <span key={hex} aria-label={hex} title={hex} className="h-8 flex-1" style={{ background: hex }} />)}</div>
-                  <p className={hint}>Only the sampled colours and your notes go into each prompt. The reference stays on this device.</p>
+                  <p className={hint}>Upload saves the files in this project. Confirming sends the images and notes to the AI provider to guide composition, colour and texture.</p>
                 </>}
               </div>}
               {local ? <>
@@ -265,7 +320,8 @@ export function PictureStudio({ s, onCloseAutoFocus }: Props) {
                       });
                     }} />
                   <p className={hint}>{direct ? "Leave blank to use the brief and this slide’s text. A new picture replaces this one." :
-                    "Each prompt builds on that slide’s description or text. AI redraws the whole picture."}</p>
+                    mode === "edit" || mode === "add" ? "Confirming sends each original to the AI provider. Other details may also change." + (mode === "add" ? " Empty slides get new pictures." : "") :
+                    "Each picture uses its own slide description or text."}</p>
                   {tooLong && <p role="alert" className="text-xs text-destructive">Shorten the instructions so each prompt fits 3,000 characters.</p>}
                 </div>
                 {!direct && valid && <details className="text-sm">
@@ -274,10 +330,6 @@ export function PictureStudio({ s, onCloseAutoFocus }: Props) {
                     <strong>Slide {slides.indexOf(targets[i]) + 1}</strong>{"\n"}{entry.visualPrompt}
                   </p>)}
                 </details>}
-                {direct && (s.picturePlan.length > 1 || s.picturePlan.length === 1 && s.picturePlan[0].id !== selected) && <div className="space-y-1">
-                  <p className={hint}>Prepared pictures · Check and confirm one slide at a time.</p>
-                  <div className="flex flex-wrap gap-1">{s.picturePlan.map(p => <button key={p.id} disabled={!!s.busy} className={cn(segment, "border aria-pressed:bg-accent")} aria-pressed={selected === p.id} onClick={() => review(p.id)}>Slide {slides.findIndex(entry => entry.id === p.id) + 1}</button>)}</div>
-                </div>}
                 <ImageChoiceFields value={s.imageChoice} disabled={!!s.busy || s.defaultsLoading} onChange={s.setImageChoice} />
                 {!!s.characters?.length && <CharacterPicker projectId={s.projectId} characters={s.characters} value={s.characterId} disabled={!!s.busy || s.defaultsLoading} onChoose={s.setCharacter} />}
                 {promptReady && s.estimate?.kind === "image" && s.estimate.image?.layout && <p className={hint}>The new picture will fill the slide behind the text.</p>}
@@ -287,9 +339,9 @@ export function PictureStudio({ s, onCloseAutoFocus }: Props) {
           </div>
         </div>
         {promptReady ? <PartConfirm s={s} onClose={close} confirmOtherDrafts={unused} /> : <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-3 sm:px-6 sm:py-4">
-          <p className={cn(hint,"sm:max-w-[48%]")}>{local ? "Uploads a copy per slide. No AI charge. Undo in one step." : "Prepare prompts in your draft. Confirm the cost for each picture separately."}</p>
+          <p className={cn(hint,"sm:max-w-[48%]")}>{local ? "Uploads a copy per slide. No AI charge. Undo in one step." : "Review adds the instructions to your draft. Check the total before generating."}</p>
           <Button className="max-sm:w-full" disabled={!valid || disabled || !!s.busy} onClick={apply}>
-            {working ? "Adding pictures…" : local ? "Apply to " + countLabel : direct ? "Apply description" : "Prepare " + (count === 1 ? "prompt for " + countLabel : count + " prompts")}
+            {working ? "Uploading…" : local ? "Apply to " + countLabel : mode === "reference" ? "Upload and review" : "Review " + countLabel}
           </Button>
         </div>}
       </DialogContent>

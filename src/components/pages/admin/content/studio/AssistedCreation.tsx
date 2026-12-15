@@ -45,7 +45,11 @@ export function AssistedCreation({ s }: { s: StudioController }) {
 export function PartConfirm({ s, onClose, confirmOtherDrafts }: { s: StudioController; onClose?: () => void; confirmOtherDrafts?: boolean }) {
   const { studio, busy, clean, pending, partKind, estimate, slide } = s;
   const picture = partKind === "image";
-  const allowed = picture ? s.canGeneratePicture : s.slides.some((entry) => !entry.locked);
+  const plan = picture ? s.picturePlan : undefined;
+  const count = plan?.slideIds.length ?? 1;
+  const action = plan?.mode === "edit" ? "Edit" : "Generate";
+  const target = count > 1 ? action + " " + count + " pictures" : plan?.mode === "edit" ? "Edit slide " + (s.index + 1) : "Generate for slide " + (s.index + 1);
+  const allowed = picture ? s.canGeneratePicture && (!plan || plan.slideIds[0] === slide?.id && plan.slideIds.every(id => s.pictureIds.includes(id))) : s.slides.some((entry) => !entry.locked);
   const part = estimate?.kind === partKind && estimate.revision === studio?.deck.revision && s.imageEstimateCurrent && !pending ? estimate : null;
   const price = part?.reservationMicros === undefined ? null : costDisplay(part.reservationMicros);
   const refused = s.confirmRefusal?.kind === partKind ? s.confirmRefusal.text : "";
@@ -60,11 +64,11 @@ export function PartConfirm({ s, onClose, confirmOtherDrafts }: { s: StudioContr
     const timer = window.setTimeout(() => void s.getEstimate(partKind), 300);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- restart for changes to the actual request, not unrelated renders
-  }, [check, partKind, slide?.id, s.imageChoice, s.characterId]);
+  }, [check, partKind, slide?.id, s.imageChoice, s.characterId, plan]);
   if (!studio || !s.canGenerate) return null;
   const lines = part ? [...imageEstimateLines(part.image, (amount) => costDisplay(amount).exact), characterEstimateLine(part.character)].filter(Boolean) : [];
   return (
-    <div className="max-h-[42dvh] space-y-3 overflow-y-auto border-t bg-card p-4 sm:px-5">
+    <div className="max-h-[42dvh] shrink-0 space-y-3 overflow-y-auto border-t bg-card p-4 sm:px-5">
       {refused && <p role="alert" className="text-sm text-destructive">Generation didn’t start. {refused}</p>}
       {unchecked && <p role="alert" className="text-sm text-destructive">Couldn’t check the cost. {unchecked}</p>}
       {!allowed && <p className="text-sm">{picture ? "Choose an unprotected slide that can take a picture." : "Unprotect at least one slide to rewrite its text."}</p>}
@@ -75,6 +79,10 @@ export function PartConfirm({ s, onClose, confirmOtherDrafts }: { s: StudioContr
         <details>
           <summary className="cursor-pointer rounded text-sm focus-visible:outline-2 focus-visible:outline-ring">Maximum cost <strong>{price.ceiling}</strong> · Cost breakdown</summary>
           <p className="mt-2 text-xs leading-5 text-muted-foreground">The project reserves {price.exact}. You pay only for what’s used.</p>
+          {part?.image?.targets?.map(t => <p key={t.slideId} className="text-xs leading-5 text-muted-foreground">
+            Slide {s.slides.findIndex(slide => slide.id === t.slideId) + 1} · {t.editing ? "Edit original" : "New picture"} · {t.references} input images{t.holdMicros !== undefined && " · " + costDisplay(t.holdMicros).exact}
+            {!!t.displaced && " · " + t.displaced + " style references omitted"}
+          </p>)}
           {lines.map((line) => <p key={line} className="text-xs leading-5 text-muted-foreground">{line}</p>)}
         </details>
       )}
@@ -83,7 +91,7 @@ export function PartConfirm({ s, onClose, confirmOtherDrafts }: { s: StudioContr
         {!clean && s.canSave ? <Button onClick={s.save}>Save and check cost</Button>
           : !part ? <Button variant="outline" disabled={!ready || check} onClick={() => void s.getEstimate(partKind)}>{busy === "estimate" || check ? "Checking cost…" : "Check cost"}</Button>
           : <Button className="max-sm:w-full" disabled={!ready || !price} onClick={() => { if (Date.now() - arrived.current >= 700 && (!confirmOtherDrafts || window.confirm("Discard other unapplied picture instructions and start generation?"))) void s.queue(); }}>
-            <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : picture ? `Generate for slide ${s.index + 1}` : "Rewrite text"}{price && ` · up to ${price.ceiling}`}
+            <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : picture ? target : "Rewrite text"}{price && ` · up to ${price.ceiling}`}
           </Button>}
       </div>
     </div>

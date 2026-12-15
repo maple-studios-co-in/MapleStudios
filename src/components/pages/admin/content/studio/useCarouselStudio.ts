@@ -11,7 +11,7 @@ import { afterConflict, hasCarouselEdits } from "../carousel-draft";
 import { carouselRequest, estimateQuery, sameRequest, type CarouselBrief, type ImageChoice, type SkillChoice } from "../carousel-brief";
 import { characterViews, keptCharacter, type CharacterView } from "./character-options";
 import { appliedItselfNotice, appliesItself, arrivesApplied, costCheckIsDue, opensGenerate, refusalDropsEstimate, resultAtStake, resultBlock, saveWarning } from "./generate-flow";
-import { automaticIllustrations, clampIllustrations, defaultImageChoice, illustrationsUnavailable, fallbackImageChoice, illustrationRoom, imageEstimateStale, imageQuery, imageRequest, withImageChoice } from "./image-options";
+import { type PictureRequest, automaticIllustrations, clampIllustrations, defaultImageChoice, illustrationsUnavailable, fallbackImageChoice, illustrationRoom, imageEstimateStale, imageQuery, imageRequest, withImageChoice } from "./image-options";
 import type { CopywritingSkills } from "../copywriting";
 import { renderSlide } from "../carousel-renderer";
 import { canRedo, canUndo, createHistory, record, redo, select, undo, type History } from "./editor-history";
@@ -62,7 +62,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   const path = `/projects/${projectId}/items/${item.id}/studio`;
   const [dialog, setDialog] = useState<StudioDialog>(null);
   const [pictureScope, setPictureScope] = useState<PictureScope>("one");
-  const [prepared, setPrepared] = useState<{id: string; visualPrompt: string}[]>([]);
+  const [picturePlan, setPicturePlan] = useState<PictureRequest>();
+  const referenceFiles = useRef(new WeakMap<File, { path: string; assetId: string }>());
   const [partKind, setPartKind] = useState<"image" | "storyboard">("storyboard");
   const [generateStep, setGenerateStep] = useState<GenerateStep>("make");
   const [studio, setStudio] = useState<Studio | null>(null);
@@ -184,8 +185,6 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     ? slides.filter((value, i) => value.type === "image" && !value.locked && collageInfo(value.layout, slides, i)?.mode !== "collage").map(value => value.id)
     : [];
   const canGeneratePicture = !!slide && pictureIds.includes(slide.id);
-  const picturePlan = prepared.filter(entry => pictureIds.includes(entry.id) &&
-    slides.some(value => value.id === entry.id && value.visualPrompt === entry.visualPrompt));
   const uploadContext = useRef({ slides, path, allowed: false });
   uploadContext.current = { slides, path, allowed: !!studio?.capabilities.export && !!pictureIds.length && !locked && !conflict && !pending };
   // What the account and the deck's state allow, whatever is running right now.
@@ -454,7 +453,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   const latestRequest = useRef(currentRequest);
   latestRequest.current = currentRequest;
   /** A single-image estimate made for another size or quality is not one to generate from. */
-  const imageEstimateCurrent = estimate?.kind !== "image" || (canGeneratePicture && estimate.slideId === slide?.id && !imageEstimateStale(estimate.imageOptions, imageChoice, chosenCharacter));
+  const imageEstimateCurrent = estimate?.kind !== "image" || (canGeneratePicture && estimate.slideId === slide?.id && !imageEstimateStale(estimate.imageOptions, imageChoice, chosenCharacter, picturePlan));
   const estimateCurrent = estimate?.kind === "carousel" && sameRequest(estimate.options, currentRequest);
   const requiredQuestion = estimate?.kind === "carousel" ? estimate.brief?.questions?.find((question) => question.required) : undefined;
   const activeSkills = skillLibrary?.skills.filter((skill) => skill.status === "active") ?? [];
@@ -495,12 +494,15 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
       const slideId = kind === "image" ? slide?.id : undefined;
       try {
         const next = await contentApi<Omit<Estimate, "kind" | "slideId">>(
-          `${path}/estimate?kind=${kind}${slideId ? `&slideId=${encodeURIComponent(slideId)}` : ""}${kind === "carousel" ? `&${estimateQuery(currentRequest)}` : kind === "image" ? `&${imageQuery(imageChoice, chosenCharacter)}` : ""}`,
+          `${path}/estimate?kind=${kind}${slideId ? `&slideId=${encodeURIComponent(slideId)}` : ""}${kind === "carousel" ? `&${estimateQuery(currentRequest)}` : kind === "image" ? `&${imageQuery(imageChoice, chosenCharacter, picturePlan)}` : ""}`,
         );
+        if (kind === "image" && picturePlan && (!next.contextToken || next.image?.count !== picturePlan.slideIds.length ||
+          JSON.stringify(next.image.targets?.map(t => t.slideId)) !== JSON.stringify(picturePlan.slideIds)))
+          throw new Error("The estimate did not cover the chosen slides. Check the selection again.");
         if (next.revision !== studio.deck.revision) throw new Error("The deck changed. Reload before starting generation.");
         // The choices stay usable while a check runs. A figure for choices that have since changed is not shown; the check runs again for the new ones.
         if (kind === "carousel" && !sameRequest(asked, latestRequest.current)) return;
-        setEstimate({ ...next, kind, ...(kind === "carousel" ? { options: currentRequest } : kind === "image" ? { imageOptions: imageRequest(imageChoice, chosenCharacter) } : {}), ...(slideId ? { slideId } : {}) });
+        setEstimate({ ...next, kind, ...(kind === "carousel" ? { options: currentRequest } : kind === "image" ? { imageOptions: imageRequest(imageChoice, chosenCharacter, picturePlan) } : {}), ...(slideId ? { slideId } : {}) });
         if (kind === "carousel") setGenerateStep((step) => (step === "results" || step === "part" ? step : "cost"));
       } catch (e) {
         // A count nobody chose is not worth a refusal: where only the illustrations are refused, the run is costed without them and the reason is said.
@@ -525,7 +527,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
       || (!pending && estimate && requestInProgress(estimate.kind, estimate.slideId))) return;
     const request: GenerationRequest = pending ?? {
       revision: estimate!.revision, eventId: crypto.randomUUID(), kind: estimate!.kind,
-      ...(estimate!.options ? { options: estimate!.options, contextToken: estimate!.contextToken } : estimate!.imageOptions ? { options: estimate!.imageOptions } : {}),
+      ...(estimate!.options ? { options: estimate!.options, contextToken: estimate!.contextToken } : estimate!.imageOptions ? { options: estimate!.imageOptions, contextToken: estimate!.contextToken } : {}),
       ...(estimate!.slideId ? { slideId: estimate!.slideId } : {}),
     };
     setPending(request);
@@ -538,7 +540,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
           { _id: job.id, kind: request.kind, state: job.state, revision: request.revision, ...(request.slideId ? { slideId: request.slideId } : {}) },
           ...current.filter((existing) => existing._id !== job.id),
         ]);
-        if (request.kind === "image") setPrepared(previous => previous.filter(entry => entry.id !== request.slideId));
+        if (request.kind === "image") setPicturePlan(undefined);
         if (appliesItself(request.kind, studio?.deck.slides.length ?? 1)) autoApply.current.add(job.id);
         setPending(null);
         dropEstimate();
@@ -560,7 +562,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     void run("apply", async () => {
       await accept(
         await contentApi<Studio>(`${path}/jobs/${encodeURIComponent(job._id)}/apply`, "POST", { revision: studio.deck.revision }),
-        itself ? appliedItselfNotice(job.kind, slides.findIndex((value) => value.id === job.slideId) + 1, job.quality?.warnings.length ?? 0)
+        itself && job.options?.picture && job.options.picture.slideIds.length > 1 ? `Saved ${job.options.picture.slideIds.length} pictures together. The previous version is in Results.` : itself ? appliedItselfNotice(job.kind, slides.findIndex((value) => value.id === job.slideId) + 1, job.quality?.warnings.length ?? 0)
           : "The generated result is now on your slides and saved. Check each slide, then export it or send it for review.",
       );
       setDialog(null);
@@ -650,18 +652,54 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   function attachSlides() {
     void run("attach", attach);
   }
-  function preparePictures(entries: { id: string; visualPrompt: string}[]) {
-    const first = entries.find(p => p.id === selected) ?? entries[0];
-    if (!first || !editable || busy || entries.some(p => !pictureIds.includes(p.id)) || !patchPictures(slides, entries)) return;
-    commit(current => {
-      const next = patchPictures(current, entries);
-      return next && { slides: next, selected: first.id };
-    });
+  function clearPicturePlan(originals: Slide[], anchor: string) {
+    if (!picturePlan || !editable || busy) return;
+    // Changing scope starts again from the descriptions the designer opened.
+    // Otherwise slides removed from this selection could retain the previous prompt.
+    const active = new Set(picturePlan.slideIds);
+    commit(current => ({
+      slides: current.map(value => {
+        if (value.locked || !active.has(value.id)) return value;
+        const original = originals.find(v => v.id === value.id && v.assetId === value.assetId);
+        return original ? { ...value, visualPrompt: original.visualPrompt } : value;
+      }),
+      selected: current.some(value => value.id === anchor) ? anchor : selected,
+    }));
+    setPicturePlan(undefined);
     dropEstimate();
-    setPrepared(previous => entries.length > 1 ? entries : [
-      ...previous.filter(p => p.id !== first.id && slides.some(value => value.id === p.id && value.visualPrompt === p.visualPrompt)),
-      first,
-    ]);
+    setConfirmRefusal(null);
+  }
+  async function preparePictures(entries: { id: string; visualPrompt: string }[], mode: PictureRequest["mode"], files: File[]) {
+    if (!editable || busy || !entries.length || entries.some(p => !pictureIds.includes(p.id)) || !patchPictures(slides, entries)) return;
+    if (mode === "reference" && (!files.length || !studio?.capabilities.export)) return;
+    const apply = (referenceIds: string[]) => {
+      commit(current => {
+        const next = patchPictures(current, entries);
+        return next && { slides: next, selected: entries[0].id };
+      });
+      dropEstimate();
+      setConfirmRefusal(null);
+      setPicturePlan({ mode, slideIds: entries.map(p => p.id), referenceIds });
+    };
+    if (mode !== "reference") { apply([]); return; }
+    await run("references", async () => {
+      const ids: string[] = [];
+      const check = () => {
+        if (uploadContext.current.path !== path || !uploadContext.current.allowed || !sameSlides(uploadContext.current.slides, slides))
+          throw Error("The deck changed. Review the selection again.");
+      };
+      for (const file of files) {
+        check();
+        const known = referenceFiles.current.get(file);
+        if (known?.path === path) { ids.push(known.assetId); continue; }
+        const asset = await uploadAsset(`/projects/${projectId}/items/${item.id}`, file, () => {});
+        referenceFiles.current.set(file, { path, assetId: asset.id });
+        setAssets(previous => [...previous, asset]);
+        ids.push(asset.id);
+      }
+      check();
+      apply(ids);
+    });
   }
   async function placePictures(ids: string[], makeFile: (value: Slide) => Promise<File>) {
     if (!editable || busy || !studio?.capabilities.export || !ids.length || ids.some(id => !pictureIds.includes(id))) return;
@@ -684,7 +722,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
         return next && { slides: next };
       });
       setDialog(null);
-      setPrepared(previous => previous.filter(p => !ids.includes(p.id)));
+
       setNotice("Pictures added to your draft. Save the carousel to keep them.");
     });
   }
@@ -721,6 +759,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   function openGenerate(stepTo?: GenerateStep, check?: "image", scope: PictureScope = "one") {
     const next = stepTo ?? (hasRunningJob || !!pending ? "results" : "make");
     if (next === "part") {
+      setPicturePlan(undefined);
       setPictureScope(scope);
       setPartKind(check ?? "storyboard");
       dropEstimate();
@@ -825,7 +864,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     error, notice, busy: busy || (locked ? "item" : ""), setError, setNotice,
     canUndo: editable && canUndo(history), canRedo: editable && canRedo(history), undoEdit, redoEdit,
     change, changeSlide, changeAll, copyLookFrom, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
-    pictureIds, pictureScope, picturePlan, preparePictures, placePictures,
+    pictureIds, pictureScope, picturePlan, clearPicturePlan, preparePictures, placePictures,
     dialog, setDialog, partKind, canGeneratePicture, generateStep, setGenerateStep, openGenerate, setLayouts, readyJob, runningJob, dismissResult, discardEdits, keepBoxed, boxedKept: !!studio && boxedKept.includes(studio.deck.deckId),
     styles, stylesError, defaultsLoading, generationOptions, illustrationsAuto: autoImages, illustrationsNote: autoNote, setGeneration, setIllustrations, imageChoice, setImageChoice, imageEstimateCurrent, characters, characterId: chosenCharacter, setCharacter, briefDraft, setBriefDraft,
     skillLibrary, skillChoice, setSkillChoice, activeSkills,
