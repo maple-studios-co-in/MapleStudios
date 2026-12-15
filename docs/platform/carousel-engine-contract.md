@@ -730,7 +730,7 @@ An independent read-only review on 14 December ran 20,000 random decks through t
 
 ## 18. The rich finish (15 December 2026)
 
-The owner looked at the first live deck of photographs and said: "there are also very wide spaces… change the layout to something like we have in slide 2, and the fading and the gradient should be apt… the carousel is still very basic. We need elements, subtle elements, and background gradient and things like that", and pointed back to the reference deck of 6 December. Built, tried and reviewed the same day; not released.
+The owner looked at the first live deck of photographs and said: "there are also very wide spaces… change the layout to something like we have in slide 2, and the fading and the gradient should be apt… the carousel is still very basic. We need elements, subtle elements, and background gradient and things like that", and pointed back to the reference deck of 6 December. Built, tried, reviewed and released the same day as `6682ca4`.
 
 A slide's `surface` has a third value, `rich`, beside absent (flat) and `soft`. Flat and soft slides draw exactly what they drew. The numbers are in `RICH` in `shared/carousel-layout.mjs`.
 
