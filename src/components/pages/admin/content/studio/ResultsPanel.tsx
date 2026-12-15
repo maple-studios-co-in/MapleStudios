@@ -42,7 +42,7 @@ export function ResultsPanel({ s, layouts = [], pinnedId }: { s: StudioControlle
           {jobs.map((job) => (
             <article key={job._id} className="space-y-2 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium">{jobKindLabel(job.kind)} <span className="text-xs font-normal text-muted-foreground">{job.cacheHit ? "· Reused result" : ""}</span></p>
+                <p className="text-sm font-medium">{job.options?.picture ? job.options.picture.slideIds.length + (job.options.picture.slideIds.length === 1 ? " picture" : " pictures") : jobKindLabel(job.kind)} <span className="text-xs font-normal text-muted-foreground">{job.cacheHit ? "· Reused result" : ""}</span></p>
                 <Badge variant={job.state === "generated" ? "secondary" : "outline"}>{job.cancelRequested ? "Cancellation requested" : stateLabel[job.state] ?? job.state}</Badge>
               </div>
               {/* What can be done with a result comes first in its card, before the notes about it, so it is never under a long read. The newest usable one has its button pinned under the list instead. */}
@@ -89,9 +89,9 @@ export function ResultsPanel({ s, layouts = [], pinnedId }: { s: StudioControlle
                   onToggle={() => s.setExpandedResultId((current) => (current === job._id ? null : job._id))}
                   label={`proposed ${job.kind === "carousel" ? "complete carousel" : job.kind === "image" ? "image" : "slide copy"} · ${job.result.length} slides`}
                 >
-                  {job.kind === "carousel" ? (
+                  {job.kind === "carousel" || job.options?.picture ? (
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                      {job.result.map((value, position) => (
+                      {job.result.map((value, position) => job.options?.picture && !job.options.picture.slideIds.includes(value.id) ? null : (
                         <div key={value.id} className="space-y-1.5">
                           <div className="overflow-hidden rounded-md border">{canvas(value, position, job.result!)}</div>
                           <p className="text-xs text-muted-foreground">Slide {position + 1}{value.locked || value.type === "video" ? " · Protected" : ""}{value.layout ? ` · ${layouts.find((option) => option.id === value.layout)?.name ?? layoutLabel(value.layout)}` : ""}</p>

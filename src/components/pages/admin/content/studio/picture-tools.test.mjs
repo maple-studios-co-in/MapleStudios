@@ -36,9 +36,9 @@ test("no partial changes on a stale, invalid or protected selection", () => {
 });
 test("shared instructions keep each scene and the direct prompt can be cleared", () => {
   assert.equal(picturePrompt(slides[2], "generate", "", [], true), "");
-  assert.equal(picturePrompt(slides[2], "add", "Santa", [], true), "Clouds\nInclude this element: Santa");
+  assert.equal(picturePrompt(slides[2], "add", "Santa", [], true), "Add this element: Santa");
   assert.equal(picturePrompt(slides[0], "generate", "snow", [], false), "Heading a. Short copy\nsnow");
-  assert.equal(picturePrompt(slides[2], "edit", "winter", [], false), "Clouds\nwinter");
+  assert.equal(picturePrompt(slides[2], "edit", "winter", [], false), "winter");
 });
 test("reference extracts predominant colours, skips transparency and adds notes", () => {
   const palette = samplePalette(new Uint8ClampedArray([0,0,0,0,255,0,0,255,0,0,255,255,255,0,0,255]));

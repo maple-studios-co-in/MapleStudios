@@ -1,3 +1,4 @@
+import {planPictures,pictureSchema,type PictureRequest,type PictureStep} from './studio-pictures.js';
 import {creativeGenerationContext} from './creative-settings.js';
 import {studioEditorialRules} from './learning.js';
 import {carouselOptionsSchema,carouselSlots,collageSlot,carouselDraft,carouselCheck,carouselFinish,carouselRepairPrompt,applyCarouselRepair,carouselStructure,carouselImagePrompt,bleedThatFits,portableStyle,carouselSystemInstructions,resolveCarouselBrief,briefWire,repairPromptLimit,promptCheckLayouts,largestVisualPrompt,type CarouselOptions,type CarouselNotes,type ResolvedCarouselBrief} from './studio-carousel.js';
@@ -31,13 +32,16 @@ import {readStudio,saveDeck,slidesSchema,type Slide,type StatedBrief} from './st
 import {db,withWrite,assets} from './storage.js';
 import {upload,uploadsEnabled} from './assets.js';
 import {revision} from './workflow.js';
-const jobInput=z.object({revision,eventId:z.string().uuid(),kind:z.enum(['storyboard','image','carousel']),slideId:z.string().max(128).optional(),options:carouselOptionsSchema.partial().optional(),contextToken:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
-type StudioJob={_id:string;projectId:string;itemId:string;actor:string;tokenVersion:number;revision:number;kind:'storyboard'|'image'|'carousel';options?:Partial<CarouselOptions>;progress?:{stage:string;completedImages:number;totalImages:number};resultStyle?:{id:string;revision:number;name:string};character?:{id:string;revision:number;name:string};quality?:{checks:string[];warnings:string[];repairs?:string[]};notes?:CarouselNotes;brief?:ResolvedCarouselBrief;skills?:SkillUse[];heartbeatAt?:string;callInFlight?:boolean;pipelineCostMicros?:number;steps?:{stage:string;model:string;state:'sent'|'complete';costMicros?:number}[];slideId?:string;state:'queued'|'running'|'generated'|'applied'|'failed'|'uncertain'|'cancelled';phase?:'preparing'|'sent';recoveryPending?:boolean;contextHash:string;createdAt:string;startedAt?:string;finishedAt?:string;error?:string;result?:Slide[];reservationMicros?:number;costMicros?:number;model?:string;durationMs?:number;cancelRequested?:boolean;cacheHit?:boolean};
+type JobOptions=Partial<CarouselOptions>&{picture?:PictureRequest};
+const jobInput=z.object({revision,eventId:z.string().uuid(),kind:z.enum(['storyboard','image','carousel']),slideId:z.string().max(128).optional(),options:carouselOptionsSchema.partial().extend({picture:pictureSchema.optional()}).optional(),contextToken:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
+type StudioJob={_id:string;projectId:string;itemId:string;actor:string;tokenVersion:number;revision:number;kind:'storyboard'|'image'|'carousel';options?:JobOptions;progress?:{stage:string;completedImages:number;totalImages:number};resultStyle?:{id:string;revision:number;name:string};character?:{id:string;revision:number;name:string};quality?:{checks:string[];warnings:string[];repairs?:string[]};notes?:CarouselNotes;brief?:ResolvedCarouselBrief;skills?:SkillUse[];heartbeatAt?:string;callInFlight?:boolean;pipelineCostMicros?:number;steps?:{stage:string;model:string;state:'sent'|'complete';costMicros?:number}[];slideId?:string;state:'queued'|'running'|'generated'|'applied'|'failed'|'uncertain'|'cancelled';phase?:'preparing'|'sent';recoveryPending?:boolean;contextHash:string;createdAt:string;startedAt?:string;finishedAt?:string;error?:string;result?:Slide[];reservationMicros?:number;costMicros?:number;model?:string;durationMs?:number;cancelRequested?:boolean;cacheHit?:boolean};
 type SkillUse={id:string;name:string;version:number;shortened?:true};
 export const studioJobs=()=>db().collection<StudioJob>('content_studio_jobs');
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const restoreBlocked=async()=>(await db().collection<{_id:string;lastBackup?:string}>('content_control').findOne({_id:'gate'}))?.lastBackup==='in_progress';
-async function context(req:PolicyRequest,projectId:string,itemId:string,kind:'storyboard'|'image'|'carousel',slideId?:string,options?:Partial<CarouselOptions>){
+async function context(req:PolicyRequest,projectId:string,itemId:string,kind:'storyboard'|'image'|'carousel',slideId?:string,options?:JobOptions){
+ const picture=options?.picture?pictureSchema.parse(options.picture):undefined;
+ if(picture&&(kind!=='image'||slideId!==picture.slideIds[0]))throw AppError.badRequest('Choose the first slide of the picture selection.');
  if(await restoreBlocked())throw AppError.conflict('Studio generation is paused by a backup or restore. Complete recovery before continuing.');
  assertScope(projectId);const item=await readStudio(req,projectId,itemId,'update');await assertPermission(req,'generation','run',{projectId});
  if(item.variants.some(v=>['approved','published'].includes(v.status)&&v.snapshot))throw AppError.conflict('Save an edited draft to reopen this approved creative before generating a replacement.');
@@ -74,6 +78,10 @@ async function context(req:PolicyRequest,projectId:string,itemId:string,kind:'st
  // With a character's reference images attached, nothing else the requester wrote for this run may name or describe a real person:
  // the slide's own illustration direction for one image, the post's title, brief and stated brief fields for a deck. Refused here, before any spend.
  if(character){
+  if(picture)for(const slide of slides.filter(s=>picture.slideIds.includes(s.id))){
+   const directions=slide.visualPrompt.trim()?[slide.visualPrompt]:[slide.heading,slide.body,item.title,item.brief,item.audience];
+   if(directions.some(value=>value&&realPersonPhrase(value)))throw AppError.badRequest('Remove real people and existing characters from all selected directions or generate without a character.');
+  }
   const target=kind==='image'?slides.find(s=>s.id===slideId):undefined;
   // With no direction written, the picture is decided from the slide's own words and the post's, so those are checked instead.
   const written:[string,string|undefined][]=kind==='image'?(target?.visualPrompt.trim()?[['illustration direction of this slide',target.visualPrompt]]:[['heading of this slide',target?.heading],['body of this slide',target?.body],['title',item.title],['brief',item.brief],['audience',item.audience]]):kind==='carousel'?[['title',item.title],['brief',item.brief],['audience',item.audience],...Object.entries(selectedOptions?.brief??{}).map(([field,value])=>['brief field "'+field+'"',value] as [string,string|undefined])]:[];
@@ -93,9 +101,18 @@ INPUT_DATA\n${JSON.stringify(base)}`;
  if(kind==='carousel'&&character)prompt=prompt.replace('\nINPUT_DATA\n',' INPUT_DATA.character is a recurring invented character that appears in every illustration of this deck: in each illustrated slot\'s visualPrompt, place the character in the scene by name and say what it is doing there; do not describe its appearance, which is supplied separately, and never liken it to a real person or an existing character.\nINPUT_DATA\n');
  // A project whose pictures are photographs has its directions written as scenes a camera could take, so no direction asks for a drawing the image request then has to overrule.
  if(kind==='carousel'&&!character&&creative.profile.defaults.imageTreatment==='photographic'&&selectedOptions!.imageCount>0)prompt=prompt.replace('\nINPUT_DATA\n',' Pictures in this deck are photographs: in each illustrated slot\'s visualPrompt describe a real scene a camera could photograph (the subject, the setting and the light) and name no illustration, drawing, print or graphic technique, whatever INPUT_DATA.style says about rendering.\nINPUT_DATA\n');
+ let pictures:PictureStep[]=[];
  let reservation:number,model:string,repairReserve=0,imageLayout:Slide['layout']|undefined,imageBoxed:'copy'|'layout'|undefined;const repairTokens=Math.min(generation.maxOutputTokens,2048);
  if(kind==='image'){
   await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});
+  if(picture){
+   await assertPermission(req,'generation','costs',{projectId});
+   if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');
+   if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');
+   pictures=await planPictures(req,{projectId,slides,picture,style,preferences:imagePreferences,item,imageOptions,character:imageRequest.character,characterRefs:characterReferences,styleRefs:styleReferences.usable});
+   reservation=pictures.reduce((sum,step)=>sum+step.holdMicros,0);
+   model=ic.imageModel;
+  }else{
   const selected=slides.find(s=>s.id===slideId);if(!selected||selected.locked||selected.type!=='image')throw AppError.conflict('Choose an unlocked image slide.');
   // A collage cover with two or more pictures to draw on never shows an image of its own, so one is not sold for it. Refused here, before anything is reserved.
   if(selected.layout==='collage'&&collageSources(slides,slides.indexOf(selected)).length>=2)throw AppError.conflict('This cover is made from the pictures on the other slides, so an image of its own would not be shown. Generate an image for another slide, or choose a different layout for this one first.');if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation=imageHold;model=ic.imageModel;
@@ -113,6 +130,7 @@ INPUT_DATA\n${JSON.stringify(base)}`;
   }
   const composedFor=imageLayout?{...selected,layout:imageLayout}:selected;
   prompt=carouselImagePrompt(composedFor,style,imagePreferences,{...imageRequest,...(slideContext?{context:slideContext}:{})});
+  }
  }else{const measuredPrompt=kind==='carousel'?carouselSystemInstructions+'\n'+prompt:prompt;const m=preflight(config.provider,measuredPrompt,{model:generation.scriptModel,maxOutputTokens:generation.maxOutputTokens,effort:generation.effort});reservation=reservationMicros(m,Buffer.byteLength(measuredPrompt),generation.maxOutputTokens);model=m.id;
   // One repair pass is held inside the same reservation. It is sent only if the self-check finds something to fix.
   if(kind==='carousel'){repairReserve=reservationMicros(m,repairPromptLimit,repairTokens);reservation+=repairReserve;}
@@ -120,24 +138,28 @@ INPUT_DATA\n${JSON.stringify(base)}`;
    // Checked with the largest illustration direction the plan may return, in bytes, so the prompt cannot outgrow its limit after the writing call is paid.
    for(const layout of promptCheckLayouts)carouselImagePrompt({...slides[0]!,layout,visualPrompt:largestVisualPrompt},style!,imagePreferences,imageRequest);}}
  if(reservation>Math.round(generation.perRunUsd*1000000))throw AppError.conflict('The conservative reservation exceeds the saved per-run cap.');
- return {item,config,generation,imagePreferences,prompt,reservation,model,style,plannedSlides:slides,options:selectedOptions,brief:resolvedBrief,skillUse,repairReserve,repairTokens,brand:{name:creative.profile.brand.name,voice:creative.profile.brand.voice},direction:[item.title,item.brief,...Object.values(selectedOptions?.brief??{})].join('\n'),statedCallToAction:resolvedBrief&&resolvedBrief.fields.callToAction.source!=='assumed'?resolvedBrief.fields.callToAction.value:'',guidance:{brandVoice:!!creative.profile.brand.voice.trim(),preferences:creative.guidance.length,references:brand.length,learnedRules:editorialRules.length,skillsReadable:skillSet?.canRead??false},imageModel:ic.imageModel,imageRevision:ic.revision,imageOptions,imageHold,imageRequest,imageLayout,imageBoxed,character,characterReferences:characterReferences.length,references:sentReferences,referencesSkipped:styleReferences.skipped,referencesDisplaced,hash:digest({actor:req.admin!.id,kind,slideId,base,model,...(kind==='storyboard'?{}:{placing:3}),...(wantsImages?{image:{...imageOptions,references:sentReferences}}:{}),...(character?{character:{id:character.id,revision:character.revision}}:{})}),evidenceIds:new Set([...evidence.flatMap(e=>(e as {sources:{id:string}[]}).sources.map(s=>s.id)),...documentSources.filter(s=>s.purpose==='factual_evidence').flatMap(s=>s.sections.map(section=>s.id+':'+section.id))])};
+ return {item,config,generation,imagePreferences,pictures,prompt,reservation,model,style,plannedSlides:slides,options:selectedOptions,brief:resolvedBrief,skillUse,repairReserve,repairTokens,brand:{name:creative.profile.brand.name,voice:creative.profile.brand.voice},direction:[item.title,item.brief,...Object.values(selectedOptions?.brief??{})].join('\n'),statedCallToAction:resolvedBrief&&resolvedBrief.fields.callToAction.source!=='assumed'?resolvedBrief.fields.callToAction.value:'',guidance:{brandVoice:!!creative.profile.brand.voice.trim(),preferences:creative.guidance.length,references:brand.length,learnedRules:editorialRules.length,skillsReadable:skillSet?.canRead??false},imageModel:ic.imageModel,imageRevision:ic.revision,imageOptions,imageHold,imageRequest,imageLayout,imageBoxed,character,characterReferences:characterReferences.length,references:sentReferences,referencesSkipped:styleReferences.skipped,referencesDisplaced,hash:digest({actor:req.admin!.id,kind,slideId,base,model,...(picture?{picture,pictures}:{}),...(kind==='storyboard'?{}:{placing:3}),...(wantsImages?{image:{...imageOptions,references:sentReferences}}:{}),...(character?{character:{id:character.id,revision:character.revision}}:{})}),evidenceIds:new Set([...evidence.flatMap(e=>(e as {sources:{id:string}[]}).sources.map(s=>s.id)),...documentSources.filter(s=>s.purpose==='factual_evidence').flatMap(s=>s.sections.map(section=>s.id+':'+section.id))])};
 }
-export async function studioEstimate(req:PolicyRequest,projectId:string,itemId:string,kind:'storyboard'|'image'|'carousel',slideId?:string,options?:Partial<CarouselOptions>){const c=await context(req,projectId,itemId,kind,slideId,options),costs=await can(req,'generation','costs',{projectId}),imageCount=kind==='image'?1:kind==='carousel'?c.options!.imageCount:0;
+export async function studioEstimate(req:PolicyRequest,projectId:string,itemId:string,kind:'storyboard'|'image'|'carousel',slideId?:string,options?:JobOptions){const c=await context(req,projectId,itemId,kind,slideId,options),costs=await can(req,'generation','costs',{projectId}),imageCount=kind==='image'?(c.pictures.length||1):kind==='carousel'?c.options!.imageCount:0;
  // The image choice and what it holds: size, quality, how many reference images travel with each request, and the hold per image and in total.
  // For one picture: the layout the slide moves to so the picture fills it, or why it will sit in a box: `copy` too long for every such layout, or a `layout` (a list, a comparison) that is kept.
  const placing=kind!=='image'?{}:c.imageLayout?{layout:c.imageLayout}:c.imageBoxed?{boxed:c.imageBoxed}:{};
- const image=kind==='storyboard'?undefined:{size:c.imageOptions.size,quality:c.imageOptions.quality,pixels:imageSizes[c.imageOptions.size],count:imageCount,...placing,references:imageCount?c.references.length:0,...(c.character?{characterReferences:imageCount?c.characterReferences:0}:{}),...(c.referencesSkipped?{referencesSkipped:c.referencesSkipped}:{}),...(c.referencesDisplaced?{referencesDisplaced:c.referencesDisplaced}:{}),...(costs?{holdMicros:c.imageHold,totalHoldMicros:imageCount*c.imageHold}:{})};
- return {...(image?{image}:{}),...(c.character?{character:{id:c.character.id,name:c.character.name,revision:c.character.revision,references:c.character.references.length}}:{}),...(kind==='carousel'?{contextToken:c.hash,slideCount:c.options!.slideCount,imageCount:c.options!.imageCount,
+ const image=c.pictures.length?{
+  size:c.imageOptions.size,quality:c.imageOptions.quality,pixels:imageSizes[c.imageOptions.size],count:imageCount,
+  targets:c.pictures.map(step=>({slideId:step.id,editing:step.editing,layout:step.layout,boxed:step.boxed,references:step.references.length,
+    displaced:step.displaced,...(costs?{holdMicros:step.holdMicros}:{})})),...(costs?{totalHoldMicros:c.reservation}:{})
+ }:kind==='storyboard'?undefined:{size:c.imageOptions.size,quality:c.imageOptions.quality,pixels:imageSizes[c.imageOptions.size],count:imageCount,...placing,references:imageCount?c.references.length:0,...(c.character?{characterReferences:imageCount?c.characterReferences:0}:{}),...(c.referencesSkipped?{referencesSkipped:c.referencesSkipped}:{}),...(c.referencesDisplaced?{referencesDisplaced:c.referencesDisplaced}:{}),...(costs?{holdMicros:c.imageHold,totalHoldMicros:imageCount*c.imageHold}:{})};
+ return {...(c.pictures.length?{contextToken:c.hash}:{}),...(image?{image}:{}),...(c.character?{character:{id:c.character.id,name:c.character.name,revision:c.character.revision,references:c.character.references.length}}:{}),...(kind==='carousel'?{contextToken:c.hash,slideCount:c.options!.slideCount,imageCount:c.options!.imageCount,
   // The run opens on a collage cover: every illustration goes to another slide, and the cover is made from their pictures.
   ...(c.plannedSlides[0]&&collageSlot(c.plannedSlides[0],0)?{collageCover:true}:{}),brief:briefWire(c.brief!,await can(req,'generation','read',{projectId})),ready:!c.brief!.questions.some(q=>q.required),skills:c.skillUse,guidance:{...c.guidance,style:{id:c.style!.id,name:c.style!.name,revision:c.style!.revision}},stages:['Planning and writing','Checking the draft','Creating illustrations','Composing slides','Ready to review'],...(await can(req,'generation','costs',{projectId})?{repairReserveMicros:c.repairReserve}:{})}:{}),reservationMicros:await can(req,'generation','costs',{projectId})?c.reservation:undefined,model:c.model,revision:c.item.revision};}
 export async function queueStudio(req:PolicyRequest,projectId:string,itemId:string,value:unknown){
  return withWrite(async()=>{
- assertScope(projectId);const input=jobInput.parse(value);const c=await context(req,projectId,itemId,input.kind,input.slideId,input.options);if(input.kind==='carousel'&&input.contextToken!==c.hash)throw AppError.conflict('The carousel estimate changed. Estimate again before generating.');
+ assertScope(projectId);const input=jobInput.parse(value);const c=await context(req,projectId,itemId,input.kind,input.slideId,input.options);if(c.pictures.length&&input.contextToken!==c.hash)throw AppError.conflict('Picture selection or settings changed. Check the cost again.');if(input.kind==='carousel'&&input.contextToken!==c.hash)throw AppError.conflict('The carousel estimate changed. Estimate again before generating.');
  // Asked only when the input cannot reasonably be inferred. Nothing is reserved or sent until it is answered.
  const unanswered=c.brief?.questions.find(q=>q.required);if(unanswered)throw AppError.badRequest(unanswered.question);
  const key='studio:'+req.admin!.id+':'+input.eventId;
  // A single-image job keeps the size and quality it was estimated with, so the worker reserves and requests the same thing.
- const jobOptions:Partial<CarouselOptions>|undefined=c.options??(input.kind==='image'?{imageSize:c.imageOptions.size,imageQuality:c.imageOptions.quality,...(c.character?{characterId:c.character.id}:{})}:undefined);
+ const jobOptions:JobOptions|undefined=c.options??(input.kind==='image'?{imageSize:c.imageOptions.size,imageQuality:c.imageOptions.quality,...(input.options?.picture?{picture:input.options.picture}:{}),...(c.character?{characterId:c.character.id}:{})}:undefined);
  const validateIdentity=(old:StudioJob)=>{if(old.projectId!==projectId||old.itemId!==itemId||old.revision!==input.revision||old.kind!==input.kind||(old.slideId??undefined)!==input.slideId||digest(old.options??null)!==digest(jobOptions??null))throw AppError.conflict('This request ID was already used.');return old;};
  const old=await studioJobs().findOne({_id:key});if(old)return validateIdentity(old);
  if(c.item.revision!==input.revision)throw AppError.conflict('Save or reload the latest deck first.');
@@ -166,7 +188,7 @@ export async function processStudioJob(key:string,deps={generate,generateImage})
  if(await restoreBlocked())return;
  const job=await studioJobs().findOneAndUpdate({_id:key,state:'queued'},{$set:{state:'running',phase:'preparing',startedAt:new Date().toISOString()}},{returnDocument:'after'});if(!job)return;
  let receipt:CallReceipt|undefined;let settled=false;const started=Date.now();
- if(job.kind==='carousel'){try{await processCarouselJob(job,deps);}finally{const current=await studioJobs().findOne({_id:key});if(current&&!['queued','running'].includes(current.state))await releaseStudioSeat(job.actor,job._id);}return;}
+ if(job.kind==='carousel'||job.options?.picture){try{await processCarouselJob(job,deps);}finally{const current=await studioJobs().findOne({_id:key});if(current&&!['queued','running'].includes(current.state))await releaseStudioSeat(job.actor,job._id);}return;}
  try{
  const req=await actorRequest(job),c=await context(req,job.projectId,job.itemId,job.kind,job.slideId,job.options);if(c.item.revision!==job.revision||c.hash!==job.contextHash)throw AppError.conflict('Sources, permissions or deck changed. Start a new request.');
  const day=new Date(Date.now()+330*60000).toISOString().slice(0,10),month=day.slice(0,7);
@@ -211,7 +233,7 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
  const timer=setInterval(()=>{if(heartbeatBusy)return;heartbeatBusy=true;void studioJobs().updateOne({_id:key,state:'running',recoveryPending:{$ne:true}},{$set:{heartbeatAt:new Date().toISOString()}}).catch(()=>{}).finally(()=>{heartbeatBusy=false;});},20000);timer.unref();
  const activeFilter=()=>({_id:key,state:'running' as const,recoveryPending:{$ne:true}});
  const recheck=async()=>{
-  const c=await context(await actorRequest(job),job.projectId,job.itemId,'carousel',undefined,job.options);
+  const c=await context(await actorRequest(job),job.projectId,job.itemId,job.kind,job.slideId,job.options);
   if(c.item.revision!==job.revision||c.hash!==job.contextHash)throw AppError.conflict('The deck, style, sources or permissions changed. Start from a fresh estimate.');
   const row=await studioJobs().findOne(activeFilter());if(!row||row.cancelRequested)throw AppError.conflict('Carousel generation cancelled or interrupted.');return c;
  };
@@ -232,6 +254,47 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
  try{
   const c=await recheck();const day=new Date(Date.now()+330*60000).toISOString().slice(0,10);
   await prepareStudioCall({jobId:key,projectId:job.projectId,model:c.model,month:day.slice(0,7),day,amount:c.reservation,monthlyLimit:Math.round(c.config.monthlyUsd*1000000),dailyLimit:Math.round(c.generation.dailyUsd*1000000)});
+  if(c.pictures.length){
+   // One admission and budget hold for the whole selection. Nothing is published
+   // to the deck or Results until every image has been stored successfully.
+   const totalImages=c.pictures.length;
+   const progress=(stage:string,completedImages:number)=>({stage,completedImages,totalImages});
+   await studioJobs().updateOne(activeFilter(),{$set:{reservationMicros:c.reservation,model:c.model,pipelineCostMicros:0,callInFlight:false,
+    ...(c.character?{character:{id:c.character.id,revision:c.character.revision,name:c.character.name}}:{}),progress:progress('Checking pictures',0)}});
+   const result=c.plannedSlides.slice();
+   // Validate files before the first paid step. Keep memory bounded across the
+   // deck by loading just the references for one request at each boundary.
+   const checked=new Set<string>();
+   for(const step of c.pictures){
+    const fresh=step.references.filter(r=>!checked.has(r.assetId));
+    if(fresh.length)await loadReferenceImages(await actorRequest(job),fresh,job.projectId);
+    fresh.forEach(r=>checked.add(r.assetId));
+   }
+   for(const [index,step] of c.pictures.entries()){
+    await recheck();
+    const row=await studioJobs().findOne(activeFilter());
+    if(!row||(row.pipelineCostMicros??0)+step.holdMicros>c.reservation)throw AppError.conflict('The next picture exceeds the confirmed cost.');
+    const references=step.references.length?await loadReferenceImages(await actorRequest(job),step.references,job.projectId):[];
+    await studioJobs().updateOne(activeFilter(),{$set:{progress:progress(`Creating picture ${index+1} of ${totalImages}`,index)}});
+    const response=await trackedCall('image:'+step.id,c.model,()=>deps.generateImage(step.prompt,{
+     model:c.model,revision:c.imageRevision,beforeSend:async()=>{await recheck();}
+    },{...c.imageOptions,references}));
+    await recheck();
+    const stream=Readable.from([response.bytes]) as unknown as Request;
+    stream.get=((name:string)=>name==='content-type'?'image/png':name==='content-length'?String(response.bytes.length):undefined) as Request['get'];
+    const asset=await upload(stream,job.projectId,job.itemId,async()=>{await recheck();});
+    const at=result.findIndex(s=>s.id===step.id);
+    result[at]={...result[at]!,assetId:asset.id,...(step.layout?{layout:step.layout}:{})};
+   }
+   await recheck();
+   const current=await studioJobs().findOne(activeFilter());
+   if(!current)throw AppError.conflict('Generation interrupted.');
+   await settleKnownCarousel(current);
+   const completion={costMicros:current.pipelineCostMicros??0,durationMs:Date.now()-started,finishedAt:new Date().toISOString(),progress:progress('Ready to review',totalImages)};
+   const final=await studioJobs().updateOne({...activeFilter(),cancelRequested:{$ne:true}},{$set:{state:'generated',result:slidesSchema.parse(result),...completion}});
+   if(!final.modifiedCount)await studioJobs().updateOne({...activeFilter(),cancelRequested:true},{$set:{state:'cancelled',...completion}});
+   return;
+  }
   await studioJobs().updateOne(activeFilter(),{$set:{reservationMicros:c.reservation,model:c.model,pipelineCostMicros:0,callInFlight:false,heartbeatAt:new Date().toISOString(),resultStyle:{id:c.style!.id,revision:c.style!.revision,name:c.style!.name},...(c.character?{character:{id:c.character.id,revision:c.character.revision,name:c.character.name}}:{}),progress:{stage:'Planning and writing',completedImages:0,totalImages:c.options!.imageCount}}});
   // Reference images are read as the requester before anything is sent, so an unreadable one stops the run with the hold released.
   const referenceImages=c.options!.imageCount&&c.references.length?await loadReferenceImages(await actorRequest(job),c.references,job.projectId):[];
@@ -317,7 +380,7 @@ export async function recoverStudioJobs(now=new Date()){
  const stale=await studioJobs().find({state:'running',$or:[{$expr:{$lt:[{$ifNull:['$heartbeatAt','$startedAt']},new Date(now.getTime()-10*60000).toISOString()]}},{recoveryPending:true}]}).sort({startedAt:1}).limit(20).toArray();
  for(const row of stale){
   const job=await studioJobs().findOneAndUpdate({_id:row._id,state:'running',startedAt:row.startedAt,...(row.heartbeatAt?{heartbeatAt:row.heartbeatAt}:{heartbeatAt:{$exists:false}}),...(row.phase?{phase:row.phase}:{phase:{$exists:false}})},{$set:{recoveryPending:true}},{returnDocument:'after'});if(!job)continue;
-  if(job.kind==='carousel'){await finishCarouselFailure(job._id,AppError.conflict('The worker stopped between stages. Review this run before starting another.'),Date.parse(job.startedAt??now.toISOString()));await releaseStudioSeat(job.actor,job._id);continue;}
+  if(job.kind==='carousel'||job.options?.picture){await finishCarouselFailure(job._id,AppError.conflict('The worker stopped between stages. Review this run before starting another.'),Date.parse(job.startedAt??now.toISOString()));await releaseStudioSeat(job.actor,job._id);continue;}
   if(job.phase==='preparing'){
    try{await releaseUnsentStudioCall(job._id);}catch{continue;}
    await studioJobs().updateOne({_id:job._id,state:'running',phase:'preparing',recoveryPending:true},{$set:{state:job.cancelRequested?'cancelled':'failed',finishedAt:now.toISOString(),error:'Worker interrupted before sending. Its unsent budget hold was released.'},$unset:{recoveryPending:''}});

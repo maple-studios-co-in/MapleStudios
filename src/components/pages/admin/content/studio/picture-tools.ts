@@ -21,6 +21,8 @@ export function patchPictures(slides: Slide[], patches: PicturePatch[]) {
 
 export function picturePrompt(slide: Slide, mode: PictureMode, text: string, palette: string[], single: boolean) {
   if (mode === "generate" && single) return text;
+  // Edits receive the original pixels. Previous prompts may contain unrelated changes.
+  if (slide.assetId && (mode === "edit" || mode === "add")) return mode === "add" ? "Add this element: " + text.trim() : text.trim();
   const base = slide.visualPrompt.trim() || [slide.heading, slide.body].filter(Boolean).join(". ");
   const cue = mode === "reference" ? ["Use this colour palette: " + palette.join(", "), text.trim()].filter(Boolean).join(". ")
     : mode === "add" ? "Include this element: " + text.trim()
@@ -28,7 +30,7 @@ export function picturePrompt(slide: Slide, mode: PictureMode, text: string, pal
   return [base, cue].filter(Boolean).join("\n");
 }
 
-// Quantise small, opaque samples. Only these colour values enter the description.
+// Quantise a small sample to show the dominant colours of the first reference.
 export function samplePalette(data: Uint8ClampedArray) {
   const bins = new Map<number, number[]>();
   for (let i = 0; i < data.length; i += 4) {

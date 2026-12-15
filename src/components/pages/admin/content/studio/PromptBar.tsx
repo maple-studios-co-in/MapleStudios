@@ -61,7 +61,7 @@ export function PromptBar({ s, selection, onSelection, canEditInPlace, onAction 
               className={cn("relative flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-[13px] font-medium outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:pointer-events-none disabled:opacity-45 max-xl:h-11 max-xl:min-w-12 max-xl:flex-col max-xl:justify-center max-xl:gap-1 max-xl:px-1.5",
                 ai && "[&_svg]:text-[var(--studio-select)]")}>
               <Icon className="size-4 shrink-0" aria-hidden="true" />
-              <span className="max-xl:hidden">{label}{action === "illustration" && s.picturePlan.length > 0 && " · " + s.picturePlan.length + " prepared"}</span><span className="text-[11px] leading-none xl:hidden">{short}</span>
+              <span className="max-xl:hidden">{label}</span><span className="text-[11px] leading-none xl:hidden">{short}</span>
               {badge && <span className="rounded-md bg-secondary px-1.5 py-0.5 text-[11px] leading-none text-secondary-foreground max-xl:hidden">{badge}</span>}
               {badge && <span aria-hidden="true" className="absolute top-1 right-1 size-2 rounded-full bg-[var(--studio-select)] xl:hidden" />}
             </button>
