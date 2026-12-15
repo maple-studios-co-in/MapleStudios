@@ -99,12 +99,12 @@ export function runColors(style:StyleProfile,photographs:boolean){
  const own={background:style.tokens.background,textColor:style.tokens.foreground,accent:style.tokens.accent};
  return photographs&&style.tokens.photoTone==='deep'?deepTone(own):own;
 }
-export function carouselSlots(item:StudioItem,options:CarouselOptions,style:StyleProfile,reuseFirst=false,photographic=false):Slide[]{
+export function carouselSlots(item:StudioItem,options:CarouselOptions,style:StyleProfile,reuseFirst=false,photographic=false,brand?:string):Slide[]{
  const old=item.studio?.slides??[];
  if(old.some((s,i)=>i>=options.slideCount&&protectedSlide(s)))throw AppError.conflict('The requested slide count would remove a protected slide. Keep its position or unlock it first.');
  const used=new Set(old.map(s=>s.id));
  const newId=(index:number)=>{const base=`auto-${item._id.toHexString()}-${index+1}`;let id=base,n=0;while(used.has(id))id=base+'-'+(++n);used.add(id);return id;};
- const slots=Array.from({length:options.slideCount},(_,i)=>old[i]&&protectedSlide(old[i])?old[i]:{id:old[i]?.id??newId(i),type:'image' as const,heading:'',body:'',visualPrompt:'',sourceIds:[],...runColors(style,photographic&&options.imageCount>0),font:style.tokens.font,footer:style.tokens.footer,...(style.tokens.panelShape?{panelShape:style.tokens.panelShape}:{}),...(style.tokens.accentStyle?{accentStyle:style.tokens.accentStyle}:{}),...(style.tokens.headingCase?{headingCase:style.tokens.headingCase}:{}),...(style.tokens.surface?{surface:style.tokens.surface}:{}),locked:false,...(reuseFirst&&old[i]?.type==='image'&&old[i]?.assetId?{assetId:old[i].assetId}:{})});
+ const slots=Array.from({length:options.slideCount},(_,i)=>old[i]&&protectedSlide(old[i])?old[i]:{id:old[i]?.id??newId(i),type:'image' as const,heading:'',body:'',visualPrompt:'',sourceIds:[],...runColors(style,photographic&&options.imageCount>0),font:style.tokens.font,footer:style.tokens.footer,...(brand===undefined?{}:{brand}),...(style.tokens.panelShape?{panelShape:style.tokens.panelShape}:{}),...(style.tokens.accentStyle?{accentStyle:style.tokens.accentStyle}:{}),...(style.tokens.headingCase?{headingCase:style.tokens.headingCase}:{}),...(style.tokens.surface?{surface:style.tokens.surface}:{}),locked:false,...(reuseFirst&&old[i]?.type==='image'&&old[i]?.assetId?{assetId:old[i].assetId}:{})});
  if(!slots.some(s=>!protectedSlide(s)))throw AppError.conflict('Every slide is protected. Unlock a slide before generating.');
  if(collageCover(slots,options.imageCount,style))slots[0]={...slots[0]!,layout:'collage'};
  const room=slots.filter((s,i)=>!protectedSlide(s)&&!s.assetId&&!collageSlot(s,i)).length;

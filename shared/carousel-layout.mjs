@@ -36,6 +36,13 @@ export const layoutCatalog = [
   { id: "keyword", name: "Closing keyword", kind: "full-bleed", media: "required", placement: "fills", chrome: "none", slots: ["heading", "body"], body: "plain", description: "Closes a deck: one keyword in a very large pill over the image, with one line beneath it." },
 ];
 export const layoutIds = layoutCatalog.map(entry => entry.id);
+/**
+ * Whose slide it is. A slide made for a brand carries its name in `brand` (an empty string shows none); every slide saved before
+ * the field existed has none and is Maple's own, which is drawn with Maple's mark. `mark` says whether that mark is drawn.
+ */
+export const slideBrand = slide => slide.brand === undefined ? { name: "MAPLE STUDIOS", mark: true } : { name: slide.brand.trim(), mark: false };
+/** The footer line as it is drawn: the slide's own, or the name of the brand it was made for. */
+export const slideFooter = slide => slide.footer ?? slide.brand ?? "Maple Studios";
 const bleedIds = ["panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right"];
 const originalIds = ["cover", "split", "editorial", "quote", "steps", "closing"];
 const composedIds = [...bleedIds, "headline", "list", "stat", "compare", "testimonial", "cta", "collage", "keyword"];
@@ -287,7 +294,7 @@ export function checkCarouselFit(slide) {
     if (!body) issues.push("Body exceeds readable space.");
     if (!specFits(plan, slide)) issues.push("Spec line exceeds readable space.");
     if (!buttonFits(plan, slide)) issues.push("Button label is too long.");
-    if (plan.poster?.brand && labelWidth(slide.footer ?? "Maple Studios", 16) > plan.heading.width) issues.push("Footer exceeds readable space.");
+    if (plan.poster?.brand && labelWidth(slideFooter(slide), 16) > plan.heading.width) issues.push("Footer exceeds readable space.");
     return issues;
   };
   let layout = slide.layout;
@@ -476,7 +483,7 @@ export function composeSlide(slide, index, total, hasMedia, measure, deck) {
   };
   // One quiet brand line, on the opening and closing slides only.
   const brandLine = (centred) => {
-    const brand = slide.footer ?? "Maple Studios";
+    const brand = slideFooter(slide);
     let size = 30;
     while (size > 16 && measure.width(brand, size, 700, "slide") > plan.heading.width) size -= 2;
     if (measure.width(brand, size, 700, "slide") > plan.heading.width) throw new Error("This slide has more text than fits readably. Shorten the footer or choose an editorial layout.");

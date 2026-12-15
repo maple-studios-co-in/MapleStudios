@@ -267,7 +267,7 @@ it("keeps an appended candidate inactive when the active write fails", async () 
   ).toBe(2);
 });
 it("retains the built-in revision when the owner customizes Maple", async () => {
-  const original = await resolveStudioStyle(req, "project");
+  const original = await resolveStudioStyle(req, "6b0edcdd63642319d8242c9b");
   const { revision: oldRevision, ...value } = original;
   const p = await previewStudioStyle(req, {
     ...value,
@@ -285,7 +285,7 @@ it("retains the built-in revision when the owner customizes Maple", async () => 
     },
     value.id,
   );
-  expect(await resolveStudioStyle(req, "project")).toMatchObject({
+  expect(await resolveStudioStyle(req, "6b0edcdd63642319d8242c9b")).toMatchObject({
     name: "Custom Maple",
     revision: 2,
   });

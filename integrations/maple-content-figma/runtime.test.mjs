@@ -522,3 +522,13 @@ test("rich slides import with a long eased fade and no hard panel, keep their co
   const exported = await exportIt(r); assert.equal(exported.type, "manifest", exported.text);
   assert.ok(exported.manifest.frames.every(frame => frame.surface === "rich"));
 });
+
+test("a brand's slides carry the brand's name and no Maple name, and Maple's own are unchanged", async () => {
+  const texts = frame => { const out = []; const walk = node => { if (typeof node.characters === "string") out.push(node.characters); (node.children || []).forEach(walk); }; walk(frame); return out; };
+  const value = studio(); for (const slide of value.slides) { slide.brand = "Juniper"; delete slide.footer; }
+  value.slides[0].layout = "editorial"; delete value.slides[0].spec; delete value.slides[0].button; const r = runtime(), reply = await load(r, value); assert.equal(reply.type, "status", reply.text);
+  for (const frame of r.figma.currentPage.selection) assert.ok(!texts(frame).some(text => /maple/i.test(text)), texts(frame).join(" | "));
+  assert.equal(texts(r.figma.currentPage.selection[0]).filter(text => text === "Juniper").length, 2);
+  const own = JSON.parse(JSON.stringify(value)); for (const slide of own.slides) delete slide.brand; const m = runtime(); await load(m, own);
+  assert.ok(texts(m.figma.currentPage.selection[0]).includes("MAPLE STUDIOS")); assert.ok(texts(m.figma.currentPage.selection[0]).includes("Maple Studios"));
+});

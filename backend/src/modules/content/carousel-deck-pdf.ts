@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
 import { create, type Font } from "fontkit";
 import { AppError } from "../../lib/AppError.js";
-import { checkCarouselFit, layoutGeometry, composeSlide, headingText, listItems, compareColumns, type DrawOp, type PathCommand, type SlideMeasure, type TextRole } from "../../../../shared/carousel-layout.mjs";
+import { checkCarouselFit, slideBrand, slideFooter, layoutGeometry, composeSlide, headingText, listItems, compareColumns, type DrawOp, type PathCommand, type SlideMeasure, type TextRole } from "../../../../shared/carousel-layout.mjs";
 import type { Slide } from "./studio.js";
 
 /**
@@ -25,7 +25,7 @@ export type DeckText = { role: TextRole; part: number; source: string; lines: st
 export type DeckPdf = { bytes: Buffer; pages: number; notes: string[]; texts: DeckText[][] };
 type Tag = { role: TextRole; part: number; source: string };
 /** The text of a slide field, or of one part of its body, before it is wrapped. */
-const sourceOf = (slide: Slide, role: TextRole, part: number) => role === "heading" ? headingText(slide) : role === "spec" ? slide.spec ?? "" : role === "button" ? slide.button ?? "" : role === "footer" ? slide.footer ?? "Maple Studios"
+const sourceOf = (slide: Slide, role: TextRole, part: number) => role === "heading" ? headingText(slide) : role === "spec" ? slide.spec ?? "" : role === "button" ? slide.button ?? "" : role === "footer" ? slideFooter(slide)
   : slide.layout === "list" ? listItems(slide.body)[part] ?? "" : slide.layout === "compare" ? (part % 2 ? compareColumns(slide.body)[part >> 1]?.text : compareColumns(slide.body)[part >> 1]?.label) ?? "" : slide.body;
 
 const WIDTH = 1080, HEIGHT = 1350, UNIT = 1000;
@@ -58,9 +58,9 @@ const graphemes = (word: string) => Array.from(new Intl.Segmenter(undefined, { g
 const clean = (value: string) => Array.from(value.replace(/\r\n?/g, "\n")).filter((char) => { const code = char.codePointAt(0)!; return code === 9 || code === 10 || (code >= 32 && code !== 0x7f); }).join("");
 
 /** Characters the embedded fonts cannot draw. The deck is refused rather than sent with missing glyphs. */
-export function unsupportedDeckCharacters(slides: Pick<Slide, "heading" | "body" | "footer" | "spec" | "button" | "headingCase">[]) {
+export function unsupportedDeckCharacters(slides: Pick<Slide, "heading" | "body" | "footer" | "spec" | "button" | "headingCase" | "brand">[]) {
   const chain = faces().regular, missing = new Set<string>();
-  for (const slide of slides) for (const text of [headingText(slide), slide.body, slide.footer ?? "", slide.spec ?? "", slide.button ?? ""]) for (const part of graphemes(clean(text))) {
+  for (const slide of slides) for (const text of [headingText(slide), slide.body, slideFooter(slide), slide.brand ?? "", slide.spec ?? "", slide.button ?? ""]) for (const part of graphemes(clean(text))) {
     if (Array.from(part).some((char) => { const code = char.codePointAt(0)!; return !invisible(code) && !chain.some((face) => face.font.hasGlyphForCodePoint(code)); })) missing.add(part);
   }
   return [...missing];
@@ -73,7 +73,7 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
   if (missing.length) throw AppError.conflict(`The editable deck cannot carry these characters yet: ${missing.slice(0, 8).join(" ")}. Replace them in the carousel designer, or create a blank Canva design instead.`);
   const all = faces(), notes: string[] = [], texts: DeckText[][] = [];
   let page: DeckText[] = [];
-  const doc = new PDFDocument({ size: [pt(WIDTH), pt(HEIGHT)], margin: 0, autoFirstPage: false, info: { Title: input.title, Creator: "Maple Studios" } });
+  const doc = new PDFDocument({ size: [pt(WIDTH), pt(HEIGHT)], margin: 0, autoFirstPage: false, info: { Title: input.title, ...(slides.some((slide) => slide.brand === undefined) ? { Creator: "Maple Studios" } : {}) } });
   const chunks: Buffer[] = []; let size = 0;
   doc.on("data", (chunk: Buffer) => { chunks.push(chunk); size += chunk.length; });
   const finished = new Promise<void>((resolve, reject) => { doc.on("end", resolve); doc.on("error", reject); });
@@ -261,9 +261,9 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         else if (layout === "steps") fill(accent, plan.body.x - 48, plan.body.y, 8, plan.body.height);
         else fill(accent, 72, 170, layout === "cover" ? 180 : 72, 8);
         // A white plaque keeps the brand mark legible on custom style colours.
-        fill("#FFFFFF", 72, 56, 64, 64);
-        doc.image(logo(), pt(80), pt(64), { fit: [pt(48), pt(48)], align: "center", valign: "center" });
-        draw("MAPLE STUDIOS", 154, 88, 24, true, slide.textColor, "middle", "left", { role: "chrome", part: 0, source: "" });
+        const brand = slideBrand(slide);
+        if (brand.mark) { fill("#FFFFFF", 72, 56, 64, 64); doc.image(logo(), pt(80), pt(64), { fit: [pt(48), pt(48)], align: "center", valign: "center" }); }
+        if (brand.name) draw(brand.name, brand.mark ? 154 : 72, 88, 24, true, slide.textColor, "middle", "left", { role: "chrome", part: 0, source: "" });
         draw(String(index + 1).padStart(2, "0"), 1008, 88, 22, false, slide.textColor, "middle", "right", { role: "chrome", part: 1, source: "" });
       }
       if (hasMedia && plan.media) {
@@ -274,8 +274,8 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         text[role].lines.forEach((line, n) => { if (line) draw(line, plan[role].x, plan[role].y + n * text[role].size * 1.25, text[role].size, role === "heading", slide.textColor, "top", "left", { role, part: 0, source: role === "heading" ? headingText(slide) : slide.body }); });
       if (slide.layout) {
         fill(accent, 72, 1248, 936, 2);
-        const foot = fit(slide.footer ?? "Maple Studios", { x: 72, y: 1270, width: 790, height: 60, size: 24 }, 16, false);
-        foot.lines.forEach((line, n) => { if (line) draw(line, 72, 1295 + n * foot.size * 1.25, foot.size, false, slide.textColor, "alphabetic", "left", { role: "footer", part: 0, source: slide.footer ?? "Maple Studios" }); });
+        const foot = fit(slideFooter(slide), { x: 72, y: 1270, width: 790, height: 60, size: 24 }, 16, false);
+        foot.lines.forEach((line, n) => { if (line) draw(line, 72, 1295 + n * foot.size * 1.25, foot.size, false, slide.textColor, "alphabetic", "left", { role: "footer", part: 0, source: slideFooter(slide) }); });
         draw(`${index + 1} / ${slides.length}`, 1008, 1310, foot.size, false, slide.textColor, "alphabetic", "right", { role: "chrome", part: 2, source: "" });
       } else draw(`${index + 1} / ${slides.length}`, 72, 1310, 22, false, slide.textColor, "alphabetic", "left", { role: "chrome", part: 2, source: "" });
     } catch (error) {

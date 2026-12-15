@@ -756,3 +756,17 @@ Ten photographs with the old and new instructions (haze in three of five before,
 - Copy longer than its layout still falls back to the editorial arrangement, now in the deck's look.
 - Not tried: the new plugin in Figma itself, an import into Canva, a phone.
 
+## 19. Whose name a slide carries (15 December 2026)
+
+Package D of `content-saas-plan.md`: nothing made for a customer may carry Maple's name, and Maple's own decks stay as they are.
+
+- A slide has an optional `brand` (one line, 40 characters). **Absent means Maple**, which is what every slide saved before is: Maple's mark, "MAPLE STUDIOS" in the header of the original layouts, "Maple Studios" as the footer when none is set. Present, the header shows that name with no mark, and it is the footer when none is set. An empty string shows no name. `slideBrand` and `slideFooter` in the shared file hold the rule; no renderer has its own copy of the words except the Figma plugin, which is separate code.
+- `content/project-brand.ts` says whose a project is. The Maple Studios Marketing project answers null. Any other is the brand named in its creative settings, or else its title; the footer is the brand's website host, or else its name. A project with neither gets no name, never Maple's.
+- `saveDeck` is the one place every deck is saved, so it names the brand there, on slides that are new to the deck. A slide saved before keeps what it had, and a client that drops the field cannot remove it. The editor is told the brand with the deck, so what it shows before a save matches.
+- A style list or a run for a project takes the brand's footer in place of Maple's. The settings screen, which asks without a project, edits the styles themselves.
+- Downloads are named after the creative (`summer-menu-01.png`), not `maple-<id>-slide-1`.
+
+This also applies to agency projects other than Maple's own marketing: new slides there are now named after the project's brand. Their saved decks are unchanged.
+
+**Still Maple's:** the older storyboard-frame reel export (`reel-renderer.ts`) and the writing prompts in `automation.ts` and `copywriting.ts`. Reels are off for customers at launch, and the prompts belong to package P3.
+

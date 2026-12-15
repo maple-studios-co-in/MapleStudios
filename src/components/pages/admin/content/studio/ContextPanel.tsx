@@ -22,7 +22,7 @@ import { SlideCanvas } from "./SlideCanvas";
 import { StylePicker } from "./StylePicker";
 import { maxSlides } from "./slide-ops";
 import { selectClass, type DeckContext, type Slide } from "./types";
-import { deepTone } from "../carousel-renderer";
+import { deepTone, slideFooter } from "../carousel-renderer";
 import type { StudioController } from "./useCarouselStudio";
 
 const tone = { error: "text-destructive", warning: warnText, info: "text-muted-foreground" } as const;
@@ -118,7 +118,7 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
   const bodyHint = layout?.body === "lines" ? "One item per line. Numbers are added for you." : layout?.body === "two-blocks" ? "Two blocks separated by a blank line. The first line of each is its label." : "";
   const parts: EditField[] = slideParts(layout?.slots, !!slide.layout, footer);
   const partLabel = (key: EditField) => (key === "footer" && footer === "brand" ? "Brand line" : partNames[key]);
-  const textOf = (key: EditField) => (key === "footer" ? slide.footer ?? "Maple Studios" : key === "spec" ? extra.spec ?? "" : key === "button" ? extra.button ?? "" : slide[key]);
+  const textOf = (key: EditField) => (key === "footer" ? slideFooter(slide) : key === "spec" ? extra.spec ?? "" : key === "button" ? extra.button ?? "" : slide[key]);
   const images = s.allAssets.filter((asset) => (slide.type === "video" ? asset.mime === "video/mp4" : asset.mime.startsWith("image/")));
   const imageName = !slide.assetId ? "None" : (() => { const n = images.findIndex((asset) => asset.id === slide.assetId); return n < 0 ? "Unavailable" : `${slide.type === "video" ? "Video" : "Image"} ${n + 1}`; })();
 
@@ -227,7 +227,7 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
     );
   } else if (level === "carousel" && sub === "footer") {
     const shared = sharedValue(s.slides, "footer");
-    const value = (shared?.value as string | undefined) ?? "Maple Studios";
+    const value = (shared?.value as string | undefined) ?? slideFooter(slide);
     body = (
       <fieldset disabled={!editable} className="min-w-0 space-y-3 px-4 py-3.5">
         <div className="space-y-1.5">
@@ -312,7 +312,7 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
           <Row label="Script and caption" value="Open" onClick={() => onStage("script")} />
         </Group>
         {s.canEditDeck && <Group title="On every slide">
-          {<Row label="Footer line" value={footerShared?.mixed ? "Mixed" : (footerShared?.value as string | undefined) === "" ? "Hidden" : (footerShared?.value as string | undefined) ?? "Maple Studios"} onClick={() => open("footer")} />}
+          {<Row label="Footer line" value={footerShared?.mixed ? "Mixed" : (footerShared?.value as string | undefined) === "" ? "Hidden" : (footerShared?.value as string | undefined) ?? slideFooter(slide)} onClick={() => open("footer")} />}
           <Row label="Pictures" value={boxed > 0 ? `${boxed} in a box` : `${s.slides.filter((value) => value.assetId).length} of ${s.slides.length}`} onClick={() => open("pictures")} />
         </Group>}
         <div className="space-y-3 px-4 py-3.5">

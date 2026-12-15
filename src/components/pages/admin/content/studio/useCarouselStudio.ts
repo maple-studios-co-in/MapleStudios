@@ -1,5 +1,6 @@
 "use client";
 
+import { fileStem, slideFile } from "./file-names";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { contentApi, readAsset, uploadAsset, channels, type Asset, type Channel, type Item } from "../api";
 import { TeamRequestError } from "../../team/api";
@@ -23,9 +24,11 @@ export type GenerateStep = "make" | "cost" | "part" | "results";
 export type StudioDialog = null | "generate" | "export";
 
 const sameSlides = (a: Slide[], b: Slide[]) => JSON.stringify(a) === JSON.stringify(b);
-const makeSlide = (heading = ""): Slide => ({
+const makeSlide = (heading = "", brand?: Studio["brand"]): Slide => ({
   id: crypto.randomUUID(), type: "image", heading: heading.slice(0, 160), body: "", visualPrompt: "",
   background: "#FBF0F3", textColor: "#48232E", locked: false, sourceIds: [],
+  // A project that is somebody's brand names it on every new slide; Maple's own slides carry no name and keep Maple's mark.
+  ...(brand ? { brand: brand.name, footer: brand.footer } : {}),
 });
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -235,7 +238,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
       setStudio(next);
       if (!draftRef.current.dirty) {
         setRestoredRevision(null);
-        const initial = next.deck.slides.length ? next.deck.slides : canEdit && next.capabilities.edit ? [makeSlide(item.title), makeSlide()] : [];
+        const initial = next.deck.slides.length ? next.deck.slides : canEdit && next.capabilities.edit ? [makeSlide(item.title, next.brand), makeSlide("", next.brand)] : [];
         pristineInitial.current = next.deck.slides.length ? [] : initial;
         // A deck that differs from what is on screen starts a new undo history. A refresh that returns the
         // same slides (for example the item reloading after a save) keeps it.
@@ -371,7 +374,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     });
   }
   function add(afterId = selected) {
-    const next = makeSlide();
+    const next = makeSlide("", studio?.brand);
     return commit((current) => addSlide(current, next, afterId));
   }
   function duplicate(id = slide?.id) {
@@ -565,7 +568,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
       const authorized = await contentApi<{ deckId: string; revision: number }>(`${path}/export`);
       if (!studio || authorized.deckId !== studio.deck.deckId || authorized.revision !== studio.deck.revision)
         throw new Error("The saved deck changed. No further files were downloaded. Your local slides are unchanged; reload when ready.");
-      downloadBlob(blob, `maple-${item.id}-slide-${position + 1}${value.type === "video" ? "-poster" : ""}.${format === "image/png" ? "png" : "jpg"}`);
+      downloadBlob(blob, slideFile(item.title, position, slides.length, format === "image/png" ? "png" : "jpg", value.type === "video"));
     }
     setNotice(slidesToExport.length > 1 ? "Slide downloads started. Your browser may ask to allow multiple files." : "Slide download started.");
   }
@@ -578,7 +581,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   function exportFigma() {
     void run("figma-export", async () => {
       const value = await contentApi(`${path}/export`);
-      downloadBlob(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }), `maple-${item.id}-figma.json`);
+      downloadBlob(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }), `${fileStem(item.title)}-figma.json`);
       setNotice("Figma handoff JSON downloaded.");
     });
   }

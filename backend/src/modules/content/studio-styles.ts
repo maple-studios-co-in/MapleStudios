@@ -17,6 +17,7 @@ import {
 } from "../access/policy.js";
 import { ownerSettings } from "./studio-settings.js";
 import { db, withWrite } from "./storage.js";
+import { projectBrand, styleForBrand } from "./project-brand.js";
 import { layoutSchema, slideStyleFields } from "./studio.js";
 import { assetReferencesSchema, assertStoredReferences, referenceCandidates } from "./studio-references.js";
 import { builtinStyles } from "./studio-style-library.js";
@@ -149,12 +150,13 @@ export async function resolveStudioStyle(
     throw AppError.conflict(
       "The selected style is missing or inactive. Choose an active style.",
     );
-  return profile;
+  return styleForBrand(profile, await projectBrand(projectId));
 }
 export async function listStudioStyles(
   req: PolicyRequest,
-  projectId = marketingProject,
+  forProject?: string,
 ) {
+  const projectId = forProject ?? marketingProject;
   const full = await AdminUser.exists({_id:req.admin!.id,role:'owner',active:{$ne:false}}) && await can(req,'generation','update');
   if (!full && !await can(req,'generation','read',{projectId})) await assertPermission(req,'generation','run',{projectId});
   const ids = new Set([
@@ -164,9 +166,11 @@ export async function listStudioStyles(
     ).map((row) => row._id),
   ]);
   const result: StyleProfile[] = [];
+  // Only a list asked for on behalf of a project is fitted to its brand. The settings screen edits the styles themselves.
+  const brand = forProject ? await projectBrand(forProject) : null;
   for (const id of ids) {
     const profile = await current(id);
-    if (profile) result.push(profile);
+    if (profile) result.push(styleForBrand(profile, brand));
   }
   // People who generate see what a picker needs to draw a real sample: colours, type, the summary, favoured layouts and the
   // example slides' copy. Guidance, image prompts and reference image IDs stay with owners.

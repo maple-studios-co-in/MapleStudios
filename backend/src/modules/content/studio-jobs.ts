@@ -6,6 +6,7 @@ import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
 import {layoutIds,isBleedLayout,fillsSlide,collageSources,checkCarouselFit} from '../../../../shared/carousel-layout.mjs';
 import {approvedSkillContext} from './copywriting.js';
 import {resolveStudioStyle} from './studio-styles.js';
+import {projectBrand} from './project-brand.js';
 import {claimStudioSeat,releaseStudioSeat} from './studio-admission.js';
 import {topicSourceContext} from './source-import-context.js';
 import mongoose from 'mongoose';
@@ -49,7 +50,7 @@ async function context(req:PolicyRequest,projectId:string,itemId:string,kind:'st
  // A run may name one approved character of this project. It is resolved, and refused, here: before anything is reserved or sent, and again at every recheck.
  const characterId=kind==='carousel'?selectedOptions!.characterId:kind==='image'?options?.characterId:undefined,character=characterId?await resolveRunCharacter(req,projectId,characterId):undefined;
  if(kind!=='carousel'&&style&&item.studio?.style?.revision!==style.revision)throw AppError.conflict('This deck uses an older style revision. Generate a complete new draft to adopt the updated style.');
- const slides=kind==='carousel'?carouselSlots(item,selectedOptions!,style!,creative.profile.defaults.reuseFirst,creative.profile.defaults.imageTreatment==='photographic'&&!character):item.studio?.slides??[];
+ const slides=kind==='carousel'?carouselSlots(item,selectedOptions!,style!,creative.profile.defaults.reuseFirst,creative.profile.defaults.imageTreatment==='photographic'&&!character,(await projectBrand(projectId))?.name):item.studio?.slides??[];
  if(!slides.length)throw AppError.conflict('Save at least two slides first.');
  let evidence:unknown[]=[],topicAngle='';if(item.ideaId){await assertPermission(req,'ideas','read',{projectId});const idea=await ideas().findOne({_id:item.ideaId,projectId,deleted:{$ne:true},archived:{$ne:true},state:{$ne:'dismissed'}});if(!idea)throw AppError.conflict('The source topic is no longer available.');topicAngle=idea.angle;evidence=[{id:idea._id,brief:idea.angle,sources:idea.sources.filter(s=>!((idea as typeof idea & {sourceImportIds?:string[]}).sourceImportIds??[]).includes(s.id)).map(s=>({id:s.id,title:s.title,url:s.url,excerpt:s.excerpt}))}];}
  // Explicit bounded retrieval, not unrestricted company search. Permission checked before the query.

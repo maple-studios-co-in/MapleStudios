@@ -1,0 +1,65 @@
+import {beforeEach,describe,it,expect} from 'vitest';
+import request from 'supertest';
+import mongoose from 'mongoose';
+import {createApp} from '../app.js';
+import {AdminUser} from '../modules/auth/admin.model.js';
+import {Project} from '../modules/business/business.model.js';
+import {migrateAccess} from '../modules/access/migrate.js';
+import {signAccessToken} from '../middleware/auth.js';
+import {db} from '../modules/content/storage.js';
+import {marketingProject} from '../modules/content/automation.js';
+import {projectBrand,brandSlides} from '../modules/content/project-brand.js';
+import {carouselDeckPdf} from '../modules/content/carousel-deck-pdf.js';
+import {slideSchema,type Slide} from '../modules/content/studio.js';
+import {layoutIds,composeSlide,slideBrand,slideFooter} from '../../../shared/carousel-layout.mjs';
+const app=createApp(),owner='100000000000000000000001',auth='Bearer '+signAccessToken({sub:owner,email:'o@test.com',role:'owner',ver:0});
+const slide=(id:string,more:object={})=>({id,type:'image',heading:'A clear point',body:'Supporting copy.',visualPrompt:'',background:'#faf8f9',textColor:'#202024',locked:false,sourceIds:[],...more});
+const call=(method:'get'|'put'|'post',url:string)=>request(app)[method]('/api/v1/content'+url).set('Authorization',auth);
+let client:string;
+const deckOf=async(projectId:string)=>{const made=await call('post','/projects/'+projectId+'/items').send({title:'Deck',format:'carousel',channels:['instagram']});expect(made.status,JSON.stringify(made.body)).toBe(201);return '/projects/'+projectId+'/items/'+made.body.item.id+'/studio';};
+beforeEach(async()=>{
+ for(const collection of await mongoose.connection.db!.collections())await collection.deleteMany({});
+ await AdminUser.create({_id:owner,name:'Owner',email:'o@test.com',passwordHash:'unused',role:'owner'});
+ await Project.create({_id:marketingProject,title:'Maple Studios Marketing',kind:'internal',status:'active'});
+ client=(await Project.create({title:'Juniper & Co',kind:'internal',status:'active'})).id;await migrateAccess({apply:true});
+});
+const brandSettings=(brand:object)=>db().collection('content_studio_settings').insertOne({_id:'creative:'+client as never,projectId:client,profile:{brand}});
+describe('whose name a project\'s slides carry',()=>{
+ it('is the brand in creative settings, then the project title, and nothing for Maple\'s own project',async()=>{
+  expect(await projectBrand(marketingProject)).toBeNull();expect(await projectBrand(client)).toEqual({name:'Juniper & Co',footer:'Juniper & Co'});
+  await brandSettings({name:'Juniper',website:'https://www.juniper.example/shop'});expect(await projectBrand(client)).toEqual({name:'Juniper',footer:'juniper.example'});
+  expect(await projectBrand(new mongoose.mongo.ObjectId().toHexString())).toEqual({name:'',footer:''});
+ });
+ it('names the brand on a new deck however it was sent, and tells the editor whose deck it is',async()=>{
+  const base=await deckOf(client);expect((await call('get',base)).body.brand).toEqual({name:'Juniper & Co',footer:'Juniper & Co'});
+  const saved=await call('put',base).send({revision:0,slides:[slide('a'),slide('b',{footer:'maplestudios.ai'}),slide('c',{footer:'Summer sale'}),slide('d',{footer:''})]});expect(saved.status,JSON.stringify(saved.body)).toBe(200);
+  expect(saved.body.deck.slides.map((s:Slide)=>[s.brand,s.footer])).toEqual([['Juniper & Co','Juniper & Co'],['Juniper & Co','Juniper & Co'],['Juniper & Co','Summer sale'],['Juniper & Co','']]);
+  // An editor or design tool that does not know the field cannot drop it.
+  const again=await call('put',base).send({revision:saved.body.deck.revision,slides:saved.body.deck.slides.map(({brand:_b,...s}:Slide)=>{void _b;return s;})});
+  expect(again.body.deck.slides.every((s:Slide)=>s.brand==='Juniper & Co')).toBe(true);
+  expect(JSON.stringify((await call('get',base+'/export')).body)).not.toMatch(/maple/i);
+ });
+ it('leaves Maple\'s own decks, and every deck saved before, as they were',async()=>{
+  const base=await deckOf(marketingProject),own=await call('put',base).send({revision:0,slides:[slide('a'),slide('b')]});
+  expect(own.body).not.toHaveProperty('brand');expect(own.body.deck.slides.some((s:Slide)=>'brand' in s||'footer' in s)).toBe(false);
+  expect(brandSlides([{id:'old'},{id:'new'}],[{id:'old'}],{name:'J',footer:'j.example'})).toEqual([{id:'old'},{id:'new',brand:'J',footer:'j.example'}]);
+  expect(()=>slideSchema.parse(slide('a',{brand:'Two\nlines'}))).toThrow();
+ });
+ it('offers a project the built-in styles with its own footer, and the settings screen the styles themselves',async()=>{
+  const footers=async(query:string)=>new Set((await call('get','/studio/styles'+query)).body.styles.map((s:{tokens:{footer:string}})=>s.tokens.footer));
+  expect(await footers('?projectId='+client)).toEqual(new Set(['Juniper & Co']));
+  expect(await footers('')).toEqual(new Set(['Maple Studios','maplestudios.ai']));expect(await footers('?projectId='+marketingProject)).toEqual(new Set(['Maple Studios','maplestudios.ai']));
+ });
+ it('draws no Maple name or mark on a brand\'s slides in any layout, finish or file',async()=>{
+  const measure={wrap:(text:string)=>[text],width:(text:string,size:number)=>text.length*size*0.5};
+  for(const brand of ['Juniper',''])for(const surface of [undefined,'soft','rich'])for(const layout of layoutIds)for(const index of [0,1]){
+   const value=slide('a',{brand,layout,surface,body:'One\n\nTwo'}) as never,ops=composeSlide(value,index,2,false,measure as never)?.ops??[];
+   expect(JSON.stringify(ops),`${layout} ${surface}`).not.toMatch(/maple/i);expect(ops.some(op=>op.op==='logo')).toBe(false);
+  }
+  expect(slideBrand({brand:' Juniper '})).toEqual({name:'Juniper',mark:false});expect(slideBrand({})).toEqual({name:'MAPLE STUDIOS',mark:true});expect(slideFooter({brand:'Juniper'})).toBe('Juniper');expect(slideFooter({})).toBe('Maple Studios');
+  const slides=[...layoutIds].slice(0,6).map((layout,i)=>slideSchema.parse(slide('s'+i,{layout,brand:'Juniper'}))),file=await carouselDeckPdf({title:'Deck',slides,images:new Map()});
+  expect(JSON.stringify(file.texts)).not.toMatch(/maple/i);expect(JSON.stringify(file.texts)).toContain('Juniper');
+  const raw=file.bytes.toString('latin1');expect(raw).not.toContain('/Subtype /Image');expect(raw).not.toMatch(/maple/i);
+  expect((await carouselDeckPdf({title:'Deck',slides:slides.map(({brand:_b,...s})=>{void _b;return s;}),images:new Map()})).bytes.toString('latin1')).toContain('/Subtype /Image');
+ });
+});

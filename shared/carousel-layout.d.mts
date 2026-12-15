@@ -23,6 +23,10 @@ export const layoutCatalog: LayoutEntry[];
 export const carouselLayouts: LayoutEntry[];
 export function footerGeometry(layout: Layout | undefined, hasMedia?: boolean): { rule: LayoutBox; text: LayoutBox; right: number; baseline: number; countBaseline: number } | null;
 export const layoutIds: Layout[];
+/** The name a slide's header shows, and whether Maple's own mark is drawn beside it. A slide without `brand` is Maple's. */
+export function slideBrand(slide: { brand?: string }): { name: string; mark: boolean };
+/** The footer line as it is drawn: the slide's own, or the brand it was made for. */
+export function slideFooter(slide: { footer?: string; brand?: string }): string;
 export const panelShapes: PanelShape[];
 export function isBleedLayout(layout: string | undefined): boolean;
 /** Layouts whose own image covers the whole slide: the full-bleed panels and the closing keyword. */
@@ -48,7 +52,7 @@ export function arrangeFlow(plan: LayoutGeometry, heights: { heading: number; bo
 export function layoutGeometry(layout: Layout | undefined, hasMedia: boolean): LayoutGeometry;
 export function listItems(body: string): string[];
 export function compareColumns(body: string): { label: string; text: string }[];
-type FitSlide = { heading: string; body: string; assetId?: string; type?: "image" | "video"; layout?: Layout; spec?: string; button?: string; footer?: string; headingCase?: "upper" };
+type FitSlide = { heading: string; body: string; assetId?: string; type?: "image" | "video"; layout?: Layout; spec?: string; button?: string; footer?: string; brand?: string; headingCase?: "upper" };
 export function headingText(slide: { heading: string; headingCase?: "upper" }): string;
 export function checkCarouselFit(slide: FitSlide): { layout: Layout | undefined; valid: boolean; issues: string[] };
 /** Whether a slide's spec line and button label fit the space its own layout gives them. */

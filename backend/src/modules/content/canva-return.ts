@@ -1,5 +1,5 @@
 import {AppError} from '../../lib/AppError.js';
-import {checkCarouselFit,listItems,compareColumns} from '../../../../shared/carousel-layout.mjs';
+import {checkCarouselFit,listItems,compareColumns,slideFooter} from '../../../../shared/carousel-layout.mjs';
 import {slideSchema,type Slide} from './studio.js';
 import type {DeckText} from './carousel-deck-pdf.js';
 import type {PptxDeck,PptxBox} from './pptx-read.js';
@@ -164,7 +164,7 @@ function applyEdits(n:number,slide:Slide,edits:{unit:Unit;lines:string[]}[]){
  const body=edits.filter(edit=>edit.unit.role==='body');
  for(const {unit,lines} of edits){
   if(unit.role==='heading'){const text=rebuilt(unit,slide.heading,lines);next.heading=slide.heading.includes('\n')?text.trim():oneLine(text);}
-  else if(unit.role==='footer')next.footer=oneLine(rebuilt(unit,slide.footer??'Maple Studios',lines));
+  else if(unit.role==='footer')next.footer=oneLine(rebuilt(unit,slideFooter(slide),lines));
   else if(unit.role==='spec')next.spec=oneLine(rebuilt(unit,slide.spec??'',lines));
   else if(unit.role==='button')next.button=oneLine(rebuilt(unit,slide.button??'',lines));
  }
@@ -249,7 +249,7 @@ export function mapCanvaReturn(slides:Slide[],texts:DeckText[][],deck:PptxDeck):
   if(chrome)notes.push(`Slide ${n}: changes to the brand row, numerals or page numbers stay in Canva.`);
   if(!edits.length)return slide;
   const next=applyEdits(n,slide,edits),before=changes.length;
-  const shown=(value:Slide,field:ReturnField)=>value[field]??(field==='footer'?'Maple Studios':'');
+  const shown=(value:Slide,field:ReturnField)=>field==='footer'?slideFooter(value):value[field]??'';
   for(const field of fields){const from=shown(slide,field),to=shown(next,field);if(from!==to)changes.push({slide:n,slideId:slide.id,field,from,to});}
   if(changes.length===before)return slide;
   for(const change of changes.slice(before))if(change.to.length>limits[change.field])throw refuse(`Slide ${n}: the ${change.field==='body'?'body text':change.field} from Canva has ${change.to.length} characters; Maple holds ${limits[change.field]}. Shorten it in Canva, then read the text again.`);

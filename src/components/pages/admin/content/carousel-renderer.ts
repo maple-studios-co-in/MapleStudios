@@ -1,4 +1,4 @@
-import { layoutGeometry, checkCarouselFit, contrastRatio, composeSlide, headingText, layoutIds, type Layout, type DrawOp, type PathCommand, type SlideMeasure, type TextFamily } from "../../../../../shared/carousel-layout.mjs";
+import { layoutGeometry, slideBrand, slideFooter, checkCarouselFit, contrastRatio, composeSlide, headingText, layoutIds, type Layout, type DrawOp, type PathCommand, type SlideMeasure, type TextFamily } from "../../../../../shared/carousel-layout.mjs";
 /** One canvas renderer for previews, downloads and channel attachments. */
 export type CarouselLayout = Layout;
 export type CarouselSlide = {
@@ -6,13 +6,15 @@ export type CarouselSlide = {
   visualPrompt: string; assetId?: string; background: string; textColor: string;
   locked: boolean; sourceIds: string[]; layout?: CarouselLayout;
   accent?: string; font?: "sans" | "serif"; footer?: string;
+  /** The brand the slide was made for. Absent on Maple's own slides, which are drawn with Maple's mark. */
+  brand?: string;
   /** Drawn by the full-bleed layouts only: one spec line and one button label. */
   spec?: string; button?: string;
   /** Style choices a slide carries from its style pack. `surface`: "soft" gives its panels a soft gradient; "rich" adds colour, faded pictures and quiet shapes; without it they are flat. */
   panelShape?: "curve" | "straight" | "slant" | "arch"; accentStyle?: "benefit" | "button" | "both"; headingCase?: "upper"; surface?: "soft" | "rich";
 };
 /** The layout list and helpers, so pickers read layouts from data instead of a hard-coded list. */
-export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, fillsSlide, slideColors, listItems, compareColumns, footerGeometry, panelPath, extrasFit, collageSources, collageState, panelShade, deepTone } from "../../../../../shared/carousel-layout.mjs";
+export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, fillsSlide, slideColors, listItems, compareColumns, footerGeometry, panelPath, extrasFit, collageSources, collageState, panelShade, deepTone, slideFooter } from "../../../../../shared/carousel-layout.mjs";
 export type MediaLoader<A> = (asset: A) => Promise<HTMLImageElement | HTMLVideoElement>;
 /**
  * The deck a slide belongs to: every slide in order, and how to find a slide's asset. Only the collage cover reads it,
@@ -227,12 +229,16 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
     } else {
       ctx.fillRect(72, 170, effectiveLayout === "cover" ? 180 : 72, 8);
     }
-    const logo = await loadLogo();
-    // A white plaque keeps the original brand mark legible with custom style colors.
-    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(72, 56, 64, 64);
-    const scale = Math.min(48 / logo.naturalWidth, 48 / logo.naturalHeight);
-    ctx.drawImage(logo, 104 - logo.naturalWidth * scale / 2, 88 - logo.naturalHeight * scale / 2, logo.naturalWidth * scale, logo.naturalHeight * scale);
-    ctx.fillStyle = slide.textColor; ctx.font = "700 24px Arial, sans-serif"; ctx.textBaseline = "middle"; ctx.fillText("MAPLE STUDIOS", 154, 88);
+    const brand = slideBrand(slide);
+    if (brand.mark) {
+      const logo = await loadLogo();
+      // A white plaque keeps the original brand mark legible with custom style colors.
+      ctx.fillStyle = "#FFFFFF"; ctx.fillRect(72, 56, 64, 64);
+      const scale = Math.min(48 / logo.naturalWidth, 48 / logo.naturalHeight);
+      ctx.drawImage(logo, 104 - logo.naturalWidth * scale / 2, 88 - logo.naturalHeight * scale / 2, logo.naturalWidth * scale, logo.naturalHeight * scale);
+    }
+    ctx.fillStyle = slide.textColor; ctx.font = "700 24px Arial, sans-serif"; ctx.textBaseline = "middle";
+    if (brand.name) ctx.fillText(brand.name, brand.mark ? 154 : 72, 88);
     ctx.font = "400 22px Arial, sans-serif"; ctx.textAlign = "right"; ctx.fillText(String(index + 1).padStart(2, "0"), 1008, 88); ctx.textAlign = "left";
   }
   if (slide.assetId && plan.media) {
@@ -253,7 +259,7 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
   if (slide.layout) {
     ctx.fillStyle = accent; ctx.fillRect(72, 1248, 936, 2);
     ctx.fillStyle = slide.textColor;
-    const footer = slide.footer ?? "Maple Studios";
+    const footer = slideFooter(slide);
     const foot = fitText(ctx, footer, box(72, 1270, 790, 60, 24), 16, 400, "Arial, sans-serif");
     ctx.font = foot.font;
     foot.lines.forEach((line, n) => ctx.fillText(line, 72, 1295 + n * foot.size * 1.25));

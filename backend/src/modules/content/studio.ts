@@ -10,6 +10,7 @@ import {id,revision,editVariant,type Item} from './workflow.js';
 import {invalidateContentJobs} from './publishing.js';
 import {invalidateItemExamples} from './learning.js';
 import {withEditorialMutation} from './references.js';
+import {brandSlides,projectBrand} from './project-brand.js';
 import {layoutIds,panelShapes,type Layout,type PanelShape} from '../../../../shared/carousel-layout.mjs';
 export const layoutSchema=z.enum(layoutIds as [Layout,...Layout[]]);
 const oneLine=(max:number,label:string)=>z.string().max(max).refine(v=>!/[\r\n\t]/.test(v),label+' must be a single line.');
@@ -18,7 +19,7 @@ export const slideStyleFields={panelShape:z.enum(panelShapes as [PanelShape,...P
  // How a slide's colour is finished: 'soft' is a gradient on its panels; 'rich' adds gradients, pictures that fade into the colour, and
  // quiet shapes (see RICH in the shared layout file). Absent means flat, which is what every slide saved before the choice existed is.
  surface:z.enum(['soft','rich']).optional()};
-export const slideSchema=z.object({id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),type:z.enum(['image','video']),heading:z.string().max(160),body:z.string().max(800),visualPrompt:z.string().max(3000),assetId:id.optional(),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),textColor:z.string().regex(/^#[0-9a-fA-F]{6}$/),locked:z.boolean(),sourceIds:z.array(z.string().max(128)).max(10).default([]),layout:layoutSchema.optional(),accent:z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),font:z.enum(['sans','serif']).optional(),footer:z.string().max(60).optional(),spec:oneLine(80,'The spec line').optional(),button:oneLine(32,'The button label').optional(),...slideStyleFields}).strict();
+export const slideSchema=z.object({id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),type:z.enum(['image','video']),heading:z.string().max(160),body:z.string().max(800),visualPrompt:z.string().max(3000),assetId:id.optional(),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),textColor:z.string().regex(/^#[0-9a-fA-F]{6}$/),locked:z.boolean(),sourceIds:z.array(z.string().max(128)).max(10).default([]),layout:layoutSchema.optional(),accent:z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),font:z.enum(['sans','serif']).optional(),footer:z.string().max(60).optional(),brand:oneLine(40,'The brand name').optional(),spec:oneLine(80,'The spec line').optional(),button:oneLine(32,'The button label').optional(),...slideStyleFields}).strict();
 export const slidesSchema=z.array(slideSchema).min(2).max(10).refine(slides=>new Set(slides.map(s=>s.id)).size===slides.length,'Slide IDs must be unique.');
 export type Slide=z.infer<typeof slideSchema>;
 export type StudioVersion={style?:{id:string;revision:number;name:string};revision:number;slides:Slide[];updatedAt:string;updatedBy:string};
@@ -41,7 +42,7 @@ export async function readStudio(req:PolicyRequest,projectId:string,itemId:strin
  return item;
 }
 export function deck(item:StudioItem){return {schemaVersion:1,deckId:item._id.toHexString(),revision:item.revision,title:item.title,width:1080,height:1350,slides:item.studio?.slides??[],storyboardApproved:item.studio?.storyboardApproved??false,figma:item.studio?.figma,versions:item.studio?.versions??[],style:item.studio?.style};}
-export async function studioWire(req:PolicyRequest,item:StudioItem){const ctx=accessContext(item,req.admin!.id);const bound=[...(item.studio?.slides??[]),...(item.studio?.versions??[]).flatMap(v=>v.slides)].flatMap(s=>s.assetId?[new mongoose.mongo.ObjectId(s.assetId)]:[])??[];const media=await assets().find({_id:{$in:bound},projectId:item.projectId,itemId:item._id.toHexString()},{projection:{_id:1,mime:1,size:1}}).toArray();return {deck:deck(item),assets:media.map(a=>({id:a._id.toHexString(),mime:a.mime,size:a.size})),capabilities:{edit:await can(req,'content','update',ctx),export:await can(req,'content','download',ctx),generate:await can(req,'generation','run',{projectId:item.projectId})&&await can(req,'content','update',ctx)}};}
+export async function studioWire(req:PolicyRequest,item:StudioItem){const ctx=accessContext(item,req.admin!.id);const bound=[...(item.studio?.slides??[]),...(item.studio?.versions??[]).flatMap(v=>v.slides)].flatMap(s=>s.assetId?[new mongoose.mongo.ObjectId(s.assetId)]:[])??[];const media=await assets().find({_id:{$in:bound},projectId:item.projectId,itemId:item._id.toHexString()},{projection:{_id:1,mime:1,size:1}}).toArray();const brand=await projectBrand(item.projectId);return {deck:deck(item),...(brand?{brand}:{}),assets:media.map(a=>({id:a._id.toHexString(),mime:a.mime,size:a.size})),capabilities:{edit:await can(req,'content','update',ctx),export:await can(req,'content','download',ctx),generate:await can(req,'generation','run',{projectId:item.projectId})&&await can(req,'content','update',ctx)}};}
 /**
  * What the requester told the generator for a run whose result is being used: the audience and the takeaway they stated for it.
  * Saved with the result so the next run does not ask for them again. See `keepStatedBrief`.
@@ -67,7 +68,7 @@ export async function saveDeck(req:PolicyRequest,projectId:string,itemId:string,
  const hadApproval=item.variants.some(v=>['approved','published'].includes(v.status)&&v.snapshot);
  if(hadApproval&&beforeCommit)throw AppError.conflict('Save an edited draft to reopen this approved creative before generating a replacement.');
  if(!editorialLocked&&projectId==='6b0edcdd63642319d8242c9b'&&hadApproval)return withEditorialMutation(projectId,()=>saveDeck(req,projectId,itemId,expected,slides,action,extra,beforeCommit,true,stated));
- const parsed=slidesSchema.parse(slides);
+ const parsed=brandSlides(slidesSchema.parse(slides),[...(item.studio?.versions??[]).flatMap(v=>v.slides),...(item.studio?.slides??[])],await projectBrand(projectId));
  // A video on a slide may be an older render of this item's reel. It is held before it is looked up, so it is not archived
  // between this look and the save; one that is archived already is kept for recovery only and cannot be put on a slide.
  const videos=parsed.flatMap(slide=>slide.type==='video'&&slide.assetId?[slide.assetId]:[]);

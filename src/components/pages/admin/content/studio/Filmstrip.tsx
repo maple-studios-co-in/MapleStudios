@@ -5,7 +5,7 @@ import { Copy, LayoutGrid, LockKeyhole, Minus, MoreHorizontal, MousePointerClick
 import { cn } from "@/lib/utils";
 import type { Asset } from "../api";
 import * as layoutModule from "../../../../../../shared/carousel-layout.mjs";
-import { composition, fitText, wrapText } from "../carousel-renderer";
+import { composition, fitText, slideFooter, wrapText } from "../carousel-renderer";
 import { SlideCanvas } from "./SlideCanvas";
 import { editRegions, hasFixedText, regionStyle, slideWidth, stepZoom, zoomLabel, type EditField, type EditRegion } from "./canvas-geometry";
 import { composedRegions } from "./composed-regions";
@@ -70,7 +70,7 @@ function drawnRegions(slide: Slide, layout: string | undefined, index: number, t
   // The same deck the renderer is given: a collage cover's copy sits elsewhere when it falls back to a headline.
   try { composed = compose({ ...slide, layout }, index, total, hasMedia, measure, deck); } catch { return []; }
   const extra = slide as Slide & { spec?: string; button?: string };
-  return composedRegions(composed?.ops as never, { heading: slide.heading, body: slide.body, spec: extra.spec, button: extra.button, footer: slide.footer ?? "Maple Studios" },
+  return composedRegions(composed?.ops as never, { heading: slide.heading, body: slide.body, spec: extra.spec, button: extra.button, footer: slideFooter(slide) },
     { heading: plan.heading?.width, body: plan.body?.width, spec: plan.spec?.width }, (op) => measure.width(op.text, op.size, op.weight, op.family),
     { skip: bodyMode && bodyMode !== "plain" ? ["body"] : [], leading: { heading: plan.heading?.leading, body: plan.body?.leading } })
     .map((region) => ({ field: region.field, x: region.x, y: region.y, width: region.width, height: region.height, size: region.size,
@@ -150,7 +150,7 @@ function SlideSurface({ slide, index, total, asset, loadMedia, previewAllowed, d
   const drawing = useMemo(() => JSON.parse(drawKey) as Slide, [drawKey]);
   const familyOf = (region: EditRegion) => region.drawn?.family ?? (region.field !== "footer" && slide.font === "serif" ? "Georgia, serif" : "Arial, sans-serif");
   const extra = slide as Slide & { spec?: string; button?: string };
-  const textOf = (field: EditField) => (field === "footer" ? slide.footer ?? "Maple Studios" : field === "spec" ? extra.spec ?? "" : field === "button" ? extra.button ?? "" : slide[field]);
+  const textOf = (field: EditField) => (field === "footer" ? slideFooter(slide) : field === "spec" ? extra.spec ?? "" : field === "button" ? extra.button ?? "" : slide[field]);
   const sizeOf = (region: EditRegion) => (region.drawn ? region.size : fittedSize(textOf(region.field), region, familyOf(region)));
   const value = active ? textOf(active.field) : "";
   const size = active ? sizeOf(active) : 0;

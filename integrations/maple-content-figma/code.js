@@ -52,7 +52,7 @@ const MapleDeck = (() => {
     assert(Array.isArray(deck.slides) && deck.slides.length >= 2 && deck.slides.length <= 10, "Choose a deck with 2–10 slides.");
     const ids = new Set();
     for (const slide of deck.slides) {
-      fields(slide, ["id", "type", "heading", "body", "visualPrompt", "assetId", "assetUrl", "embeddedImage", "background", "textColor", "locked", "layout", "accent", "font", "footer", "spec", "button", "panelShape", "accentStyle", "headingCase", "surface"], "Slide");
+      fields(slide, ["id", "type", "heading", "body", "visualPrompt", "assetId", "assetUrl", "embeddedImage", "background", "textColor", "locked", "layout", "accent", "font", "footer", "brand", "spec", "button", "panelShape", "accentStyle", "headingCase", "surface"], "Slide");
       identifier(slide.id, "Slide ID"); assert(!ids.has(slide.id), "Slide IDs must be unique."); ids.add(slide.id);
       assert(slide.type === "image" || slide.type === "video", "Slide type must be image or video.");
       string(slide.heading, 160, "Heading"); string(slide.body, 800, "Body"); string(slide.visualPrompt, 3000, "Visual prompt");
@@ -60,6 +60,7 @@ const MapleDeck = (() => {
       if (slide.layout !== undefined) assert(LAYOUTS.includes(slide.layout), "Unsupported slide layout. Update the Maple Content plugin from Maple, then download the deck again.");
       if (slide.spec !== undefined) { string(slide.spec, 80, "Spec line"); assert(!/[\r\n\t]/.test(slide.spec), "Spec line must be a single line."); }
       if (slide.button !== undefined) { string(slide.button, 32, "Button label"); assert(!/[\r\n\t]/.test(slide.button), "Button label must be a single line."); }
+      if (slide.brand !== undefined) { string(slide.brand, 40, "Brand name"); assert(!/[\r\n\t]/.test(slide.brand), "Brand name must be a single line."); }
       if (slide.panelShape !== undefined) assert(["curve", "straight", "slant", "arch"].includes(slide.panelShape), "Unsupported panel shape. Update the Maple Content plugin from Maple, then download the deck again.");
       if (slide.accentStyle !== undefined) assert(["benefit", "button", "both"].includes(slide.accentStyle), "Unsupported accent treatment.");
       if (slide.headingCase !== undefined) assert(slide.headingCase === "upper", "Unsupported heading case.");
@@ -663,10 +664,10 @@ if (typeof figma !== "undefined") {
         delete metadata.embeddedImage;
         mark(frame, "deck", JSON.stringify({ deckId: deck.deckId, revision: deck.revision, slides: deck.slides.length, slide: metadata }));
         const ctx = { slide, index: i, image: images[i], images, hasMedia, styles, family: slide.font === "serif" ? "Georgia" : "Inter", values: {
-          heading: slide.heading, body: columns ? columns[0].text : slide.body, brand: "MAPLE STUDIOS", index: String(i+1).padStart(2,"0"),
+          heading: slide.heading, body: columns ? columns[0].text : slide.body, brand: slide.brand === undefined ? "MAPLE STUDIOS" : slide.brand, index: String(i+1).padStart(2,"0"),
           "body-right": columns ? columns[1].text : "", "compare-label-0": columns ? columns[0].label : "", "compare-label-1": columns ? columns[1].label : "",
           spec: slide.spec || "", button: slide.button || "", mark: "\u201C",
-          footer: slide.footer === undefined ? DEFAULT_FOOTER : slide.footer,
+          footer: slide.footer !== undefined ? slide.footer : slide.brand !== undefined ? slide.brand : DEFAULT_FOOTER,
           label: `${i+1} / ${deck.slides.length}${video && !slide.layout ? " · VIDEO POSTER ONLY" : ""}`,
           placeholder: video ? "VIDEO POSTER\nOriginal video stays in Maple" : "IMAGE PLACEHOLDER\nPlace your downloaded asset here",
         } };
@@ -754,7 +755,7 @@ if (typeof figma !== "undefined") {
       const footers = layers("footer").filter(node => node.type === "TEXT");
       if (footers.length === 1) {
         MapleDeck.assert(footers[0].characters.length <= 60, `Slide ${position + 1} footer is too long for Maple (60 characters).`);
-        if (slide.footer !== undefined || footers[0].characters !== DEFAULT_FOOTER) result.footer = footers[0].characters;
+        if (slide.footer !== undefined || footers[0].characters !== (slide.brand !== undefined ? slide.brand : DEFAULT_FOOTER)) result.footer = footers[0].characters;
       }
       return result;
     });

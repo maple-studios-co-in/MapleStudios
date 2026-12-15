@@ -18,7 +18,7 @@ export type Deck = {
   schemaVersion: 1; deckId: string; revision: number; title: string; width: number; height: number;
   slides: Slide[]; storyboardApproved: boolean; versions?: SavedVersion[];
 };
-export type Studio = { deck: Deck; capabilities: { edit: boolean; export: boolean; generate: boolean }; assets?: Asset[] };
+export type Studio = { deck: Deck; /** Whose slides these are, for a project other than Maple's own. */ brand?: { name: string; footer: string }; capabilities: { edit: boolean; export: boolean; generate: boolean }; assets?: Asset[] };
 export type JobKind = "storyboard" | "image" | "carousel";
 export type Job = {
   _id: string; kind: JobKind; slideId?: string;
