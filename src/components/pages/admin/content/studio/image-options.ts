@@ -84,7 +84,7 @@ export function withImageChoice(current: ImageChoice, patch: { imageSize?: unkno
   return { imageSize: isSize(patch.imageSize) ? patch.imageSize : current.imageSize, imageQuality: isQuality(patch.imageQuality) ? patch.imageQuality : current.imageQuality };
 }
 
-export type PictureRequest = { mode: "generate" | "edit" | "add" | "reference"; slideIds: string[]; referenceIds: string[] };
+export type PictureRequest = { mode: "generate" | "edit" | "add" | "reference" | "mask"; maskIds?: string[]; slideIds: string[]; referenceIds: string[] };
 export type ImageRequest = ImageChoice & { characterId?: string; picture?: PictureRequest };
 /** The options a single-image request carries, and the same as estimate query parameters. A character is named only when one is chosen. */
 export const imageRequest = (choice: ImageChoice, characterId?: string, picture?: PictureRequest): ImageRequest => ({ ...(picture ? { picture } : {}), imageSize: choice.imageSize, imageQuality: choice.imageQuality, ...(characterId ? { characterId } : {}) });
@@ -93,6 +93,7 @@ export const imageQuery = (choice: ImageChoice, characterId?: string, picture?: 
   if (picture) {
     query.set("pictureMode", picture.mode);
     query.set("slideIds", picture.slideIds.join(","));
+    if (picture.maskIds) query.set("maskIds", picture.maskIds.join(","));
     if (picture.referenceIds.length) query.set("referenceIds", picture.referenceIds.join(","));
   }
   return query.toString();
@@ -104,7 +105,7 @@ export function imageEstimateStale(estimated: Partial<ImageRequest> | undefined,
 }
 
 export type ImageEstimate = {
-  targets?: { slideId: string; editing: boolean; references: number; displaced: number; holdMicros?: number; layout?: string; boxed?: string }[];
+  targets?: { slideId: string; editing: boolean; masked?: boolean; references: number; displaced: number; holdMicros?: number; layout?: string; boxed?: string }[];
   /** One picture only: the layout its slide moves to so the picture fills it, or `boxed` when the copy is too long for that. */
   layout?: string; boxed?: "copy" | "layout";
   size?: string; quality?: string; pixels?: string; count?: number; references?: number; referencesSkipped?: number;

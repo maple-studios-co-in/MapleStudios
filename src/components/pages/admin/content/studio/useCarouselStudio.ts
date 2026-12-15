@@ -442,7 +442,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     ));
   }
 
-  const chosenCharacter = keptCharacter(characterId, characters);
+  const chosenCharacter = picturePlan?.mode === "mask" && dialog === "generate" && generateStep === "part" ? "" : keptCharacter(characterId, characters);
   // Judged on the saved deck, which is what a run starts from.
   const room = illustrationRoom(studio?.deck.slides ?? [], chosenOptions.slideCount, reuseFirst);
   // Someone who cannot add media here, or a server whose uploads are not ready, would be refused any illustration: automatic asks for none.
@@ -660,8 +660,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     commit(current => ({
       slides: current.map(value => {
         if (value.locked || !active.has(value.id)) return value;
-        const original = originals.find(v => v.id === value.id && v.assetId === value.assetId);
-        return original ? { ...value, visualPrompt: original.visualPrompt } : value;
+        const original = originals.find(v => v.id === value.id && (v.assetId === value.assetId || picturePlan.mode === "mask"));
+        return original ? { ...value, visualPrompt: original.visualPrompt, assetId: original.assetId } : value;
       }),
       selected: current.some(value => value.id === anchor) ? anchor : selected,
     }));
@@ -669,32 +669,41 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     dropEstimate();
     setConfirmRefusal(null);
   }
-  async function preparePictures(entries: { id: string; visualPrompt: string }[], mode: PictureRequest["mode"], files: File[]) {
+  async function preparePictures(entries: { id: string; visualPrompt: string }[], mode: PictureRequest["mode"], files: File[], copies: Map<string, File> = new Map()) {
     if (!editable || busy || !entries.length || entries.some(p => !pictureIds.includes(p.id)) || !patchPictures(slides, entries)) return;
-    if (mode === "reference" && (!files.length || !studio?.capabilities.export)) return;
-    const apply = (referenceIds: string[]) => {
+    if (mode === "mask" && (files.length !== entries.length || entries.some(entry => !slides.find(value => value.id === entry.id)?.assetId))) return;
+    if ((mode === "reference" || mode === "mask") && (!files.length || !studio?.capabilities.export)) return;
+    const normalized = new Map<string, string>();
+    const apply = (ids: string[]) => {
+      const patches = entries.map(entry => normalized.has(entry.id) ? { ...entry, assetId: normalized.get(entry.id)! } : entry);
       commit(current => {
-        const next = patchPictures(current, entries);
+        const next = patchPictures(current, patches);
         return next && { slides: next, selected: entries[0].id };
       });
       dropEstimate();
       setConfirmRefusal(null);
-      setPicturePlan({ mode, slideIds: entries.map(p => p.id), referenceIds });
+      setPicturePlan({ mode, slideIds: entries.map(p => p.id), referenceIds: mode === "mask" ? [] : ids, ...(mode === "mask" ? { maskIds: ids } : {}) });
     };
-    if (mode !== "reference") { apply([]); return; }
+    if (mode !== "reference" && mode !== "mask") { apply([]); return; }
     await run("references", async () => {
       const ids: string[] = [];
       const check = () => {
         if (uploadContext.current.path !== path || !uploadContext.current.allowed || !sameSlides(uploadContext.current.slides, slides))
           throw Error("The deck changed. Review the selection again.");
       };
+      for (const [id, file] of copies) {
+        check();
+        const asset = await uploadAsset(`/projects/${projectId}/items/${item.id}`, file, () => {});
+        normalized.set(id, asset.id);
+        setAssets(previous => [...previous, asset]);
+      }
       for (const file of files) {
         check();
         const known = referenceFiles.current.get(file);
         if (known?.path === path) { ids.push(known.assetId); continue; }
         const asset = await uploadAsset(`/projects/${projectId}/items/${item.id}`, file, () => {});
         referenceFiles.current.set(file, { path, assetId: asset.id });
-        setAssets(previous => [...previous, asset]);
+        if (mode !== "mask") setAssets(previous => [...previous, asset]);
         ids.push(asset.id);
       }
       check();
