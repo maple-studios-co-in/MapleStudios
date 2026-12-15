@@ -80,19 +80,18 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   // The copy-only and one-illustration path has its own cost and its own confirmation, on a screen of its own; the complete carousel's stand aside while it is open.
   const usable = usableResult(s);
   const usableBlock = resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict });
-  const tabs: { id: "generate" | "part" | "results"; label: string }[] = [
+  const tabs: { id: "generate" | "results"; label: string }[] = [
     { id: "generate", label: "Carousel" },
-    { id: "part", label: "Text or picture" },
     { id: "results", label: `Results${hasRunningJob ? " · Running" : s.hasReadyJob ? " · Ready" : ""}` },
   ];
   return (
     <Dialog open={s.dialog === "generate"} onOpenChange={(open) => s.setDialog(open ? "generate" : null)}>
-      <DialogContent style={surface(theme)} className={cn("maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground rounded-2xl sm:max-w-2xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent style={surface(theme)} className={cn("maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 overflow-hidden bg-background p-0 text-foreground rounded-2xl sm:max-w-2xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader className="border-b p-4 text-left sm:p-5 sm:pr-12">
-          <DialogTitle className="flex items-center gap-2 pr-8"><Sparkles className="size-5 text-[var(--studio-select)]" aria-hidden="true" />{screen === "generate" ? "Review your carousel" : screen === "part" ? "Generate text or a picture" : "Results and versions"}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2 pr-8"><Sparkles className="size-5 text-[var(--studio-select)]" aria-hidden="true" />{screen === "generate" ? "Review your carousel" : screen === "part" ? (s.partKind === "image" ? `Generate picture for slide ${s.index + 1}` : "Rewrite carousel text") : "Results and versions"}</DialogTitle>
           <DialogDescription>{screen === "results" ? "Generated results and saved versions for this carousel." : "Nothing is spent until you confirm."}</DialogDescription>
-          {s.canGenerate && (
-            <div className="studio-segments mt-2 inline-flex max-w-full flex-wrap gap-1 self-start rounded-lg p-1 max-sm:[&_button]:px-1.5 max-sm:[&_button]:text-xs" role="group" aria-label="Whole carousel, a part, or results">
+          {s.canGenerate && screen !== "part" && (
+            <div className="studio-segments mt-2 inline-flex max-w-full flex-wrap gap-1 self-start rounded-lg p-1 max-sm:[&_button]:px-1.5 max-sm:[&_button]:text-xs" role="group" aria-label="Carousel or results">
               {tabs.map((tab) => (
                 <Button key={tab.id} type="button" size="sm" variant={screen === tab.id ? "secondary" : "ghost"} aria-pressed={screen === tab.id} onClick={() => s.setGenerateStep(tab.id === "generate" ? "make" : tab.id)}>{tab.label}</Button>
               ))}

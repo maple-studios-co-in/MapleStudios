@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, ChevronRight, CircleCheck, Copy, Eye, EyeOff, ImageIcon, ImagePlus, LayoutTemplate, Palette, PenLine, Sparkles, TriangleAlert, Type, X } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, CircleCheck, Copy, Eye, EyeOff, ImagePlus, LayoutTemplate, PenLine, SlidersHorizontal, Sparkles, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -18,6 +18,8 @@ import { fieldLevel, notesFor, type FitField, type FitReport } from "./fit-feedb
 import { ImageChoiceFields } from "./ImageChoiceFields";
 import { collageInfo, footerUse } from "./layout-module";
 import { imageGuidance, styleLayoutPlan, type LayoutOption, type StyleView } from "./picker-data";
+import { PicturePicker } from "./PicturePicker";
+import { SlideTools } from "./SlideTools";
 import { SlideCanvas } from "./SlideCanvas";
 import { StylePicker } from "./StylePicker";
 import { maxSlides } from "./slide-ops";
@@ -60,7 +62,7 @@ function Row({ label, value, icon, onClick, href, disabled }: { label: string; v
  * a slide, with a breadcrumb that steps back out. Everything the old inspector's three tabs held is
  * here, placed at the level it acts on. It edits the same slides the canvas does.
  */
-export function ContextPanel({ s, selection, onSelection: select, slide, report, layouts, styleList, drawn, canUpload, uploadsEnabled, textOnImage, boxed, onTextOnImageAll, fits, deck, owner, onStage, onChooseLayout, onEditOnSlide, onHighlight, className }: {
+export function ContextPanel({ s, selection, onSelection: select, slide, report, layouts, styleList, drawn, canUpload, uploadsEnabled, textOnImage, boxed, onTextOnImageAll, fits, deck, owner, onStage, onChooseLayout, onEditOnSlide, onHighlight, onDone, className }: {
   s: StudioController;
   selection: Selection;
   onSelection: (next: Selection) => void;
@@ -86,6 +88,7 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
   onChooseLayout: () => void;
   onEditOnSlide: (field: EditField) => void;
   onHighlight: (field: EditField | null) => void;
+  onDone?: () => void;
   className?: string;
 }) {
   const field = useId();
@@ -98,7 +101,12 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
   const onSelection = (next: Selection) => { moved.current = true; select(next); };
   const place = `${selection.level}:${selection.part ?? ""}:${selection.sub ?? ""}`;
   useEffect(() => { scroll.current?.scrollTo(0, 0); }, [place, slide.id]);
-  useEffect(() => { if (moved.current) { moved.current = false; here.current?.focus({ preventScroll: true }); } }, [place]);
+  useEffect(() => {
+    if (moved.current) {
+      moved.current = false;
+      (here.current ?? scroll.current)?.focus({ preventScroll: true });
+    }
+  }, [place]);
   const { studio, mayEdit: editable } = s;
   if (!studio) return null;
   const { level, sub } = selection;
@@ -123,6 +131,13 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
   const textOf = (key: EditField) => (key === "footer" ? slideFooter(slide) : key === "spec" ? extra.spec ?? "" : key === "button" ? extra.button ?? "" : slide[key]);
   const images = s.allAssets.filter((asset) => (slide.type === "video" ? asset.mime === "video/mp4" : asset.mime.startsWith("image/")));
   const imageName = !slide.assetId ? "None" : (() => { const n = images.findIndex((asset) => asset.id === slide.assetId); return n < 0 ? "Unavailable" : `${slide.type === "video" ? "Video" : "Image"} ${n + 1}`; })();
+
+  const textLimit = (key: EditField) => key === "heading" || key === "body" ? report.counts[key].limit : limits[key];
+  const changeText = (key: EditField, text: string) => {
+    const line = text.replace(/[\r\n\t]/g, " ");
+    const next = key === "heading" || key === "body" ? text : key === "footer" ? line : line || undefined;
+    s.change({ [key]: next } as Partial<Slide>, key);
+  };
 
   /** Gives slides the style's layouts where their copy fits, and says how many were changed and how many were left. */
   function applyStyleLayouts(favoured: string[], name: string, only?: string) {
@@ -286,20 +301,24 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
     body = (
       <fieldset disabled={!editable} className="min-w-0 space-y-4 px-4 py-3.5">
         {cover && <p role="note" className="rounded-lg border bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">{cover.note}</p>}
-        <div className="space-y-1.5">
-          <Label htmlFor={`${field}-asset`}>{slide.type === "video" ? "Video on this slide" : "Image on this slide"}</Label>
-          <select id={`${field}-asset`} className={selectClass} value={slide.assetId ?? ""} onChange={(event) => s.change({ assetId: event.target.value || undefined })}>
-            <option value="">{slide.type === "image" ? "No image · text only" : "Choose a video"}</option>
-            {slide.assetId && !s.allAssets.some((asset) => asset.id === slide.assetId) && <option value={slide.assetId}>{slide.type === "video" ? "Video" : "Image"} unavailable. Reload the saved deck.</option>}
-            {images.map((asset, n) => <option value={asset.id} key={asset.id}>{slide.type === "video" ? "Video" : "Image"} {n + 1} · {(asset.mime.split("/")[1] ?? "").toUpperCase()}</option>)}
-          </select>
-        </div>
+        {studio.capabilities.export && slide.type === "image" && images.length > 0 ? (
+          <PicturePicker images={images} selected={slide.assetId} loadMedia={s.loadMedia} onChange={(assetId) => s.change({ assetId })} />
+        ) : (
+          <div className="space-y-1.5">
+            <Label htmlFor={`${field}-asset`}>{slide.type === "video" ? "Video on this slide" : "Image on this slide"}</Label>
+            <select id={`${field}-asset`} className={selectClass} value={slide.assetId ?? ""} onChange={(event) => s.change({ assetId: event.target.value || undefined })}>
+              <option value="">{slide.type === "image" ? "No image · text only" : "Choose a video"}</option>
+              {slide.assetId && !s.allAssets.some((asset) => asset.id === slide.assetId) && <option value={slide.assetId}>{slide.type === "video" ? "Video" : "Image"} unavailable. Reload the saved deck.</option>}
+              {images.map((asset, n) => <option value={asset.id} key={asset.id}>{slide.type === "video" ? "Video" : "Image"} {n + 1} · {(asset.mime.split("/")[1] ?? "").toUpperCase()}</option>)}
+            </select>
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">{upload(`${field}-upload`, slide.type === "video" ? "Upload a video" : "Upload an image")}</div>
         <div className="space-y-1.5">
-          <Label htmlFor={`${field}-prompt`}>Visual direction</Label>
-          <Textarea id={`${field}-prompt`} rows={4} value={slide.visualPrompt} maxLength={3000} placeholder="Optional: what the picture should show. Left empty, it is decided from the post and this slide's words." onChange={(event) => s.change({ visualPrompt: event.target.value }, "visualPrompt")} />
+          <Label htmlFor={`${field}-prompt`}>Picture description</Label>
+          <Textarea id={`${field}-prompt`} rows={4} value={slide.visualPrompt} maxLength={3000} placeholder="Leave blank to use the brief and slide text." onChange={(event) => s.change({ visualPrompt: event.target.value }, "visualPrompt")} />
         </div>
-        {s.canGenerate && !slide.locked && cover?.mode !== "collage" && slide.type === "image" && (
+        {s.canGenerate && s.canGeneratePicture && (
           <div className="space-y-1.5">
             <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part", "image")}><Sparkles className="size-4" aria-hidden="true" />Generate picture</Button>
             <p className="text-xs leading-4 text-muted-foreground">Save your edits to check the cost. If you confirm, the new picture goes on this slide.</p>
@@ -358,11 +377,11 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
     const multi = part === "heading" || part === "body";
     const fieldLevelNow = part === "footer" ? null : fieldLevel(report, part);
     const value = textOf(part);
-    const limit = multi ? report.counts[part as "heading" | "body"].limit : limits[part as "spec" | "button" | "footer"];
+    const limit = textLimit(part);
     const inPlace = !!drawn && drawn.slideId === slide.id && drawn.fields.includes(part);
     const size = drawn && drawn.slideId === slide.id ? drawn.sizes[part] : undefined;
     const hidden = part === "footer" && slide.footer === "";
-    const set = (text: string) => s.change({ [part]: multi ? text : part === "footer" ? text.replace(/[\r\n\t]/g, " ") : text.replace(/[\r\n\t]/g, " ") || undefined } as Partial<Slide>, part);
+    const set = (text: string) => changeText(part, text);
     body = (
       <>
         <fieldset disabled={!editable} className="min-w-0 space-y-2 border-b px-4 py-3.5">
@@ -411,41 +430,49 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
   } else {
     body = (
       <>
-        <Group title="Text">
-          <ul className="space-y-1">
-            {parts.map((key) => {
-              const text = textOf(key);
-              const mark = key === "footer" ? null : fieldLevel(report, key);
-              const hidden = key === "footer" && slide.footer === "";
-              return (
-                <li key={key} className="flex items-stretch gap-1">
-                  <button type="button" onClick={() => onSelection({ level: "element", part: key, sub: null })} onMouseEnter={() => onHighlight(key)} onMouseLeave={() => onHighlight(null)}
-                    className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1 text-left outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)]">
-                    <Type className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[13px] font-medium leading-4">{partLabel(key)}</span>
-                      <span className={cn("block truncate text-xs leading-4 text-muted-foreground", (!text || hidden) && "italic")}>{hidden ? "Hidden" : text.replace(/\s+/g, " ") || "Empty"}</span>
-                    </span>
-                    {mark === "error" ? <TriangleAlert className="size-3.5 shrink-0 text-destructive" aria-label="Does not fit" /> : mark === "warning" ? <TriangleAlert className={cn("size-3.5 shrink-0", warnText)} aria-label="Check fit" /> : null}
-                  </button>
+        <section aria-label="Slide text" className="space-y-3.5 border-b p-4">
+          {parts.map((key) => {
+            const text = textOf(key);
+            const mark = key === "footer" ? null : fieldLevel(report, key);
+            const hidden = key === "footer" && slide.footer === "";
+            const id = `${field}-quick-${key}`;
+            const props = {
+              id, value: text, maxLength: textLimit(key), disabled: !editable,
+              "aria-invalid": mark === "error", "aria-describedby": id + "-notes",
+              placeholder: hidden ? "Hidden" : key === "heading" ? "Add a heading" : "Optional",
+              onFocus: () => onHighlight(key), onBlur: () => onHighlight(null),
+              onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => changeText(key, event.target.value),
+            };
+            return (
+              <div key={key} className="space-y-1">
+                <div className="flex items-center gap-1.5">
+                  <Label htmlFor={id} className="mr-auto text-[13px] font-medium">{partLabel(key)}</Label>
+                  <span className={cn("text-xs tabular-nums", mark ? tone[mark] : "text-muted-foreground")}>{Array.from(text).length}/{props.maxLength}</span>
                   {key === "footer" && s.canEditDeck && (
-                    <button type="button" disabled={!editable} aria-pressed={!hidden} aria-label={hidden ? "Show the footer on this slide" : "Hide the footer on this slide"} title={hidden ? "Show on this slide" : "Hide on this slide"} onClick={() => s.change({ footer: hidden ? undefined : "" })}
-                      className="flex w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-50 max-sm:w-10">
+                    <button type="button" disabled={!editable} aria-pressed={!hidden} aria-label={hidden ? "Show the footer on this slide" : "Hide the footer on this slide"} onClick={() => s.change({ footer: hidden ? undefined : "" })}
+                      className="grid size-7 place-items-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
                       {hidden ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
                     </button>
                   )}
-                </li>
-              );
-            })}
-          </ul>
-          {s.canEditDeck
-            ? <Row label={slide.type === "video" ? "Video" : "Image"} icon={<ImageIcon aria-hidden="true" />} value={cover?.mode === "collage" ? "From the deck" : imageName} onClick={() => open("image")} />
-            : <p className="flex items-center gap-2 px-2 text-xs text-muted-foreground"><ImageIcon className="size-3.5" aria-hidden="true" />{slide.type === "video" ? "Video" : "Image"}: {cover?.mode === "collage" ? "from the deck's other pictures" : imageName.toLowerCase()}</p>}
+                  <button type="button" aria-label={`${partLabel(key)} options`} title={`${partLabel(key)} options`} onClick={() => onSelection({ level: "element", part: key, sub: null })}
+                    className="grid size-7 place-items-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+                    <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+                {key === "heading" || key === "body"
+                  ? <Textarea {...props} className={cn("max-h-48 resize-y rounded-lg border-input/60 px-3 py-2 text-base leading-5 shadow-none md:text-sm", key === "heading" ? "min-h-16 font-medium" : "min-h-20")} />
+                  : <Input {...props} className="h-10 rounded-lg border-input/60 shadow-none" />}
+                <div id={id + "-notes"} className="space-y-1 text-xs text-muted-foreground">
+                  {key === "body" && bodyHint && <p>{bodyHint}</p>}
+                  <FieldNotes report={report} field={key} />
+                </div>
+              </div>
+            );
+          })}
           <FieldNotes report={report} field="other" />
-          {/* Why a part does not fit is said here, beside its mark, without having to open the part. */}
-          {parts.filter((key) => key !== "footer" && fieldLevel(report, key)).map((key) => <FieldNotes key={key} report={report} field={key as FitField} />)}
-          {report.ok && !report.moved && !report.notes.some((note) => note.level !== "info") && <p className={cn("flex items-center gap-1.5 px-2 text-xs", okText)}><CircleCheck className="size-3.5" aria-hidden="true" />The copy fits this layout.</p>}
-        </Group>
+          {report.ok && !report.moved && !report.notes.some((note) => note.level !== "info") && <p className={cn("flex items-center gap-1.5 text-xs", okText)}><CircleCheck className="size-3.5" aria-hidden="true" />Text fits this layout</p>}
+        </section>
+        {!s.canEditDeck && <Group title="Media"><p className="text-sm">{cover?.mode === "collage" ? "Pictures from the deck" : imageName}</p></Group>}
         <Group title="Layout">
           <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-3 rounded-lg border bg-card p-2.5">
             <span className="block overflow-hidden rounded-md border"><SlideCanvas slide={slide} index={s.index} total={s.slides.length} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={deck} size="thumb" delay={400} label={`Slide ${s.index + 1} in the ${layout?.name ?? "current"} layout`} /></span>
@@ -463,7 +490,7 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
               {guidance.kind === "needs-image" && slide.type === "image" && s.canEditDeck && (
                 <div className="flex flex-wrap gap-2">
                   {upload(`${field}-guide-upload`, "Upload an image")}
-                  {s.canGenerate && !slide.locked && cover?.mode !== "collage" && <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part", "image")}><Sparkles className="size-4" aria-hidden="true" />Generate this image</Button>}
+                  {s.canGenerate && s.canGeneratePicture && <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part", "image")}><Sparkles className="size-4" aria-hidden="true" />Generate this image</Button>}
                   <Button type="button" size="sm" variant="ghost" onClick={() => open("image")}>Choose an uploaded image</Button>
                 </div>
               )}
@@ -500,45 +527,37 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
 
   return (
     <aside aria-label="Selection panel" className={cn("flex min-h-0 min-w-0 flex-col bg-background", className)}>
-      <div className="flex h-11 shrink-0 items-center gap-1 border-b pl-4 pr-2">
-        <nav aria-label="What is selected" className="flex min-w-0 flex-1 items-center gap-1 text-[13px]">
-          {trail.map((crumb, n) => (
-            <Fragment key={`${n}:${crumb.label}`}>
-              {n > 0 && <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
-              {crumb.to
-                ? <button type="button" onClick={() => onSelection(crumb.to!)} className="shrink-0 rounded px-0.5 text-muted-foreground outline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:min-h-10">{crumb.label}</button>
-                : <span ref={here} tabIndex={-1} aria-current="page" className="truncate rounded px-0.5 font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)]">{crumb.label}</span>}
-            </Fragment>
+      <div className="flex shrink-0 items-center gap-3 border-b px-4 py-2 md:py-3" role="group" aria-label="Editing scope">
+        <div className="grid flex-1 grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+          {(["slide", "carousel"] as const).map((scope) => (
+            <button key={scope} type="button" aria-pressed={scope === "carousel" ? level === scope : level !== "carousel"}
+              onClick={() => select({ level: scope, part: null, sub: null })}
+              className="h-8 rounded-lg text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm">
+              {scope === "slide" ? `Slide ${s.index + 1}` : "All slides"}
+            </button>
           ))}
-        </nav>
-        {out && <button type="button" aria-label={`Close ${trail[trail.length - 1].label}`} title="Step back out (Esc)" onClick={() => onSelection(out)} className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:size-10"><X className="size-4" aria-hidden="true" /></button>}
+        </div>
+        {onDone && <button type="button" onClick={onDone} className="rounded text-sm font-medium text-[var(--studio-select)] focus-visible:outline-2 focus-visible:outline-ring">Done</button>}
       </div>
-      {s.canEditDeck && !sub && level !== "element" && (
-        <div role="group" aria-label={`Edit slide ${s.index + 1}`} className="shrink-0 border-b px-3 py-3">
-          {level === "carousel" && <p className="mb-2 px-1 text-sm font-semibold tracking-tight">Edit slide {s.index + 1}</p>}
-          <div className="grid grid-cols-4 gap-1">
-            {([
-              ["Text", Type, null],
-              [slide.type === "video" ? "Video" : "Picture", ImageIcon, "image"],
-              ["Look", Palette, "look"],
-              ["Layout", LayoutTemplate, "layout"],
-            ] as const).map(([label, Icon, target]) => (
-              <button key={label} type="button" disabled={target === "layout" && !editable}
-                onClick={() => {
-                  if (target === "layout") onChooseLayout();
-                  else if (level === "slide" && target === null) {
-                    scroll.current?.scrollTo(0, 0);
-                    scroll.current?.querySelector("button")?.focus({ preventScroll: true });
-                  } else onSelection({ level: "slide", part: null, sub: target });
-                }}
-                className="flex min-h-14 flex-col items-center justify-center gap-1.5 rounded-lg border bg-card text-xs font-medium hover:border-ring hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
-                <Icon className="size-4" aria-hidden="true" />{label}
-              </button>
+      {s.canEditDeck && level !== "carousel" && (
+        <SlideTools number={s.index + 1} video={slide.type === "video"} selection={selection} editable={editable} onSelect={select} onLayout={onChooseLayout} />
+      )}
+      {(level === "element" || sub === "style" || (level === "carousel" && sub)) && (
+        <div className="flex h-11 shrink-0 items-center gap-1 border-b pl-4 pr-2">
+          <nav aria-label="What is selected" className="flex min-w-0 flex-1 items-center gap-1 text-[13px]">
+            {trail.map((crumb, n) => (
+              <Fragment key={`${n}:${crumb.label}`}>
+                {n > 0 && <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                {crumb.to
+                  ? <button type="button" onClick={() => onSelection(crumb.to!)} className="shrink-0 rounded px-0.5 text-muted-foreground outline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:min-h-10">{crumb.label}</button>
+                  : <span ref={here} tabIndex={-1} aria-current="page" className="truncate rounded px-0.5 font-medium outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)]">{crumb.label}</span>}
+              </Fragment>
             ))}
-          </div>
+          </nav>
+          {out && <button type="button" aria-label={`Close ${trail[trail.length - 1].label}`} title="Step back out (Esc)" onClick={() => onSelection(out)} className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:size-10"><X className="size-4" aria-hidden="true" /></button>}
         </div>
       )}
-      <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">{body}</div>
+      <div ref={scroll} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [scrollbar-width:thin]">{body}</div>
     </aside>
   );
 }
