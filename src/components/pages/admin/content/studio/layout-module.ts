@@ -14,9 +14,12 @@ export const isCollageLayout = (layout: string | undefined) =>
   !!layout && Array.isArray(collage.carouselLayouts) && collage.carouselLayouts.find((entry) => entry?.id === layout)?.placement === "collage";
 /**
  * What a slide's drawing depends on beyond the slide itself: for a collage cover, which pictures of the
- * deck it shows and in what order. Empty for every other layout, so nothing else is redrawn for it.
+ * deck it shows and in what order, and for a rich slide the one behind its colour. Empty for every other slide, so nothing else is redrawn for it.
  */
 export function collageKey(layout: string | undefined, slides: readonly DeckSlide[] | undefined, index: number) {
+  const slide = slides?.[index];
+  // A rich slide without a picture shows one of the deck's faintly behind its colour, so it follows that picture too.
+  if (slides && slide && !isCollageLayout(layout)) { try { const behind = layoutModule.richBackdrop(slide as never, slides as never, index); return behind ? `${behind.slide}:${behind.assetId}` : ""; } catch { return ""; } }
   if (!slides || !isCollageLayout(layout) || typeof collage.collageSources !== "function") return "";
   try { return collage.collageSources(slides, index).map((source) => `${source.slide}:${source.assetId}`).join(","); } catch { return ""; }
 }

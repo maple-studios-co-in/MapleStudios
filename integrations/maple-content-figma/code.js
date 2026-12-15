@@ -63,7 +63,7 @@ const MapleDeck = (() => {
       if (slide.panelShape !== undefined) assert(["curve", "straight", "slant", "arch"].includes(slide.panelShape), "Unsupported panel shape. Update the Maple Content plugin from Maple, then download the deck again.");
       if (slide.accentStyle !== undefined) assert(["benefit", "button", "both"].includes(slide.accentStyle), "Unsupported accent treatment.");
       if (slide.headingCase !== undefined) assert(slide.headingCase === "upper", "Unsupported heading case.");
-      if (slide.surface !== undefined) assert(slide.surface === "soft", "Unsupported panel finish. Update the Maple Content plugin from Maple, then download the deck again.");
+      if (slide.surface !== undefined) assert(slide.surface === "soft" || slide.surface === "rich", "Unsupported panel finish. Update the Maple Content plugin from Maple, then download the deck again.");
       if (slide.accent !== undefined) color(slide.accent);
       if (slide.font !== undefined) assert(slide.font === "sans" || slide.font === "serif", "Unsupported slide font.");
       if (slide.footer !== undefined) string(slide.footer, 60, "Footer");
@@ -237,6 +237,25 @@ const MapleDeck = (() => {
   }
 
   /**
+   * The rich finish in Figma: pictures fade into the slide's colour with the same eased fade as Maple, and the colour deepens toward the
+   * foot. Maple's corner light, discs, progress bars and faint borrowed picture are decoration and are not built here (see the README).
+   */
+  const RICH = { shade: 0.2, fade: 500, lead: 40 };
+  const easedStops = () => Array.from({ length: 9 }, (_, i) => { const at = i / 8; return [at, Math.round((1 - at * at * (3 - 2 * at)) * 1000) / 1000]; });
+  const easedAt = at => { const t = Math.min(1, Math.max(0, at)); return 1 - t * t * (3 - 2 * t); };
+  const readsOverPicture = (color, background, opacity) => ["#FFFFFF", "#000000"].every(tone => contrastRatio(color, mix(background, tone, 1 - opacity)) >= 4.5);
+  /** The wash of a rich side slide: solid, then 600 px of fade, starting further out where the copy needs it. The same rule as richReach. */
+  function richWash(slide, edge) {
+    const solid = readsOverPicture(slide.textColor, slide.background, easedAt((edge - 340) / 600)) ? 340 : Math.max(340, edge), width = solid + 600;
+    return { width, stops: [[0, 1]].concat(easedStops().map(stop => [(solid + stop[0] * 600) / width, stop[1]])), benefit: readsOverPicture(slideColors(slide).benefit, slide.background, easedAt((edge - solid) / 600)) };
+  }
+  function richShade(slide) {
+    if (slide.surface !== "rich") return null;
+    const colors = slideColors(slide), used = [colors.benefit, colors.label].includes(colors.accent) && colors.accent !== slide.textColor;
+    return [RICH.shade, 0.14, 0.08].map(share => mix(slide.background, colors.accent, share)).find(tone => contrastRatio(slide.textColor, tone) >= 4.5 && (!used || contrastRatio(colors.accent, tone) >= 4.5)) || null;
+  }
+
+  /**
    * Declarative slide structure. The Figma builder below walks this tree, and the tests lay the same
    * tree out with worst-case copy to prove the safe margins, so the two cannot drift apart.
    * Text widths, maximum heights and starting sizes come from layoutGeometry.
@@ -260,7 +279,7 @@ const MapleDeck = (() => {
     ]);
     const plan = layoutGeometry(layout, hasMedia), upper = slide.headingCase === "upper";
     // A soft panel carries one more layer: its deeper tone, fading up from the bottom of the panel. `soft` is added to whatever holds the panel.
-    const shade = slide.background && slide.textColor ? panelShade(slide) : null, soft = shade ? { shade } : {};
+    const rich = slide.surface === "rich", shade = slide.background && slide.textColor ? (rich ? richShade(slide) : panelShade(slide)) : null, soft = shade ? { shade } : {};
     const heading = (fill, tone) => Object.assign(copy("heading", plan.heading, fill), upper ? { upper: true } : {}, tone ? { tone } : {}), body = (fill, tone) => Object.assign(copy("body", plan.body, fill), tone ? { tone } : {});
     const accent = width => rule("Accent rule", width || 72, 8), bar = () => rule("Accent bar", 8, "fill");
     const content = (direction, options, children) => stack("Content", direction, Object.assign({ height: "fill", padding: [24, 0, 24, 0] }, options), children);
@@ -305,20 +324,23 @@ const MapleDeck = (() => {
       // The image, and the panel or wash, are pinned behind an auto-layout column of real text; nothing in the copy is placed by hand.
       // Full-bleed slides carry no header, rule or footer: only a large name, the benefit, a spec line and a button.
       const name = Object.assign(copy("heading", plan.heading, true), { type: "Display", weight: "Extra Bold", minimum: plan.heading.min }, upper ? { upper: true } : {});
-      const details = [Object.assign(copy("body", plan.body, true), { type: "Lead", weight: "Bold", minimum: plan.body.min, tone: "benefit" })];
+      // On a rich slide the benefit line keeps the accent only where it reads: on the foot of a bottom panel, or through the fade beside the copy.
+      const benefitReads = !rich || (plan.panel === "bottom" ? contrastRatio(slideColors(slide).benefit, shade || slide.background) >= 4.5 : plan.panel === "band" || richWash(slide, plan.side === "right" ? 1080 - plan.heading.x : plan.heading.x + plan.heading.width).benefit);
+      const details = [Object.assign(copy("body", plan.body, true), { type: "Lead", weight: "Bold", minimum: plan.body.min, tone: rich && !benefitReads ? undefined : "benefit" })];
       if (slide.spec) details.push({ kind: "text", role: "spec", name: "Spec line", type: "Body", weight: "Regular", width: plan.spec.width, maxHeight: plan.spec.height, size: plan.spec.size, minimum: plan.spec.min, step: 2, fill: true });
       const parts = [name, stack("Details", "VERTICAL", { gap: plan.flow.gaps.spec }, details)];
       if (slide.button) parts.push(button(plan.button.width));
       const column = options => stack("Copy", "VERTICAL", Object.assign({ gap: plan.flow.gaps.body }, options), parts);
       const edge = 64, top = plan.flow.top, bottom = 1350 - plan.flow.bottom;
       if (plan.panel === "side" || plan.panel === "scrim" || plan.panel === "corner") return stack("Slide", "HORIZONTAL", { width: 1080, height: 1350, padding: [top, edge, bottom, edge], justify: plan.side === "right" ? "MAX" : "MIN",
-        backdrop: plan.panel === "scrim" ? { panel: "scrim", side: plan.side } : Object.assign({ panel: plan.panel, path: plan.panel === "corner" ? cornerPanelPath() : sidePanelPath(plan.side, slide.panelShape) }, soft) }, [
+        backdrop: plan.panel === "scrim" || rich ? Object.assign({ panel: "scrim", side: plan.side }, rich ? { wash: richWash(slide, plan.side === "right" ? 1080 - plan.heading.x : plan.heading.x + plan.heading.width) } : {}) : Object.assign({ panel: plan.panel, path: plan.panel === "corner" ? cornerPanelPath() : sidePanelPath(plan.side, slide.panelShape) }, soft) }, [
         column({ width: plan.heading.width, height: "fill", justify: plan.panel === "corner" ? "MIN" : "CENTER" })]);
       if (plan.panel === "bottom") return stack("Slide", "VERTICAL", { width: 1080, height: 1350, justify: "MAX", backdrop: { panel: "none" } }, [
-        stack("Lower", "VERTICAL", {}, [{ kind: "fade", role: "fade", name: "Fade", width: "fill", height: 240, solid: "bottom", stops: [[0, 1], [0.35, 0.82], [1, 0]] },
-          stack("Panel", "VERTICAL", Object.assign({ paint: "background", padding: [56, edge, bottom, edge] }, soft), [column({})])])]);
+        stack("Lower", "VERTICAL", {}, [Object.assign({ kind: "fade", role: "fade", name: "Fade", width: "fill", height: 240, solid: "bottom", stops: [[0, 1], [0.35, 0.82], [1, 0]] }, rich ? { height: RICH.fade, stops: easedStops() } : {}),
+          stack("Panel", "VERTICAL", Object.assign({ paint: "background", padding: [rich ? RICH.lead : 56, edge, bottom, edge] }, soft), [column({})])])]);
       return stack("Slide", "VERTICAL", { width: 1080, height: 1350, justify: "MIN", backdrop: { panel: "none" } }, [
-        stack("Band", "VERTICAL", Object.assign({ paint: "background", padding: [top, edge, 64, edge] }, soft), [column({})])]);
+        stack("Band", "VERTICAL", Object.assign({ paint: "background", padding: [top, edge, rich ? RICH.lead : 64, edge] }, rich ? {} : soft), [column({})])].concat(
+        rich ? [{ kind: "fade", role: "fade", name: "Fade", width: "fill", height: RICH.fade, solid: "top", stops: easedStops() }] : []));
     }
     if (plan.poster) {
       // The newer typographic layouts follow the full-bleed standard: no header, rule or footer, large display type, the
@@ -359,7 +381,7 @@ const MapleDeck = (() => {
     return stack("Slide", "VERTICAL", { width: 1080, height: 1350, padding: [SAFE.top, SAFE.x, SAFE.bottom, SAFE.x] }, [header(), middle, footer(790)]);
   }
 
-  return { validateDeck, parseDeck, decodeImage, fileKey, assert, layoutGeometry, blueprint, SAFE, LAYOUTS, BLEED, BUTTON, COLLAGE, PILL, SHADE, panelShade, collageSources, collageColumns, keywordFits, builtLayout, sidePanelPath, cornerPanelPath, listItems, compareColumns, slideColors };
+  return { validateDeck, parseDeck, decodeImage, fileKey, assert, layoutGeometry, blueprint, SAFE, LAYOUTS, BLEED, BUTTON, COLLAGE, PILL, SHADE, panelShade, richShade, richWash, easedStops, collageSources, collageColumns, keywordFits, builtLayout, sidePanelPath, cornerPanelPath, listItems, compareColumns, slideColors };
 })();
 
 if (typeof figma !== "undefined") {
@@ -434,7 +456,7 @@ if (typeof figma !== "undefined") {
   /** A gradient of one colour, opaque at the `solid` edge; each stop is [distance from that edge, opacity]. */
   function wash(hexColor, solid, stops) {
     const tone = paint(hexColor).color, ordered = solid === "bottom" ? stops.map(stop => [1 - stop[0], stop[1]]).reverse() : stops;
-    return { type: "GRADIENT_LINEAR", gradientTransform: solid === "bottom" ? [[0, 1, 0], [-1, 0, 1]] : solid === "right" ? [[-1, 0, 1], [0, 1, 0]] : [[1, 0, 0], [0, 1, 0]],
+    return { type: "GRADIENT_LINEAR", gradientTransform: solid === "bottom" || solid === "top" ? [[0, 1, 0], [-1, 0, 1]] : solid === "right" ? [[-1, 0, 1], [0, 1, 0]] : [[1, 0, 0], [0, 1, 0]],
       gradientStops: ordered.map(stop => ({ position: stop[0], color: { r: tone.r, g: tone.g, b: tone.b, a: stop[1] } })) };
   }
   /** The deeper tone of a soft panel, pinned over the whole of whatever holds the panel and stretching with it. Its own fill, like a fade. */
@@ -565,8 +587,8 @@ if (typeof figma !== "undefined") {
     if (spec.panel === "scrim") {
       // No panel: a wash of the background colour, solid under most of the copy and gone before the middle of the slide.
       const node = figma.createRectangle(); pin(node); node.name = "Wash"; mark(node, "role", "wash");
-      node.resize(800, 1350); node.x = spec.side === "right" ? 280 : 0; node.y = 0;
-      node.fills = [wash(ctx.slide.background, spec.side, [[0, 1], [0.55, 1], [0.685, 0.8], [1, 0]])];
+      const width = spec.wash ? spec.wash.width : 800; node.resize(width, 1350); node.x = spec.side === "right" ? 1080 - width : 0; node.y = 0;
+      node.fills = [wash(ctx.slide.background, spec.side, spec.wash ? spec.wash.stops : [[0, 1], [0.55, 1], [0.685, 0.8], [1, 0]])];
       return;
     }
     if (!spec.path) return;

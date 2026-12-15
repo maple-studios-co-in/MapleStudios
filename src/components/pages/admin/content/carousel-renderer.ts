@@ -8,11 +8,11 @@ export type CarouselSlide = {
   accent?: string; font?: "sans" | "serif"; footer?: string;
   /** Drawn by the full-bleed layouts only: one spec line and one button label. */
   spec?: string; button?: string;
-  /** Style choices a slide carries from its style pack. `surface: "soft"` gives its panels a soft gradient; without it they are flat. */
-  panelShape?: "curve" | "straight" | "slant" | "arch"; accentStyle?: "benefit" | "button" | "both"; headingCase?: "upper"; surface?: "soft";
+  /** Style choices a slide carries from its style pack. `surface`: "soft" gives its panels a soft gradient; "rich" adds colour, faded pictures and quiet shapes; without it they are flat. */
+  panelShape?: "curve" | "straight" | "slant" | "arch"; accentStyle?: "benefit" | "button" | "both"; headingCase?: "upper"; surface?: "soft" | "rich";
 };
 /** The layout list and helpers, so pickers read layouts from data instead of a hard-coded list. */
-export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, fillsSlide, slideColors, listItems, compareColumns, footerGeometry, panelPath, extrasFit, collageSources, collageState, panelShade } from "../../../../../shared/carousel-layout.mjs";
+export { layoutCatalog, carouselLayouts, layoutIds, isBleedLayout, fillsSlide, slideColors, listItems, compareColumns, footerGeometry, panelPath, extrasFit, collageSources, collageState, panelShade, deepTone } from "../../../../../shared/carousel-layout.mjs";
 export type MediaLoader<A> = (asset: A) => Promise<HTMLImageElement | HTMLVideoElement>;
 /**
  * The deck a slide belongs to: every slide in order, and how to find a slide's asset. Only the collage cover reads it,
@@ -103,9 +103,16 @@ function paint(ctx: CanvasRenderingContext2D, ops: DrawOp[], serif: boolean, log
     else if (op.op === "rect") { ctx.fillStyle = op.color; ctx.fillRect(op.x, op.y, op.width, op.height); }
     else if (op.op === "fade") {
       // Opaque at the `solid` edge; each stop is [distance from that edge, opacity].
-      const gradient = op.solid === "bottom" ? ctx.createLinearGradient(0, op.y + op.height, 0, op.y) : op.solid === "left" ? ctx.createLinearGradient(op.x, 0, op.x + op.width, 0) : ctx.createLinearGradient(op.x + op.width, 0, op.x, 0);
+      const gradient = op.solid === "bottom" ? ctx.createLinearGradient(0, op.y + op.height, 0, op.y) : op.solid === "top" ? ctx.createLinearGradient(0, op.y, 0, op.y + op.height) : op.solid === "left" ? ctx.createLinearGradient(op.x, 0, op.x + op.width, 0) : ctx.createLinearGradient(op.x + op.width, 0, op.x, 0);
       for (const [at, opacity] of op.stops) gradient.addColorStop(at, op.color + alpha(opacity));
       ctx.fillStyle = gradient; ctx.fillRect(op.x, op.y, op.width, op.height);
+    } else if (op.op === "glow") {
+      const gradient = ctx.createRadialGradient(op.x, op.y, 0, op.x, op.y, op.r);
+      for (const [at, opacity] of op.stops) gradient.addColorStop(at, op.color + alpha(opacity));
+      ctx.fillStyle = gradient; ctx.fillRect(0, 0, 1080, 1350);
+    } else if (op.op === "shape") {
+      trace(ctx, op.commands);
+      if (op.weight) { ctx.strokeStyle = op.color + alpha(op.opacity); ctx.lineWidth = op.weight; ctx.stroke(); } else { ctx.fillStyle = op.color + alpha(op.opacity); ctx.fill(); }
     } else if (op.op === "path") {
       trace(ctx, op.commands);
       if (op.fade) {
@@ -159,7 +166,7 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
   if (readable && !readable.valid) throw new Error(`${readable.issues.join(" ")} Shorten the copy before exporting.`);
   let effectiveLayout = readable?.layout ?? slide.layout;
   // The original six layouts keep their own drawing code below; everything newer is drawn from the shared list.
-  const studio = !!effectiveLayout && layoutIds.indexOf(effectiveLayout) > 5, serif = slide.font === "serif";
+  const studio = !!effectiveLayout && (layoutIds.indexOf(effectiveLayout) > 5 || slide.surface === "rich"), serif = slide.font === "serif";
   if (studio) await loadStudioFonts();
   const measure: SlideMeasure = {
     wrap(text, width, size, weight, kind) { ctx.font = studioFont(weight, size, kind, serif); return wrapText(ctx, text, width); },
@@ -182,7 +189,10 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
     };
     // A collage cover draws other slides' pictures, and its own only when it has fewer than two of theirs; every other layout draws its own.
     const pictures = new Map<number, Frame>();
-    for (const op of composed.ops) if (op.op === "tile" && !pictures.has(op.slide)) pictures.set(op.slide, op.slide === index
+    for (const op of composed.ops) if (op.op === "tile" && op.behind) {
+      // The faint picture behind a rich slide belongs to another slide. If it cannot be read the slide is drawn without it; that slide says what is wrong.
+      try { pictures.set(op.slide, await load(deck!.asset(deck!.slides[op.slide]!), "")); } catch { /* drawn without it */ }
+    } else if (op.op === "tile" && !pictures.has(op.slide)) pictures.set(op.slide, op.slide === index
       ? await load(asset, "The slide's media is unavailable. Reload the studio or choose another attached asset.")
       : await load(deck!.asset(deck!.slides[op.slide]!), `The picture on slide ${op.slide + 1} is unavailable for the cover collage. Reload the studio or choose another attached asset.`));
     if (slide.assetId && composed.ops.some(op => op.op === "image")) media = await load(asset, "The slide's media is unavailable. Reload the studio or choose another attached asset.");

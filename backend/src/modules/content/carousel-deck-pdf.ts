@@ -182,9 +182,18 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
       else if (op.op === "rect") fill(op.color, op.x, op.y, op.width, op.height);
       else if (op.op === "fade") {
         // Opaque at the `solid` edge; each stop is [distance from that edge, opacity].
-        const gradient = op.solid === "bottom" ? doc.linearGradient(pt(op.x), pt(op.y + op.height), pt(op.x), pt(op.y)) : op.solid === "left" ? doc.linearGradient(pt(op.x), pt(op.y), pt(op.x + op.width), pt(op.y)) : doc.linearGradient(pt(op.x + op.width), pt(op.y), pt(op.x), pt(op.y));
+        const gradient = op.solid === "bottom" ? doc.linearGradient(pt(op.x), pt(op.y + op.height), pt(op.x), pt(op.y)) : op.solid === "top" ? doc.linearGradient(pt(op.x), pt(op.y), pt(op.x), pt(op.y + op.height)) : op.solid === "left" ? doc.linearGradient(pt(op.x), pt(op.y), pt(op.x + op.width), pt(op.y)) : doc.linearGradient(pt(op.x + op.width), pt(op.y), pt(op.x), pt(op.y));
         for (const [at, opacity] of op.stops) gradient.stop(at, op.color, opacity);
         doc.rect(pt(op.x), pt(op.y), pt(op.width), pt(op.height)).fill(gradient);
+      } else if (op.op === "glow") {
+        const gradient = doc.radialGradient(pt(op.x), pt(op.y), 0, pt(op.x), pt(op.y), pt(op.r));
+        for (const [at, opacity] of op.stops) gradient.stop(at, op.color, opacity);
+        doc.rect(0, 0, pt(WIDTH), pt(HEIGHT)).fill(gradient);
+      } else if (op.op === "shape") {
+        // Opacity is set for this shape alone, so the text after it is drawn solid.
+        doc.save(); trace(op.commands);
+        if (op.weight) doc.lineWidth(pt(op.weight)).strokeOpacity(op.opacity).stroke(op.color); else doc.fillOpacity(op.opacity).fill(op.color);
+        doc.restore();
       } else if (op.op === "path") {
         trace(op.commands);
         if (op.fade) {
@@ -196,6 +205,9 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         // One picture of a collage cover: the image of another slide (or of this one), clipped to the tile. A picture the file
         // cannot carry leaves the tile in the accent colour, with the same note its own slide gets.
         trace(op.commands); doc.fill(op.color);
+        // The faint picture behind a rich slide is decoration: left out without a note where it cannot be carried.
+        const own = slides[op.slide], held = own?.assetId ? input.images.get(own.assetId) : undefined;
+        if (op.behind && (!held || (held.mime !== "image/png" && held.mime !== "image/jpeg"))) continue;
         picture(op.slide, (image) => { doc.save(); trace(op.commands); doc.clip(); try { doc.image(image, pt(op.x), pt(op.y), { cover: [pt(op.width), pt(op.height)], align: "center", valign: "center" }); } finally { doc.restore(); } });
       } else if (op.op === "pill") {
         const inset = op.filled ? 0 : 1.5, shape = doc.roundedRect(pt(op.x + inset), pt(op.y + inset), pt(op.width - inset * 2), pt(op.height - inset * 2), pt(Math.min(op.radius, op.height / 2)));

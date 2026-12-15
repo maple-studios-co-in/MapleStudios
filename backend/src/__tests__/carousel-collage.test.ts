@@ -16,7 +16,7 @@ import {builtinStyles} from '../modules/content/studio-style-library.js';
 import {carouselDeckPdf} from '../modules/content/carousel-deck-pdf.js';
 import {mapCanvaReturn} from '../modules/content/canva-return.js';
 import {readPptx} from '../modules/content/pptx-read.js';
-import {collageSources,collageState,layoutIds,panelShade} from '../../../shared/carousel-layout.mjs';
+import {collageSources,collageState,deepTone,layoutIds,panelShade} from '../../../shared/carousel-layout.mjs';
 import type {PolicyRequest} from '../modules/access/policy.js';
 import {pptxFile,boxesFrom} from './pptx-fixture.js';
 
@@ -108,7 +108,7 @@ describe('a run decides on a collage cover before it writes or spends',()=>{
   expect(draft.slides.map(s=>s.visualPrompt)).toEqual(['','A lamp on a plinth','A lamp on a plinth','A lamp on a plinth','A lamp on a plinth']);
   // The same plan for a style that does not favour the keyword: an illustrated last slide keeps its picture full-bleed, on one of the style's text-on-picture layouts.
   const every=options({imageCount:5,styleId:'maple-editorial'}),plainSlots=carouselSlots(item,every,mapleEditorial);
-  for(const [style,layout] of [[mapleEditorial,'panel-left'],[undefined,'panel-bottom']] as const)expect(carouselDraft(plan(plainSlots,['cover','panel-left','panel-right','panel-left','keyword']),plainSlots,new Set(),every,style).slides[4]!.layout).toBe(layout);
+  for(const [style,layout] of [[mapleEditorial,'panel-bottom'],[undefined,'panel-bottom']] as const)expect(carouselDraft(plan(plainSlots,['cover','panel-left','panel-right','panel-left','keyword']),plainSlots,new Set(),every,style).slides[4]!.layout).toBe(layout);
   const finished=carouselFinish(draft,carouselCheck(draft.slides,draft.imageIndices));
   expect(finished.slides[0]).toMatchObject({layout:'collage',heading:'Heading 1'});expect(finished.slides[0]!.assetId).toBeUndefined();expect(finished.slides[4]).toMatchObject({layout:'keyword',heading:'GUIDE'});
   // A keyword asked for a last slide without an image is the closing call; one asked for in the middle is moved, with a note.
@@ -179,7 +179,7 @@ describe('a run that opens on a collage cover, end to end',()=>{
   const sentSlots=JSON.parse((write.mock.calls[0]![1] as string).split('INPUT_DATA\n')[1]!).structure.slots;
   expect(sentSlots[0]).toMatchObject({layout:'collage',illustrated:false});expect(sentSlots[4].layout).toMatch(/^keyword, or one of/);
   // The closing image was composed for the pill.
-  expect((paint.mock.calls as unknown as [string][]).at(-1)![0]).toMatch(/one very large keyword pill/);
+  expect((paint.mock.calls as unknown as [string][]).at(-1)![0]).toMatch(/text over the lower half of the picture/);
  });
 });
 
@@ -297,9 +297,28 @@ describe('a soft gradient on panels is a style choice a slide carries',()=>{
   expect(styleInput.parse({...style,tokens:{...style.tokens,surface:'soft'}}).tokens.surface).toBe('soft');expect(()=>styleInput.parse({...style,tokens:{...style.tokens,surface:'flat'}})).toThrow();
   const item=await stored(),soft={...mapleEditorial,tokens:{...mapleEditorial.tokens,surface:'soft' as const}};
   expect(carouselSlots(item,options({styleId:'maple-editorial'}),soft).every(s=>s.surface==='soft')).toBe(true);
-  expect(carouselSlots(item,options({styleId:'maple-editorial'}),mapleEditorial).some(s=>'surface' in s)).toBe(false);
-  // No built-in style sets it, so nothing generated from them changes.
-  expect(builtinStyles.some(s=>s.tokens.surface)).toBe(false);
+  const {surface:_s,...bare}=mapleEditorial.tokens;void _s;
+  expect(carouselSlots(item,options({styleId:'maple-editorial'}),{...mapleEditorial,tokens:bare}).some(s=>'surface' in s)).toBe(false);
+  // Every built-in style is finished: rich, or soft for the two that are meant to stay plain.
+  expect(builtinStyles.filter(s=>s.tokens.surface==='soft').map(s=>s.id).sort()).toEqual(['maple-clean-corporate','maple-minimal-explainer']);
+  expect(builtinStyles.filter(s=>s.tokens.surface==='rich')).toHaveLength(11);
+ });
+ it('sets a deck of photographs in the deep version of a style that asks for it, and every other run in its own colours',async()=>{
+  const item=await stored(),two=options({styleId:'maple-editorial',imageCount:2}),colours=(...rest:[boolean?])=>new Set(carouselSlots(item,two,mapleEditorial,false,...rest).map(s=>[s.background,s.textColor,s.accent].join()));
+  const deep=deepTone({background:'#F5E8EC',textColor:'#321F2B',accent:'#8D425F'});
+  expect(colours(true)).toEqual(new Set([[deep.background,deep.textColor,deep.accent].join()]));expect(deep.background).not.toBe('#F5E8EC');
+  expect(colours()).toEqual(new Set(['#F5E8EC,#321F2B,#8D425F']));
+  // Without a picture there is nothing to set the copy on, so the palette stays as it is.
+  expect(carouselSlots(item,{...two,imageCount:0},mapleEditorial,false,true)[0]!.background).toBe('#F5E8EC');
+  const soft=builtinStyles.find(s=>s.id==='maple-soft-pastel')!;expect(carouselSlots(item,two,soft,false,true)[0]!.background).toBe(soft.tokens.background);
+ });
+ it('draws the rich finish in the deck file: fades, a corner light and a borrowed picture, with every word kept as text',async()=>{
+  const images=new Map([[asset(1),{mime:'image/png',bytes:png}]]),plain=await carouselDeckPdf({title:'Deck',slides:deck(),images}),rich=await carouselDeckPdf({title:'Deck',slides:deck('rich'),images});
+  expect(rich.pages).toBe(plain.pages);expect(shadings(rich.bytes)).toBeGreaterThan(shadings(plain.bytes));
+  expect(rich.texts.map(page=>page.filter(t=>t.role!=='chrome').map(t=>t.source))).toEqual(plain.texts.map(page=>page.filter(t=>t.role!=='chrome').map(t=>t.source)));
+  // The borrowed picture is decoration: one that cannot be carried is left out without a second note.
+  const none=await carouselDeckPdf({title:'Deck',slides:deck('rich'),images:new Map()});
+  expect(none.notes).toEqual((await carouselDeckPdf({title:'Deck',slides:deck(),images:new Map()})).notes);
  });
  it('draws the gradient in the deck file over each panel, and leaves the text and every flat slide as they were',async()=>{
   const images=()=>new Map([[asset(1),{mime:'image/png',bytes:png}]]);

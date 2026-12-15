@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, ChevronRight, CircleCheck, Copy, Eye, EyeOff, ImageIcon, ImagePlus, LayoutTemplate, MousePointerClick, PenLine, Sparkles, TriangleAlert, Type, X } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, CircleCheck, Copy, Eye, EyeOff, ImageIcon, ImagePlus, LayoutTemplate, Moon, MousePointerClick, PenLine, Sparkles, TriangleAlert, Type, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -22,6 +22,7 @@ import { SlideCanvas } from "./SlideCanvas";
 import { StylePicker } from "./StylePicker";
 import { maxSlides } from "./slide-ops";
 import { selectClass, type DeckContext, type Slide } from "./types";
+import { deepTone } from "../carousel-renderer";
 import type { StudioController } from "./useCarouselStudio";
 
 const tone = { error: "text-destructive", warning: warnText, info: "text-muted-foreground" } as const;
@@ -159,6 +160,23 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
       </select>
     </div>
   );
+  /** How a slide's colour is finished, and the one-press dark version of a light palette for copy on photographs. */
+  const finish = (value: Slide["surface"], set: (value: Slide["surface"]) => void, palette: { background: string; textColor: string; accent?: string }, deepen: (value: ReturnType<typeof deepTone>) => void, prefix: string) => {
+    const deep = deepTone(palette), changes = deep.background.toUpperCase() !== palette.background.toUpperCase();
+    return (
+      <div className="space-y-2">
+        <div className="space-y-1">
+          <Label htmlFor={`${field}-${prefix}-finish`} className="text-xs text-muted-foreground">Finish</Label>
+          <select id={`${field}-${prefix}-finish`} className={selectClass} value={value ?? ""} onChange={(event) => set((event.target.value || undefined) as Slide["surface"])}>
+            <option value="">Flat colour</option>
+            <option value="soft">Soft gradient</option>
+            <option value="rich">Rich: gradients, faded pictures and shapes</option>
+          </select>
+        </div>
+        {changes && <Button type="button" size="sm" variant="outline" onClick={() => deepen(deep)}><Moon className="size-4" aria-hidden="true" />Use deep colours</Button>}
+      </div>
+    );
+  };
   const styleSection = (scope: "deck" | "slide") => (
     <div className="space-y-3 px-4 py-3.5">
       <StylePicker styles={styleList} value={look ?? ""} legend={scope === "deck" ? "Style for the carousel" : `Style for slide ${s.index + 1}`} columns={2} disabled={!editable} onChoose={(style) => setLook(style.sample ? style.id : undefined)} />
@@ -204,6 +222,7 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
         <p className="text-xs leading-4 text-muted-foreground">Changes every slide that is not protected. {mixed ? "The slides differ now; a field shows the first slide's value until you change it." : "One undo puts a change back."}</p>
         {colours((key) => (shared[key]?.value as string | undefined) ?? (key === "accent" ? "#B75B77" : key === "background" ? "#FBF0F3" : "#48232E"), (key, value) => s.changeAll({ [key]: value }, key), true, "deck")}
         {typeStyle((shared.font?.value as string | undefined) ?? "sans", (value) => s.changeAll({ font: value }), "deck")}
+        {finish(sharedValue(s.slides, "surface")?.value as Slide["surface"], (value) => s.changeAll({ surface: value }), slide, (value) => s.changeAll(value), "deck")}
       </fieldset>
     );
   } else if (level === "carousel" && sub === "footer") {
@@ -436,6 +455,7 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
             {colours((key) => (key === "accent" ? slide.accent ?? "#B75B77" : slide[key]), (key, value) => s.change({ [key]: value }, key), !!slide.layout, "slide")}
             <FieldNotes report={report} field="colors" />
             {typeStyle(slide.font ?? "sans", (value) => s.change({ font: value }), "slide")}
+            {!!slide.layout && finish(slide.surface, (value) => s.change({ surface: value }), slide, (value) => s.change(value), "slide")}
             {s.canEditDeck && (
               <div className="flex flex-wrap gap-2">
                 <Button type="button" size="sm" variant="outline" onClick={() => s.change({ background: slide.textColor, textColor: slide.background })}><ArrowLeftRight className="size-4" aria-hidden="true" />Swap background and text</Button>

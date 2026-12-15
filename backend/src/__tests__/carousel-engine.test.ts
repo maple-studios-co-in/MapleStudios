@@ -17,7 +17,7 @@ import {saveDeck,slideSchema,type Slide} from '../modules/content/studio.js';
 import {imageReservationMicros,imageHoldMicros,imageHoldTable,referenceImageHoldMicros,referenceImageBounds,imageTimeoutMs,safeSettings} from '../modules/content/studio-settings.js';
 import {generateImage,imageDimensions,referenceProblem,type ReferenceImage} from '../modules/content/studio-provider.js';
 import {inspectReference,assertReferences,assertStoredReferences,readableReferences,loadReferenceImages,generateReferencedImage,referencedImageHoldMicros} from '../modules/content/studio-references.js';
-import {carouselSlots,carouselStructure,carouselImagePrompt,carouselDraft,carouselCheck,carouselFinish,portableStyle,largestVisualPrompt,visualPromptLimit,contextRule,noText,photoRule,photoReminder,bleedThatFits,bleedOrder,trimmedOnPicture,type CarouselOptions} from '../modules/content/studio-carousel.js';
+import {carouselSlots,carouselStructure,carouselImagePrompt,carouselDraft,carouselCheck,carouselFinish,portableStyle,largestVisualPrompt,visualPromptLimit,contextRule,noText,photoRule,photoReminder,sceneRule,bleedThatFits,bleedOrder,trimmedOnPicture,type CarouselOptions} from '../modules/content/studio-carousel.js';
 import {styleInput,stylePackSchema,previewStudioStyle,saveStudioStyle,listStudioStyles,listStyleReferenceImages,resolveStudioStyle,mapleEditorial} from '../modules/content/studio-styles.js';
 import {builtinStyles} from '../modules/content/studio-style-library.js';
 import {checkCarouselFit,extrasFit,contrastRatio,isBleedLayout,layoutIds} from '../../../shared/carousel-layout.mjs';
@@ -555,7 +555,7 @@ describe('layouts, capacity and prompts for the generator',()=>{
   expect(plain.warnings).toEqual(['Slide 2 asked for the closing layout, which belongs to the last slide, so it uses the headline layout.']);
   // A slide with a picture never gets a layout that boxes it, whatever the plan asked for and wherever it sits; a style's favoured text-on-picture layouts take turns.
   expect(carouselDraft({slides:[row('a','headline'),row('b','list'),row('c','list'),row('d','cta')]},slots,new Set(),{...options,imageCount:4}).slides.map(s=>s.layout)).toEqual(['panel-bottom','panel-bottom','panel-bottom','panel-bottom']);
-  expect(carouselDraft({slides:[row('a','cover'),row('b','editorial'),row('c','split'),row('d','closing')]},slots,new Set(),{...options,imageCount:4},mapleEditorial).slides.map(s=>s.layout)).toEqual(['panel-left','panel-bottom','panel-left','panel-bottom']);
+  expect(carouselDraft({slides:[row('a','cover'),row('b','editorial'),row('c','split'),row('d','closing')]},slots,new Set(),{...options,imageCount:4},mapleEditorial).slides.map(s=>s.layout)).toEqual(['panel-bottom','panel-left','panel-bottom','panel-left']);
   expect(()=>carouselDraft({slides:[row('a','mosaic'),row('b','list'),row('c','list'),row('d','closing')]},slots,new Set(),options)).toThrow();
   // A paid draft is never discarded over optional copy: null or mistyped is absent, an overlong spec line is cut at a word, an overlong button is left out.
   const long='Brushed aluminium body with a weighted base, a five-year warranty and replaceable parts throughout';
@@ -612,7 +612,7 @@ describe('layouts, capacity and prompts for the generator',()=>{
   expect(done.result!.map(s=>s.layout)).toEqual(['panel-left','editorial','panel-left','closing']);
   for(const index of [0,2])expect(done.result![index]).toMatchObject({spec:'Synthetic spec line',button:'See the range',panelShape:'arch',accentStyle:'both',accent:'#C2410C',assetId:expect.any(String)});
   expect(paint.mock.calls.map(call=>call[2])).toEqual([{size:'portrait',quality:'medium',references:[]},{size:'portrait',quality:'medium',references:[]}]);
-  for(const call of paint.mock.calls){expect(call[0]).toMatch(/full-bleed photograph/);expect(call[0]).toMatch(/left 55% of the frame/);expect(call[0]).toMatch(/Render no words/);}
+  for(const call of paint.mock.calls){expect(call[0]).toMatch(/full-bleed photograph/);expect(call[0]).toMatch(/text over the left 45% of the picture/);expect(call[0]).toContain(sceneRule);expect(call[0]).toContain('fades into the colour #F7F4EF');expect(call[0]).not.toMatch(/soft gradient or out-of-focus/);expect(call[0]).toMatch(/Render no words/);}
   // The writing request names every layout, the two new fields and the style's favoured layouts.
   const request=write.mock.calls[0]![1] as string;
   expect(request).toContain('"layout":"'+layoutIds.join('|')+'"');expect(request).toMatch(/"spec":"optional, full-bleed layouts only/);expect(request).toMatch(/structure\.favouredLayouts/);
@@ -694,11 +694,21 @@ describe('layouts, capacity and prompts for the generator',()=>{
   // A character's reference images say how it is drawn, so the photograph rule is not laid over them.
   expect(carouselImagePrompt(slide,retro,prefs('photographic'),{character:{name:'Mira',description:{look:'A fox in a scarf'},references:1},references:1})).not.toContain(photoRule);
  });
+ it('describes a deep slide in the colours it is drawn in, and any other slide in its style\'s own',()=>{
+  const retro=builtinStyles.find(s=>s.id==='maple-retro-editorial')!,photo={brand:'Maple Studios',voice:'',imageTreatment:'photographic',guidance:[]};
+  const slide={id:'s',type:'image',heading:'',body:'',visualPrompt:'A set table',sourceIds:[],background:'#3A0D0A',textColor:'#FFF3D3',accent:'#E77B74',surface:'rich',locked:false,layout:'panel-bottom'} as Slide;
+  const tokens=(prompt:string)=>JSON.parse(prompt.split('\nSTYLE_DATA\n')[1]!.split('\n')[0]!).tokens;
+  const deep=carouselImagePrompt(slide,retro,photo);expect(deep).toContain('fades into the colour #3A0D0A');expect(deep).toContain(sceneRule);
+  expect(tokens(deep)).toMatchObject({background:'#3A0D0A',foreground:'#FFF3D3',accent:'#E77B74'});expect(tokens(deep)).not.toHaveProperty('photoTone');expect(deep).not.toContain('#FFF3D3","foreground":"#321F2B');
+  expect(tokens(carouselImagePrompt({...slide,background:retro.tokens.background,textColor:retro.tokens.foreground},retro,photo))).toMatchObject({background:'#FFF3D3',foreground:'#321F2B'});
+  // A flat slide keeps the panel it is drawn with, and a drawn picture is not told it is a photograph.
+  expect(carouselImagePrompt({...slide,surface:undefined},retro,photo)).toMatch(/solid text panel/);expect(carouselImagePrompt(slide,retro,{...photo,imageTreatment:'illustration'})).not.toContain(sceneRule);
+ });
  it('finds the first text-on-picture layout a slide\'s copy fits, the style\'s favoured ones first, and none for copy that is too long',async()=>{
   const short:Slide={id:'s',type:'image',heading:'Batch your ideas',body:'Collect ten, use two a week.',visualPrompt:'',sourceIds:[],background:'#F5E8EC',textColor:'#321F2B',locked:false,layout:'editorial'};
   expect(bleedOrder()).toEqual(['panel-bottom','panel-left','panel-right','panel-corner','band-top','overlay-left','overlay-right']);
-  expect(bleedOrder(mapleEditorial).slice(0,2)).toEqual(['panel-left','panel-bottom']);expect(new Set(bleedOrder(mapleEditorial)).size).toBe(7);
-  expect(bleedThatFits(short)).toBe('panel-bottom');expect(bleedThatFits(short,mapleEditorial)).toBe('panel-left');expect(bleedThatFits({...short,layout:undefined})).toBe('panel-bottom');
+  expect(bleedOrder(mapleEditorial).slice(0,2)).toEqual(['panel-bottom','panel-left']);expect(new Set(bleedOrder(mapleEditorial)).size).toBe(7);
+  expect(bleedThatFits(short)).toBe('panel-bottom');expect(bleedThatFits(short,mapleEditorial)).toBe('panel-bottom');expect(bleedThatFits({...short,layout:undefined})).toBe('panel-bottom');
   const long={...short,layout:'list' as const,body:Array.from({length:5},(_,i)=>`Point ${i+1}: a full sentence of explanation that takes a whole line of the list and then some more`).join('\n')};
   expect(bleedThatFits(long)).toBeNull();expect(bleedThatFits(long,mapleEditorial)).toBeNull();
   // End to end: the long slide's picture stays where its layout puts it, and the estimate says so before anything is spent; the short one moves.

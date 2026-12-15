@@ -727,3 +727,32 @@ Seen with real pictures on the Mac: with the Retro Editorial style and a directi
 ### Reviewed
 
 An independent read-only review on 14 December ran 20,000 random decks through the draft, check and finish steps, old code against new: none was refused only by the new code, no slide without a picture ended on a text-on-picture layout, and every finished slide passed the fit check on its own layout. What it found was fixed before the commit: the sentence cut respaced figures, short forms and links and could cut a closing slide's next step (rewritten as above); a spec line and button were given up when the cut copy still held them; the closing keyword could end boxed with no note; one picture was placed by its layout's name rather than how the slide is drawn, and overwrote a list's layout; the photograph rule was contradicted by the sentence about reference images; a result from the day's cache could ignore the new rules. Left as limits: the check and the finish try the text-on-picture layouts in a fixed order, not the style's; a photographic project overrides every style's drawn look, with no choice per run; `carousel-deck-pdf.ts` still draws the boxed layout when real font metrics are tighter than the check; some branches of `settleLayout` that handled a boxed slide with a picture can no longer be reached and were left in place.
+
+## 18. The rich finish (15 December 2026)
+
+The owner looked at the first live deck of photographs and said: "there are also very wide spaces… change the layout to something like we have in slide 2, and the fading and the gradient should be apt… the carousel is still very basic. We need elements, subtle elements, and background gradient and things like that", and pointed back to the reference deck of 6 December. Built, tried and reviewed the same day; not released.
+
+A slide's `surface` has a third value, `rich`, beside absent (flat) and `soft`. Flat and soft slides draw exactly what they drew. The numbers are in `RICH` in `shared/carousel-layout.mjs`.
+
+- **Pictures melt into the colour.** On the seven text-on-picture layouts there is no panel outline. A solid area under the copy is followed by a long eased fade (`easedStops`): 500 px for the bottom panel and top band, 600 px at the sides, a round one from the upper left for the corner sweep. `panelShape` has no effect on a rich slide.
+- **Slides of text** get colour that deepens toward the foot, a light in one upper corner (the corner alternates), and a disc at each edge that the neighbouring slide completes.
+- **A borrowed picture.** A rich slide with no picture shows one of the deck's still pictures faintly behind its colour (`richBackdrop`). Each picture is borrowed once, in deck order, and nothing is stored. A picture that cannot be read is left out, and the slide is still drawn. A redraw key includes it (`collageKey`).
+- **Progress bars**, one per slide, at the upper right. The copy of a top band starts below them.
+- **The six original layouts** are drawn from the shared list on a rich slide without a picture, as a headline over a roomy paragraph, because copy that is too long falls back to one of them and a deck must not change its look there. With a picture, or on a flat or soft slide, they keep their own drawing.
+- **Readability.** `richLevel` turns the colour layers down until the slide's text has 4.5:1 on all of them together, over the lightest and darkest part of a borrowed picture. The accent carries text only where it passes the same test, otherwise the text colour does. Beside a picture, `richReach` extends the solid area to the copy's far edge when the fade alone would not keep text readable over any picture.
+- **Deep colours.** `deepTone` gives the dark version of a light palette. A style with the token `photoTone: "deep"` sets a deck of photographs in it (`runColors`); the colours are stored on the slides, the token is not. Maple Editorial and Retro Editorial ask for it. A run without pictures, with a character, or with another image treatment keeps the style's own colours.
+- **Styles.** Eleven built-in styles are rich; Minimal Explainer and Clean Corporate are soft. Maple Editorial and Retro Editorial now favour the bottom panel first.
+- **Picture prompts.** The image model had been painting its own blank haze where it was told a "solid text panel" would sit. For a photograph that fills its slide, `sceneRule` now tells it to photograph the whole scene and paint nothing for the text; for a rich slide the prompt names the colour the picture will fade into, and describes a deep slide in its drawn colours only. The request hash marker is `placing: 3`, so results from before are not reused.
+- **Outputs.** Browser, JPEG/PNG and the Canva deck file draw all of it. The Figma plugin builds the fades and the deeper foot but not the corner light, discs, bars or borrowed picture, and draws the original layouts as before. Its download was repacked; a plugin installed earlier refuses a rich deck and asks to be updated.
+
+### Checked
+
+Ten photographs with the old and new instructions (haze in three of five before, none of five after), one real five-slide run in a local editor, and the Canva deck file rendered to pictures. An independent read-only review compared 7,392 flat and soft draw lists and 84 Figma blueprints with the previous commit and found no difference. Its findings were fixed: a weaker fade in Figma than in Maple; no guard where copy sits on a fade in custom palettes; two palettes named in one prompt; composition wording that buried the subject; the accent dropped where no layer was drawn; a borrowed picture not checked where no accent lies over it; and slides that cannot borrow using up a picture.
+
+### Limits
+
+- A disc is cut at the slide's edge when the next slide is a picture.
+- The card on the Content board shows a rich opening slide without its borrowed picture.
+- Copy longer than its layout still falls back to the editorial arrangement, now in the deck's look.
+- Not tried: the new plugin in Figma itself, an import into Canva, a phone.
+

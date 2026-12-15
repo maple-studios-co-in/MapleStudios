@@ -112,7 +112,8 @@ type Profile = {
     panelShape?: "curve" | "straight" | "slant" | "arch";
     accentStyle?: "benefit" | "button" | "both";
     headingCase?: "upper";
-    surface?: "soft";
+    surface?: "soft" | "rich";
+    photoTone?: "deep";
   };
   examples: Example[];
   pack?: Pack;
@@ -217,7 +218,7 @@ function OwnerStyles() {
     }
   }
   const pack = (value: Partial<Pack>) => change({ ...draft, pack: { ...(draft.pack ?? emptyPack), ...value } });
-  const token = (key: "panelShape" | "accentStyle" | "headingCase" | "surface", value: string) => {
+  const token = (key: "panelShape" | "accentStyle" | "headingCase" | "surface" | "photoTone", value: string) => {
     const tokens = { ...draft.tokens } as Record<string, unknown>;
     if (value) tokens[key] = value; else delete tokens[key];
     change({ ...draft, tokens: tokens as Profile["tokens"] });
@@ -420,15 +421,23 @@ function OwnerStyles() {
             </select>
           </div>
           <div className="space-y-2">
-            <Label htmlFor={`${field}-surface`}>Panels</Label>
+            <Label htmlFor={`${field}-surface`}>Finish</Label>
             <select id={`${field}-surface`} className={selectClass} value={draft.tokens.surface ?? ""} onChange={(e) => token("surface", e.target.value)}>
               <option value="">Flat colour</option>
               <option value="soft">Soft gradient</option>
+              <option value="rich">Rich: gradients, faded pictures and shapes</option>
+            </select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={`${field}-photo-tone`}>Decks with photographs</Label>
+            <select id={`${field}-photo-tone`} className={selectClass} value={draft.tokens.photoTone ?? ""} onChange={(e) => token("photoTone", e.target.value)}>
+              <option value="">Use the colours above</option>
+              <option value="deep">Use a deep version of them</option>
             </select>
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          The accent carries text only where it is readable on the background; otherwise the text colour is used. A soft gradient deepens each panel toward its lower edge, with a little of the accent where that keeps the text readable.
+          The accent carries text only where it is readable on the background; otherwise the text colour is used. A soft gradient deepens each panel toward its lower edge, with a little of the accent where that keeps the text readable. Rich lets pictures fade into the colour, lights each slide from a corner, and puts a faint picture from the deck behind slides that have none.
         </p>
         {draft.pack ? (
           <fieldset className="space-y-4 rounded-lg border p-3">

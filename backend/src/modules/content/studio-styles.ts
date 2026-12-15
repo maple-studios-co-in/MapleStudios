@@ -46,6 +46,8 @@ export const styleInput = z
         footer: z.string().max(60).refine(value => !/[\r\n\t]/.test(value), "Footer must be a single line."),
         // Panel outline, accent treatment and heading case. Copied onto each generated slide so every renderer draws them alike.
         ...slideStyleFields,
+        // With 'deep', a deck made with photographs is set in the dark version of the style's palette, which photographs fade into cleanly.
+        photoTone: z.literal("deep").optional(),
       })
       .strict().refine(value => contrastRatio(value.background, value.foreground) >= 4.5, "Text and background need a contrast ratio of at least 4.5."),
     examples: z

@@ -55,11 +55,23 @@ export function checkCarouselFit(slide: FitSlide): { layout: Layout | undefined;
 export function extrasFit(slide: FitSlide): { spec: boolean; button: boolean };
 
 export function contrastRatio(a:string,b:string):number;
-type ColorSlide = { background: string; textColor: string; accent?: string; accentStyle?: AccentStyle; surface?: "soft" };
+type ColorSlide = { background: string; textColor: string; accent?: string; accentStyle?: AccentStyle; surface?: "soft" | "rich" };
 export function slideColors(slide: ColorSlide): { accent: string; benefit: string; label: string; display: string; buttonFilled: boolean; buttonText: string };
 /** The deeper tone at the bottom of a soft panel (`surface: "soft"`), or null when the slide's panels are flat or no tone keeps its text readable. */
 export function panelShade(slide: ColorSlide): string | null;
 export const SHADE: { tint: number; lift: number; stops: [number, number][] };
+/** The layers of the rich finish at full strength, and how far `richLevel` lets them go for a slide's own colours (0 is flat, 1 is full). */
+export const RICH: { shade: number; glow: number; disc: number; ring: number; track: number; backdrop: number; fade: number; lead: number; side: { solid: number; fade: number } };
+export function richLevel(slide: ColorSlide, behind?: boolean): number;
+/** The deck picture a rich slide with none of its own shows faintly behind its colour, or null. */
+export function richBackdrop(slide: ColorSlide & { assetId?: string }, deck: readonly DeckSlide[] | undefined, index: number): CollageSource | null;
+/** The deep version of a light palette, for copy set on photographs. A dark palette comes back unchanged. */
+export function deepTone(palette: { background: string; textColor: string; accent?: string }): { background: string; textColor: string; accent: string };
+export function readsOverPicture(color: string, background: string, opacity: number): boolean;
+export function richReach(slide: ColorSlide, edge: number, from: number, length: number): number;
+export function richBenefit(slide: ColorSlide, color: string, at: number): string;
+export function easedStops(top?: number): [number, number][];
+export function circlePath(x: number, y: number, r: number): PathCommand[];
 export type TextFamily = "slide" | "display" | "ui";
 export type TextWeight = 400 | 700 | 800;
 export type SlideMeasure = { wrap(text: string, width: number, size: number, weight: TextWeight, family: TextFamily): string[]; width(text: string, size: number, weight: TextWeight, family: TextFamily): number };
@@ -69,15 +81,19 @@ export type DrawOp =
   | { op: "fill"; color: string }
   | { op: "rect"; color: string; x: number; y: number; width: number; height: number }
   /** A gradient of one colour: opaque at the `solid` edge, following `stops` ([distance from that edge 0..1, opacity]). */
-  | { op: "fade"; color: string; x: number; y: number; width: number; height: number; solid: "bottom" | "left" | "right"; stops: [number, number][] }
+  | { op: "fade"; color: string; x: number; y: number; width: number; height: number; solid: "bottom" | "top" | "left" | "right"; stops: [number, number][] }
   /** With `fade`, the outline is filled with a gradient of the colour instead: opaque at the bottom of the band from `y` to `y + height`, following `stops` upward. */
   | { op: "path"; color: string; commands: PathCommand[]; fade?: { y: number; height: number; stops: [number, number][] } }
+  /** A round light of one colour centred on `x`,`y`: `stops` run from the centre to `r`. It is clipped by the slide. */
+  | { op: "glow"; color: string; x: number; y: number; r: number; stops: [number, number][] }
+  /** A quiet ornament: the outline filled at `opacity`, or stroked `weight` wide when a weight is given. */
+  | { op: "shape"; color: string; opacity: number; weight?: number; commands: PathCommand[] }
   | { op: "pill"; color: string; filled: boolean; radius: number; x: number; y: number; width: number; height: number }
   /** A right-pointing arrow: a line `width` long centred on `y`, with a chevron head. */
   | { op: "arrow"; color: string; x: number; y: number; width: number; weight: number }
   | { op: "image"; mode: "cover"; x: number; y: number; width: number; height: number }
   /** One picture of a collage: the image of the deck's slide at position `slide`, scaled to cover the tile and clipped to `commands`. `color` shows until, or instead of, the picture. */
-  | { op: "tile"; slide: number; color: string; x: number; y: number; width: number; height: number; radii: Radii; commands: PathCommand[] }
+  | { op: "tile"; slide: number; color: string; x: number; y: number; width: number; height: number; radii: Radii; commands: PathCommand[]; /** A faint picture behind a rich slide: one that cannot be drawn is left out without a word. */ behind?: true }
   | { op: "logo"; x: number; y: number; size: number }
   | { op: "text"; text: string; x: number; y: number; size: number; weight: TextWeight; color: string; baseline: "top" | "middle" | "alphabetic"; align: "left" | "right" | "center"; family: TextFamily; role: TextRole; part: number };
 /** `deck` is every slide of the deck, in order. Only the collage cover reads it; without it that cover is drawn as if the deck had no other pictures. */

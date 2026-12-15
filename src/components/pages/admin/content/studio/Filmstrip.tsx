@@ -121,8 +121,9 @@ function SlideSurface({ slide, index, total, asset, loadMedia, previewAllowed, d
   const regions = useMemo(() => {
     try {
       const plan = composition(drawnLayout as Slide["layout"], hasMedia);
-      // Fixed boxes for the original layouts; for the newer ones, wherever the copy was actually drawn.
-      if (hasFixedText(plan)) return editRegions(plan, styled, footerTextBox(drawnLayout, hasMedia));
+      // Fixed boxes for the original layouts; for the newer ones, and for an original layout on a rich slide, wherever the copy was actually drawn.
+      const composed = styled && !hasMedia && (JSON.parse(slideKey) as Slide).surface === "rich";
+      if (hasFixedText(plan) && !composed) return editRegions(plan, styled, footerTextBox(drawnLayout, hasMedia));
       return drawnRegions(JSON.parse(slideKey) as Slide, drawnLayout, index, total, hasMedia, plan as never, around);
     } catch {
       return [] as EditRegion[];

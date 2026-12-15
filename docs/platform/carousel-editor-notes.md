@@ -1162,6 +1162,10 @@ The owner saw the first automatic decks and did not want a picture "in between i
 - The cost of one picture says where it will sit: "The picture fills the slide and the slide's text moves onto it", or, when the slide's copy is too long for any text-on-picture layout, that the picture will be set in a box and to shorten the copy first. Nothing else in the editor changed; "Put the text on the image" is still offered for pictures added by hand.
 - Seen in a local browser with real pictures, four runs: after the last fix both pictured slides of a new five-slide deck filled their slides with photographs and the text on a side panel; the cost screen for a closing slide with long copy carried the warning before anything was spent. Screens 7 to 9 in `artifacts/auto-images-screens/`. Not seen: one picture moving a short slide onto a text-on-picture layout (covered by `carousel-engine.test.ts`), a body cut to its first sentence in a real run, and anything on the live site.
 
+### 15 December: the finish and deep colours
+
+"Colours and type" for the whole carousel, and "Look" for one slide, have a **Finish** list (flat colour, soft gradient, rich) and, where the palette is light, a **Use deep colours** button that sets background, text and accent to the palette's dark version in one undo step. Creative settings has the same finish per style, and "Decks with photographs" to use the deep version automatically. What rich draws is in section 18 of the engine contract. The areas to click on an original layout follow the drawn copy on a rich slide.
+
 ## Not verified in a browser
 
 Production could not be signed in to. What was seen was a local dev build of this branch with a

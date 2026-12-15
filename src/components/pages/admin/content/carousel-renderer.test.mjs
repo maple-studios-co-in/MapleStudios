@@ -579,3 +579,76 @@ test("the soft tone never makes a slide's text harder to read than the rules all
   assert.equal(tone("#FFFFFF", "#767676", "#767676", "both"), null);
   assert.equal(geometry.panelShade({ background: "#FFFFFF", textColor: "#111111", accent: "#1F5FBF" }), null);
 });
+
+// ---- The rich finish.
+const ruler = { wrap: (text, width, size) => { const out = []; let line = ""; for (const word of text.split(/\s+/)) { const next = line ? `${line} ${word}` : word; if (next.length * size * 0.56 > width && line) { out.push(line); line = word; } else line = next; } return [...out, line]; }, width: (text, size) => text.length * size * 0.56 };
+const compose = (slide, index = 1, total = 4, deck) => geometry.composeSlide(slide, index, total, !!slide.assetId, ruler, deck).ops;
+const palettes = [["#F5E8EC", "#321F2B", "#8D425F"], ["#FFF3D3", "#321F2B", "#741A14"], ["#200906", "#FFF3D3", "#D6847E"], ["#1B2CC1", "#FFFFFF", "#FFD84D"], ["#FDF1EC", "#3B2F3A", "#A84864"], ["#0D0B1E", "#F2F0FF", "#3DF2C4"], ["#F4EBDD", "#2E2A25", "#A63D25"], ["#EEF1E6", "#23301F", "#3F6B3A"], ["#0B2545", "#EAF2FB", "#7FD1FF"], ["#14110F", "#F3EDE2", "#C9A45C"], ["#F7F4EF", "#1B1B1F", "#C2410C"]];
+test("on a rich picture slide the picture melts into the colour, with no hard panel, and the copy clears the progress bars", () => {
+  const rich = { ...tokens, ...product, assetId: "asset", surface: "rich" };
+  for (const layout of ["panel-left", "panel-right", "panel-corner", "panel-bottom", "band-top", "overlay-left", "overlay-right"]) {
+    const ops = compose({ ...rich, layout }), fade = ops.find(op => (op.op === "fade" || op.op === "glow") && op.color === rich.background);
+    assert.ok(!ops.some(op => op.op === "path"), `${layout}: no outline`); assert.ok(fade, `${layout}: fades`); assert.equal(fade.stops.at(-1)[1], 0, layout); assert.equal(fade.stops[0][1], 1, layout);
+    const bars = ops.filter(op => op.op === "shape"); assert.equal(bars.length, 4, `${layout}: one bar a slide`); assert.deepEqual(bars.map(op => op.opacity === 1), [false, true, false, false]);
+    const top = Math.min(...ops.filter(op => op.op === "text").map(op => op.y)); assert.ok(top > 70, `${layout}: copy starts at ${top}`);
+    assert.ok(Math.max(...ops.filter(op => op.op === "text").map(op => op.y + op.size)) < 1290, layout);
+    assert.deepEqual(ops.filter(op => op.op === "text").map(op => op.text), compose({ ...rich, surface: undefined, layout }).filter(op => op.op === "text").map(op => op.text), `${layout}: the same words`);
+  }
+});
+test("text stays readable on every layer of a rich slide, in each built-in palette and its deep version", () => {
+  const mix = (a, b, share) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - share) + parseInt(b.slice(i, i + 2), 16) * share).toString(16).padStart(2, "0")).join("");
+  for (const [background, textColor, accent] of [...palettes, ["#A84864", "#FFFFFF", "#321F2B"]]) for (const look of [{ background, textColor, accent }, geometry.deepTone({ background, textColor, accent })]) {
+    const slide = { ...look, surface: "rich", layout: "stat", heading: "3 in 4", body: "What it measures." }, deck = [{ type: "image", assetId: "a" }, slide];
+    for (const others of [deck, [{}, slide]]) {
+      const behind = geometry.richBackdrop(slide, others, 1), level = geometry.richLevel(slide, !!behind), R = geometry.RICH;
+      const cover = 1 - (1 - R.shade * level) * (1 - R.glow * level) * (1 - R.disc * level);
+      for (const base of behind ? ["#FFFFFF", "#000000"].map(tone => mix(look.background, tone, R.backdrop)) : [look.background]) for (const tone of [base, mix(base, look.accent, cover)]) {
+        assert.ok(geometry.contrastRatio(look.textColor, tone) >= 4.45, `${look.background} text`);
+        for (const op of compose(slide, 1, 2, others)) if (op.op === "text") assert.ok(geometry.contrastRatio(op.color, tone) >= (op.role === "heading" ? 2.95 : 4.45), `${look.background} ${op.role}`);
+      }
+    }
+  }
+});
+test("the deep version of a light palette is dark with the light colour as text; a dark palette is left alone", () => {
+  const deep = geometry.deepTone({ background: "#FFF3D3", textColor: "#321F2B", accent: "#741A14" });
+  assert.equal(deep.textColor, "#FFF3D3"); assert.ok(geometry.contrastRatio(deep.background, deep.textColor) >= 12); assert.ok(geometry.contrastRatio(deep.accent, deep.background) >= 5.5);
+  const dark = { background: "#200906", textColor: "#FFF3D3", accent: "#D6847E" }; assert.deepEqual(geometry.deepTone(dark), dark); assert.deepEqual(geometry.deepTone(deep), deep);
+});
+test("a rich slide of text borrows each of the deck's still pictures once, and is drawn without one it cannot read", async () => {
+  const words = { ...tokens, layout: "headline", heading: "A", body: "B", surface: "rich", type: "image" };
+  const deck = [{ ...words, assetId: "p1" }, words, { ...words, assetId: "p2" }, words, words, { ...words, assetId: "v", type: "video" }];
+  assert.deepEqual(deck.map((slide, i) => geometry.richBackdrop(slide, deck, i)?.assetId ?? null), [null, "p1", null, "p2", null, null]);
+  assert.equal(geometry.richBackdrop({ ...words, surface: "soft" }, deck, 1), null);
+  const ops = compose(words, 1, 6, deck); assert.equal(ops.filter(op => op.op === "tile").length, 1); assert.ok(ops.findIndex(op => op.op === "tile") < ops.findIndex(op => op.op === "text"));
+  // Flat and soft slides have none of the new pieces.
+  for (const surface of [undefined, "soft"]) assert.ok(!compose({ ...words, surface }, 1, 6, deck).some(op => ["glow", "shape", "tile"].includes(op.op)));
+});
+
+test("an original layout on a rich slide keeps the look of its deck and holds everything its own box held", () => {
+  const body = "A paragraph that runs on for this layout. ".repeat(7).trim(), heading = "A heading close to the hundred characters a generated slide is allowed to carry from edge to edge";
+  for (const layout of ["cover", "editorial", "quote", "steps", "closing", "split"]) {
+    const slide = { ...tokens, layout, heading, body, surface: "rich" }, fit = geometry.checkCarouselFit(slide); assert.ok(fit.valid, layout);
+    const ops = compose({ ...slide, layout: fit.layout }), text = ops.filter(op => op.op === "text"), copy = text.filter(op => op.role !== "footer");
+    assert.equal(copy.map(op => op.text).join(" "), `${heading} ${body}`, layout); assert.ok(Math.min(...copy.map(op => op.y)) >= 96 && Math.max(...copy.map(op => op.y + op.size * 1.25)) <= 1225, layout);
+    assert.deepEqual(text.filter(op => op.role === "footer").map(op => op.text), ["Maple Studios"], layout);
+    // Flat, soft, and with a picture in its box, the layout keeps its own drawing.
+    for (const other of [{ surface: undefined }, { surface: "soft" }, { assetId: "a" }]) assert.equal(geometry.composeSlide({ ...slide, ...other }, 1, 4, !!other.assetId, ruler), null, layout);
+  }
+});
+
+test("copy at the far edge of a rich fade reads over any picture, in the built-in palettes and in ones that only just pass on flat colour", () => {
+  const opacityAt = (op, x, y) => { const at = op.op === "glow" ? Math.hypot(x - op.x, y - op.y) / op.r : op.solid === "left" ? (x - op.x) / op.width : (op.x + op.width - x) / op.width; if (at <= op.stops[0][0]) return 1; for (let n = 1; n < op.stops.length; n++) if (at <= op.stops[n][0]) { const [a, from] = op.stops[n - 1], [b, to] = op.stops[n]; return b === a ? to : from + (to - from) * (at - a) / (b - a); } return 0; };
+  for (const [background, textColor, accent] of [...palettes, ["#A84864", "#FFFFFF", "#321F2B"], ["#8D425F", "#FFFFFF", "#FFD84D"]]) for (const layout of ["panel-left", "panel-right", "panel-corner", "overlay-left", "overlay-right"])
+    for (const copy of [product, { heading: "Short", body: "Line." }, { ...product, heading: "A name that takes several lines here" }]) {
+      const ops = compose({ ...tokens, background, textColor, accent, ...copy, accentStyle: "benefit", layout, assetId: "a", surface: "rich" }), fade = ops.find(op => ["fade", "glow"].includes(op.op) && op.color === background);
+      for (const op of ops) if (op.op === "text" && op.role !== "button") { const x = layout.endsWith("right") ? op.x : op.x + ruler.width(op.text, op.size), seen = opacityAt(fade, x, op.y + op.size); for (const picture of ["#FFFFFF", "#000000"]) { const mixed = "#" + [1, 3, 5].map(i => Math.round(parseInt(background.slice(i, i + 2), 16) * seen + parseInt(picture.slice(i, i + 2), 16) * (1 - seen)).toString(16).padStart(2, "0")).join(""); assert.ok(geometry.contrastRatio(op.color, mixed) >= 4.4, `${background} ${layout} ${op.role} ${geometry.contrastRatio(op.color, mixed).toFixed(2)}`); } }
+    }
+});
+test("only slides that would show a borrowed picture take one, and the benefit line keeps its accent where it reads", () => {
+  const words = { ...tokens, layout: "headline", heading: "A", body: "B", surface: "rich", type: "image" }, flat = { ...words, surface: undefined }, shot = id => ({ ...words, assetId: id });
+  const borrowed = deck => deck.map((slide, i) => geometry.richBackdrop(slide, deck, i)?.assetId ?? null);
+  assert.deepEqual(borrowed([{ ...words, layout: "collage" }, words, words, shot("p1"), shot("p2")]), [null, "p1", "p2", null, null]);
+  assert.deepEqual(borrowed([flat, flat, words, shot("p1"), shot("p2"), words]), [null, null, "p1", null, null, "p2"]);
+  const line = compose({ ...tokens, background: "#0B2545", textColor: "#EAF2FB", accent: "#7FD1FF", accentStyle: "benefit", ...product, layout: "panel-left", assetId: "a", surface: "rich" }).find(op => op.op === "text" && op.role === "body");
+  assert.equal(line.color, "#7FD1FF");
+});

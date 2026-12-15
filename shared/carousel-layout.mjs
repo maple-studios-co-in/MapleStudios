@@ -325,16 +325,98 @@ const mix = (from, to, share) => "#" + [1, 3, 5].map(i => Math.round(parseInt(fr
  * little away from the text colour. Null when the slide's panels are flat, or when neither tone keeps every colour the slide
  * sets text in as readable on it as the rules above require (4.5:1 for copy, 3:1 for display type).
  */
+/** Whether every colour a slide sets text in stays as readable on `tone` as the rules of slideColors require. */
+function readableOn(slide, tone) {
+  const colors = slideColors(slide), text = slide.textColor;
+  return contrastRatio(text, tone) >= 4.5 && ((colors.benefit !== colors.accent && colors.label !== colors.accent) || colors.accent === text || contrastRatio(colors.accent, tone) >= 4.5)
+    && (colors.display !== colors.accent || colors.accent === text || contrastRatio(colors.accent, tone) >= 3);
+}
 export function panelShade(slide) {
   if (slide.surface !== "soft") return null;
-  const colors = slideColors(slide), text = slide.textColor;
-  const readable = tone => contrastRatio(text, tone) >= 4.5 && ((colors.benefit !== colors.accent && colors.label !== colors.accent) || colors.accent === text || contrastRatio(colors.accent, tone) >= 4.5)
-    && (colors.display !== colors.accent || colors.accent === text || contrastRatio(colors.accent, tone) >= 3);
+  const colors = slideColors(slide), text = slide.textColor, readable = tone => readableOn(slide, tone);
   const away = contrastRatio(text, "#FFFFFF") > contrastRatio(text, "#000000") ? "#FFFFFF" : "#000000";
   return [mix(slide.background, colors.accent, SHADE.tint), mix(slide.background, away, SHADE.lift)].find(tone => tone !== slide.background.toUpperCase() && readable(tone)) ?? null;
 }
 /** How much of the accent, or of white or black, the deeper tone of a soft panel takes, and how it fades up the panel. */
 export const SHADE = { tint: 0.14, lift: 0.45, stops: [[0, 1], [1, 0]] };
+
+/**
+ * The rich finish (`surface: "rich"`): colour that moves across the slide, pictures that melt into it, and quiet shapes.
+ * Every layer is the slide's own accent laid thinly over its background: `shade` from the bottom, a `glow` in one corner,
+ * and a large `disc` that is cut by the slide's edge and finished on the next slide, so the deck reads as one strip when swiped.
+ * RICH holds each layer at full strength; richLevel turns them all down together until text is readable where they overlap.
+ */
+export const RICH = { shade: 0.2, glow: 0.2, disc: 0.1, ring: 0.3, track: 0.3, backdrop: 0.16, fade: 500, lead: 40, side: { solid: 340, fade: 600 } };
+/** Room kept above the copy of a top band on a rich slide, so it starts below the progress bars. */
+const trackRoom = 48;
+const richCover = level => 1 - (1 - RICH.shade * level) * (1 - RICH.glow * level) * (1 - RICH.disc * level);
+/**
+ * The tones a rich slide's copy may stand on at the worst: the lightest and the darkest part of a faint picture, each where no
+ * colour layer reaches it and where `cover` of the accent lies over it (every layer overlapping, unless a layout draws fewer).
+ */
+const richTones = (slide, level, behind, cover = richCover(level)) => (behind ? ["#FFFFFF", "#000000"].map(tone => mix(slide.background, tone, RICH.backdrop)) : [slide.background])
+  .flatMap(base => [base, mix(base, slide.accent ?? "#B75B77", cover)]);
+/** Whether a colour of text reads on the slide's background laid at `opacity` over any picture, however light or dark. */
+export const readsOverPicture = (color, background, opacity) => ["#FFFFFF", "#000000"].every(tone => contrastRatio(color, mix(background, tone, 1 - opacity)) >= 4.5);
+/** How strongly a rich slide's colour layers may be laid: 1, or less where the slide's text would stop reading on them (`behind`: with a faint picture under them). 0 is flat. */
+export function richLevel(slide, behind = false) {
+  if (slide.surface !== "rich") return 0;
+  return [1, 0.8, 0.6, 0.4, 0.2].find(level => richTones(slide, level, behind).every(tone => contrastRatio(slide.textColor, tone) >= 4.5)) ?? 0;
+}
+/**
+ * The picture a rich slide without one of its own shows faintly behind its colour. The deck's still images are shared out in
+ * order among the slides that would show one, each borrowed once, so no picture turns into wallpaper. Null where the picture's lightest or darkest part
+ * would make the slide's text hard to read, and where the deck has none. Derived when the slide is drawn; nothing is stored.
+ */
+const borrows = slide => !!slide && !slide.assetId && !placesMedia(slide.layout) && slide.surface === "rich" && richLevel(slide, true) > 0;
+export function richBackdrop(slide, deck, index) {
+  if (!borrows(slide)) return null;
+  const seen = new Set(), pictures = [];
+  (deck ?? []).forEach((other, at) => { if (at !== index && other?.assetId && other.type !== "video" && !seen.has(other.assetId)) { seen.add(other.assetId); pictures.push({ slide: at, assetId: other.assetId }); } });
+  const before = (deck ?? []).slice(0, index).filter(borrows).length;
+  return pictures[before] ?? null;
+}
+/** slideColors for a rich slide: the accent carries text only where it still reads on the layers behind it; otherwise the text colour does. */
+function richColors(slide, behind, cover) {
+  const colors = slideColors(slide), ratio = Math.min(...richTones(slide, richLevel(slide, behind), behind, cover).map(tone => contrastRatio(colors.accent, tone))), text = slide.textColor;
+  return { ...colors, benefit: ratio >= 4.5 ? colors.benefit : text, label: ratio >= 4.5 ? colors.label : text, display: ratio >= 3 ? colors.display : text };
+}
+/** A colour at another lightness (0..1), keeping its hue and its strength. */
+function lighten(hex, lightness) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), span = max - min;
+  const saturation = span ? Math.max(0.45, span / (1 - Math.abs(max + min - 1))) : 0, hue = !span ? 0 : max === r ? ((g - b) / span + 6) % 6 : max === g ? (b - r) / span + 2 : (r - g) / span + 4;
+  const reach = saturation * Math.min(lightness, 1 - lightness);
+  return "#" + [0, 8, 4].map(n => { const k = (n + hue * 2) % 12; return Math.round((lightness - reach * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255).toString(16).padStart(2, "0"); }).join("").toUpperCase();
+}
+/**
+ * The deep version of a light palette, for setting copy on photographs: the accent darkened until light text reads on it,
+ * the palette's own background as the text colour, and a light tint of the accent to pick things out. A palette that is
+ * already dark, or has no accent dark enough to build on, is returned as it is.
+ */
+export function deepTone(palette) {
+  const { background, textColor, accent = "#B75B77" } = palette;
+  if (contrastRatio(background, "#000000") < contrastRatio(textColor, "#000000")) return { background, textColor, accent };
+  const deep = [0.5, 0.6, 0.7, 0.8].map(share => mix(accent, "#000000", share)).find(tone => contrastRatio(tone, background) >= 12);
+  const light = [0.62, 0.68, 0.74, 0.8, 0.86].map(lightness => lighten(accent, lightness)).find(tone => deep && contrastRatio(tone, deep) >= 5.5);
+  return deep && light ? { background: deep, textColor: background.toUpperCase(), accent: light } : { background, textColor, accent };
+}
+/** An eased fade: opaque at the solid edge, gone at the far one, with no visible start or end. `top` scales every stop. */
+export const easedStops = (top = 1) => Array.from({ length: 9 }, (_, i) => { const at = i / 8; return [at, Math.round((1 - at * at * (3 - 2 * at)) * top * 1000) / 1000]; });
+/** A circle as path commands, so every renderer that draws panels can draw it. */
+export function circlePath(x, y, r) {
+  const k = 0.5523 * r;
+  return [["M", x + r, y], ["C", x + r, y + k, x + k, y + r, x, y + r], ["C", x - k, y + r, x - r, y + k, x - r, y], ["C", x - r, y - k, x - k, y - r, x, y - r], ["C", x + k, y - r, x + r, y - k, x + r, y], ["Z"]];
+}
+/** The original layouts on a rich slide. Every box holds at least what the same layout's own box holds, so the fit check stays true. */
+const richRoomy = layout => ({ heading: copyAt(64, 96, 952, 460, 92, 1.04, 36), body: copyAt(64, 600, 936, 570, 44, 1.25, 24), lead: { rule: box(64, 96, 96, 10), gap: 36 }, bodyGap: 36,
+  ...(layout === "closing" ? { centre: true, lead: undefined, body: copyAt(72, 600, 936, 570, 44, 1.25, 24) } : {}), poster: { top: 96, bottom: 1200, brand: "always" } });
+const easedAt = at => { const t = Math.min(1, Math.max(0, at)); return 1 - t * t * (3 - 2 * t); };
+/** Where a fade may start so that the slide's text reads at `edge`, the far side of its copy: `from`, or `edge` itself where the colours need it. */
+export const richReach = (slide, edge, from, length) => readsOverPicture(slide.textColor, slide.background, easedAt((edge - from) / length)) ? from : Math.max(from, edge);
+/** The colour of the benefit line at `at` of the way through a fade: its own, or the text colour where its own would not read. */
+export const richBenefit = (slide, color, at) => readsOverPicture(color, slide.background, easedAt(at)) ? color : slide.textColor;
+/** The disc each pair of neighbouring slides shares, by the gap between them: its height and size vary so the strip does not repeat. */
+const discs = [{ y: 1190, r: 290 }, { y: 70, r: 230 }, { y: 1230, r: 330 }, { y: 50, r: 250 }];
 
 /**
  * Draw list for the full-bleed and newer typographic layouts, shared by the browser canvas and the
@@ -346,11 +428,17 @@ export const SHADE = { tint: 0.14, lift: 0.45, stops: [[0, 1], [1, 0]] };
  */
 export function composeSlide(slide, index, total, hasMedia, measure, deck) {
   const layout = slide.layout;
-  if (!composedIds.includes(layout) || (hasMedia && !placesMedia(layout))) return null;
+  // On a rich slide the six original layouts are drawn from this list too, as a headline over a roomy paragraph, so a slide whose
+  // copy falls back to one of them keeps the look of its deck. Everywhere else they keep their own drawing code.
+  const roomy = slide.surface === "rich" && originalIds.includes(layout) && !hasMedia;
+  if (!roomy && (!composedIds.includes(layout) || (hasMedia && !placesMedia(layout)))) return null;
   // A collage cover with fewer than two pictures to draw on, and no image of its own, is an opening headline.
   const pictures = layout === "collage" ? collageSources(deck, index) : [];
   if (layout === "collage" && pictures.length < 2 && !hasMedia) return { layout, ops: composeSlide({ ...slide, layout: "headline" }, index, total, false, measure).ops };
-  const plan = layoutGeometry(layout, hasMedia), colors = slideColors(slide), ops = [], text = slide.textColor;
+  const rich = slide.surface === "rich", behind = rich && !hasMedia && layout !== "collage" && !isBleedLayout(layout) && layout !== "keyword" ? richBackdrop(slide, deck, index) : null;
+  const plan = roomy ? richRoomy(layout) : layoutGeometry(layout, hasMedia), 
+    // A slide that fills with its picture draws one colour layer at most, the deeper foot of a bottom panel.
+    colors = rich ? richColors(slide, !!behind, isBleedLayout(layout) ? (layout === "panel-bottom" ? RICH.shade * richLevel(slide) : 0) : undefined) : slideColors(slide), ops = [], text = slide.textColor;
   // `whole` keeps large type from breaking inside a word: the size steps down until every word fits on a line of its own.
   const block = (paragraphs, bounds, minimum, gap, label, family = "slide", whole = false) => {
     const leading = bounds.leading ?? 1.25;
@@ -398,9 +486,36 @@ export function composeSlide(slide, index, total, hasMedia, measure, deck) {
   // A soft panel: its deeper tone at the bottom, fading to nothing at the top of the panel. A flat panel adds nothing.
   const shade = panelShade(slide);
   const soften = bounds => { if (shade) ops.push({ op: "fade", color: shade, x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, solid: "bottom", stops: SHADE.stops }); };
+  const level = richLevel(slide, !!behind);
+  // The colour of a rich slide: deeper at the foot, lit from one upper corner. The corner alternates so neighbours differ.
+  const atmosphere = () => {
+    if (behind) {
+      ops.push({ op: "tile", slide: behind.slide, color: slide.background, x: 0, y: 0, width: WIDTH, height: HEIGHT, radii: [0, 0, 0, 0], commands: [["M", 0, 0], ["L", WIDTH, 0], ["L", WIDTH, HEIGHT], ["L", 0, HEIGHT], ["Z"]], behind: true });
+      ops.push({ op: "shape", color: slide.background, opacity: 1 - RICH.backdrop, commands: [["M", 0, 0], ["L", WIDTH, 0], ["L", WIDTH, HEIGHT], ["L", 0, HEIGHT], ["Z"]] });
+    }
+    if (!level) return;
+    ops.push({ op: "fade", color: colors.accent, x: 0, y: 0, width: WIDTH, height: HEIGHT, solid: "bottom", stops: easedStops(RICH.shade * level) });
+    ops.push({ op: "glow", color: colors.accent, x: index % 2 ? 0 : WIDTH, y: 0, r: 980, stops: easedStops(RICH.glow * level) });
+  };
+  // The quiet shapes: the discs a slide of text shares with its neighbours, near the top or the foot where copy seldom reaches.
+  const ornaments = () => {
+    if (!level) return;
+    for (const [edge, gap] of [[0, index - 1], [WIDTH, index]]) {
+      if (gap < 0 || gap >= total - 1) continue;
+      const { y, r } = discs[gap % discs.length];
+      ops.push({ op: "shape", color: colors.accent, opacity: RICH.disc * level, commands: circlePath(edge, y, r) });
+      ops.push({ op: "shape", color: colors.accent, opacity: RICH.ring * level, weight: 2, commands: circlePath(edge, y, r + 36) });
+    }
+  };
+  // How far through the deck this slide is: one short bar per slide, this one full.
+  const track = () => {
+    if (!rich || total < 2) return;
+    const width = 34, gap = 10, from = WIDTH - 64 - total * width - (total - 1) * gap;
+    for (let n = 0; n < total; n++) ops.push({ op: "shape", color: text, opacity: n === index ? 1 : RICH.track, commands: roundedRectPath(from + n * (width + gap), 60, width, 6, [3, 3, 3, 3]) });
+  };
 
   if (plan.collage) {
-    soften(box(0, 0, WIDTH, HEIGHT));
+    soften(box(0, 0, WIDTH, HEIGHT)); atmosphere();
     // The pictures come from the deck (or, with fewer than two, from this slide), so the cover follows it. Each tile is the accent
     // colour until its picture is drawn over it, which is what a renderer that cannot draw a picture leaves in its place.
     const shown = pictures.length >= 2 ? pictures : [{ slide: index, assetId: slide.assetId }];
@@ -451,10 +566,32 @@ export function composeSlide(slide, index, total, hasMedia, measure, deck) {
     };
     const button = slide.button?.trim() ? fitButton(plan.button.width) : null;
     const at = arrangeFlow(plan, { heading: fitted.heading?.height ?? 0, body: fitted.body?.height ?? 0, spec: fitted.spec?.height ?? 0, button: button ? BUTTON.height : 0 });
+    if (rich && plan.panel === "band") for (const key of Object.keys(at)) at[key] += trackRoom;
+    let benefit = colors.benefit;
     // Without an image the picture area is a flat field of the accent colour, so the composition still reads.
     rect(colors.accent, box(0, 0, WIDTH, HEIGHT));
     if (hasMedia) ops.push({ op: "image", mode: "cover", x: 0, y: 0, width: WIDTH, height: HEIGHT });
-    if (plan.panel === "side" || plan.panel === "corner") {
+    if (rich) {
+      // No panel outline: the picture melts into the slide's colour, and the colour is solid under the copy.
+      if (plan.panel === "bottom" || plan.panel === "band") {
+        const low = plan.panel === "bottom", edge = Math.round(low ? at.top - RICH.lead : at.bottom + RICH.lead);
+        rect(slide.background, low ? box(0, edge, WIDTH, HEIGHT - edge) : box(0, 0, WIDTH, edge));
+        ops.push({ op: "fade", color: slide.background, x: 0, y: low ? edge - RICH.fade : edge, width: WIDTH, height: RICH.fade, solid: low ? "bottom" : "top", stops: easedStops() });
+      } else if (plan.panel === "corner") {
+        // Round, from the upper left. Solid as far as the copy's outer corner where the fade alone would not keep it readable.
+        const r = 1120, reach = Math.hypot(plan.heading.x + plan.heading.width, at.bottom - 160) / r, from = richReach(slide, reach, 0.42, 0.58);
+        ops.push({ op: "glow", color: slide.background, x: 0, y: 160, r, stops: [[0, 1], ...easedStops().map(([at, opacity]) => [from + at * (1 - from), opacity])] });
+        benefit = richBenefit(slide, colors.benefit, (reach - from) / (1 - from));
+      } else {
+        const right = plan.side === "right", { fade } = RICH.side, edge = right ? WIDTH - plan.heading.x : plan.heading.x + plan.heading.width, solid = richReach(slide, edge, RICH.side.solid, fade);
+        benefit = richBenefit(slide, colors.benefit, (edge - solid) / fade);
+        rect(slide.background, box(right ? WIDTH - solid : 0, 0, solid, HEIGHT));
+        ops.push({ op: "fade", color: slide.background, x: right ? WIDTH - solid - fade : solid, y: 0, width: fade, height: HEIGHT, solid: plan.side, stops: easedStops() });
+      }
+      // The deeper foot of a rich slide belongs to the colour, so it is left off where the picture reaches the bottom edge.
+      if (level && plan.panel === "bottom") ops.push({ op: "fade", color: colors.accent, x: 0, y: HEIGHT - 520, width: WIDTH, height: 520, solid: "bottom", stops: easedStops(RICH.shade * level) });
+      track();
+    } else if (plan.panel === "side" || plan.panel === "corner") {
       ops.push({ op: "path", color: slide.background, commands: panelPath(slide) });
       // The same outline again, filled with the fade, so the soft tone follows the panel's curve.
       if (shade) ops.push({ op: "path", color: shade, commands: panelPath(slide), fade: { y: 0, height: HEIGHT, stops: SHADE.stops } });
@@ -468,7 +605,7 @@ export function composeSlide(slide, index, total, hasMedia, measure, deck) {
       ops.push({ op: "fade", color: slide.background, x: plan.side === "right" ? WIDTH - solid - fade : solid, y: 0, width: fade, height: HEIGHT, solid: plan.side, stops: [[0, 1], [0.3, 0.8], [1, 0]] });
     }
     if (fitted.heading) lines(fitted.heading, plan.heading.x, at.heading, 0, () => ({ weight: 800, color: text }), "left", "heading");
-    if (fitted.body) lines(fitted.body, plan.body.x, at.body, 0, () => ({ weight: 700, color: colors.benefit }));
+    if (fitted.body) lines(fitted.body, plan.body.x, at.body, 0, () => ({ weight: 700, color: benefit }));
     if (fitted.spec) lines(fitted.spec, plan.spec.x, at.spec, 0, () => ({ weight: 400, color: text }), "left", "spec");
     if (button) drawButton(button, plan.button.x, at.button);
     return { layout, ops };
@@ -477,7 +614,7 @@ export function composeSlide(slide, index, total, hasMedia, measure, deck) {
   // The newer typographic layouts follow the full-bleed standard: no header, rule or footer, large heavy type, and the
   // whole block set a little above the middle of the slide. Only the opening headline and the closing slide name the brand.
   const centre = !!plan.centre, align = centre ? "center" : "left", at = bounds => centre ? WIDTH / 2 : bounds.x, figure = layout === "stat", quote = layout === "testimonial";
-  soften(box(0, 0, WIDTH, HEIGHT));
+  soften(box(0, 0, WIDTH, HEIGHT)); atmosphere(); ornaments(); track();
   const from = ops.length;
   let y = plan.poster.top;
   if (plan.lead) { rect(colors.accent, { ...plan.lead.rule, y }); y += plan.lead.rule.height + plan.lead.gap; }

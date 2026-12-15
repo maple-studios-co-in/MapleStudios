@@ -502,3 +502,23 @@ test("soft panels import with one shade layer over each panel, follow a side pan
   exported.manifest.frames.forEach((frame, i) => { assert.equal(frame.surface, "soft"); assert.equal(frame.background, value.slides[i].background); });
   assert.ok((await exportIt(flat)).manifest.frames.every(frame => !("surface" in frame)));
 });
+
+test("rich slides import with a long eased fade and no hard panel, keep their copy, and return unchanged", async () => {
+  const value = studio(); for (const slide of value.slides) slide.surface = "rich";
+  const flat = runtime(), r = runtime(); await load(flat, studio()); const reply = await load(r, value); assert.equal(reply.type, "status", reply.text);
+  const frames = r.figma.currentPage.selection, before = flat.figma.currentPage.selection, words = frame => names(frame).filter(name => ["Heading", "Body", "Spec line"].includes(name));
+  frames.forEach((frame, i) => {
+    const layout = value.slides[i].layout; assert.deepEqual(words(frame), words(before[i]), layout);
+    if (/^(panel-left|panel-right|panel-corner|overlay)/.test(layout)) {
+      assert.equal(r.role(frame, "panel").length, 0, `${layout}: no outline`); const [wash] = r.role(frame, "wash"), stops = wash.fills[0].gradientStops;
+      assert.ok(stops.length > 8, layout); assert.deepEqual([stops[0].color.a, stops.at(-1).color.a], [1, 0], layout);
+    }
+    if (layout === "panel-bottom" || layout === "band-top") {
+      const [fade] = r.role(frame, "fade"), stops = fade.fills[0].gradientStops; assert.equal(fade.height, 500, layout);
+      // Solid where it meets the copy: the foot of the fade over a bottom panel, the head of the one under a top band.
+      assert.deepEqual([stops[0].color.a, stops.at(-1).color.a], layout === "panel-bottom" ? [0, 1] : [1, 0], layout);
+    }
+  });
+  const exported = await exportIt(r); assert.equal(exported.type, "manifest", exported.text);
+  assert.ok(exported.manifest.frames.every(frame => frame.surface === "rich"));
+});
