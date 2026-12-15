@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { briefFieldValue, briefSourceLabel, editableBrief, guidanceSummary, skillSummary } from "../carousel-brief";
 import { costDisplay } from "./cost-display";
+import { PictureStudio } from "./PictureStudio";
 import { AssistedCreation, PartConfirm } from "./AssistedCreation";
 import { CharacterPicker } from "./CharacterPicker";
 import { characterEstimateLine } from "./character-options";
@@ -80,6 +81,8 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   // The copy-only and one-illustration path has its own cost and its own confirmation, on a screen of its own; the complete carousel's stand aside while it is open.
   const usable = usableResult(s);
   const usableBlock = resultBlock({ canApply: s.canApply, dirty: s.dirty, otherDirty: s.otherDirty, conflict: s.conflict });
+  if (screen === "part" && s.partKind === "image" && s.dialog === "generate" && s.slide)
+    return <PictureStudio s={s} onCloseAutoFocus={onCloseAutoFocus} />;
   const tabs: { id: "generate" | "results"; label: string }[] = [
     { id: "generate", label: "Carousel" },
     { id: "results", label: `Results${hasRunningJob ? " · Running" : s.hasReadyJob ? " · Ready" : ""}` },

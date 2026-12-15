@@ -1,22 +1,17 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { LockKeyhole, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { CharacterPicker } from "./CharacterPicker";
 import { characterEstimateLine } from "./character-options";
 import { costDisplay } from "./cost-display";
-import { ImageChoiceFields } from "./ImageChoiceFields";
 import { imageEstimateLines } from "./image-options";
 import { SlideCanvas } from "./SlideCanvas";
 import type { StudioController } from "./useCarouselStudio";
 
 /** A picture targets one slide. A text rewrite covers the unprotected slides together. */
 export function AssistedCreation({ s }: { s: StudioController }) {
-  const id = useId();
-  const { studio, slide, slides, partKind, index } = s;
+  const { studio, slide, slides, partKind } = s;
   if (!studio || !slide || !s.canGenerate) return null;
   const deck = { slides, assetFor: s.assetFor };
   const preview = (position: number) => (
@@ -43,37 +38,11 @@ export function AssistedCreation({ s }: { s: StudioController }) {
       </section>
     );
   }
-  return (
-    <section aria-label={`Picture for slide ${index + 1}`} className="space-y-4">
-      <div className="flex items-center gap-4 rounded-xl border bg-muted p-3">
-        <div className="w-16 shrink-0 overflow-hidden rounded-md shadow-sm sm:w-20">{preview(index)}</div>
-        <div className="min-w-0 space-y-1">
-          <span className="text-xs font-semibold text-[var(--studio-select)]">Slide {index + 1} of {slides.length} · This slide only</span>
-          <h3 className="line-clamp-2 font-semibold [overflow-wrap:anywhere]">{slide.heading || "Untitled slide"}</h3>
-          <p className="text-xs leading-5 text-muted-foreground">The new picture {slide.assetId ? "replaces this one" : "appears here"} when ready. If you’re editing, it waits in Results. The previous version is kept.</p>
-        </div>
-      </div>
-      {s.canGeneratePicture && <>
-        <div className="space-y-1.5">
-          <Label htmlFor={id}>Picture description</Label>
-          <Textarea id={id} rows={2} maxLength={3000} className="max-h-36 resize-y" disabled={!s.editable || !!s.busy}
-            value={slide.visualPrompt} placeholder="Describe the scene, lighting and mood"
-            onChange={(event) => s.change({ visualPrompt: event.target.value }, "visualPrompt")} />
-          <p className="text-xs leading-5 text-muted-foreground">{slide.visualPrompt.trim() ? "This description is part of your slide draft." : "Leave blank to use the brief and this slide’s text."}</p>
-        </div>
-        <ImageChoiceFields value={s.imageChoice} disabled={!!s.busy || !!s.pending || s.defaultsLoading} onChange={s.setImageChoice} />
-        {s.characters && s.characters.length > 0 && (
-          <CharacterPicker projectId={s.projectId} characters={s.characters} value={s.characterId} disabled={!!s.busy || !!s.pending || s.defaultsLoading} onChoose={s.setCharacter} />
-        )}
-        {s.estimate?.kind === "image" && s.estimate.image?.layout && <p className="text-sm">The slide will switch to a full-picture layout with text over the image.</p>}
-        {s.estimate?.kind === "image" && s.estimate.image?.boxed && <p className="text-sm">This layout keeps the picture in a frame.</p>}
-      </>}
-    </section>
-  );
+  return null;
 }
 
 /** Check the current scope after a save or settings change. Only an explicit confirmation can queue a job. */
-export function PartConfirm({ s }: { s: StudioController }) {
+export function PartConfirm({ s, onClose, confirmOtherDrafts }: { s: StudioController; onClose?: () => void; confirmOtherDrafts?: boolean }) {
   const { studio, busy, clean, pending, partKind, estimate, slide } = s;
   const picture = partKind === "image";
   const allowed = picture ? s.canGeneratePicture : s.slides.some((entry) => !entry.locked);
@@ -110,10 +79,10 @@ export function PartConfirm({ s }: { s: StudioController }) {
         </details>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button variant="ghost" disabled={busy === "generation"} onClick={() => s.setDialog(null)}>Back to editor</Button>
+        <Button variant="ghost" disabled={busy === "generation"} onClick={onClose ?? (() => s.setDialog(null))}>Back to editor</Button>
         {!clean && s.canSave ? <Button onClick={s.save}>Save and check cost</Button>
           : !part ? <Button variant="outline" disabled={!ready || check} onClick={() => void s.getEstimate(partKind)}>{busy === "estimate" || check ? "Checking cost…" : "Check cost"}</Button>
-          : <Button className="max-sm:w-full" disabled={!ready || !price} onClick={() => { if (Date.now() - arrived.current >= 700) void s.queue(); }}>
+          : <Button className="max-sm:w-full" disabled={!ready || !price} onClick={() => { if (Date.now() - arrived.current >= 700 && (!confirmOtherDrafts || window.confirm("Discard other unapplied picture instructions and start generation?"))) void s.queue(); }}>
             <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : picture ? `Generate for slide ${s.index + 1}` : "Rewrite text"}{price && ` · up to ${price.ceiling}`}
           </Button>}
       </div>

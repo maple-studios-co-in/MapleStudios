@@ -151,7 +151,7 @@ test("the editor starts a run on the automatic count, and a slide's image needs 
   assert.ok(hook.includes("arrivesApplied({"));
   // An illustration is not started beside any other running request.
   assert.ok(hook.includes('(kind === "image" || job.kind === kind));'));
-  const part = read("./AssistedCreation.tsx");
+  const part = read("./AssistedCreation.tsx") + read("./PictureStudio.tsx");
   for (const gone of ["storyboardApproved", "approveStoryboard", "Approve the copy", "visualPrompt.trim() ||"]) assert.ok(!part.includes(gone), gone);
   assert.ok(part.includes("Leave blank to use the brief and this slide’s text"));
   const panel = read("./ContextPanel.tsx");
