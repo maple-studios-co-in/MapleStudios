@@ -1,3 +1,4 @@
+import {recoverPlans} from "./modules/content/campaigns.js";
 import { createApp } from "./app.js";
 import { connectDb, disconnectDb } from "./config/db.js";
 import { env } from "./config/env.js";
@@ -10,6 +11,7 @@ async function main() {
   // This deployment is a single API process. Recover orphaned synchronous calls
   // before accepting requests; never run this sweep beside live generation.
   if (process.env.CONTENT_WORKSPACE_ENABLED === "true") {
+    await recoverPlans();
     const recovery = await recoverCopywritingRequestsOnStartup();
     if (recovery.recovered) logger.info(recovery, "copywriting startup recovery completed");
   }

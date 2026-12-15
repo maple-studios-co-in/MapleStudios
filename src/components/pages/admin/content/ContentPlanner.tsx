@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
-import { Columns3, List, Plus, RefreshCw, Search, SlidersHorizontal, Sparkles, UserRound } from "lucide-react";
+import {CampaignStudio} from "./CampaignStudio";
+import {VisualLibrary} from "./VisualLibrary";
+import { Columns3, LayoutGrid, List, Plus, RefreshCw, Search, SlidersHorizontal, Sparkles, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -94,7 +96,8 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
-  const [view, setView] = useState("board");
+  const [view, setView] = useState("grid");
+  const [focusDay,focus] = useState<string>();
   // The extra filters open below the row that holds their button, so nothing in that row moves.
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [flowFilter,setFlowFilter]=useState<CreativeStage|null>(null);
@@ -213,13 +216,17 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
   const ownerId = project.capabilities.assignContent && project.memberships.some(m => m.userId === account.id && m.role !== "viewer") ? account.id : undefined;
   const canPlan = project.capabilities.createContent && project.capabilities.contribute;
   const plannedItem = items.find(i=>i.id===planned?.id && !i.archived);
+  function create(format:QuickFormat){
+    if(format==="carousel")setQuickOpen(true);
+    else open(null,format);
+  }
   const newContent = <div className="flex items-center gap-2">
     {home && <Button variant="ghost" size="icon" aria-label="Refresh project" title="Refresh project" disabled={loading} onClick={refresh}>
       <RefreshCw aria-hidden className={loading ? "animate-spin motion-reduce:animate-none" : ""}/>
     </Button>}
     {project.capabilities.createContent && <CreateContent disabled={loading || !!error} ideas={ideas}
       onPlan={canPlan ? ()=>setPlan({day:dayKey(new Date())}) : undefined}
-      onCreate={format=>{ if (format==="carousel") setQuickOpen(true); else open(null,format); }}/>}
+      onCreate={create}/>}
   </div>;
   const save = (item: Parameters<typeof summarizeItem>[0]) => {
     const summary = summarizeItem(item);
@@ -229,7 +236,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
   return (
     <div className="min-w-0 space-y-5 outline-none" ref={fallback} tabIndex={-1}>
       {actionSlot && createPortal(newContent, actionSlot)}
-      {plan && <PlanPost seed={plan} projectId={projectId} ownerId={ownerId} onSave={save} onPlanned={(item,day)=>setPlanned({id:item.id,day})} onAccessLost={onAccessLost} onRefresh={refresh} onClose={()=>setPlan(undefined)}/>}
+      {plan && <PlanPost seed={plan} projectId={projectId} ownerId={ownerId} onSave={save} onPlanned={(item,day)=>{setPlanned({id:item.id,day});focus(day);}} onAccessLost={onAccessLost} onRefresh={refresh} onClose={()=>setPlan(undefined)}/>}
       {planned && plannedItem && <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
         <span className="mr-auto min-w-0 wrap-anywhere">Planned “{plannedItem.title}” for {new Date(planned.day).toLocaleDateString("en-GB",{day:"numeric",month:"short",timeZone:"UTC"})} · {plannedItem.variants.length} {plannedItem.variants.length===1?"platform":"platforms"}</span>
         <Button variant="outline" size="sm" disabled={loading || !!error} onClick={()=>open({item:plannedItem,variant:plannedItem.variants[0]})}>Open draft</Button>
@@ -237,7 +244,9 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
       </div>}
       {home ? <>
         {error && <p role="alert" className="text-sm text-destructive">{error} Showing last loaded results.</p>}
-        <ProjectHome items={items} userId={account.id} person={person} onOpen={open} disabled={loading || !!error} ideas={ideas}
+        <CampaignStudio enabled={canAccess(account,"generation","read")} projectId={projectId}
+          canCreate={!!project.capabilities.createContent} disabled={loading||!!error} onOpen={id=>void openItem(id)} onDraft={day=>{focus(day);refresh();}} onCreate={create}/>
+        <ProjectHome focusDay={focusDay} items={items} userId={account.id} person={person} onOpen={open} disabled={loading || !!error} ideas={ideas}
           onPlan={canPlan ? setPlan : undefined} />
       </> : workspaceView === "topics" ? <>
         {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -275,7 +284,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
               {label} <span className="text-xs text-muted-foreground tabular-nums">{activeVariants.filter(v => v.status === value).length}</span>
             </Button>)}
         </div> :<div className="flex flex-wrap items-center justify-between gap-3">
-          {workspaceView==="production"&&<div className="studio-segments flex gap-1 rounded-lg p-1"><Button size="sm" variant={view==="board"?"secondary":"ghost"} aria-pressed={view==="board"} onClick={()=>setView("board")}><Columns3 className="size-4"/>Board</Button><Button size="sm" variant={view==="list"?"secondary":"ghost"} aria-pressed={view==="list"} onClick={()=>setView("list")}><List className="size-4"/>List</Button></div>}
+          {workspaceView==="production"&&<div className="studio-segments flex gap-1 rounded-lg p-1"><Button size="sm" variant={view==="grid"?"secondary":"ghost"} aria-pressed={view==="grid"} onClick={()=>setView("grid")}><LayoutGrid className="size-4"/>Grid</Button><Button size="sm" variant={view==="board"?"secondary":"ghost"} aria-pressed={view==="board"} onClick={()=>setView("board")}><Columns3 className="size-4"/>Board</Button><Button size="sm" variant={view==="list"?"secondary":"ghost"} aria-pressed={view==="list"} onClick={()=>setView("list")}><List className="size-4"/>List</Button></div>}
           <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" aria-expanded={filtersOpen} aria-controls="content-more-filters" onClick={()=>setFiltersOpen(open=>!open)}><SlidersHorizontal className="size-3.5" aria-hidden="true"/>{filtersOpen?"Hide filters":"More filters"}{status!=="active"||assignee!=="all"||start||end?" · Applied":""}</Button>
           {filtersOpen&&<div id="content-more-filters" className="flex basis-full flex-wrap items-end gap-3 rounded-lg border p-3"><Choice label="Assigned to" value={assignee} onChange={setAssignee} className="w-48 max-sm:grow" options={[option("all","Everyone"),option("unassigned","Unassigned"),...people.map(p=>option(p.id,person(p.id)))]}/><Choice label="Status" value={status} onChange={value=>{setFlowFilter(null);setStatus(value);}} options={[option("active","All active statuses"),...statusOptions,option("archived","Archived")]}/><div className="space-y-2"><Label htmlFor="content-range-start">Planned from (IST)</Label><Input type="date" id="content-range-start" value={start} max={end||undefined} onChange={e=>setStart(e.target.value)}/></div><div className="space-y-2"><Label htmlFor="content-range-end">Planned through (IST)</Label><Input type="date" id="content-range-end" value={end} min={start||undefined} onChange={e=>setEnd(e.target.value)}/></div><Button variant="ghost" onClick={()=>{setFlowFilter(null);setStatus("active");setAssignee("all");setStart("");setEnd("");}}>Reset filters</Button></div>}
         </div>}
@@ -285,7 +294,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
           <p className="text-sm text-muted-foreground">{!items.length ? project.capabilities.createContent ? 'Save a brief, then write, design and send it for review.' : 'Creatives will appear here when your team adds them.' : hasFilters ? 'Clear the filters or choose another stage to see more work.' : workspaceView === 'review' ? 'Choose another review status above to see more work.' : 'Your team’s active creatives will appear here.'}</p>
           {!!items.length && hasFilters && <Button variant="outline" size="sm" onClick={()=>{setFlowFilter(null);setSearch("");setFormat("all");setMine(false);setChannel("all");setAssignee("all");setStatus("active");setStart("");setEnd("");}}>Clear filters</Button>}
           {!items.length && project.capabilities.createContent && <div className="flex flex-wrap gap-2"><Button size="sm" disabled={loading||!!error} onClick={()=>setQuickOpen(true)}><Sparkles className="size-4" aria-hidden="true"/>Make a carousel</Button><Button size="sm" variant="outline" disabled={loading||!!error} onClick={()=>open(null)}><Plus className="size-4" aria-hidden="true"/>New content</Button></div>}
-        </div> : workspaceView==="calendar"?<WorkCalendar initialDay={params.get("day")} onPlan={canPlan && !loading && !error ? day=>setPlan({day,channel:channel==="all"?undefined:channel as Channel}) : undefined} rows={rows} onOpen={open} person={person}/>:workspaceView==="review"?<WorkList rows={rows} onOpen={open} person={person}/>:view==="board"?<WorkBoard rows={rows} onOpen={open} person={person}/>:<WorkList rows={rows} onOpen={open} person={person}/>}
+        </div> : workspaceView==="calendar"?<WorkCalendar initialDay={params.get("day")} onPlan={canPlan && !loading && !error ? day=>setPlan({day,channel:channel==="all"?undefined:channel as Channel}) : undefined} rows={rows} onOpen={open} person={person}/>:workspaceView==="review"?<WorkList rows={rows} onOpen={open} person={person}/>:view==="grid"?<VisualLibrary rows={rows} onOpen={open}/>:view==="board"?<WorkBoard rows={rows} onOpen={open} person={person}/>:<WorkList rows={rows} onOpen={open} person={person}/>}
       </>}
       {project.capabilities.createContent && <CarouselQuickStart open={quickOpen} onOpenChange={setQuickOpen} projectId={projectId} account={account} onOther={() => { setQuickOpen(false); open(null); }}
         ownerId={ownerId}

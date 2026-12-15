@@ -14,12 +14,12 @@ const weekday = new Intl.DateTimeFormat("en-GB",{weekday:"short",timeZone:"UTC"}
 const time = new Intl.DateTimeFormat("en-IN",{hour:"numeric",minute:"2-digit",timeZone:"Asia/Kolkata"});
 
 
-export function WeekPlanner({ items, onOpen, onPlan, disabled, now }: {
-  items:ItemSummary[]; onOpen:(row:Row)=>void; onPlan?:(day:string,channel?:Channel)=>void; disabled:boolean; now:number;
+export function WeekPlanner({ focusDay,items, onOpen, onPlan, disabled, now }: {
+  focusDay?:string;items:ItemSummary[]; onOpen:(row:Row)=>void; onPlan?:(day:string,channel?:Channel)=>void; disabled:boolean; now:number;
 }) {
   const today = dayKey(new Date(now));
-  const [offset, setOffset] = useState(0);
-  const [selected,select] = useState<string>();
+  const [offset, setOffset] = useState(()=>focusDay?Math.round((Date.parse(planWeek(focusDay)[0])-Date.parse(planWeek(today)[0]))/604800000):0);
+  const [selected,select] = useState<string|undefined>(focusDay);
   const [filter, setFilter] = useState<Channel|"all">("all");
   const days = planWeek(moveDate(today,offset*7));
   const active = selected && days.includes(selected) ? selected : days.includes(today) ? today : days[0];
@@ -54,7 +54,7 @@ export function WeekPlanner({ items, onOpen, onPlan, disabled, now }: {
         const entries = grouped.get(date)!;
         const label = range.format(new Date(date));
         const current = date === today;
-        return <li key={date} className={cn("flex min-w-0 gap-2 p-2 lg:min-h-44 lg:flex-col",date!==active && "max-lg:hidden",current && "lg:bg-muted/60")}>
+        return <li key={date} className={cn("flex min-w-0 gap-2 p-2 lg:min-h-36 lg:flex-col",date!==active && "max-lg:hidden",current && "lg:bg-muted/60")}>
           <div className="flex shrink-0 items-center gap-1 max-lg:hidden lg:justify-between">
             <time dateTime={date} aria-current={current?"date":undefined} className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               {weekday.format(new Date(date))}
@@ -64,19 +64,19 @@ export function WeekPlanner({ items, onOpen, onPlan, disabled, now }: {
               onClick={()=>onPlan(date,filter==="all"?undefined:filter)}><Plus/></Button>}
           </div>
           <div className="min-w-0 flex-1 space-y-1.5">
-            {entries.slice(0,3).map(row=>{
+            {entries.slice(0,2).map(row=>{
               const variant=row.variant!;
               return <button key={row.item.id+variant.channel} type="button" disabled={disabled} onClick={()=>onOpen(row)}
                 className={cn("block w-full rounded-md border-l-2 p-2 text-left text-slate-900 hover:brightness-95 focus-visible:outline-2 focus-visible:outline-ring",platformColors[variant.channel])}>
                 <span className="flex flex-wrap justify-between gap-x-1 text-[11px] leading-4 font-medium">{channels[variant.channel]}
                   <time dateTime={variant.intendedAt!} className="font-normal tabular-nums">{time.format(new Date(variant.intendedAt!))}</time></span>
-                <span className="mt-1 line-clamp-2 text-sm leading-5 font-semibold wrap-anywhere">{row.item.title}</span>
+                <span className="mt-0.5 line-clamp-2 text-[13px] leading-4 font-semibold wrap-anywhere">{row.item.title}</span>
                 <span className="mt-1 block text-xs text-slate-700">{statuses[variant.status]}</span>
               </button>;
             })}
             {!entries.length && <span className="block py-2 text-xs leading-6 text-muted-foreground lg:hidden">No posts planned for {label}</span>}
-            {entries.length>3 && <details className="text-xs"><summary className="cursor-pointer p-2 font-medium text-primary">+{entries.length-3} more</summary>
-              {entries.slice(3).map(row => <button key={row.item.id+row.variant!.channel} disabled={disabled} className="block w-full p-2 text-left wrap-anywhere hover:bg-muted" onClick={()=>onOpen(row)}>
+            {entries.length>2 && <details className="text-xs"><summary className="cursor-pointer p-2 font-medium text-primary">+{entries.length-2} more</summary>
+              {entries.slice(2).map(row => <button key={row.item.id+row.variant!.channel} disabled={disabled} className="block w-full p-2 text-left wrap-anywhere hover:bg-muted" onClick={()=>onOpen(row)}>
                 {time.format(new Date(row.variant!.intendedAt!))} · {channels[row.variant!.channel]} · {row.item.title}</button>)}
             </details>}
           </div>

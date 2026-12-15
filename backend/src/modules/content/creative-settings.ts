@@ -1,3 +1,4 @@
+import {brandPlanning} from "./planning-brand.js";
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {AppError} from '../../lib/AppError.js';
@@ -15,6 +16,7 @@ export const creativeProfileInput=z.object({
   // The project's default image size and quality. Optional so profiles saved before the choice existed keep today's values.
   imageSize:z.enum(['square','portrait']).default('square'),imageQuality:z.enum(['low','medium','high']).default('low')}).strict().refine(v=>v.imageCount<=v.slideCount,'New illustrations cannot exceed the number of slides.'),
  learningEnabled:z.boolean(),
+ planning:brandPlanning.optional(),
 }).strict();
 export type CreativeProfile=z.infer<typeof creativeProfileInput>;
 type Guidance={id:string;text:string;reason:string;status:'proposed'|'active'|'suspended';createdBy:string;createdAt:string;decidedBy?:string;decidedAt?:string};
@@ -55,7 +57,7 @@ export async function saveCreativeSettings(req:PolicyRequest,projectId:string,va
  return mutate(projectId,async()=>{const p=await project(req,projectId,'update',true),old=await current(projectId,p.title);if(old.revision!==input.revision)throw AppError.conflict('Creative settings changed. Reload first.');
  // Validate the selected style without using credentials or making provider calls.
  await resolveStudioStyle(req,projectId,input.profile.defaults.styleId,'update');
- await project(req,projectId,'update',true);return commit(req,old,{...old,profile:input.profile},'profile_saved');});
+ await project(req,projectId,'update',true);return commit(req,old,{...old,profile:{...input.profile,planning:input.profile.planning??old.profile.planning}},'profile_saved');});
 }
 export async function proposeCreativeGuidance(req:PolicyRequest,projectId:string,value:unknown){
  const input=z.object({revision,text:z.string().trim().min(5).max(600),reason:z.string().trim().min(1).max(600)}).strict().parse(value);

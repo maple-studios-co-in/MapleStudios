@@ -627,7 +627,8 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
         const variant = item.variants.find(entry => entry.channel === openingChannel.current);
         const suggested = initialCreativeStage(variant?.status, variant, item.format);
         // A carousel's copy is written on its slides, so a carousel still in production opens in the designer.
-        const next = item.format === 'carousel' && suggested === 'script' ? 'design' : suggested;
+        const hasOutline = variant?.status === 'idea' && variant.revision === 0 && variant.script?.trim();
+        const next = hasOutline ? 'script' : item.format === 'carousel' && suggested === 'script' ? 'design' : suggested;
         const nextTab = next === 'brief' ? 'brief' : next === 'design' && item.format === 'carousel' ? 'studio' : openingChannel.current;
         // Straight from the one-box start: the studio, full screen, whatever stage the new item is at.
         if (opening.current && item.format === 'carousel') { setStage('design'); setTab('studio'); setStudioOpened(true); return; }

@@ -1,3 +1,4 @@
+import {campaignRoutes} from "./campaigns.routes.js";
 import {copywritingRoutes} from './copywriting.routes.js';
 import {creativeConnectorRoutes} from './creative-connectors.routes.js';
 import {uploadCanvaExport,releaseCanvaExport} from './creative-connectors.js';
@@ -62,6 +63,7 @@ contentRoutes.use((_req, _res, next) => {
 });
 contentRoutes.use(studioRoutes);
 contentRoutes.use(copywritingRoutes);
+contentRoutes.use(campaignRoutes);
 contentRoutes.use(creativeConnectorRoutes);
 contentRoutes.use(reelRoutes);
 contentRoutes.use(videoRoutes);

@@ -18,8 +18,8 @@ const subheading = "text-lg font-semibold tracking-tight";
 const channel = (row: Row) => row.variant ? channels[row.variant.channel] : "No platform yet";
 const title = (row: Row) => row.item.title || "Untitled";
 
-export function ProjectHome({ items, userId, person, onOpen, onPlan, disabled, ideas }: {
-  items: ItemSummary[]; userId: string; person: (id: string | null) => string;
+export function ProjectHome({ focusDay,items, userId, person, onOpen, onPlan, disabled, ideas }: {
+  focusDay?:string;items: ItemSummary[]; userId: string; person: (id: string | null) => string;
   onOpen: (row: Row) => void; onPlan?: (seed: PlanSeed) => void; disabled: boolean; ideas: boolean;
 }) {
   const [search,setSearch] = useState("");
@@ -35,7 +35,7 @@ export function ProjectHome({ items, userId, person, onOpen, onPlan, disabled, i
   const decks = drafts.filter(row => row.item.format === "carousel").slice(0,3);
   const others = drafts.filter(row => !decks.includes(row)).slice(0, decks.length ? 4 : 8);
   return <div className="space-y-7">
-    <WeekPlanner items={items} onOpen={onOpen} disabled={disabled} now={now}
+    <WeekPlanner key={focusDay} focusDay={focusDay} items={items} onOpen={onOpen} disabled={disabled} now={now}
       onPlan={onPlan && ((day,channel)=>onPlan({ day,channel }))}/>
     <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5">
       <div className="relative min-w-0 grow sm:max-w-xs">
