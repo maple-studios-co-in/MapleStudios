@@ -4,18 +4,19 @@ import { ChevronDown, Copy, LayoutTemplate, ListChecks, Palette, PenLine, Sparkl
 import { cn } from "@/lib/utils";
 import { barActions, scopeLabel, type BarAction, type Selection } from "./editor-shell";
 import { Menu, MenuChoice } from "./Menu";
+import { collageInfo } from "./layout-module";
 import { maxSlides } from "./slide-ops";
 import type { StudioController } from "./useCarouselStudio";
 
 const words: Record<BarAction, { label: string; short: string; icon: LucideIcon; ai?: boolean }> = {
   generate: { label: "Generate with AI", short: "Generate", icon: Sparkles, ai: true },
-  copy: { label: "New copy", short: "New copy", icon: PenLine, ai: true },
-  illustration: { label: "Illustration for this slide", short: "Illustration", icon: Sparkles, ai: true },
+  copy: { label: "Rewrite text", short: "Rewrite", icon: PenLine, ai: true },
+  illustration: { label: "Generate picture", short: "Illustration", icon: Sparkles, ai: true },
   style: { label: "Change style", short: "Style", icon: Palette },
   layout: { label: "Change layout", short: "Layout", icon: LayoutTemplate },
   duplicate: { label: "Duplicate", short: "Duplicate", icon: Copy },
   edit: { label: "Edit on the slide", short: "Edit", icon: PenLine },
-  results: { label: "Results", short: "Results", icon: ListChecks },
+  results: { label: "Results & versions", short: "Results", icon: ListChecks },
 };
 
 /**
@@ -35,7 +36,8 @@ export function PromptBar({ s, selection, onSelection, canEditInPlace, onAction 
   const number = s.index + 1;
   const actions = barActions({
     level: selection.level, canEdit: s.canEditDeck, canGenerate: s.canGenerate, editableInPlace: canEditInPlace,
-    imageSlide: s.slide?.type === "image", roomForSlide: s.slides.length < maxSlides,
+    imageSlide: s.slide?.type === "image" && !s.slide.locked && collageInfo(s.slide.layout, s.slides, s.index)?.mode !== "collage",
+    roomForSlide: s.slides.length < maxSlides,
   });
   // An edit is refused while the studio is busy with anything but a save, so the buttons that edit are greyed then.
   const disabled = (action: BarAction) => action !== "results" && !words[action].ai && !s.editable;
@@ -58,7 +60,7 @@ export function PromptBar({ s, selection, onSelection, canEditInPlace, onAction 
           return (
             <button key={action} type="button" disabled={disabled(action)} aria-label={badge ? `${label}: ${badge.toLowerCase()}` : label} title={ai ? `${label}. Opens the cost screen; nothing is made or spent until you confirm there` : label} onClick={() => onAction(action)}
               className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-[13px] font-medium outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:pointer-events-none disabled:opacity-45 max-sm:h-10",
-                action === "generate" && "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground hover:opacity-90")}>
+                ai && "[&_svg]:text-[var(--studio-select)]")}>
               <Icon className="size-4 shrink-0" aria-hidden="true" />
               <span className="max-lg:hidden">{label}</span>{n === 0 && <span className="lg:hidden">{short}</span>}
               {badge && <span className="rounded-md bg-secondary px-1.5 py-0.5 text-[11px] leading-none text-secondary-foreground max-md:hidden">{badge}</span>}

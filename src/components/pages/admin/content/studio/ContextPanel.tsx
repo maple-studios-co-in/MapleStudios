@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, ChevronRight, CircleCheck, Copy, Eye, EyeOff, ImageIcon, ImagePlus, LayoutTemplate, Moon, MousePointerClick, PenLine, Sparkles, TriangleAlert, Type, X } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, CircleCheck, Copy, Eye, EyeOff, ImageIcon, ImagePlus, LayoutTemplate, Palette, PenLine, Sparkles, TriangleAlert, Type, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -26,7 +26,7 @@ import { deepTone, slideFooter } from "../carousel-renderer";
 import type { StudioController } from "./useCarouselStudio";
 
 const tone = { error: "text-destructive", warning: warnText, info: "text-muted-foreground" } as const;
-const subTitles: Record<string, string> = { style: "Style", colours: "Colours and type", footer: "Footer line", pictures: "Pictures", image: "Image" };
+const subTitles: Record<string, string> = { style: "Style", colours: "Colours and type", footer: "Footer line", pictures: "Pictures", image: "Picture", look: "Look" };
 const limits: Record<"spec" | "button" | "footer", number> = { spec: 80, button: 32, footer: 60 };
 
 function FieldNotes({ report, field, id }: { report: FitReport; field: FitField; id?: string }) {
@@ -39,15 +39,15 @@ function FieldNotes({ report, field, id }: { report: FitReport; field: FitField;
   );
 }
 function Group({ title, children }: { title: string; children: ReactNode }) {
-  return <section aria-label={title} className="space-y-2 border-b px-4 py-3.5 last:border-b-0"><h4 className="text-xs font-medium text-muted-foreground">{title}</h4>{children}</section>;
+  return <section aria-label={title} className="space-y-2 border-b px-4 py-3.5 last:border-b-0"><h4 className="text-sm font-semibold tracking-tight text-foreground">{title}</h4>{children}</section>;
 }
 /** A label on the left and the current value with a chevron on the right; opens a sub-panel, a dialog or another step. */
 function Row({ label, value, icon, onClick, href, disabled }: { label: string; value?: ReactNode; icon?: ReactNode; onClick?: () => void; href?: string; disabled?: boolean }) {
   const className = "flex min-h-10 w-full items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2 text-left text-[13px] outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:pointer-events-none disabled:opacity-50";
   const inner = (
     <>
-      <span className="flex shrink-0 items-center gap-2 text-muted-foreground [&_svg]:size-4">{icon}{label}</span>
-      <span className="flex min-w-0 items-center gap-1 font-medium"><span className="truncate">{value}</span><ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /></span>
+      <span className="flex shrink-0 items-center gap-2 font-medium [&_svg]:size-4">{icon}{label}</span>
+      <span className="flex min-w-0 items-center gap-1 text-muted-foreground"><span className="truncate">{value}</span><ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /></span>
     </>
   );
   return href
@@ -93,9 +93,11 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
   // Moving through the panel's levels replaces the control that was just used, so focus would be lost.
   // It goes to the breadcrumb's last crumb, which names where the person now is.
   const here = useRef<HTMLSpanElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   const onSelection = (next: Selection) => { moved.current = true; select(next); };
   const place = `${selection.level}:${selection.part ?? ""}:${selection.sub ?? ""}`;
+  useEffect(() => { scroll.current?.scrollTo(0, 0); }, [place, slide.id]);
   useEffect(() => { if (moved.current) { moved.current = false; here.current?.focus({ preventScroll: true }); } }, [place]);
   const { studio, mayEdit: editable } = s;
   if (!studio) return null;
@@ -163,18 +165,38 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
   /** How a slide's colour is finished, and the one-press dark version of a light palette for copy on photographs. */
   const finish = (value: Slide["surface"], set: (value: Slide["surface"]) => void, palette: { background: string; textColor: string; accent?: string }, deepen: (value: ReturnType<typeof deepTone>) => void, prefix: string) => {
     const deep = deepTone(palette), changes = deep.background.toUpperCase() !== palette.background.toUpperCase();
+    const mixed = prefix === "deck" && sharedValue(s.slides, "surface")?.mixed;
+    const choices = [
+      { name: "Flat", surface: undefined },
+      { name: "Soft", surface: "soft" },
+      { name: "Rich", surface: "rich" },
+    ] as const;
     return (
-      <div className="space-y-2">
-        <div className="space-y-1">
-          <Label htmlFor={`${field}-${prefix}-finish`} className="text-xs text-muted-foreground">Finish</Label>
-          <select id={`${field}-${prefix}-finish`} className={selectClass} value={value ?? ""} onChange={(event) => set((event.target.value || undefined) as Slide["surface"])}>
-            <option value="">Flat colour</option>
-            <option value="soft">Soft gradient</option>
-            <option value="rich">Rich: gradients, faded pictures and shapes</option>
-          </select>
+      <fieldset className="min-w-0 space-y-2">
+        <legend className="text-xs text-muted-foreground">Finish{mixed ? " · Mixed" : ""}</legend>
+        <div className="grid grid-cols-3 gap-2">
+          {choices.map((choice) => {
+            const active = !mixed && value === choice.surface;
+            return (
+              <button type="button" key={choice.name} aria-pressed={active} onClick={() => set(choice.surface)}
+                className={cn("rounded-lg border p-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  active ? "border-ring bg-accent ring-1 ring-ring" : "hover:border-ring")}>
+                <span aria-hidden="true" className="relative mb-1.5 flex h-12 items-end overflow-hidden rounded p-1.5 text-xl font-bold"
+                  style={{ backgroundColor: palette.background, color: palette.textColor,
+                    backgroundImage: choice.surface ? `linear-gradient(125deg, transparent 15%, color-mix(in srgb, ${palette.accent ?? palette.textColor} ${choice.surface === "rich" ? 55 : 24}%, transparent))` : undefined }}>
+                  Aa
+                  {choice.surface === "rich" && <span className="absolute -top-3 -right-2 size-10 rounded-full border-[7px] opacity-45" style={{ borderColor: palette.accent ?? palette.textColor }} />}
+                </span>
+                {choice.name}
+              </button>
+            );
+          })}
         </div>
-        {changes && <Button type="button" size="sm" variant="outline" onClick={() => deepen(deep)}><Moon className="size-4" aria-hidden="true" />Use deep colours</Button>}
-      </div>
+        {changes && <button type="button" className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-3 text-[13px] font-medium hover:border-ring focus-visible:outline-2 focus-visible:outline-ring" onClick={() => deepen(deep)}>
+          Use deep colours
+          <span className="flex items-center gap-2 rounded-md px-2 py-1 font-bold" aria-hidden="true" style={{ background: deep.background, color: deep.textColor }}>Aa<span className="size-3 rounded-full" style={{ background: deep.accent }} /></span>
+        </button>}
+      </fieldset>
     );
   };
   const styleSection = (scope: "deck" | "slide") => (
@@ -216,13 +238,13 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
   if (sub === "style") body = styleSection(level === "carousel" ? "deck" : "slide");
   else if (level === "carousel" && sub === "colours") {
     const shared = { background: sharedValue(s.slides, "background"), textColor: sharedValue(s.slides, "textColor"), accent: sharedValue(s.slides, "accent"), font: sharedValue(s.slides, "font") };
-    const mixed = Object.values(shared).some((entry) => entry?.mixed);
+    const mixed = Object.values(shared).some((entry) => entry?.mixed) || sharedValue(s.slides, "surface")?.mixed;
     body = (
       <fieldset disabled={!editable} className="min-w-0 space-y-3 px-4 py-3.5">
         <p className="text-xs leading-4 text-muted-foreground">Changes every slide that is not protected. {mixed ? "The slides differ now; a field shows the first slide's value until you change it." : "One undo puts a change back."}</p>
         {colours((key) => (shared[key]?.value as string | undefined) ?? (key === "accent" ? "#B75B77" : key === "background" ? "#FBF0F3" : "#48232E"), (key, value) => s.changeAll({ [key]: value }, key), true, "deck")}
         {typeStyle((shared.font?.value as string | undefined) ?? "sans", (value) => s.changeAll({ font: value }), "deck")}
-        {finish(sharedValue(s.slides, "surface")?.value as Slide["surface"], (value) => s.changeAll({ surface: value }), slide, (value) => s.changeAll(value), "deck")}
+        {finish(sharedValue(s.slides, "surface")?.value as Slide["surface"], (value) => s.changeAll({ surface: value }), s.slides.find((entry) => !entry.locked) ?? slide, (value) => s.changeAll(value), "deck")}
       </fieldset>
     );
   } else if (level === "carousel" && sub === "footer") {
@@ -277,10 +299,10 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
           <Label htmlFor={`${field}-prompt`}>Visual direction</Label>
           <Textarea id={`${field}-prompt`} rows={4} value={slide.visualPrompt} maxLength={3000} placeholder="Optional: what the picture should show. Left empty, it is decided from the post and this slide's words." onChange={(event) => s.change({ visualPrompt: event.target.value }, "visualPrompt")} />
         </div>
-        {s.canGenerate && slide.type === "image" && (
+        {s.canGenerate && !slide.locked && cover?.mode !== "collage" && slide.type === "image" && (
           <div className="space-y-1.5">
-            <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part", "image")}><Sparkles className="size-4" aria-hidden="true" />Generate an illustration for this slide</Button>
-            <p className="text-xs leading-4 text-muted-foreground">Shows the cost, once any edits are saved. Nothing is made or spent until you confirm it; the picture then goes onto this slide by itself.</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part", "image")}><Sparkles className="size-4" aria-hidden="true" />Generate picture</Button>
+            <p className="text-xs leading-4 text-muted-foreground">Save your edits to check the cost. If you confirm, the new picture goes on this slide.</p>
           </div>
         )}
         <div className="space-y-1.5">
@@ -298,28 +320,39 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
       <>
         {/* Someone who may only look is shown no control that changes the deck: this level then holds what they can open. */}
         {s.canEditDeck && (
-          <Group title="Look">
+          <Group title="All slides">
             <Row label="Style" value={lookStyle?.name ?? "Choose"} onClick={() => open("style")} />
-            <Row label="Colours and type" value="All slides" onClick={() => open("colours")} />
-            {owner && <Row label="Project styles" value="Creative settings" href={`/admin/content/settings?project=${encodeURIComponent(s.projectId)}`} />}
+            <Row label="Colours, type & finish" onClick={() => open("colours")} />
+            <Row label="Footer line" value={footerShared?.mixed ? "Mixed" : (footerShared?.value as string | undefined) === "" ? "Hidden" : (footerShared?.value as string | undefined) ?? slideFooter(slide)} onClick={() => open("footer")} />
+            <Row label="Pictures" value={boxed > 0 ? `${boxed} not filling` : `${s.slides.filter((value) => value.assetId).length} of ${s.slides.length}`} onClick={() => open("pictures")} />
           </Group>
         )}
-        <Group title="Words">
-          {s.canGenerate && <Row label="Generate with AI" icon={<Sparkles className="text-[var(--studio-select)]" aria-hidden="true" />} value="Whole carousel" onClick={() => s.openGenerate("make")} />}
-          {s.canGenerate && <Row label="Generate a part" value="Copy or illustration" onClick={() => s.openGenerate("part")} />}
-          <Row label="Results and versions" value={s.hasRunningJob ? "Running" : s.hasReadyJob ? "Ready" : s.jobs.length ? `${s.jobs.length}` : "None yet"} onClick={() => s.openGenerate("results")} />
-          <Row label="Brief" value="Open" onClick={() => onStage("brief")} />
-          <Row label="Script and caption" value="Open" onClick={() => onStage("script")} />
+        <Group title="Project">
+          <Row label="Brief" onClick={() => onStage("brief")} />
+          <Row label="Script and caption" onClick={() => onStage("script")} />
+          {owner && s.canEditDeck && <Row label="Creative settings" href={`/admin/content/settings?project=${encodeURIComponent(s.projectId)}`} />}
         </Group>
-        {s.canEditDeck && <Group title="On every slide">
-          {<Row label="Footer line" value={footerShared?.mixed ? "Mixed" : (footerShared?.value as string | undefined) === "" ? "Hidden" : (footerShared?.value as string | undefined) ?? slideFooter(slide)} onClick={() => open("footer")} />}
-          <Row label="Pictures" value={boxed > 0 ? `${boxed} not filling` : `${s.slides.filter((value) => value.assetId).length} of ${s.slides.length}`} onClick={() => open("pictures")} />
-        </Group>}
-        <div className="space-y-3 px-4 py-3.5">
-          <p className="text-xs tabular-nums text-muted-foreground">1080 × 1350 · {s.slides.length} of {maxSlides} slides · Revision {studio.deck.revision}</p>
-          <p className="flex gap-2 rounded-lg border border-dashed p-3 text-xs leading-5 text-muted-foreground"><MousePointerClick className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />Select a slide, or any text on it, and this panel shows what you can change there.</p>
-        </div>
+        <p className="px-4 py-3 text-xs tabular-nums text-muted-foreground">1080 × 1350 · {s.slides.length} of {maxSlides} slides · Revision {studio.deck.revision}</p>
       </>
+    );
+  } else if (level === "slide" && sub === "look" && s.canEditDeck) {
+    body = (
+      <Group title="Colours and type">
+        <fieldset disabled={!editable} className="min-w-0 space-y-3">
+          {colours((key) => (key === "accent" ? slide.accent ?? "#B75B77" : slide[key]), (key, value) => s.change({ [key]: value }, key), !!slide.layout, "slide")}
+          <FieldNotes report={report} field="colors" />
+          {typeStyle(slide.font ?? "sans", (value) => s.change({ font: value }), "slide")}
+          {!!slide.layout && finish(slide.surface, (value) => s.change({ surface: value }), slide, (value) => s.change(value), "slide")}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => s.change({ background: slide.textColor, textColor: slide.background })}><ArrowLeftRight className="size-4" aria-hidden="true" />Swap background and text</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => open("style")}>Use a style</Button>
+          </div>
+        </fieldset>
+        <button type="button" disabled={!editable} onClick={() => { if (s.copyLookFrom(slide.id)) s.setNotice(`Every unprotected slide now has the colours and type of slide ${s.index + 1}. Undo puts them back.`); }}
+            className="flex min-h-9 w-full items-center justify-center gap-2 rounded-lg text-xs font-medium text-muted-foreground outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-50 max-sm:min-h-10">
+            <Copy className="size-3.5" aria-hidden="true" />Copy look to unprotected slides
+        </button>
+      </Group>
     );
   } else if (level === "element" && part) {
     const multi = part === "heading" || part === "body";
@@ -378,44 +411,7 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
   } else {
     body = (
       <>
-        <Group title="Layout">
-          <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-3 rounded-lg border bg-card p-2.5">
-            <span className="block overflow-hidden rounded-md border"><SlideCanvas slide={slide} index={s.index} total={s.slides.length} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={deck} size="thumb" delay={400} label={`Slide ${s.index + 1} in the ${layout?.name ?? "current"} layout`} /></span>
-            <div className="min-w-0 space-y-1">
-              <p className="text-[13px] font-medium">{layout?.name ?? slide.layout ?? "Classic"}</p>
-              {layout?.description && <p className="text-xs leading-4 text-muted-foreground">{layout.description}</p>}
-              {s.canEditDeck && <button type="button" disabled={!editable} onClick={onChooseLayout} className="flex min-h-6 items-center gap-0.5 rounded text-xs font-medium text-[var(--studio-select)] outline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-50 max-sm:min-h-10">Change layout<ChevronRight className="size-3.5" aria-hidden="true" /></button>}
-            </div>
-          </div>
-          {cover && <p role="note" className="rounded-lg border bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">{cover.note}</p>}
-          {report.moved && <p className={cn("flex gap-1.5 text-xs leading-4", warnText)}><TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />The copy is too long for the chosen layout, so the canvas shows this slide in the {layouts.find((option) => option.id === report.drawnLayout)?.name ?? report.drawnLayout} layout.</p>}
-          {guidance && (
-            <div role="note" className={cn("space-y-2 rounded-lg border p-3 text-xs leading-5", guidance.kind === "cropped" ? "bg-muted/50 text-muted-foreground" : warnBox)}>
-              <p>{guidance.message}</p>
-              {guidance.kind === "needs-image" && slide.type === "image" && s.canEditDeck && (
-                <div className="flex flex-wrap gap-2">
-                  {upload(`${field}-guide-upload`, "Upload an image")}
-                  {s.canGenerate && <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part", "image")}><Sparkles className="size-4" aria-hidden="true" />Generate this image</Button>}
-                  <Button type="button" size="sm" variant="ghost" onClick={() => open("image")}>Choose an uploaded image</Button>
-                </div>
-              )}
-            </div>
-          )}
-          {onImage && s.canEditDeck && (
-            <div role="note" className="space-y-2 rounded-lg border border-primary/40 bg-accent/60 p-3 text-xs leading-5">
-              <p><span className="font-medium">The image does not fill the slide on this layout.</span> It can fill the slide with the text on it instead.</p>
-              {onImage.fits ? (
-                <>
-                  <Button type="button" size="sm" disabled={!editable} onClick={() => { s.setLayouts(() => onImage.id, slide.id); }}>Put the text on the image</Button>
-                  <p className="text-muted-foreground">Switches this slide to {onImageName ?? "a full-image layout"}. Undo puts it back.{protectedNote}</p>
-                </>
-              ) : (
-                <p className="text-muted-foreground">Not with this much copy, though: text on an image has less room. {onImage.why} Shorten it, and this offer becomes a button.</p>
-              )}
-            </div>
-          )}
-        </Group>
-        <Group title="On this slide">
+        <Group title="Text">
           <ul className="space-y-1">
             {parts.map((key) => {
               const text = textOf(key);
@@ -450,26 +446,43 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
           {parts.filter((key) => key !== "footer" && fieldLevel(report, key)).map((key) => <FieldNotes key={key} report={report} field={key as FitField} />)}
           {report.ok && !report.moved && !report.notes.some((note) => note.level !== "info") && <p className={cn("flex items-center gap-1.5 px-2 text-xs", okText)}><CircleCheck className="size-3.5" aria-hidden="true" />The copy fits this layout.</p>}
         </Group>
-        {s.canEditDeck && <Group title="Look">
-          <fieldset disabled={!editable} className="min-w-0 space-y-3">
-            {colours((key) => (key === "accent" ? slide.accent ?? "#B75B77" : slide[key]), (key, value) => s.change({ [key]: value }, key), !!slide.layout, "slide")}
-            <FieldNotes report={report} field="colors" />
-            {typeStyle(slide.font ?? "sans", (value) => s.change({ font: value }), "slide")}
-            {!!slide.layout && finish(slide.surface, (value) => s.change({ surface: value }), slide, (value) => s.change(value), "slide")}
-            {s.canEditDeck && (
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" size="sm" variant="outline" onClick={() => s.change({ background: slide.textColor, textColor: slide.background })}><ArrowLeftRight className="size-4" aria-hidden="true" />Swap background and text</Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => open("style")}>Use a style</Button>
-              </div>
-            )}
-          </fieldset>
-          {s.canEditDeck && (
-            <button type="button" disabled={!editable} onClick={() => { if (s.copyLookFrom(slide.id)) s.setNotice(`Every unprotected slide now has the colours and type of slide ${s.index + 1}. Undo puts them back.`); }}
-              className="flex min-h-9 w-full items-center justify-center gap-2 rounded-lg text-xs font-medium text-muted-foreground outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-50 max-sm:min-h-10">
-              <Copy className="size-3.5" aria-hidden="true" />Use this look on every slide
-            </button>
+        <Group title="Layout">
+          <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-3 rounded-lg border bg-card p-2.5">
+            <span className="block overflow-hidden rounded-md border"><SlideCanvas slide={slide} index={s.index} total={s.slides.length} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={deck} size="thumb" delay={400} label={`Slide ${s.index + 1} in the ${layout?.name ?? "current"} layout`} /></span>
+            <div className="min-w-0 space-y-1">
+              <p className="text-[13px] font-medium">{layout?.name ?? slide.layout ?? "Classic"}</p>
+              {layout?.description && <p className="text-xs leading-4 text-muted-foreground">{layout.description}</p>}
+              {s.canEditDeck && <button type="button" disabled={!editable} onClick={onChooseLayout} className="flex min-h-6 items-center gap-0.5 rounded text-xs font-medium text-[var(--studio-select)] outline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-50 max-sm:min-h-10">Change layout<ChevronRight className="size-3.5" aria-hidden="true" /></button>}
+            </div>
+          </div>
+          {cover && <p role="note" className="rounded-lg border bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">{cover.note}</p>}
+          {report.moved && <p className={cn("flex gap-1.5 text-xs leading-4", warnText)}><TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />The copy is too long for the chosen layout, so the canvas shows this slide in the {layouts.find((option) => option.id === report.drawnLayout)?.name ?? report.drawnLayout} layout.</p>}
+          {guidance && (
+            <div role="note" className={cn("space-y-2 rounded-lg border p-3 text-xs leading-5", guidance.kind === "cropped" ? "bg-muted/50 text-muted-foreground" : warnBox)}>
+              <p>{guidance.message}</p>
+              {guidance.kind === "needs-image" && slide.type === "image" && s.canEditDeck && (
+                <div className="flex flex-wrap gap-2">
+                  {upload(`${field}-guide-upload`, "Upload an image")}
+                  {s.canGenerate && !slide.locked && cover?.mode !== "collage" && <Button type="button" size="sm" variant="outline" onClick={() => s.openGenerate("part", "image")}><Sparkles className="size-4" aria-hidden="true" />Generate this image</Button>}
+                  <Button type="button" size="sm" variant="ghost" onClick={() => open("image")}>Choose an uploaded image</Button>
+                </div>
+              )}
+            </div>
           )}
-        </Group>}
+          {onImage && s.canEditDeck && (
+            <div role="note" className="space-y-2 rounded-lg border border-primary/40 bg-accent/60 p-3 text-xs leading-5">
+              <p><span className="font-medium">The image does not fill the slide on this layout.</span> It can fill the slide with the text on it instead.</p>
+              {onImage.fits ? (
+                <>
+                  <Button type="button" size="sm" disabled={!editable} onClick={() => { s.setLayouts(() => onImage.id, slide.id); }}>Put the text on the image</Button>
+                  <p className="text-muted-foreground">Switches this slide to {onImageName ?? "a full-image layout"}. Undo puts it back.{protectedNote}</p>
+                </>
+              ) : (
+                <p className="text-muted-foreground">Not with this much copy, though: text on an image has less room. {onImage.why} Shorten it, and this offer becomes a button.</p>
+              )}
+            </div>
+          )}
+        </Group>
         {(s.canEditDeck || slide.locked || !!slide.sourceIds.length) && (
           <Group title="AI edits">
             {s.canEditDeck ? (
@@ -500,7 +513,32 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
         </nav>
         {out && <button type="button" aria-label={`Close ${trail[trail.length - 1].label}`} title="Step back out (Esc)" onClick={() => onSelection(out)} className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:size-10"><X className="size-4" aria-hidden="true" /></button>}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">{body}</div>
+      {s.canEditDeck && !sub && level !== "element" && (
+        <div role="group" aria-label={`Edit slide ${s.index + 1}`} className="shrink-0 border-b px-3 py-3">
+          {level === "carousel" && <p className="mb-2 px-1 text-sm font-semibold tracking-tight">Edit slide {s.index + 1}</p>}
+          <div className="grid grid-cols-4 gap-1">
+            {([
+              ["Text", Type, null],
+              [slide.type === "video" ? "Video" : "Picture", ImageIcon, "image"],
+              ["Look", Palette, "look"],
+              ["Layout", LayoutTemplate, "layout"],
+            ] as const).map(([label, Icon, target]) => (
+              <button key={label} type="button" disabled={target === "layout" && !editable}
+                onClick={() => {
+                  if (target === "layout") onChooseLayout();
+                  else if (level === "slide" && target === null) {
+                    scroll.current?.scrollTo(0, 0);
+                    scroll.current?.querySelector("button")?.focus({ preventScroll: true });
+                  } else onSelection({ level: "slide", part: null, sub: target });
+                }}
+                className="flex min-h-14 flex-col items-center justify-center gap-1.5 rounded-lg border bg-card text-xs font-medium hover:border-ring hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+                <Icon className="size-4" aria-hidden="true" />{label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">{body}</div>
     </aside>
   );
 }

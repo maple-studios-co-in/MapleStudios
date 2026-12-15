@@ -31,7 +31,7 @@ const quiet = "flex h-8 shrink-0 items-center gap-1.5 rounded-lg border bg-card 
 
 /**
  * The editor's one top row: the way back and the item's title (a menu that leads to every other step),
- * the saved state, the steps, then undo and redo, preview, platform, review and the one primary button.
+ * the saved state, the steps, then undo and redo, preview, platform and the one primary button.
  */
 export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
   s: StudioController;
@@ -57,7 +57,7 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
   const state = !s.canEditDeck ? "View only" : saving ? "Saving…" : status.startsWith("Starter") ? "Nothing saved yet" : status;
   // Both sides ask for the same room, so the steps sit in the middle while there is room; when there is not, the right side keeps its width and the title gives way.
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2">
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-2 sm:px-3">
       <div className="flex min-w-0 flex-1 basis-0 items-center gap-1">
         <button type="button" className={icon} aria-label="Back to Content" title="Back to Content" onClick={frame.onBack}><ArrowLeft aria-hidden="true" /></button>
         <span className="shrink-0 text-[13px] text-muted-foreground max-lg:hidden">Content <span aria-hidden="true" className="px-1">/</span></span>
@@ -80,7 +80,7 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
           <MenuSeparator />
           {s.canGenerate && <MenuItem onSelect={() => s.openGenerate()}><Sparkles aria-hidden="true" />Generate with AI</MenuItem>}
           <MenuItem onSelect={onPreview}><Play aria-hidden="true" />Preview the slides</MenuItem>
-          {frame.onReview && <MenuItem disabled={frame.disabled} onSelect={frame.onReview}><Send aria-hidden="true" />Send for review</MenuItem>}
+          {frame.onReview && <MenuItem disabled={frame.disabled} onSelect={frame.onReview}><Send aria-hidden="true" />Open review</MenuItem>}
           <MenuItem disabled={!!busy || !!pending} onSelect={s.reload}><RefreshCw aria-hidden="true" />Reload the saved deck</MenuItem>
           <MenuItem onSelect={onHelp}><Keyboard aria-hidden="true" />Keyboard shortcuts</MenuItem>
           <MenuItem onSelect={() => setEditorTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}{theme === "dark" ? "Light editor" : "Dark editor"}</MenuItem>
@@ -117,8 +117,7 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
             <button type="button" className={icon} aria-label="Redo" title="Redo (Shift + Cmd/Ctrl + Z)" disabled={!s.canRedo} onClick={s.redoEdit}><Redo2 aria-hidden="true" /></button>
           </div>
         )}
-        {s.canGenerate && <button type="button" className={cn(quiet, "max-md:hidden")} title="Generate with AI. Opens the cost screen; nothing is made or spent until you confirm there" onClick={() => s.openGenerate()}><Sparkles className="text-[var(--studio-select)]" aria-hidden="true" /><span className="max-[1099px]:sr-only">Generate</span></button>}
-        <button type="button" className={cn(icon, "max-md:hidden")} aria-label="Preview the slides" title="Preview the slides one at a time" onClick={onPreview}><Play aria-hidden="true" /></button>
+        <button type="button" className={cn(quiet, "max-md:hidden")} aria-label="Preview the slides" title="Preview the slides one at a time" onClick={onPreview}><Play aria-hidden="true" /><span className="max-lg:sr-only">Preview</span></button>
         {frame.platform && platform && (
           frame.platform.options.length > 1 ? (
             <Menu align="end" label="Platform" trigger={<button type="button" className={cn(quiet, "max-[899px]:hidden")} aria-label={`Platform: ${platform}, 4:5. Change platform`}>{platform}<span className="font-normal text-muted-foreground">· 4:5</span><ChevronDown className="text-muted-foreground" aria-hidden="true" /></button>}>
@@ -127,7 +126,6 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
             </Menu>
           ) : <p className={cn(quiet, "max-[899px]:hidden")}>{platform}<span className="font-normal text-muted-foreground">· 4:5</span></p>
         )}
-        {frame.onReview && <button type="button" className={cn(quiet, "max-[899px]:hidden")} disabled={frame.disabled} onClick={frame.onReview}><Send aria-hidden="true" />Review</button>}
         <div className="flex shrink-0 items-stretch" role="group" aria-label={primary === "save" ? "Save and export" : "Export"}>
           {primary === "save" ? (
             <button type="button" disabled={!s.canSave} title="Save (Cmd/Ctrl + S)" onClick={() => { if (settled()) s.save(); }}
@@ -137,7 +135,7 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
           ) : (
             <button type="button" onClick={() => { if (settled()) s.setDialog("export"); }}
               className="flex h-8 items-center gap-1.5 rounded-l-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground outline-offset-1 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:h-10 [&_svg]:size-4">
-              <Download aria-hidden="true" />Export
+              <Download aria-hidden="true" /><span className="max-sm:sr-only">{mayExport ? "Download" : "Handoff"}</span>
             </button>
           )}
           <Menu align="end" label="Save and export" trigger={
@@ -145,10 +143,12 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
           }>
             {s.canEditDeck && <MenuItem disabled={!s.canSave} hint="Cmd/Ctrl + S" onSelect={s.save}><Save aria-hidden="true" />Save carousel</MenuItem>}
             <MenuItem onSelect={() => s.setDialog("export")}><Download aria-hidden="true" />Export and hand off</MenuItem>
-            <MenuSeparator />
-            <MenuLabel>{mayExport ? (s.clean ? `Download as ${s.format === "image/png" ? "PNG" : "JPEG"}` : "Save first to download") : "Your role cannot download this carousel"}</MenuLabel>
-            <MenuItem disabled={!mayExport || !s.clean || !!busy} onSelect={() => s.exportImages("all")}>Each slide</MenuItem>
-            <MenuItem disabled={!mayExport || !s.clean || !!busy || !s.slide} onSelect={() => s.exportImages("current")}>Slide {s.index + 1} only</MenuItem>
+            {mayExport && <>
+              <MenuSeparator />
+              <MenuLabel>{s.clean ? `Download as ${s.format === "image/png" ? "PNG" : "JPEG"}` : "Save first to download"}</MenuLabel>
+              <MenuItem disabled={!mayExport || !s.clean || !!busy} onSelect={() => s.exportImages("all")}>All {s.slides.length} slides</MenuItem>
+              <MenuItem disabled={!mayExport || !s.clean || !!busy || !s.slide} onSelect={() => s.exportImages("current")}>Slide {s.index + 1} only</MenuItem>
+            </>}
           </Menu>
         </div>
       </div>

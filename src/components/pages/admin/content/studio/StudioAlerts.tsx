@@ -37,9 +37,9 @@ export function StudioAlerts({ s, show = "all" }: { s: StudioController; show?: 
       )}
       {pending && (
         <div className="space-y-3 rounded-lg border p-3">
-          <p className="text-sm">{busy === "generation" ? "Submitting your request…" : "The request could not be confirmed. Check jobs or retry the same request; its request ID is retained to prevent a duplicate job."}</p>
+          <p className="text-sm">{busy === "generation" ? "Submitting your request…" : "We couldn’t confirm your request. Check its status or retry. Retrying won’t start a second request."}</p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void s.loadJobs()}>Check jobs</Button>
+            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void s.loadJobs()}>Check status</Button>
             <Button size="sm" disabled={!!busy} onClick={() => void s.queue()}>Retry same request</Button>
           </div>
         </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Layers, Palette, Plus, Sparkles } from "lucide-react";
+import { ArrowRight, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -73,50 +73,38 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
       setBusy(false);
     }
   }
-  const chosenStyle = styles.find((style) => style.id === styleId);
-  const submitLabel = busy ? "Creating…" : mayGenerate ? "Next: check the cost" : "Create carousel";
+  const submitLabel = busy ? "Creating…" : mayGenerate ? "Check cost" : "Create carousel";
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
-      <DialogContent className={`maple-studio flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-2xl ${touchTargets}`}>
-        <DialogHeader className="border-b p-4 pr-12 text-left sm:p-5 sm:pr-12">
-          <DialogTitle className="flex items-center gap-2"><Sparkles className="size-5 text-primary" aria-hidden="true" />Make a carousel</DialogTitle>
-          <DialogDescription>Say what it is about. Everything else has a sensible start and can be changed afterwards.</DialogDescription>
+      <DialogContent className={`maple-studio flex max-h-[94dvh] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-2xl ${touchTargets}`}>
+        <DialogHeader className="px-5 pt-5 pr-12 text-left sm:px-7 sm:pt-6">
+          <DialogTitle className="flex items-center gap-2 text-xl tracking-tight">
+            <Layers className="size-5 text-primary" aria-hidden="true" />New carousel
+          </DialogTitle>
+          <DialogDescription>Portrait · 1080 × 1350 px{mayGenerate ? " · Step 1 of 2" : ""}</DialogDescription>
         </DialogHeader>
-        <form noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); void create(); }}>
-          {/* One large box: what is being made, the words, and the way forward, in that order. From tablet width up it does not scroll: only the styles under it do, so the button is in view whatever the height of the window. On a phone the box and the styles scroll together, which leaves the styles room, and the button is pinned at the bottom instead. */}
-          <div className="flex min-h-0 flex-1 flex-col max-sm:overflow-y-auto">
-          <div className="shrink-0 space-y-3 px-4 pt-4 sm:px-5 sm:pt-5">
-            <div className="rounded-2xl border bg-card transition-colors focus-within:border-ring motion-reduce:transition-none">
-              <div className="flex flex-wrap items-center gap-1 border-b p-1.5" role="group" aria-label="What to make">
-                <span aria-current="true" className="flex h-8 items-center gap-1.5 rounded-lg bg-accent px-2.5 text-sm font-medium text-accent-foreground"><Layers className="size-4" aria-hidden="true" />Carousel</span>
-                {onOther && <button type="button" disabled={busy} onClick={onOther} className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted-foreground outline-offset-1 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"><Plus className="size-4" aria-hidden="true" />Other content</button>}
-              </div>
-              <Label htmlFor={`${field}-topic`} className="px-3.5 pt-3 text-sm">What is the carousel about?</Label>
-              <Textarea ref={topicField} id={`${field}-topic`} autoFocus required rows={3} maxLength={startTopicLimit} value={topic} onChange={(event) => { setTopic(event.target.value); if (error) setError(""); }}
-                aria-describedby={`${field}-topic-help`} className="min-h-20 resize-none border-0 bg-transparent px-3.5 text-base shadow-none focus-visible:border-0 focus-visible:ring-0 md:text-base"
-                placeholder="A topic, or a few lines of brief. For example: five checkout fixes a small online store can ship this week." />
-              <div className="flex flex-wrap items-center gap-2 p-2">
-                {mayGenerate && chosenStyle && <span className="flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs text-muted-foreground"><Palette className="size-3.5" aria-hidden="true" />Style: <span className="font-medium text-foreground">{chosenStyle.name}</span></span>}
-                <span className="flex h-8 items-center rounded-lg border px-2.5 text-xs tabular-nums text-muted-foreground">4:5 · 1080 × 1350</span>
-                <Button type="submit" disabled={busy} className="ml-auto max-sm:hidden">{mayGenerate && <Sparkles className="size-4" aria-hidden="true" />}{submitLabel}</Button>
-              </div>
+        <form noValidate className="flex min-h-0 flex-col" onSubmit={(event) => { event.preventDefault(); void create(); }}>
+          <div className="min-h-0 space-y-5 overflow-y-auto p-5 sm:px-7">
+            <div className="space-y-2">
+              <Label htmlFor={`${field}-topic`}>What’s your topic?</Label>
+              <Textarea ref={topicField} id={`${field}-topic`} autoFocus required rows={3} maxLength={startTopicLimit}
+                value={topic} onChange={(event) => { setTopic(event.target.value); if (error) setError(""); }}
+                aria-invalid={!!error} aria-describedby={`${field}-topic-help`}
+                className="max-h-40 min-h-24 resize-none rounded-xl p-3 text-base md:text-base"
+                placeholder="A weekend in the hills. A slow travel guide for first-time hikers." />
+              <p id={`${field}-topic-help`} className="text-xs leading-5 text-muted-foreground">The first line becomes the title. Paste key details here, since links aren’t opened.</p>
             </div>
+            {mayGenerate && styles.length > 0 && <StylePicker styles={styles} value={styleId} legend="Choose a look" columns={4} disabled={busy} onChoose={(style) => setStyleId(style.id)} />}
+          </div>
+          <div className="space-y-2 border-t px-5 py-4 sm:px-7">
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          </div>
-          <div className="space-y-4 p-4 sm:min-h-0 sm:flex-1 sm:overflow-y-auto sm:px-5">
-            <p id={`${field}-topic-help`} className="text-xs leading-5 text-muted-foreground">The first line becomes the title. The more you say about who it is for and the one thing they should take away, the less is assumed. A link is kept as text; the page behind it is not read.</p>
-            {mayGenerate && styles.length > 0 && <StylePicker styles={styles} value={styleId} legend="Start from a style" columns={4} disabled={busy} onChoose={(style) => setStyleId(style.id)} />}
-          </div>
-          </div>
-          {/* What happens next stays in view, under whatever is being read or scrolled above it. */}
-          <div className="flex flex-wrap items-center gap-2 border-t bg-card p-4 sm:px-5">
-            <p className="min-w-0 flex-1 basis-64 text-xs leading-5 text-muted-foreground">
-              {mayGenerate
-                ? "Step 1 of 2. The next screen shows what will be made and what it costs. Nothing is generated or spent until you confirm there."
-                : `This makes the carousel with two starter slides for you to write on. ${role ? "Generating with AI is switched on for the Maple Studios Marketing project only for now." : "Generating with AI is not part of your role."}`}
-            </p>
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" disabled={busy} className="ml-auto sm:hidden">{mayGenerate && <Sparkles className="size-4" aria-hidden="true" />}{submitLabel}</Button>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs leading-5 text-muted-foreground">
+                {mayGenerate && <p>Next, review the cost. You’ll confirm before spending.</p>}
+                {onOther && <button type="button" disabled={busy} onClick={onOther} className="rounded text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">Create another format</button>}
+              </div>
+              <Button type="submit" disabled={busy} className="ml-auto max-sm:w-full">{submitLabel}<ArrowRight aria-hidden="true" /></Button>
+            </div>
           </div>
         </form>
       </DialogContent>

@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { channels, type Channel } from "../api";
+import { SlideCanvas } from "./SlideCanvas";
 import { StudioAlerts } from "./StudioAlerts";
 import { linkText, surface, useEditorTheme } from "./editor-theme";
 import { cn } from "@/lib/utils";
@@ -46,72 +47,89 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
   const { studio, slide, slides, clean, busy, pending, channel, attachedAssets } = s;
   if (!studio) return null;
   const mayExport = studio.capabilities.export;
+  const existing = s.item.variants.find((v) => v.channel === channel)?.assets ?? [];
+  const added = slides.filter((entry) => entry.type !== "video" || !existing.some((asset) => asset.id === entry.assetId)).length;
+  const over = existing.length + added - 10;
   return (
     <Dialog open={s.dialog === "export"} onOpenChange={(open) => s.setDialog(open ? "export" : null)}>
-      <DialogContent ref={content} style={surface(theme)} className={`maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground sm:max-w-3xl ${touchTargets}`} onCloseAutoFocus={onCloseAutoFocus} onPointerDownOutside={keepOpen} onInteractOutside={keepOpen} onFocusOutside={keepOpen}>
+      <DialogContent ref={content} style={surface(theme)} className={`maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground rounded-2xl sm:max-w-2xl ${touchTargets}`} onCloseAutoFocus={onCloseAutoFocus} onPointerDownOutside={keepOpen} onInteractOutside={keepOpen} onFocusOutside={keepOpen}>
         <DialogHeader className="border-b p-4 pr-12 text-left sm:p-5 sm:pr-12">
-          <DialogTitle className="flex items-center gap-2"><Download className="size-5 text-primary" aria-hidden="true" />Export and hand off</DialogTitle>
-          <DialogDescription>Save first. PNG and JPEG exports match the canvas. Video downloads here are still posters; the original video stays attached.</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><Download className="size-5 text-[var(--studio-select)]" aria-hidden="true" />{mayExport ? "Download slides" : "Design tools"}</DialogTitle>
+          <DialogDescription>{slides.length} slides · 1080 × 1350 px{slides.some((entry) => entry.type === "video") && " · Videos download as still images."}</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
           <StudioAlerts s={s} />
           {!clean && <p className="text-sm text-muted-foreground">{studio.deck.slides.length ? "Save your edits before exporting or attaching slides." : "Save the carousel before exporting or attaching slides."}</p>}
           {!mayExport && <p className="text-sm text-muted-foreground">Your role cannot download this carousel.</p>}
-          <Block title="Download images">
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="space-y-1">
-                <Label htmlFor={`${field}-format`} className="text-xs">Format</Label>
-                <select id={`${field}-format`} aria-label="Slide image format" className={cn(selectClass, "w-28")} value={s.format} onChange={(event) => s.setFormat(event.target.value as typeof s.format)}>
+          {mayExport && (
+            <section aria-label="Download images" className="space-y-4 rounded-xl border bg-card p-4">
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor={`${field}-format`}>Image format</Label>
+                <select id={`${field}-format`} aria-label="Slide image format" className={cn(selectClass, "w-28")} value={s.format} disabled={!!busy} onChange={(event) => s.setFormat(event.target.value as typeof s.format)}>
                   <option value="image/png">PNG</option>
                   <option value="image/jpeg">JPEG</option>
                 </select>
               </div>
-              <Button size="sm" variant="outline" disabled={!mayExport || !clean || !slide || !!busy} onClick={() => s.exportImages("current")}><Download className="size-4" aria-hidden="true" />Current slide</Button>
-              <Button size="sm" variant="outline" disabled={!mayExport || !clean || !!busy} onClick={() => s.exportImages("all")}>Download each slide</Button>
-            </div>
-          </Block>
+              <div className="flex gap-1.5 overflow-x-auto pb-1" aria-label="Slides in download order">
+                {slides.map((entry, index) => (
+                  <div key={entry.id} className={cn("w-16 shrink-0 overflow-hidden rounded-lg border-2", entry === slide ? "border-ring" : "border-transparent")}>
+                    <SlideCanvas slide={entry} index={index} total={slides.length} asset={s.assetFor(entry)} loadMedia={s.loadMedia} deck={{ slides, assetFor: s.assetFor }} previewAllowed size="thumb" label={`Slide ${index + 1}`} />
+                  </div>
+                ))}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Button disabled={!clean || !!busy} onClick={() => s.exportImages("all")}><Download aria-hidden="true" />Download all {slides.length} slides</Button>
+                <Button variant="outline" disabled={!clean || !slide || !!busy} onClick={() => s.exportImages("current")}>Download slide {s.index + 1} only</Button>
+              </div>
+              <p className="text-xs leading-5 text-muted-foreground">{busy === "export" ? "Preparing files…" : "Each slide saves as a separate file. Allow multiple downloads if your browser asks."}</p>
+            </section>
+          )}
           {/* Attaching is the way on to review, so it comes before the hand-offs to other tools, not under them. */}
-          {s.canApply && canUpload && uploadsEnabled && (
-            <Block title="Attach slides to a channel">
-              <p className="text-xs leading-5 text-muted-foreground">Append rendered JPEG slides and original video assets to the selected channel, preserving existing attachments. Videos retain their original audio and picture; canvas text is not burned into video. Review and submit from the channel section.</p>
+          {mayExport && s.canApply && canUpload && uploadsEnabled && (
+            <Block title="Prepare for review">
+              <p className="text-xs leading-5 text-muted-foreground">Add JPEGs to the channel, then open Review to submit. Existing attachments stay.{slides.some((entry) => entry.type === "video") && " Videos keep their original sound and picture without slide text."}</p>
               <div className="flex flex-wrap gap-2">
                 <select aria-label="Channel for rendered slides" className={cn(selectClass, "max-w-48")} disabled={!!busy || !!attachedAssets} value={channel} onChange={(event) => { s.setChannel(event.target.value as Channel); s.setAttachConfirm(false); }}>
                   {Object.entries(channels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
-                <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || !mayExport} onClick={() => s.setAttachConfirm(true)}><Upload className="size-4" aria-hidden="true" />Prepare review assets</Button>
+                <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || over > 0} onClick={() => s.setAttachConfirm(true)}><Upload className="size-4" aria-hidden="true" />Prepare slides</Button>
               </div>
-              {s.attachConfirm && (
+              {over > 0 && <p role="status" className="text-sm text-destructive">{channels[channel]} already has {existing.length} attachments. Remove {over} to stay within the limit of 10, or choose another channel.</p>}
+              {s.attachConfirm && over <= 0 && (
                 <div className="space-y-3 rounded-lg bg-accent p-3">
-                  <p className="text-sm text-accent-foreground">Append {slides.length} slide assets to {channels[channel]}? This uploads rendered images and returns an approved channel to production.</p>
+                  <p className="text-sm text-accent-foreground">Add {added} files to {channels[channel]}? This uploads rendered images and returns an approved channel to production.</p>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" disabled={!!busy || !clean} onClick={s.attachSlides}>{busy === "attach" ? "Preparing assets…" : attachedAssets ? "Retry attaching uploaded assets" : "Render and attach"}</Button>
+                    <Button size="sm" disabled={!!busy || !clean} onClick={s.attachSlides}>{busy === "attach" ? "Preparing assets…" : attachedAssets ? "Retry attaching uploaded assets" : "Add to channel"}</Button>
                     <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => s.setAttachConfirm(false)}>Cancel</Button>
                   </div>
                 </div>
               )}
             </Block>
           )}
-          <Block title="Figma handoff">
-            <p className="text-xs leading-5 text-muted-foreground">Import the exported JSON with the Maple Content plugin, then return its JSON here. Text, colours, supported layout settings and slide order sync; media is retained. Imported slides are protected from AI edits.</p>
-            <a href="/downloads/maple-content-figma.zip" download className={`${linkText} inline-flex items-center gap-1.5 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring`}>
-              <Download className="size-4" aria-hidden="true" />Download the Maple Content Figma plugin
-            </a>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button size="sm" variant="outline" disabled={!mayExport || !clean || !!busy} onClick={s.exportFigma}><FileJson className="size-4" aria-hidden="true" />Export to Figma</Button>
-              {s.canEditDeck && (
-                <div className="min-w-0 space-y-1">
-                  <Label htmlFor={`${field}-figma`} className="text-xs">Return Figma JSON · up to 100 KB</Label>
-                  <Input id={`${field}-figma`} type="file" accept="application/json,.json" disabled={!clean || !!busy || !!pending} className="max-w-xs" onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = "";
-                    if (file) s.importFigma(file);
-                  }} />
-                </div>
-              )}
-            </div>
-          </Block>
-          {/* The handoff panel is a titled card of its own, so it sits here as a peer of the blocks around it rather than inside one. */}
-          {handoff && <HostedNode node={handoff} className="min-w-0" />}
+          <details className="space-y-3 rounded-xl border p-4">
+            <summary className="cursor-pointer rounded text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">Design tools and handoff</summary>
+            <Block title="Figma handoff">
+              <p className="text-xs leading-5 text-muted-foreground">Import the exported JSON with the Maple Content plugin, then return its JSON here. Text, colours, supported layout settings and slide order sync; media is retained. Imported slides are protected from AI edits.</p>
+              <a href="/downloads/maple-content-figma.zip" download className={`${linkText} inline-flex items-center gap-1.5 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring`}>
+                <Download className="size-4" aria-hidden="true" />Download the Maple Content Figma plugin
+              </a>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button size="sm" variant="outline" disabled={!mayExport || !clean || !!busy} onClick={s.exportFigma}><FileJson className="size-4" aria-hidden="true" />Export to Figma</Button>
+                {s.canEditDeck && (
+                  <div className="min-w-0 space-y-1">
+                    <Label htmlFor={`${field}-figma`} className="text-xs">Return Figma JSON · up to 100 KB</Label>
+                    <Input id={`${field}-figma`} type="file" accept="application/json,.json" disabled={!clean || !!busy || !!pending} className="max-w-xs" onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) s.importFigma(file);
+                    }} />
+                  </div>
+                )}
+              </div>
+            </Block>
+            {/* The handoff panel is a titled card of its own, so it sits here as a peer of the blocks around it rather than inside one. */}
+            {handoff && <HostedNode node={handoff} className="min-w-0" />}
+          </details>
         </div>
       </DialogContent>
     </Dialog>

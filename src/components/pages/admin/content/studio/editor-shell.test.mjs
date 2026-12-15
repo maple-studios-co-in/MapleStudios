@@ -201,7 +201,10 @@ const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
 test("the top bar offers Generate only to someone who may generate, and a download only where one is possible", () => {
   const bar = read("./TopBar.tsx");
   for (const line of bar.split("\n").filter((entry) => entry.includes("s.openGenerate("))) assert.ok(line.includes("s.canGenerate &&"), line.trim().slice(0, 80));
-  assert.equal(bar.split("\n").filter((entry) => entry.includes("s.openGenerate(")).length, 2);
+  // The title menu keeps the shortcut. The visible Generate action lives on the selection toolbar.
+  const triggers = bar.split("\n").filter((entry) => entry.includes("s.openGenerate("));
+  assert.equal(triggers.length, 1);
+  assert.match(triggers[0], /<MenuItem /);
   for (const line of bar.split("\n").filter((entry) => entry.includes("s.exportImages("))) assert.ok(line.includes("disabled={!mayExport || !s.clean || !!busy"), line.trim().slice(0, 80));
   // Undo, redo and Save are for someone who may edit the deck.
   assert.ok(bar.includes("{s.canEditDeck && (\n          <div className=\"flex items-center\" role=\"group\" aria-label=\"History\">"));
