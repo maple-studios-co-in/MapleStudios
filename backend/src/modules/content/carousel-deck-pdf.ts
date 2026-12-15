@@ -60,7 +60,7 @@ const clean = (value: string) => Array.from(value.replace(/\r\n?/g, "\n")).filte
 /** Characters the embedded fonts cannot draw. The deck is refused rather than sent with missing glyphs. */
 export function unsupportedDeckCharacters(slides: Pick<Slide, "heading" | "body" | "footer" | "spec" | "button" | "headingCase" | "brand">[]) {
   const chain = faces().regular, missing = new Set<string>();
-  for (const slide of slides) for (const text of [headingText(slide), slide.body, slideFooter(slide), slide.brand ?? "", slide.spec ?? "", slide.button ?? ""]) for (const part of graphemes(clean(text))) {
+  for (const slide of slides) for (const text of [headingText(slide), slide.body, slideFooter(slide), slide.spec ?? "", slide.button ?? ""]) for (const part of graphemes(clean(text))) {
     if (Array.from(part).some((char) => { const code = char.codePointAt(0)!; return !invisible(code) && !chain.some((face) => face.font.hasGlyphForCodePoint(code)); })) missing.add(part);
   }
   return [...missing];
@@ -207,7 +207,7 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         trace(op.commands); doc.fill(op.color);
         // The faint picture behind a rich slide is decoration: left out without a note where it cannot be carried.
         const own = slides[op.slide], held = own?.assetId ? input.images.get(own.assetId) : undefined;
-        if (op.behind && (!held || (held.mime !== "image/png" && held.mime !== "image/jpeg"))) continue;
+        if (op.behind && op.slide !== index && (!held || (held.mime !== "image/png" && held.mime !== "image/jpeg"))) continue;
         picture(op.slide, (image) => { doc.save(); trace(op.commands); doc.clip(); try { doc.image(image, pt(op.x), pt(op.y), { cover: [pt(op.width), pt(op.height)], align: "center", valign: "center" }); } finally { doc.restore(); } });
       } else if (op.op === "pill") {
         const inset = op.filled ? 0 : 1.5, shape = doc.roundedRect(pt(op.x + inset), pt(op.y + inset), pt(op.width - inset * 2), pt(op.height - inset * 2), pt(Math.min(op.radius, op.height / 2)));
@@ -240,6 +240,7 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         // Real metrics can be tighter than the conservative check. The editorial layout is the free fallback, unless it would drop a spec line or button.
         if (slide.spec || slide.button) throw error;
         layout = "editorial";
+        if (slide.surface === "rich") try { composed = composeSlide({ ...slide, layout }, index, slides.length, hasMedia, measure, slides); } catch { /* drawn as the original layout */ }
       }
       if (composed) { doc.addPage({ size: [pt(WIDTH), pt(HEIGHT)], margin: 0 }); paint(composed.ops, slide, index); return; }
       let plan = layoutGeometry(layout, hasMedia);
@@ -261,7 +262,9 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         else if (layout === "steps") fill(accent, plan.body.x - 48, plan.body.y, 8, plan.body.height);
         else fill(accent, 72, 170, layout === "cover" ? 180 : 72, 8);
         // A white plaque keeps the brand mark legible on custom style colours.
-        const brand = slideBrand(slide);
+        const mine = slideBrand(slide), chain = faces().regular;
+        // A name cannot be edited on the slide, so characters the embedded fonts lack are left out of it instead of refusing the deck.
+        const brand = { ...mine, name: graphemes(mine.name).filter((part) => Array.from(part).every((char) => { const code = char.codePointAt(0)!; return invisible(code) || chain.some((face) => face.font.hasGlyphForCodePoint(code)); })).join("").trim() };
         if (brand.mark) { fill("#FFFFFF", 72, 56, 64, 64); doc.image(logo(), pt(80), pt(64), { fit: [pt(48), pt(48)], align: "center", valign: "center" }); }
         if (brand.name) draw(brand.name, brand.mark ? 154 : 72, 88, 24, true, slide.textColor, "middle", "left", { role: "chrome", part: 0, source: "" });
         draw(String(index + 1).padStart(2, "0"), 1008, 88, 22, false, slide.textColor, "middle", "right", { role: "chrome", part: 1, source: "" });

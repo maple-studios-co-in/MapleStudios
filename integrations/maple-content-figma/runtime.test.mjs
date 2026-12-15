@@ -529,6 +529,11 @@ test("a brand's slides carry the brand's name and no Maple name, and Maple's own
   value.slides[0].layout = "editorial"; delete value.slides[0].spec; delete value.slides[0].button; const r = runtime(), reply = await load(r, value); assert.equal(reply.type, "status", reply.text);
   for (const frame of r.figma.currentPage.selection) assert.ok(!texts(frame).some(text => /maple/i.test(text)), texts(frame).join(" | "));
   assert.equal(texts(r.figma.currentPage.selection[0]).filter(text => text === "Juniper").length, 2);
+  // Neither do the page, the layers or the shared styles, whose names the customer reads in their own file; a video slide included.
+  const clip = JSON.parse(JSON.stringify(value)); clip.slides[1].type = "video"; delete clip.slides[1].embeddedImage; const c = runtime(); assert.equal((await load(c, clip)).type, "status");
+  const layers = node => [node.name].concat((node.children || []).flatMap(layers));
+  for (const file of [r, c]) { for (const name of [file.figma.currentPage.name].concat(file.figma.currentPage.selection.flatMap(layers), [...file.styles.values()].flatMap(style => [style.name, style.description]))) assert.ok(!/maple/i.test(name || ""), name); }
+  assert.ok(!texts(c.figma.currentPage.selection[1]).some(text => /maple/i.test(text)));
   const own = JSON.parse(JSON.stringify(value)); for (const slide of own.slides) delete slide.brand; const m = runtime(); await load(m, own);
   assert.ok(texts(m.figma.currentPage.selection[0]).includes("MAPLE STUDIOS")); assert.ok(texts(m.figma.currentPage.selection[0]).includes("Maple Studios"));
 });

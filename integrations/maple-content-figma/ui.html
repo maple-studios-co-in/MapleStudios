@@ -18,7 +18,7 @@
   <input id="deck" type="file" accept=".json,application/json">
   <label class="option" for="current"><input id="current" type="checkbox"> <span>Add to the current page instead of a new page (Figma Starter team files hold three pages)</span></label>
   <button id="import">Import deck revision</button>
-  <small>2–10 slides · 1080×1350 · 12 MiB maximum. Missing images use placeholders. Video stays in Maple. Edit the “Maple/…” styles to restyle every slide.</small>
+  <small>2–10 slides · 1080×1350 · 12 MiB maximum. Missing images use placeholders. Video stays in Maple. Edit the shared color and type styles to restyle every slide.</small>
   <label for="file-key">Current company Figma file URL or key</label>
   <input id="file-key" type="text" placeholder="https://www.figma.com/design/…" autocomplete="off" spellcheck="false">
   <button id="export">Export selected slide manifest</button>
@@ -51,7 +51,7 @@
       if(message.type==='manifest'){
         if(downloadUrl) URL.revokeObjectURL(downloadUrl);
         downloadUrl=URL.createObjectURL(new Blob([JSON.stringify(message.manifest,null,2)],{type:'application/json'}));
-        const link=byId('download'); link.href=downloadUrl; link.download=`maple-${message.manifest.deckId}-r${message.manifest.revision}-figma.json`; link.hidden=false;
+        const link=byId('download'); link.href=downloadUrl; link.download=`carousel-${message.manifest.deckId}-r${message.manifest.revision}-figma.json`; link.hidden=false;
         status(['Manifest ready. Download it, then explicitly import it into Maple. The file key is user-provided and is not access verification.'].concat(Array.isArray(message.notes)?message.notes:[]).join('\n'));
       } else status(message.text);
     };

@@ -243,8 +243,20 @@ const MapleDeck = (() => {
    */
   const RICH = { shade: 0.2, fade: 500, lead: 40 };
   const easedStops = () => Array.from({ length: 9 }, (_, i) => { const at = i / 8; return [at, Math.round((1 - at * at * (3 - 2 * at)) * 1000) / 1000]; });
+  /** Larger type for a rich slide: the same table as the shared file. The six original layouts keep their own type here. */
+  const RICH_TYPE = {
+    wide: { heading: { size: 150, height: 330 }, body: { size: 54, height: 130 } }, side: { heading: { size: 132, height: 520 }, body: { size: 58, height: 240 } }, corner: { heading: { size: 124, height: 380 } },
+    headline: { heading: { size: 176, height: 620 }, body: { size: 56, height: 220 } }, list: { heading: { size: 108, height: 300 }, body: { size: 58, height: 680 } }, stat: { heading: { size: 420, height: 430 }, body: { size: 60 } },
+    compare: { heading: { size: 104, height: 230 }, columns: { size: 46 } }, testimonial: { heading: { size: 88, height: 600 }, body: { size: 42 } }, cta: { heading: { size: 136, height: 430 }, body: { size: 52, height: 220 } },
+    collage: { heading: { size: 120, height: 330 } }, original: { heading: { size: 124 }, body: { size: 50 } },
+  };
+  function richPlan(plan, layout) {
+    const key = !BLEED.includes(layout) ? layout : plan.panel === "bottom" || plan.panel === "band" ? "wide" : plan.panel === "corner" ? "corner" : "side", type = RICH_TYPE[key];
+    if (!type) return plan;
+    return Object.assign({}, plan, { heading: Object.assign({}, plan.heading, type.heading), body: Object.assign({}, plan.body, type.body) }, plan.columns && type.columns ? { columns: plan.columns.map(column => Object.assign({}, column, type.columns)) } : {});
+  }
   const easedAt = at => { const t = Math.min(1, Math.max(0, at)); return 1 - t * t * (3 - 2 * t); };
-  const readsOverPicture = (color, background, opacity) => ["#FFFFFF", "#000000"].every(tone => contrastRatio(color, mix(background, tone, 1 - opacity)) >= 4.5);
+  const readsOverPicture = (color, background, opacity) => ["#FFFFFF", "#000000"].every(tone => contrastRatio(color, mix(background, tone, 1 - opacity)) >= 4.6);
   /** The wash of a rich side slide: solid, then 600 px of fade, starting further out where the copy needs it. The same rule as richReach. */
   function richWash(slide, edge) {
     const solid = readsOverPicture(slide.textColor, slide.background, easedAt((edge - 340) / 600)) ? 340 : Math.max(340, edge), width = solid + 600;
@@ -278,7 +290,7 @@ const MapleDeck = (() => {
       stack("Content", "VERTICAL", { gap: 30 }, [Object.assign(copy("heading", LEGACY.heading, true), slide.headingCase === "upper" ? { upper: true } : {}), copy("body", LEGACY.body, true), mediaBox(LEGACY.media)]),
       stack("Footer", "HORIZONTAL", {}, [label]),
     ]);
-    const plan = layoutGeometry(layout, hasMedia), upper = slide.headingCase === "upper";
+    const base = layoutGeometry(layout, hasMedia), plan = slide.surface === "rich" ? richPlan(base, layout) : base, upper = slide.headingCase === "upper";
     // A soft panel carries one more layer: its deeper tone, fading up from the bottom of the panel. `soft` is added to whatever holds the panel.
     const rich = slide.surface === "rich", shade = slide.background && slide.textColor ? (rich ? richShade(slide) : panelShade(slide)) : null, soft = shade ? { shade } : {};
     const heading = (fill, tone) => Object.assign(copy("heading", plan.heading, fill), upper ? { upper: true } : {}, tone ? { tone } : {}), body = (fill, tone) => Object.assign(copy("body", plan.body, fill), tone ? { tone } : {});
@@ -382,7 +394,7 @@ const MapleDeck = (() => {
     return stack("Slide", "VERTICAL", { width: 1080, height: 1350, padding: [SAFE.top, SAFE.x, SAFE.bottom, SAFE.x] }, [header(), middle, footer(790)]);
   }
 
-  return { validateDeck, parseDeck, decodeImage, fileKey, assert, layoutGeometry, blueprint, SAFE, LAYOUTS, BLEED, BUTTON, COLLAGE, PILL, SHADE, panelShade, richShade, richWash, easedStops, collageSources, collageColumns, keywordFits, builtLayout, sidePanelPath, cornerPanelPath, listItems, compareColumns, slideColors };
+  return { validateDeck, parseDeck, decodeImage, fileKey, assert, layoutGeometry, blueprint, SAFE, LAYOUTS, BLEED, BUTTON, COLLAGE, PILL, SHADE, panelShade, richShade, richWash, richPlan, RICH_TYPE, easedStops, collageSources, collageColumns, keywordFits, builtLayout, sidePanelPath, cornerPanelPath, listItems, compareColumns, slideColors };
 })();
 
 if (typeof figma !== "undefined") {
@@ -411,7 +423,9 @@ if (typeof figma !== "undefined") {
    * A designer who edits a style restyles every slide that uses it, on this and future imports;
    * a new token value in Maple gets a new style instead of overwriting their edit.
    */
-  async function styleRegistry() {
+  /** Layer name of a video slide's still. A brand's file does not name Maple. */
+  const posterName = slide => slide.brand === undefined ? "Media · video poster, original clip stays in Maple" : "Media · video poster, place the original clip here";
+  async function styleRegistry(prefix) {
     const byKey = new Map(), names = new Set(), created = [], reused = new Set();
     for (const style of (await figma.getLocalPaintStylesAsync()).concat(await figma.getLocalTextStylesAsync())) {
       names.add(style.name);
@@ -430,9 +444,9 @@ if (typeof figma !== "undefined") {
     }
     return {
       color(role, value) {
-        return resolve(`color:${role}:${value.toLowerCase()}`, `Maple/${role}`, () => {
+        return resolve(`color:${role}:${value.toLowerCase()}`, `${prefix}/${role}`, () => {
           const style = figma.createPaintStyle(); style.paints = [paint(value)];
-          style.description = `Maple ${role.toLowerCase()} color. Edit this style to restyle every slide that uses it.`;
+          style.description = `${prefix} ${role.toLowerCase()} color. Edit this style to restyle every slide that uses it.`;
           return style;
         });
       },
@@ -440,12 +454,12 @@ if (typeof figma !== "undefined") {
         const group = spec.type === "Meta" ? "Meta" : font.family === "Georgia" ? "Serif" : "Sans";
         const name = (spec.type === "Meta" ? `${font.style} ${size}` : `${spec.type} ${size}`) + (spec.upper ? " caps" : "");
         const tracking = spec.tracking === undefined ? TYPE[spec.type].tracking : spec.tracking;
-        return resolve(`type:${spec.type}:${font.family}:${font.style}:${size}:${tracking}${spec.upper ? ":upper" : ""}`, `Maple/${group}/${name}`, () => {
+        return resolve(`type:${spec.type}:${font.family}:${font.style}:${size}:${tracking}${spec.upper ? ":upper" : ""}`, `${prefix}/${group}/${name}`, () => {
           const style = figma.createTextStyle(); style.fontName = font; style.fontSize = size;
           style.lineHeight = { unit: "PERCENT", value: TYPE[spec.type].leading }; style.letterSpacing = { unit: "PERCENT", value: tracking };
           if (TYPE[spec.type].paragraph) style.paragraphSpacing = Math.round(size * TYPE[spec.type].paragraph);
           if (spec.upper) style.textCase = "UPPER";
-          style.description = "Maple carousel type. Edit this style to restyle every slide that uses it.";
+          style.description = prefix + " carousel type. Edit this style to restyle every slide that uses it.";
           return style;
         });
       },
@@ -545,7 +559,7 @@ if (typeof figma !== "undefined") {
       return node;
     }
     if (spec.kind === "media") {
-      const video = ctx.slide.type === "video", name = video ? "Media · video poster, original clip stays in Maple" : "Media";
+      const video = ctx.slide.type === "video", name = video ? posterName(ctx.slide) : "Media";
       if (ctx.image) {
         const node = figma.createRectangle(); parent.appendChild(node); node.name = name; mark(node, "role", "media");
         node.resize(spec.width, spec.height); node.fills = [{ type: "IMAGE", imageHash: ctx.image.hash, scaleMode: "FIT" }];
@@ -580,7 +594,7 @@ if (typeof figma !== "undefined") {
   async function backdrop(spec, frame, ctx) {
     const pin = node => { frame.appendChild(node); node.layoutPositioning = "ABSOLUTE"; node.constraints = { horizontal: "STRETCH", vertical: "STRETCH" }; };
     const video = ctx.slide.type === "video", media = figma.createRectangle(); pin(media); mark(media, "role", "media");
-    media.name = video ? "Media · video poster, original clip stays in Maple" : ctx.image ? "Media" : "Media · place the image here";
+    media.name = video ? posterName(ctx.slide) : ctx.image ? "Media" : "Media · place the image here";
     media.resize(1080, 1350); media.x = 0; media.y = 0;
     if (ctx.image) media.fills = [{ type: "IMAGE", imageHash: ctx.image.hash, scaleMode: "FILL" }];
     else if (ctx.hasMedia) await media.setFillStyleIdAsync(ctx.styles.color("Media placeholder", "#E5E7EB").id);
@@ -618,7 +632,7 @@ if (typeof figma !== "undefined") {
   }
 
   async function importDeck(json, target) {
-    const deck = MapleDeck.parseDeck(json);
+    const deck = MapleDeck.parseDeck(json), branded = deck.slides.every(slide => slide.brand !== undefined);
     try { await figma.loadFontAsync({ family: "Inter", style: "Regular" }); await figma.loadFontAsync({ family: "Inter", style: "Bold" }); }
     catch (error) { throw new Error("Inter Regular and Bold could not load. Enable these fonts in Figma and retry."); }
     // Every layout newer than the original six sets its name, headline or figure in the heaviest cut.
@@ -645,9 +659,9 @@ if (typeof figma !== "undefined") {
     } else {
       try { page = figma.createPage(); }
       catch (error) { throw new Error("Figma could not add a page to this file. Figma Starter team files hold three pages: tick “Add to the current page instead”, or delete an old revision page, then retry."); }
-      page.name = `${deck.title} · Maple r${deck.revision}`;
+      page.name = `${deck.title} · ${branded ? "" : "Maple "}r${deck.revision}`;
     }
-    const styles = await styleRegistry(), frames = [];
+    const styles = await styleRegistry(branded ? "Carousel" : "Maple"), frames = [];
     try {
       if (!onCurrent) await figma.setCurrentPageAsync(page);
       for (let i = 0; i < deck.slides.length; i++) {
@@ -669,7 +683,7 @@ if (typeof figma !== "undefined") {
           spec: slide.spec || "", button: slide.button || "", mark: "\u201C",
           footer: slide.footer !== undefined ? slide.footer : slide.brand !== undefined ? slide.brand : DEFAULT_FOOTER,
           label: `${i+1} / ${deck.slides.length}${video && !slide.layout ? " · VIDEO POSTER ONLY" : ""}`,
-          placeholder: video ? "VIDEO POSTER\nOriginal video stays in Maple" : "IMAGE PLACEHOLDER\nPlace your downloaded asset here",
+          placeholder: video ? (slide.brand === undefined ? "VIDEO POSTER\nOriginal video stays in Maple" : "VIDEO POSTER\nPlace the original video here") : "IMAGE PLACEHOLDER\nPlace your downloaded asset here",
         } };
         if (spec.backdrop) await backdrop(spec.backdrop, frame, ctx);
         if (spec.shade) pinShade(frame, spec.shade);

@@ -600,7 +600,7 @@ describe('layouts, capacity and prompts for the generator',()=>{
   expect(finished.slides[1]).toMatchObject({layout:'editorial',heading:long});expect(finished.slides[1]).not.toHaveProperty('button');
   expect(finished.quality.warnings).toContain('Slide 2 lost its spec line and button so that its copy stays readable.');
   expect(finished.slides[2]).toMatchObject({layout:'editorial',heading:long});
-  for(const n of [2,3])expect(finished.quality.warnings).toContain(`Slide ${n}'s copy is still too long to sit on its picture, so the picture is set in a box between the text. Shorten the copy, then choose "Put the text on the image".`);
+  for(const n of [2,3])expect(finished.quality.warnings).toContain(`Slide ${n}'s copy is still too long to sit on its picture, so the picture does not fill the slide. Shorten the copy, then choose "Put the text on the image".`);
   // Copy that fits keeps its layout, spec line and button untouched.
   const short=slides.map(s=>s.id==='b'?{...s,heading:'Aurora desk lamp',spec:'USB-C powered'}:s),kept=carouselFinish({slides:short,imageIndices:[1,2],notes:undefined,warnings:[]},carouselCheck(short,[1,2]));
   expect(kept.slides[1]).toMatchObject({layout:'panel-left',button:'See the range',spec:'USB-C powered'});
@@ -668,7 +668,7 @@ describe('layouts, capacity and prompts for the generator',()=>{
   const finished=carouselFinish({slides,imageIndices:[1],notes:undefined,warnings:[]},check);
   expect(finished.slides[1]).toMatchObject({heading:'Doubters read listings',body:"Shoppers can't touch your product."});expect(['panel-left','panel-bottom','band-top','panel-right','overlay-left','overlay-right']).toContain(finished.slides[1]!.layout);
   expect(finished.quality.warnings).toContain("Slide 2's body was cut to what fits on its picture. Left out: “Let the description answer what it is, who it suits and how to use it.”.");
-  expect(finished.quality.warnings.join(' ')).not.toMatch(/set in a box/);
+  expect(finished.quality.warnings.join(' ')).not.toMatch(/does not fill the slide/);
   // The function alone: as many leading sentences as fit; nothing for a single sentence or a heading that is itself too long.
   const one=slides[1]!;
   expect(trimmedOnPicture({...one,body:'Short one. Short two. '+'A third sentence that goes on for a good while longer than any panel holds beside a picture, and then some more.'})).toMatchObject({body:'Short one. Short two.'});

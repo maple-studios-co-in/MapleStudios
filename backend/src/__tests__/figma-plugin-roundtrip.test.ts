@@ -42,7 +42,8 @@ describe('Figma plugin round trip against the Maple deck routes',()=>{
   expect(result.manifest).toMatchObject({schemaVersion:1,deckId:itemId,revision:1,fileKey:'UMZ5fy6LKp9JGOxBJs5yQA'});
   const saved=await post(result.manifest);expect(saved.status,JSON.stringify(saved.body)).toBe(200);
   expect(saved.body.deck.revision).toBe(2);
-  expect(saved.body.deck.slides).toEqual(slides.map(slide=>({...slide,locked:true})));
+  // The first save named this project's brand on its slides, in place of Maple's footer; the return keeps that.
+  expect(saved.body.deck.slides).toEqual(slides.map(slide=>({...slide,brand:'Figma round trip',footer:'Figma round trip',locked:true})));
   expect(saved.body.deck.figma).toMatchObject({fileKey:'UMZ5fy6LKp9JGOxBJs5yQA'});
   expect(saved.body.deck.figma.nodes.map((n:{slideId:string})=>n.slideId)).toEqual(slides.map(s=>s.id));
  });
@@ -52,7 +53,7 @@ describe('Figma plugin round trip against the Maple deck routes',()=>{
   figma.role(frames[2],'body')[0].characters='A tighter supporting line.';
   figma.role(frames[5],'footer')[0].characters='maplestudios.ai';
   // One style edit restyles the whole deck.
-  for(const [name,color] of [['Maple/Background',{r:0,g:0,b:0}],['Maple/Text',{r:1,g:1,b:1}],['Maple/Accent',{r:1,g:0,b:0}]] as const)[...figma.styles.values()].find((style:{name:string})=>style.name===name).paints=[{type:'SOLID',color}];
+  for(const [name,color] of [['Carousel/Background',{r:0,g:0,b:0}],['Carousel/Text',{r:1,g:1,b:1}],['Carousel/Accent',{r:1,g:0,b:0}]] as const)[...figma.styles.values()].find((style:{name:string})=>style.name===name).paints=[{type:'SOLID',color}];
   [frames[1]!.x,frames[2]!.x]=[frames[2]!.x,frames[1]!.x];
   const result=await returned(figma);expect(result.type,JSON.stringify(result)).toBe('manifest');
   const saved=await post(result.manifest);expect(saved.status,JSON.stringify(saved.body)).toBe(200);

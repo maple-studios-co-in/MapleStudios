@@ -124,7 +124,7 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage, onRe
     return (
       <Bar>
         <ImageIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
-        <p className="min-w-0 flex-1 text-sm max-sm:basis-full"><span className="font-medium">{boxed === 1 ? "One slide has" : `${boxed} slides have`} a picture in a box between the text.</span> <span className="text-muted-foreground">It can fill the slide with the text on it. You can undo this.</span></p>
+        <p className="min-w-0 flex-1 text-sm max-sm:basis-full"><span className="font-medium">{boxed === 1 ? "One slide has" : `${boxed} slides have`} a picture that does not fill the slide.</span> <span className="text-muted-foreground">It can fill the slide with the text on it. You can undo this.</span></p>
         <Button type="button" size="sm" disabled={!s.mayEdit} onClick={onTextOnImage}>Put the text on the image</Button>
         <Button type="button" size="sm" variant="ghost" title="The offer stays in the panel for each slide" onClick={s.keepBoxed}>Leave as it is</Button>
       </Bar>

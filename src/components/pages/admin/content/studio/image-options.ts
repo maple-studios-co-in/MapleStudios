@@ -130,8 +130,8 @@ export function imageEstimateLines(image: ImageEstimate | undefined, money: (mic
       : `${image.references} style reference image${image.references === 1 ? " is" : "s are"} sent with each one.`);
   }
   if (image.layout) lines.push("The picture fills the slide and the slide's text moves onto it.");
-  if (image.boxed === "copy") lines.push("This slide's copy is too long to sit on a picture, so the picture is set in a box between the text. Shorten the copy first if you want the picture to fill the slide.");
-  if (image.boxed === "layout") lines.push("This slide's layout arranges its text as a list, columns or a figure and has no place for a picture, so the picture is set in a box between the text. Choose a text-on-picture layout first if you want it to fill the slide.");
+  if (image.boxed === "copy") lines.push("This slide's copy is too long to sit on a picture, so the picture does not fill the slide. Shorten the copy first if you want the picture to fill the slide.");
+  if (image.boxed === "layout") lines.push("This slide's layout arranges its text as a list, columns or a figure and has no place for a picture, so the picture does not fill the slide. Choose a text-on-picture layout first if you want it to fill the slide.");
   if (image.referencesDisplaced) lines.push(`${image.referencesDisplaced} of the style's reference image${image.referencesDisplaced === 1 ? " is" : "s are"} left out to make room for the character's; the style's art direction still travels as text.`);
   if (image.referencesSkipped) lines.push(`${image.referencesSkipped} reference image${image.referencesSkipped === 1 ? " was" : "s were"} left out because ${image.referencesSkipped === 1 ? "it is" : "they are"} not available to you in this project.`);
   return lines;

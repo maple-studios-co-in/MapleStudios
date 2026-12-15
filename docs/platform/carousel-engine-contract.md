@@ -762,11 +762,27 @@ Package D of `content-saas-plan.md`: nothing made for a customer may carry Maple
 
 - A slide has an optional `brand` (one line, 40 characters). **Absent means Maple**, which is what every slide saved before is: Maple's mark, "MAPLE STUDIOS" in the header of the original layouts, "Maple Studios" as the footer when none is set. Present, the header shows that name with no mark, and it is the footer when none is set. An empty string shows no name. `slideBrand` and `slideFooter` in the shared file hold the rule; no renderer has its own copy of the words except the Figma plugin, which is separate code.
 - `content/project-brand.ts` says whose a project is. The Maple Studios Marketing project answers null. Any other is the brand named in its creative settings, or else its title; the footer is the brand's website host, or else its name. A project with neither gets no name, never Maple's.
-- `saveDeck` is the one place every deck is saved, so it names the brand there, on slides that are new to the deck. A slide saved before keeps what it had, and a client that drops the field cannot remove it. The editor is told the brand with the deck, so what it shows before a save matches.
+- `saveDeck` is the one place every deck is saved, so it names the brand there, on slides that are new to the deck. A slide saved before keeps what it had. What the sender says the brand is does not count: it can neither drop the name nor write another, and on Maple's own project the field is removed. Bringing back an earlier version gives its slides the brand's name and footer together. The editor is told the brand with the deck, so what it shows before a save matches.
 - A style list or a run for a project takes the brand's footer in place of Maple's. The settings screen, which asks without a project, edits the styles themselves.
 - Downloads are named after the creative (`summer-menu-01.png`), not `maple-<id>-slide-1`.
 
 This also applies to agency projects other than Maple's own marketing: new slides there are now named after the project's brand. Their saved decks are unchanged.
 
+- A brand's Figma file uses `Carousel/` style names and neutral page, layer and placeholder wording. Emoji are left out of a brand name, and characters the Canva file's fonts lack are left out of the header there, because a name cannot be edited on the slide.
+
 **Still Maple's:** the older storyboard-frame reel export (`reel-renderer.ts`) and the writing prompts in `automation.ts` and `copywriting.ts`. Reels are off for customers at launch, and the prompts belong to package P3.
 
+## 20. Type on a rich slide (15 December 2026)
+
+Package E of `content-saas-plan.md`. It changes only slides with the rich finish; flat and soft slides draw what they drew.
+
+- **Larger where copy is short.** `RICH_TYPE` raises the starting size and the room of each layout's type (a headline from 132 to 176, a name over a picture from 92 to 150, a figure from 280 to 420). The smallest size does not change, so whatever `checkCarouselFit` allows is still drawn.
+- **Better breaks.** `balanced` sets a paragraph on the narrowest width that takes no more lines, so a heading does not end on one word. A name over a picture prefers three lines a little smaller to four (four to five elsewhere), down to 68% of the first size that fits.
+- **A clear order.** The benefit line takes the accent wherever it can be read: the deeper foot of a bottom panel is laid lighter, and the colour beside a picture reaches a little further, to allow it. Numerals and big figures keep the accent by laying less colour behind them. Retro Editorial's accent treatment is now `both`.
+- **Lists** have more air and a thin line between items. If that makes an allowed list too tall, the earlier spacing is used.
+- **No slide leaves the look of its deck.** A rich slide whose layout has no place for a picture but which carries one (an original layout, a list, a comparison) shows it faintly behind the copy instead of in a box. Where real font metrics are tighter than the check, the fallback is drawn in the deck's look too. The notes a run leaves now say the picture "does not fill the slide" rather than that it is in a box.
+- **Figma** uses the same sizes; its test lays every layout out at its tallest. Line breaks there are Figma's own, without balancing, and the original layouts keep their own type.
+
+**Limit:** while a heading is being typed on the canvas it wraps at the full width, and settles into balanced lines when the typing ends.
+
+**Reviewed.** An independent read-only review on 15 December compared flat and soft slides with the commit before packages D and E (40,000 draw lists, 4,000 canvas logs, 20,000 Figma blueprints, 400 deck files) and found no difference, and drew about 39,000 accepted rich slides without a word lost or outside the slide. Fixed from it: a rich slide with its own picture that the check accepted could be refused when drawn and stop the whole deck's export (it now falls back to the boxed drawing); the Figma and brand-name points in section 19; a contrast just under 4.5:1 for an outlined button and one benefit line beside a picture; and needless measuring of sizes that were too tall.

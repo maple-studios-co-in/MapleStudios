@@ -24,7 +24,7 @@ export const mapleEditorial=style('maple-editorial','Maple Editorial',
   {heading:'Three habits worth keeping',body:'Write it down before you discuss it\nDecide who owns it\nLook at it again on Friday',visualPrompt:'',layout:'list'}]);
 
 const retro=style('maple-retro-editorial','Retro Editorial',
- {background:'#FFF3D3',foreground:'#321F2B',accent:'#741A14',font:'sans',footer:'maplestudios.ai',panelShape:'straight',accentStyle:'button',surface:'rich',photoTone:'deep'},
+ {background:'#FFF3D3',foreground:'#321F2B',accent:'#741A14',font:'sans',footer:'maplestudios.ai',panelShape:'straight',accentStyle:'both',surface:'rich',photoTone:'deep'},
  {summary:'Cream paper and maroon, like a well-kept print annual. Photographs are set on deep maroon.',
   art:{framing:'A large outlined illustration of one object or figure, cropped boldly, with a flat cast shadow.',lighting:'Flat print lighting: no gradients, one offset shadow shape.',motifs:'Thick ink outlines, halftone dots, maroon and rose spot colour on cream paper, simple geometric props.',avoid:'Photographic realism, soft gradients, glossy 3D, more than three colours.'},
   layouts:['panel-bottom','overlay-left','band-top','overlay-right','headline','list','stat','cta']},

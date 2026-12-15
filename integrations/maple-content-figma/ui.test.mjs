@@ -43,7 +43,7 @@ test("a manifest reply offers the download named after the deck and revision", (
   ui.element("export").onclick();
   ui.receive(ui.top, { type: "manifest", manifest: { deckId: "deck-1", revision: 4, frames: [] } });
   assert.equal(ui.element("download").hidden, false);
-  assert.equal(ui.element("download").download, "maple-deck-1-r4-figma.json");
+  assert.equal(ui.element("download").download, "carousel-deck-1-r4-figma.json");
 });
 
 test("a message from any other window is ignored", () => {

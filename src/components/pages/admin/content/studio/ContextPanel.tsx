@@ -245,7 +245,7 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
         <p className="text-xs leading-4 text-muted-foreground">{withPicture} of {s.slides.length} slides have a picture. A slide&apos;s own picture is chosen on that slide.</p>
         {boxed > 0 && (
           <div role="note" className="space-y-2 rounded-lg border border-primary/40 bg-accent/60 p-3 text-xs leading-5">
-            <p><span className="font-medium">{boxed === 1 ? "One slide has" : `${boxed} slides have`} a picture in a box between the text.</span> It can fill the slide with the text on it.</p>
+            <p><span className="font-medium">{boxed === 1 ? "One slide has" : `${boxed} slides have`} a picture that does not fill the slide.</span> It can with the text on it.</p>
             <Button type="button" size="sm" disabled={!editable} onClick={onTextOnImageAll}>Put the text on the image</Button>
             <p className="text-muted-foreground">Protected slides are left alone. One undo puts them back.</p>
           </div>
@@ -313,7 +313,7 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
         </Group>
         {s.canEditDeck && <Group title="On every slide">
           {<Row label="Footer line" value={footerShared?.mixed ? "Mixed" : (footerShared?.value as string | undefined) === "" ? "Hidden" : (footerShared?.value as string | undefined) ?? slideFooter(slide)} onClick={() => open("footer")} />}
-          <Row label="Pictures" value={boxed > 0 ? `${boxed} in a box` : `${s.slides.filter((value) => value.assetId).length} of ${s.slides.length}`} onClick={() => open("pictures")} />
+          <Row label="Pictures" value={boxed > 0 ? `${boxed} not filling` : `${s.slides.filter((value) => value.assetId).length} of ${s.slides.length}`} onClick={() => open("pictures")} />
         </Group>}
         <div className="space-y-3 px-4 py-3.5">
           <p className="text-xs tabular-nums text-muted-foreground">1080 × 1350 · {s.slides.length} of {maxSlides} slides · Revision {studio.deck.revision}</p>
@@ -403,7 +403,7 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
           )}
           {onImage && s.canEditDeck && (
             <div role="note" className="space-y-2 rounded-lg border border-primary/40 bg-accent/60 p-3 text-xs leading-5">
-              <p><span className="font-medium">The image sits in a box {layout?.placement === "side" ? "beside" : "between"} the text on this layout.</span> It can fill the slide with the text on it instead.</p>
+              <p><span className="font-medium">The image does not fill the slide on this layout.</span> It can fill the slide with the text on it instead.</p>
               {onImage.fits ? (
                 <>
                   <Button type="button" size="sm" disabled={!editable} onClick={() => { s.setLayouts(() => onImage.id, slide.id); }}>Put the text on the image</Button>

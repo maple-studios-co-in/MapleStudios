@@ -28,6 +28,9 @@ describe('whose name a project\'s slides carry',()=>{
  it('is the brand in creative settings, then the project title, and nothing for Maple\'s own project',async()=>{
   expect(await projectBrand(marketingProject)).toBeNull();expect(await projectBrand(client)).toEqual({name:'Juniper & Co',footer:'Juniper & Co'});
   await brandSettings({name:'Juniper',website:'https://www.juniper.example/shop'});expect(await projectBrand(client)).toEqual({name:'Juniper',footer:'juniper.example'});
+  // A name in a script the deck file cannot draw never stops the file; emoji are left out of the name itself.
+  await Project.updateOne({_id:client},{$set:{title:'Café 🍜 餐厅'}});await db().collection('content_studio_settings').deleteMany({});expect((await projectBrand(client))!.name).toBe('Café 餐厅');
+  const file=await carouselDeckPdf({title:'Deck',slides:[slide('a',{brand:'Café 餐厅',footer:'cafe.example',layout:'editorial'}),slide('b',{brand:'餐厅',footer:'cafe.example',layout:'headline'})].map(s=>slideSchema.parse(s)),images:new Map()});expect(file.pages).toBe(2);
   expect(await projectBrand(new mongoose.mongo.ObjectId().toHexString())).toEqual({name:'',footer:''});
  });
  it('names the brand on a new deck however it was sent, and tells the editor whose deck it is',async()=>{
@@ -37,12 +40,20 @@ describe('whose name a project\'s slides carry',()=>{
   // An editor or design tool that does not know the field cannot drop it.
   const again=await call('put',base).send({revision:saved.body.deck.revision,slides:saved.body.deck.slides.map(({brand:_b,...s}:Slide)=>{void _b;return s;})});
   expect(again.body.deck.slides.every((s:Slide)=>s.brand==='Juniper & Co')).toBe(true);
+  // Nor can it write another: what the sender says the brand is does not count.
+  const forged=await call('put',base).send({revision:again.body.deck.revision,slides:[...again.body.deck.slides.map((s:Slide)=>({...s,brand:'Maple Studios'})),slide('e',{brand:'Maple Studios'})]});
+  expect(forged.body.deck.slides.every((s:Slide)=>s.brand==='Juniper & Co')).toBe(true);
   expect(JSON.stringify((await call('get',base+'/export')).body)).not.toMatch(/maple/i);
  });
  it('leaves Maple\'s own decks, and every deck saved before, as they were',async()=>{
   const base=await deckOf(marketingProject),own=await call('put',base).send({revision:0,slides:[slide('a'),slide('b')]});
   expect(own.body).not.toHaveProperty('brand');expect(own.body.deck.slides.some((s:Slide)=>'brand' in s||'footer' in s)).toBe(false);
   expect(brandSlides([{id:'old'},{id:'new'}],[{id:'old'}],{name:'J',footer:'j.example'})).toEqual([{id:'old'},{id:'new',brand:'J',footer:'j.example'}]);
+  expect(brandSlides([{id:'a',brand:'Someone'}],[],null)).toEqual([{id:'a'}]);
+  // An earlier version brought back over a branded deck takes the name and the footer together.
+  expect(brandSlides([{id:'a',footer:'maplestudios.ai'}],[{id:'a'},{id:'a',brand:'J',footer:'j.example'}],{name:'J',footer:'j.example'})).toEqual([{id:'a',brand:'J',footer:'j.example'}]);
+  // A footer someone typed on a slide that already had the name is theirs, whatever it says.
+  expect(brandSlides([{id:'a',brand:'J',footer:'maplestudios.ai'}],[{id:'a',brand:'J',footer:'j.example'}],{name:'J',footer:'j.example'})).toEqual([{id:'a',brand:'J',footer:'maplestudios.ai'}]);
   expect(()=>slideSchema.parse(slide('a',{brand:'Two\nlines'}))).toThrow();
  });
  it('offers a project the built-in styles with its own footer, and the settings screen the styles themselves',async()=>{

@@ -494,7 +494,7 @@ export function carouselFinish(draft:CarouselDraft,check:ReturnType<typeof carou
   const planned=draft.imageIndices.includes(i)&&!s.assetId?{assetId:'planned'}:{},onPicture=(draft.imageIndices.includes(i)||!!s.assetId)&&fillsSlide(s.layout as Layout);
   const whole=checkCarouselFit({...s,...planned});
   // Said only when every text-on-picture layout was tried and the copy, even after the repair, is too long for all of them.
-  const boxed=()=>{settled.add(s.id);return dropped.push(`Slide ${i+1}'s copy is still too long to sit on its picture, so the picture is set in a box between the text. Shorten the copy, then choose "Put the text on the image".`);};
+  const boxed=()=>{settled.add(s.id);return dropped.push(`Slide ${i+1}'s copy is still too long to sit on its picture, so the picture does not fill the slide. Shorten the copy, then choose "Put the text on the image".`);};
   // Before a picture is boxed, the body is cut back to the leading sentences that fit on it, and what was left out is said, so nothing is lost unseen.
   // Not on the closing slide, whose last sentence is the next step, nor on a slide that cites a source, where the cited fact could be what is cut.
   const cut=(slide:Slide)=>{const kept=onPicture&&i<check.slides.length-1&&!slide.sourceIds.length?trimmedOnPicture(slide,s.layout as Layout):null;if(kept){const left=Array.from(kept.left);dropped.push(`Slide ${i+1}'s body was cut to what fits on its picture. Left out: “${left.slice(0,240).join('')}${left.length>240?'…':''}”.`);settled.add(s.id);}return kept;};

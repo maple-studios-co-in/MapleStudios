@@ -302,3 +302,14 @@ test("a soft panel adds its tone to whatever holds the panel, and a flat slide's
   for (const layout of api.LAYOUTS.slice(0, 6)) assert.ok(!JSON.stringify(api.blueprint(layout, false, soft, 0)).includes('"shade"'), layout);
   assert.throws(() => api.validateDeck({ schemaVersion: 1, deckId: "d", revision: 0, title: "T", width: 1080, height: 1350, slides: [Object.assign({ id: "a", type: "image", heading: "", body: "", visualPrompt: "", locked: false, surface: "grain" }, slide), Object.assign({ id: "b", type: "image", heading: "", body: "", visualPrompt: "", locked: false }, slide)] }), /Unsupported panel finish\. Update the Maple Content plugin/);
 });
+
+test("a rich slide takes the shared file's larger type, and its worst-case copy still stays inside the slide", async () => {
+  const shared = await import("../../shared/carousel-layout.mjs"), plain = value => JSON.parse(JSON.stringify(value));
+  assert.deepEqual(plain(api.RICH_TYPE), shared.RICH_TYPE); assert.deepEqual(plain(api.easedStops()), shared.easedStops());
+  const slide = { background: "#3A0D0A", textColor: "#FFF3D3", accent: "#E77B74", spec: "Spec", button: "Button", surface: "rich" };
+  for (const layout of api.LAYOUTS.slice(6, 19)) {
+    const bleed = api.BLEED.includes(layout), leaves = arrange(api.blueprint(layout, bleed, slide, 0), 0, 0, 1080, 1350, [], layout), plan = shared.richPlan(shared.layoutGeometry(layout, bleed), layout);
+    for (const leaf of leaves.filter(leaf => leaf.spec.kind === "text")) assert.ok(leaf.x >= 64 && leaf.x + leaf.width <= 1016 && leaf.y >= 56 && leaf.y + leaf.height <= 1294, `${layout}: ${leaf.spec.name} at ${leaf.y} to ${leaf.y + leaf.height}`);
+    const heading = leaves.find(leaf => leaf.spec.role === "heading"); assert.deepEqual([heading.spec.size, heading.spec.maxHeight], [plan.heading.size, plan.heading.height], layout);
+  }
+});

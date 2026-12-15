@@ -363,20 +363,25 @@ const richCover = level => 1 - (1 - RICH.shade * level) * (1 - RICH.glow * level
  */
 const richTones = (slide, level, behind, cover = richCover(level)) => (behind ? ["#FFFFFF", "#000000"].map(tone => mix(slide.background, tone, RICH.backdrop)) : [slide.background])
   .flatMap(base => [base, mix(base, slide.accent ?? "#B75B77", cover)]);
-/** Whether a colour of text reads on the slide's background laid at `opacity` over any picture, however light or dark. */
-export const readsOverPicture = (color, background, opacity) => ["#FFFFFF", "#000000"].every(tone => contrastRatio(color, mix(background, tone, 1 - opacity)) >= 4.5);
+/** Whether a colour of text reads on the slide's background laid at `opacity` over any picture, however light or dark. Asked for slightly more than 4.5:1, because a fade is drawn in straight steps that dip a little under its curve. */
+export const readsOverPicture = (color, background, opacity) => ["#FFFFFF", "#000000"].every(tone => contrastRatio(color, mix(background, tone, 1 - opacity)) >= 4.6);
 /** How strongly a rich slide's colour layers may be laid: 1, or less where the slide's text would stop reading on them (`behind`: with a faint picture under them). 0 is flat. */
 export function richLevel(slide, behind = false) {
   if (slide.surface !== "rich") return 0;
-  return [1, 0.8, 0.6, 0.4, 0.2].find(level => richTones(slide, level, behind).every(tone => contrastRatio(slide.textColor, tone) >= 4.5)) ?? 0;
+  const levels = [1, 0.8, 0.6, 0.4, 0.2].filter(level => richTones(slide, level, behind).every(tone => contrastRatio(slide.textColor, tone) >= 4.5));
+  // A little less colour behind is worth it where it lets numerals and big figures keep the accent.
+  return levels.find(level => level >= 0.4 && richTones(slide, level, behind).every(tone => contrastRatio(slide.accent ?? "#B75B77", tone) >= 3)) ?? levels[0] ?? 0;
 }
 /**
  * The picture a rich slide without one of its own shows faintly behind its colour. The deck's still images are shared out in
  * order among the slides that would show one, each borrowed once, so no picture turns into wallpaper. Null where the picture's lightest or darkest part
  * would make the slide's text hard to read, and where the deck has none. Derived when the slide is drawn; nothing is stored.
  */
+/** A rich slide whose layout has no place for a picture, but which carries one, shows it faintly behind its copy, where the copy stays readable, instead of in a box. */
+const ownBehind = slide => !!slide.assetId && slide.type !== "video" && slide.surface === "rich" && !!slide.layout && !placesMedia(slide.layout) && richLevel(slide, true) > 0;
 const borrows = slide => !!slide && !slide.assetId && !placesMedia(slide.layout) && slide.surface === "rich" && richLevel(slide, true) > 0;
 export function richBackdrop(slide, deck, index) {
+  if (ownBehind(slide)) return { slide: index, assetId: slide.assetId };
   if (!borrows(slide)) return null;
   const seen = new Set(), pictures = [];
   (deck ?? []).forEach((other, at) => { if (at !== index && other?.assetId && other.type !== "video" && !seen.has(other.assetId)) { seen.add(other.assetId); pictures.push({ slide: at, assetId: other.assetId }); } });
@@ -422,6 +427,34 @@ const easedAt = at => { const t = Math.min(1, Math.max(0, at)); return 1 - t * t
 export const richReach = (slide, edge, from, length) => readsOverPicture(slide.textColor, slide.background, easedAt((edge - from) / length)) ? from : Math.max(from, edge);
 /** The colour of the benefit line at `at` of the way through a fade: its own, or the text colour where its own would not read. */
 export const richBenefit = (slide, color, at) => readsOverPicture(color, slide.background, easedAt(at)) ? color : slide.textColor;
+/**
+ * Type on a rich slide: larger where the copy is short, because a name of two words should fill its line. Only the starting size
+ * and the room grow; the smallest size stays, so whatever the fit check allows still fits. Sizes step down until the copy fits.
+ */
+export const RICH_TYPE = {
+  wide: { heading: { size: 150, height: 330 }, body: { size: 54, height: 130 } }, side: { heading: { size: 132, height: 520 }, body: { size: 58, height: 240 } }, corner: { heading: { size: 124, height: 380 } },
+  headline: { heading: { size: 176, height: 620 }, body: { size: 56, height: 220 } }, list: { heading: { size: 108, height: 300 }, body: { size: 58, height: 680 } }, stat: { heading: { size: 420, height: 430 }, body: { size: 60 } },
+  compare: { heading: { size: 104, height: 230 }, columns: { size: 46 } }, testimonial: { heading: { size: 88, height: 600 }, body: { size: 42 } }, cta: { heading: { size: 136, height: 430 }, body: { size: 52, height: 220 } },
+  collage: { heading: { size: 120, height: 330 } }, original: { heading: { size: 124 }, body: { size: 50 } },
+};
+/** A layout's plan with the type of a rich slide. */
+export function richPlan(plan, layout) {
+  const key = originalIds.includes(layout) ? "original" : !isBleedLayout(layout) ? layout : plan.panel === "bottom" || plan.panel === "band" ? "wide" : plan.panel === "corner" ? "corner" : "side", type = RICH_TYPE[key];
+  if (!type) return plan;
+  return { ...plan, heading: { ...plan.heading, ...type.heading }, body: { ...plan.body, ...type.body }, ...(plan.columns && type.columns ? { columns: plan.columns.map(column => ({ ...column, ...type.columns })) } : {}) };
+}
+/**
+ * Lines of even length instead of full ones with a word left over: the narrowest width that takes no more lines than the full
+ * width does. A single word is never split to get there.
+ */
+function balanced(wrap, text, width, longest) {
+  const full = wrap(text, width), count = full.length;
+  if (count < 2) return full;
+  if (text.includes("\n")) { const parts = text.split("\n").flatMap(part => balanced(wrap, part, width, longest)); return parts.length > count ? full : parts; }
+  let best = full;
+  for (let narrow = width - 12; narrow >= Math.max(longest, width * 0.45); narrow -= 12) { const lines = wrap(text, narrow); if (lines.length > count) break; best = lines; }
+  return best;
+}
 /** The disc each pair of neighbouring slides shares, by the gap between them: its height and size vary so the strip does not repeat. */
 const discs = [{ y: 1190, r: 290 }, { y: 70, r: 230 }, { y: 1230, r: 330 }, { y: 50, r: 250 }];
 
@@ -434,27 +467,48 @@ const discs = [{ y: 1190, r: 290 }, { y: 70, r: 230 }, { y: 1230, r: 330 }, { y:
  * (the slide's font at its heaviest, for large names and figures) or "ui" (the header and footer).
  */
 export function composeSlide(slide, index, total, hasMedia, measure, deck) {
+  if (!hasMedia || !ownBehind(slide)) return compose(slide, index, total, hasMedia, measure, deck);
+  // The fit check measures the boxed picture's layout, which can hold more text than the layout with the picture behind it.
+  // Copy that only the boxed one holds is drawn there, so a slide the check accepts is never refused here.
+  try { return compose(slide, index, total, hasMedia, measure, deck); } catch { return null; }
+}
+function compose(slide, index, total, hasMedia, measure, deck) {
   const layout = slide.layout;
   // On a rich slide the six original layouts are drawn from this list too, as a headline over a roomy paragraph, so a slide whose
   // copy falls back to one of them keeps the look of its deck. Everywhere else they keep their own drawing code.
-  const roomy = slide.surface === "rich" && originalIds.includes(layout) && !hasMedia;
-  if (!roomy && (!composedIds.includes(layout) || (hasMedia && !placesMedia(layout)))) return null;
+  const own = hasMedia && ownBehind(slide), roomy = slide.surface === "rich" && originalIds.includes(layout) && (!hasMedia || own);
+  if (!roomy && (!composedIds.includes(layout) || (hasMedia && !placesMedia(layout) && !own))) return null;
   // A collage cover with fewer than two pictures to draw on, and no image of its own, is an opening headline.
   const pictures = layout === "collage" ? collageSources(deck, index) : [];
   if (layout === "collage" && pictures.length < 2 && !hasMedia) return { layout, ops: composeSlide({ ...slide, layout: "headline" }, index, total, false, measure).ops };
-  const rich = slide.surface === "rich", behind = rich && !hasMedia && layout !== "collage" && !isBleedLayout(layout) && layout !== "keyword" ? richBackdrop(slide, deck, index) : null;
-  const plan = roomy ? richRoomy(layout) : layoutGeometry(layout, hasMedia), 
-    // A slide that fills with its picture draws one colour layer at most, the deeper foot of a bottom panel.
-    colors = rich ? richColors(slide, !!behind, isBleedLayout(layout) ? (layout === "panel-bottom" ? RICH.shade * richLevel(slide) : 0) : undefined) : slideColors(slide), ops = [], text = slide.textColor;
+  const rich = slide.surface === "rich", behind = rich && (!hasMedia || own) && layout !== "collage" && !isBleedLayout(layout) && layout !== "keyword" ? richBackdrop(slide, deck, index) : null;
+  const drawn = roomy ? richRoomy(layout) : layoutGeometry(layout, hasMedia && !own), plan = rich ? richPlan(drawn, layout) : drawn, 
+    // A slide that fills with its picture draws one colour layer at most, the deeper foot of a bottom panel, laid no
+    // stronger than lets the benefit line keep the accent.
+    foot = layout === "panel-bottom" ? RICH.shade * ([1, 0.8, 0.6, 0.4].find(share => contrastRatio(slide.accent ?? "#B75B77", mix(slide.background, slide.accent ?? "#B75B77", RICH.shade * share)) >= 4.5) ?? 1) * richLevel(slide) : 0,
+    colors = rich ? richColors(slide, !!behind, isBleedLayout(layout) ? foot : undefined) : slideColors(slide), ops = [], text = slide.textColor;
   // `whole` keeps large type from breaking inside a word: the size steps down until every word fits on a line of its own.
+  const evened = ({ set, ...fitted }) => rich ? { ...fitted, blocks: set(true) } : fitted;
   const block = (paragraphs, bounds, minimum, gap, label, family = "slide", whole = false) => {
-    const leading = bounds.leading ?? 1.25;
+    const leading = bounds.leading ?? 1.25, most = plan.panel ? 3 : 4;
+    let first;
     for (let size = bounds.size; size >= minimum; size -= 2) {
       if (whole && size > minimum && paragraphs.some(part => part.text.split(/\s+/).some(word => word && measure.width(word, size, part.weight ?? 400, family) > bounds.width))) continue;
-      const blocks = paragraphs.map(part => measure.wrap(part.text, bounds.width, size, part.weight ?? 400, family));
-      const used = blocks.reduce((sum, lines) => sum + lines.length, 0) * size * leading + Math.max(0, blocks.length - 1) * size * gap;
-      if (used <= bounds.height) return { size, blocks, height: used, leading, family };
+      const set = even => paragraphs.map(part => {
+        const weight = part.weight ?? 400, wrap = (value, width) => measure.wrap(value, width, size, weight, family);
+        // Evening out the lines never adds one, so it is left until the plain lines are short enough.
+        return rich && even ? balanced(wrap, part.text, bounds.width, Math.max(0, ...part.text.split(/\s+/).filter(Boolean).map(word => measure.width(word, size, weight, family) + 1))) : wrap(part.text, bounds.width);
+      });
+      const blocks = set(false), used = blocks.reduce((sum, lines) => sum + lines.length, 0) * size * leading + Math.max(0, blocks.length - 1) * size * gap;
+      if (used > bounds.height) continue;
+      const fitted = { size, blocks, height: used, leading, family, set };
+      if (!rich || !whole) return evened(fitted);
+      // A name reads better on three lines (four without a picture) a little smaller than on more, one word each.
+      if (first && size < first.size * 0.68) return evened(first);
+      if (blocks[0].length <= most) return evened(fitted);
+      first ??= fitted;
     }
+    if (first) return evened(first);
     throw new Error(`This slide has more text than fits readably. Shorten the ${label} or choose an editorial layout.`);
   };
   // Draws fitted paragraphs from `y` down and returns the y after the last line.
@@ -590,13 +644,17 @@ export function composeSlide(slide, index, total, hasMedia, measure, deck) {
         ops.push({ op: "glow", color: slide.background, x: 0, y: 160, r, stops: [[0, 1], ...easedStops().map(([at, opacity]) => [from + at * (1 - from), opacity])] });
         benefit = richBenefit(slide, colors.benefit, (reach - from) / (1 - from));
       } else {
-        const right = plan.side === "right", { fade } = RICH.side, edge = right ? WIDTH - plan.heading.x : plan.heading.x + plan.heading.width, solid = richReach(slide, edge, RICH.side.solid, fade);
-        benefit = richBenefit(slide, colors.benefit, (edge - solid) / fade);
+        // Measured from the side the colour is on: at the right the copy starts at its far edge, at the left it ends there.
+        const right = plan.side === "right", { fade } = RICH.side, far = fitted => right ? WIDTH - plan.heading.x : plan.heading.x + Math.max(0, ...(fitted ? fitted.blocks.flat().map(row => measure.width(row, fitted.size, 800, fitted.family)) : []));
+        const line = far(fitted.body); let solid = richReach(slide, Math.max(far(fitted.heading), line, far(fitted.spec), button && !colors.buttonFilled ? (right ? WIDTH - plan.button.x : plan.button.x + button.width) : 0), RICH.side.solid, fade);
+        // The colour reaches a little further where that lets the benefit line keep the accent.
+        if (colors.benefit !== text) for (let reach = solid; reach <= Math.max(solid, line); reach += 20) if (readsOverPicture(colors.benefit, slide.background, easedAt((line - reach) / fade))) { solid = reach; break; }
+        benefit = richBenefit(slide, colors.benefit, (line - solid) / fade);
         rect(slide.background, box(right ? WIDTH - solid : 0, 0, solid, HEIGHT));
         ops.push({ op: "fade", color: slide.background, x: right ? WIDTH - solid - fade : solid, y: 0, width: fade, height: HEIGHT, solid: plan.side, stops: easedStops() });
       }
       // The deeper foot of a rich slide belongs to the colour, so it is left off where the picture reaches the bottom edge.
-      if (level && plan.panel === "bottom") ops.push({ op: "fade", color: colors.accent, x: 0, y: HEIGHT - 520, width: WIDTH, height: 520, solid: "bottom", stops: easedStops(RICH.shade * level) });
+      if (foot) ops.push({ op: "fade", color: colors.accent, x: 0, y: HEIGHT - 520, width: WIDTH, height: 520, solid: "bottom", stops: easedStops(foot) });
       track();
     } else if (plan.panel === "side" || plan.panel === "corner") {
       ops.push({ op: "path", color: slide.background, commands: panelPath(slide) });
@@ -633,14 +691,19 @@ export function composeSlide(slide, index, total, hasMedia, measure, deck) {
   if (layout === "list") {
     const items = listItems(slide.body);
     if (items.length) {
-      const fitted = block(items.map(item => ({ text: item })), plan.body, 24, plan.list.gap, "body");
+      let gap = rich ? 0.95 : plan.list.gap, fitted;
+      // The wider spacing of a rich list is given up before a list the fit check allowed is refused.
+      try { fitted = block(items.map(item => ({ text: item })), plan.body, 24, gap, "body"); }
+      catch (error) { if (!rich) throw error; gap = plan.list.gap; fitted = block(items.map(item => ({ text: item })), plan.body, 24, gap, "body"); }
       y = Math.round(y + plan.list.after);
       fitted.blocks.forEach((rows, n) => {
+        // On a rich slide a thin line parts one item from the next, so a short list still holds its space.
+        if (rich && n) ops.push({ op: "shape", color: text, opacity: 0.22, commands: roundedRectPath(64, y - fitted.size * gap / 2 - 1, WIDTH - 128, 2, [0, 0, 0, 0]) });
         ops.push({ op: "text", text: String(n + 1).padStart(2, "0"), x: plan.list.numberX, y, size: fitted.size, weight: 800, color: colors.display, baseline: "top", align: "left", family: "display", role: "chrome", part: n });
         rows.forEach(row => { if (row) ops.push({ op: "text", text: row, x: plan.body.x, y, size: fitted.size, weight: 400, color: text, baseline: "top", align: "left", family: "slide", role: "body", part: n }); y += fitted.size * 1.25; });
-        y += fitted.size * plan.list.gap;
+        y += fitted.size * gap;
       });
-      y -= fitted.size * plan.list.gap;
+      y -= fitted.size * gap;
     }
   } else if (layout === "compare") {
     const columns = compareColumns(slide.body).map(column => [column.label && { text: column.label, weight: 700 }, column.text && { text: column.text, weight: 400 }].filter(Boolean));
@@ -664,7 +727,10 @@ export function composeSlide(slide, index, total, hasMedia, measure, deck) {
     }
   }
   const shift = Math.max(0, Math.floor((plan.poster.bottom - y) * 0.45));
-  for (const op of ops.slice(from)) op.y += shift;
+  for (const op of ops.slice(from)) {
+    if (op.op === "shape") op.commands = op.commands.map(command => command.map((value, i) => i && i % 2 === 0 ? value + shift : value));
+    else op.y += shift;
+  }
   if (plan.poster.brand === "always" || (plan.poster.brand === "first" && index === 0)) brandLine(centre);
   return { layout, ops };
 }

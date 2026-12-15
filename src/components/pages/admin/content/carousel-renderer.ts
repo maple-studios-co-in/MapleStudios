@@ -180,6 +180,8 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
     // Real metrics can be tighter than the conservative check. The editorial layout is the free fallback, unless it would drop a spec line or button.
     if (slide.spec || slide.button) throw e;
     effectiveLayout = "editorial";
+    // A rich slide keeps the look of its deck there too.
+    if (slide.surface === "rich") try { composed = composeSlide({ ...slide, layout: effectiveLayout }, index, total, !!slide.assetId, measure, deck?.slides); } catch { /* drawn as the original layout */ }
   }
   if (composed) {
     let media: Frame | undefined;
@@ -191,7 +193,8 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
     };
     // A collage cover draws other slides' pictures, and its own only when it has fewer than two of theirs; every other layout draws its own.
     const pictures = new Map<number, Frame>();
-    for (const op of composed.ops) if (op.op === "tile" && op.behind) {
+    for (const op of composed.ops) if (op.op === "tile" && op.behind && op.slide === index) pictures.set(index, await load(asset, "The slide's media is unavailable. Reload the studio or choose another attached asset."));
+    else if (op.op === "tile" && op.behind) {
       // The faint picture behind a rich slide belongs to another slide. If it cannot be read the slide is drawn without it; that slide says what is wrong.
       try { pictures.set(op.slide, await load(deck!.asset(deck!.slides[op.slide]!), "")); } catch { /* drawn without it */ }
     } else if (op.op === "tile" && !pictures.has(op.slide)) pictures.set(op.slide, op.slide === index

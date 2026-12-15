@@ -118,7 +118,7 @@ export function LayoutChooser({ open, onOpenChange, slide, index, total, options
             <p className="mb-3 flex flex-wrap items-baseline gap-x-2 text-[13px]" role="status">
               <span className="font-medium">{category?.title ?? "Layouts"}</span><span className="tabular-nums text-muted-foreground">{shown.length} {shown.length === 1 ? "layout" : "layouts"}</span>
               {category?.note && <span className="basis-full text-xs text-muted-foreground">{category.note}</span>}
-              {filter.category === originalGroup && hasImage && <span className="basis-full text-xs text-muted-foreground">On these the image stays in a box.</span>}
+              {filter.category === originalGroup && hasImage && <span className="basis-full text-xs text-muted-foreground">On these the image does not fill the slide.</span>}
             </p>
             {!shown.length && <p className="rounded-lg border border-dashed p-6 text-center text-[13px] text-muted-foreground">{filter.category === favouriteCategory && !favourites.length ? "No favourites yet. Mark a layout with the heart to keep it here." : "No layout matches. Clear the search or a filter."}</p>}
             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">

@@ -174,5 +174,5 @@ test("the cost of one picture says where it will sit: on the slide with the text
   assert.ok(boxed.some((line) => /too long to sit on a picture/.test(line) && /Shorten the copy first/.test(line)));
   assert.ok(imageEstimateLines({ ...base, boxed: "layout" }, money).some((line) => /list, columns or a figure/.test(line) && /Choose a text-on-picture layout first/.test(line)));
   // A slide that already fills with its picture says neither.
-  for (const line of imageEstimateLines(base, money)) assert.ok(!/fills the slide|in a box/.test(line), line);
+  for (const line of imageEstimateLines(base, money)) assert.ok(!/fills the slide|not fill the slide/.test(line), line);
 });

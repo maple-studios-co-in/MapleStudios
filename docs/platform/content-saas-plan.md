@@ -115,6 +115,10 @@ Order inside Claude's column is serial: D, E, G and J all edit the drawing engin
 - It works only for the Maple Marketing project, with Gemini as the only provider. There is no Veo or Higgsfield code, no separate voiceover, and captions are not burned in.
 - A first real product ad needs the owner's paid Gemini key, a product photo and a licensed track: about $2.50, or about $5 if every clip is made twice.
 
+## Decisions the owner has made
+
+- **15 December 2026, waitlist emails:** kept until launch, then deleted. "Launch" is read here as gate 3, when Maple Content opens to the public. At launch, in this order: send the invitations, then delete the list, backups following their own schedule. Anyone who asks to be removed sooner is removed.
+
 ## Most likely to go wrong
 
 | Risk | What we do |

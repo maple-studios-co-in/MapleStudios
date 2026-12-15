@@ -71,6 +71,9 @@ export function richLevel(slide: ColorSlide, behind?: boolean): number;
 export function richBackdrop(slide: ColorSlide & { assetId?: string }, deck: readonly DeckSlide[] | undefined, index: number): CollageSource | null;
 /** The deep version of a light palette, for copy set on photographs. A dark palette comes back unchanged. */
 export function deepTone(palette: { background: string; textColor: string; accent?: string }): { background: string; textColor: string; accent: string };
+/** The starting sizes and room of a rich slide's type, by kind of layout, and a layout's plan with them applied. */
+export const RICH_TYPE: Record<string, { heading: { size: number; height?: number }; body?: { size: number; height?: number }; columns?: { size: number } }>;
+export function richPlan(plan: LayoutGeometry, layout: Layout): LayoutGeometry;
 export function readsOverPicture(color: string, background: string, opacity: number): boolean;
 export function richReach(slide: ColorSlide, edge: number, from: number, length: number): number;
 export function richBenefit(slide: ColorSlide, color: string, at: number): string;

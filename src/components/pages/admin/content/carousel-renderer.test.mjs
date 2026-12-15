@@ -592,7 +592,7 @@ test("on a rich picture slide the picture melts into the colour, with no hard pa
     const bars = ops.filter(op => op.op === "shape"); assert.equal(bars.length, 4, `${layout}: one bar a slide`); assert.deepEqual(bars.map(op => op.opacity === 1), [false, true, false, false]);
     const top = Math.min(...ops.filter(op => op.op === "text").map(op => op.y)); assert.ok(top > 70, `${layout}: copy starts at ${top}`);
     assert.ok(Math.max(...ops.filter(op => op.op === "text").map(op => op.y + op.size)) < 1290, layout);
-    assert.deepEqual(ops.filter(op => op.op === "text").map(op => op.text), compose({ ...rich, surface: undefined, layout }).filter(op => op.op === "text").map(op => op.text), `${layout}: the same words`);
+    const words = list => list.filter(op => op.op === "text").map(op => op.text).join(" "); assert.equal(words(ops), words(compose({ ...rich, surface: undefined, layout })), `${layout}: the same words`);
   }
 });
 test("text stays readable on every layer of a rich slide, in each built-in palette and its deep version", () => {
@@ -616,7 +616,7 @@ test("the deep version of a light palette is dark with the light colour as text;
 });
 test("a rich slide of text borrows each of the deck's still pictures once, and is drawn without one it cannot read", async () => {
   const words = { ...tokens, layout: "headline", heading: "A", body: "B", surface: "rich", type: "image" };
-  const deck = [{ ...words, assetId: "p1" }, words, { ...words, assetId: "p2" }, words, words, { ...words, assetId: "v", type: "video" }];
+  const shot = { ...words, layout: "panel-bottom" }, deck = [{ ...shot, assetId: "p1" }, words, { ...shot, assetId: "p2" }, words, words, { ...shot, assetId: "v", type: "video" }];
   assert.deepEqual(deck.map((slide, i) => geometry.richBackdrop(slide, deck, i)?.assetId ?? null), [null, "p1", null, "p2", null, null]);
   assert.equal(geometry.richBackdrop({ ...words, surface: "soft" }, deck, 1), null);
   const ops = compose(words, 1, 6, deck); assert.equal(ops.filter(op => op.op === "tile").length, 1); assert.ok(ops.findIndex(op => op.op === "tile") < ops.findIndex(op => op.op === "text"));
@@ -631,8 +631,11 @@ test("an original layout on a rich slide keeps the look of its deck and holds ev
     const ops = compose({ ...slide, layout: fit.layout }), text = ops.filter(op => op.op === "text"), copy = text.filter(op => op.role !== "footer");
     assert.equal(copy.map(op => op.text).join(" "), `${heading} ${body}`, layout); assert.ok(Math.min(...copy.map(op => op.y)) >= 96 && Math.max(...copy.map(op => op.y + op.size * 1.25)) <= 1225, layout);
     assert.deepEqual(text.filter(op => op.role === "footer").map(op => op.text), ["Maple Studios"], layout);
-    // Flat, soft, and with a picture in its box, the layout keeps its own drawing.
-    for (const other of [{ surface: undefined }, { surface: "soft" }, { assetId: "a" }]) assert.equal(geometry.composeSlide({ ...slide, ...other }, 1, 4, !!other.assetId, ruler), null, layout);
+    // With a picture of its own the slide shows it faintly behind the copy, not in a box.
+    const own = geometry.composeSlide({ ...slide, layout: geometry.checkCarouselFit({ ...slide, body: "Short.", heading: "Short", assetId: "a" }).layout, heading: "Short", body: "Short.", assetId: "a", type: "image" }, 1, 4, true, ruler).ops.filter(op => op.op === "tile");
+    assert.deepEqual(own.map(op => [op.slide, op.behind]), [[1, true]], layout);
+    // Flat and soft, the layout keeps its own drawing, picture or not.
+    for (const other of [{ surface: undefined }, { surface: "soft" }, { surface: undefined, assetId: "a" }]) assert.equal(geometry.composeSlide({ ...slide, ...other }, 1, 4, !!other.assetId, ruler), null, layout);
   }
 });
 
@@ -645,10 +648,41 @@ test("copy at the far edge of a rich fade reads over any picture, in the built-i
     }
 });
 test("only slides that would show a borrowed picture take one, and the benefit line keeps its accent where it reads", () => {
-  const words = { ...tokens, layout: "headline", heading: "A", body: "B", surface: "rich", type: "image" }, flat = { ...words, surface: undefined }, shot = id => ({ ...words, assetId: id });
+  const words = { ...tokens, layout: "headline", heading: "A", body: "B", surface: "rich", type: "image" }, flat = { ...words, surface: undefined }, shot = id => ({ ...words, layout: "panel-bottom", assetId: id });
   const borrowed = deck => deck.map((slide, i) => geometry.richBackdrop(slide, deck, i)?.assetId ?? null);
   assert.deepEqual(borrowed([{ ...words, layout: "collage" }, words, words, shot("p1"), shot("p2")]), [null, "p1", "p2", null, null]);
   assert.deepEqual(borrowed([flat, flat, words, shot("p1"), shot("p2"), words]), [null, null, "p1", null, null, "p2"]);
   const line = compose({ ...tokens, background: "#0B2545", textColor: "#EAF2FB", accent: "#7FD1FF", accentStyle: "benefit", ...product, layout: "panel-left", assetId: "a", surface: "rich" }).find(op => op.op === "text" && op.role === "body");
   assert.equal(line.color, "#7FD1FF");
+});
+
+test("a rich slide sets short copy large, ends no heading on a lonely word, and still holds the longest copy the check allows", () => {
+  const rows = (ops, role) => ops.filter(op => op.op === "text" && op.role === role), rich = { ...tokens, surface: "rich", assetId: "a", type: "image" };
+  for (const layout of ["panel-bottom", "band-top"]) { const name = rows(compose({ ...rich, layout, heading: "The empty table", body: "Held for no one." }), "heading"); assert.ok(name[0].size >= 130, `${layout} ${name[0].size}`); }
+  const heading = rows(compose({ ...rich, assetId: undefined, layout: "headline", heading: "Where a small restaurant quietly loses table bookings", body: "" }), "heading");
+  assert.ok(heading.at(-1).text.split(" ").length > 1 || heading.length < 3, heading.map(op => op.text).join(" / ")); assert.ok(heading[0].size >= 100);
+  // Three lines before four: a side panel does not stack one word a line when a slightly smaller size avoids it.
+  assert.ok(rows(compose({ ...rich, layout: "panel-left", heading: "Replied the next morning", body: "Too late." }), "heading").length <= 3);
+  // Whatever the fit check passes is drawn, inside the slide, in every layout and at every length.
+  const word = "reservation ", layouts = geometry.layoutIds.filter(id => id !== "keyword");
+  for (const layout of layouts) for (const h of [1, 3, 6, 8]) for (const b of [1, 6, 12, 22]) for (const lines of [" ", "\n", "\n\n"]) {
+    const assetId = geometry.isBleedLayout(layout) ? "a" : undefined, slide = { ...tokens, surface: "rich", type: "image", assetId, heading: word.repeat(h).trim(), body: Array.from({ length: b }, () => "table").join(lines) , layout }, fit = geometry.checkCarouselFit(slide);
+    if (!fit.valid) continue;
+    const ops = compose({ ...slide, layout: fit.layout }, 0, 4), text = ops.filter(op => op.op === "text"); assert.ok(text.length, layout);
+    for (const op of text) assert.ok(op.y >= 64 && op.y + (op.baseline === "top" ? op.size : 0) <= 1300, `${layout} ${h}/${b} ${op.role} at ${op.y}`);
+    for (const op of ops) if (op.op === "shape") for (const command of op.commands) assert.ok(command.slice(1).every(Number.isFinite), layout);
+  }
+});
+
+test("a rich slide the check accepts is never refused for carrying its own picture", () => {
+  // The check measures the boxed picture's roomier body; what only that holds is left to the boxed drawing, by answering null.
+  const hours = ["Mon 6pm", "Tue 6pm", "Wed 6pm", "Thu 6pm", "Fri 5pm", "Sat noon", "Sun noon"].join("\n");
+  for (const extra of [{ layout: "cta", button: "Reserve now" }, { layout: "headline", spec: "left over" }, { layout: "testimonial", spec: "left over" }]) {
+    const slide = { ...tokens, surface: "rich", type: "image", assetId: "a", heading: "Book a table", body: hours, ...extra }; assert.ok(geometry.checkCarouselFit(slide).valid, extra.layout);
+    assert.doesNotThrow(() => geometry.composeSlide(slide, 1, 4, true, ruler), extra.layout);
+  }
+});
+test("fitting long copy does not balance sizes that are too tall anyway", () => {
+  let measured = 0; const counting = { wrap: (...args) => { measured++; return ruler.wrap(...args); }, width: (...args) => { measured++; return ruler.width(...args); } };
+  geometry.composeSlide({ ...tokens, surface: "rich", layout: "stat", heading: "reservation table booking ".repeat(5).trim(), body: "Short." }, 1, 4, false, counting); assert.ok(measured < 4000, String(measured));
 });

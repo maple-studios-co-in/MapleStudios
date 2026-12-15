@@ -9,7 +9,8 @@ export type ProjectBrand={name:string;footer:string};
 const maple='6b0edcdd63642319d8242c9b';
 /** The footer lines Maple's built-in styles carry. They are Maple's, so a brand's slides take the brand's line in their place. */
 const mapleFooters=new Set(['Maple Studios','maplestudios.ai']);
-const line=(value:string,max:number)=>value.replace(/[\r\n\t]+/g,' ').trim().slice(0,max).trim();
+// Pictures such as emoji are left out of a name: the fonts of the deck file sent to Canva do not hold them.
+const line=(value:string,max:number)=>value.replace(/\p{Extended_Pictographic}|\u200d|\ufe0f/gu,'').replace(/\s+/g,' ').trim().slice(0,max).trim();
 export async function projectBrand(projectId:string):Promise<ProjectBrand|null>{
  if(projectId===maple)return null;
  const saved=await db().collection<{_id:string;profile?:{brand?:{name?:string;website?:string}}}>('content_studio_settings').findOne({_id:'creative:'+projectId},{projection:{'profile.brand':1}});
@@ -23,14 +24,15 @@ export const styleForBrand=<T extends {tokens:{footer:string}}>(style:T,brand:Pr
 type Branded={id:string;brand?:string;footer?:string};
 /**
  * Names the brand on slides that are new to a deck. A slide that was saved before keeps the name it had, or its lack of one, so no
- * saved deck changes by itself, and an editor or a design tool that does not know the field cannot drop it.
+ * saved deck changes by itself. What the sender says the brand is does not count: it can neither drop the name nor write another.
  */
 export const brandSlides=<T extends Branded>(slides:T[],saved:readonly Branded[],brand:ProjectBrand|null):T[]=>{
- if(!brand)return slides;
  const known=new Map(saved.map(slide=>[slide.id,slide.brand]));
- return slides.map(slide=>{
-  if(slide.brand!==undefined)return slide;
-  if(known.has(slide.id)){const kept=known.get(slide.id);return kept===undefined?slide:{...slide,brand:kept};}
-  return {...slide,brand:brand.name,footer:slide.footer===undefined||mapleFooters.has(slide.footer)?brand.footer:slide.footer};
+ return slides.map(({brand:sent,...rest})=>{
+  const slide=rest as T,name=brand?known.has(slide.id)?known.get(slide.id):brand.name:undefined;
+  if(!brand||name===undefined)return slide;
+  // A new slide, or an earlier version brought back, may carry Maple's footer. On a slide that already had the name, the footer is what someone typed.
+  const named=known.has(slide.id)&&sent!==undefined;
+  return {...slide,brand:name,footer:slide.footer===undefined||!named&&mapleFooters.has(slide.footer)?brand.footer:slide.footer};
  });
 };
