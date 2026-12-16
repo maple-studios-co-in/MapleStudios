@@ -5,12 +5,13 @@ import {AdminUser,hashPassword} from './admin.model.js';
 import {withAccessMutation} from '../access/mutations.js';
 import {AccessAudit} from '../access/model.js';
 import {authenticate,requireRole} from '../../middleware/auth.js';
-import {loginLimiter} from '../../middleware/rateLimit.js';
+import {requestRecovery, withdrawRecovery} from './email-recovery.js';
+import {resetLinkLimiter} from '../../middleware/rateLimit.js';
 import {AppError} from '../../lib/AppError.js';
 import {env} from '../../config/env.js';
 
 /**
- * A person who has forgotten their password asks an owner, and the owner gives them a private link to choose a new one.
+ * Owner-assisted recovery is a separate fallback to email recovery.
  * Nothing is sent by email. The old password keeps working until the link is used, so a link made by mistake locks
  * nobody out. Only the link's digest is kept; the link itself is shown once, to the owner who made it.
  *
@@ -20,13 +21,14 @@ import {env} from '../../config/env.js';
 export const resetLinkHours=24;
 const digest=(token:string)=>createHash('sha256').update(token).digest('hex');
 // One answer for every way a link can fail, so the answer tells nobody which accounts have a link waiting.
-const invalid=()=>AppError.badRequest('This reset link is invalid or expired. Ask an owner for a new link.');
+const invalid=()=>AppError.badRequest('This reset link is invalid or expired. Request a new link or ask another owner for help.');
 /** The fields of a waiting link. Removed when the person changes their own password or an owner changes their access. */
-export const withdrawReset={resetTokenHash:1,resetExpiresAt:1,resetIssuedBy:1,resetIssuedById:1} as const;
+const withdrawOwnerLink={resetTokenHash:1,resetExpiresAt:1,resetIssuedBy:1,resetIssuedById:1} as const;
+export const withdrawReset={...withdrawOwnerLink,...withdrawRecovery} as const;
 // An account that can sign in today: enabled, and past its first setup.
 const usable={active:{$ne:false},setupPending:{$ne:true}};
 /** Takes away every waiting link this account made for other people. */
-export const withdrawResetsMadeBy=(accountId:string)=>AdminUser.updateMany({resetIssuedById:accountId},{$unset:withdrawReset});
+export const withdrawResetsMadeBy=(accountId:string)=>AdminUser.updateMany({resetIssuedById:accountId},{$unset:withdrawOwnerLink});
 
 export async function issuePasswordReset(accountId:string,actor:{id:string;email:string}){
  const token=randomBytes(32).toString('hex');const expiresAt=new Date(Date.now()+resetLinkHours*60*60*1000);
@@ -41,20 +43,25 @@ export async function issuePasswordReset(accountId:string,actor:{id:string;email
 }
 
 export async function completePasswordReset(token:string,password:string){
- const hash=digest(token);const waiting={resetTokenHash:hash,resetExpiresAt:{$gt:new Date()},...usable};
- // Looked up first, so a wrong link costs no password hashing.
- const found=await AdminUser.findOne(waiting).select('resetIssuedById');
- // Whoever made the link must still be an owner who can sign in. Their links are also removed when their access changes;
- // this check holds even if that removal was missed.
- if(!found?.resetIssuedById||!await AdminUser.exists({_id:found.resetIssuedById,role:'owner',...usable}))throw invalid();
+ const hash=digest(token);
+ const found=await AdminUser.findOne({...usable,$or:[
+  {resetTokenHash:hash,resetExpiresAt:{$gt:new Date()}},
+  {recoveryTokenHash:hash,recoveryExpiresAt:{$gt:new Date()}}
+ ]}).select('resetIssuedById email +recoveryTokenHash +recoveryEmail');
+ if(!found)throw invalid();
+ const byEmail=found.recoveryTokenHash===hash;
+ if(byEmail){
+  if(found.recoveryEmail!==found.email)throw invalid();
+ }else if(!found.resetIssuedById||!await AdminUser.exists({_id:found.resetIssuedById,role:'owner',...usable}))throw invalid();
  const id=String(found._id);
  const passwordHash=await hashPassword(password);
- // Written down before the change and settled after it, like every other change to access: the owner's record says a
- // link was made, this one says it was used.
- const audit=await AccessAudit.create({actor:id,operation:'account.password-reset-used',target:id,before:null,after:{passwordChanged:true,linkMadeBy:found.resetIssuedById},status:'pending'});
- // The digest is in the filter and removed by the write, so of two uses at once only one changes the password. Every
- // session the account had ends with it.
- const account=await AdminUser.findOneAndUpdate({...waiting,_id:found._id,resetIssuedById:found.resetIssuedById,resetExpiresAt:{$gt:new Date()}},{$set:{passwordHash,passwordResetAt:new Date()},$unset:withdrawReset,$inc:{tokenVersion:1}});
+ const audit=await AccessAudit.create({actor:id,operation:'account.password-reset-used',target:id,before:null,
+  after:{passwordChanged:true,...(byEmail?{via:'email'}:{linkMadeBy:found.resetIssuedById})},status:'pending'});
+ // Recheck expiry and the recipient after hashing. A successful change retires both link types at once.
+ const waiting=byEmail
+  ? {recoveryTokenHash:hash,recoveryExpiresAt:{$gt:new Date()},email:found.email,recoveryEmail:found.email}
+  : {resetTokenHash:hash,resetExpiresAt:{$gt:new Date()},resetIssuedById:found.resetIssuedById};
+ const account=await AdminUser.findOneAndUpdate({...waiting,_id:found._id,...usable},{$set:{passwordHash,passwordResetAt:new Date()},$unset:withdrawReset,$inc:{tokenVersion:1}});
  if(!account){await AccessAudit.updateOne({_id:audit._id},{$set:{status:'failed',error:'The link was used or withdrawn first.'}});throw invalid();}
  await AccessAudit.updateOne({_id:audit._id},{$set:{status:'applied'}});
  // If this account was an owner's, the links it made go too: whoever knew the old password may have made them.
@@ -63,6 +70,7 @@ export async function completePasswordReset(token:string,password:string){
 }
 
 export const passwordResetRoutes=Router();
+passwordResetRoutes.post('/password-reset/request', ...requestRecovery);
 passwordResetRoutes.post('/admins/:id/password-reset',authenticate,requireRole('owner'),async(req,res)=>{
  res.set('Cache-Control','no-store');
  if(req.admin?.legacy)throw AppError.forbidden('Use your individual owner account.');
@@ -74,7 +82,7 @@ passwordResetRoutes.post('/admins/:id/password-reset',authenticate,requireRole('
  const result=await withAccessMutation(req,'account.password-reset',id,async record=>{await record(null,{resetLinkIssued:true,validHours:resetLinkHours});return issuePasswordReset(id,{id:req.admin!.id,email:req.admin!.email});});
  res.status(201).json(result);
 });
-passwordResetRoutes.post('/password-reset',loginLimiter,async(req,res)=>{
+passwordResetRoutes.post('/password-reset',resetLinkLimiter,async(req,res)=>{
  res.set('Cache-Control','no-store');
  const {token,password}=z.object({token:z.string().min(1).max(200),password:z.string().min(12).max(200)}).strict().parse(req.body);
  // A link cut short or pasted with a stray character gets the same answer as any other link that does not work.
