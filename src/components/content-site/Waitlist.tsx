@@ -54,7 +54,7 @@ export function Waitlist({ consent }: { consent: string }) {
             <input name="makes" maxLength={160} placeholder="Carousels, posters, brand guides…" />
           </label>
           <div hidden aria-hidden><label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label></div>
-          <p id="mc-consent">{consent} <a href="/privacy" target="_top">Privacy notice</a></p>
+          <p id="mc-consent">{consent} <a href="/privacy#invite-requests" target="_top">Privacy notice</a></p>
           {error && <p role="alert">{error}</p>}
           <Button type="submit" disabled={pending} className="mc-cta">
             {pending ? "Sending…" : "Request an invite"} <ArrowRight aria-hidden />

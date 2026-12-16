@@ -66,7 +66,7 @@ Each needs the owner's go-ahead.
 
 - Setup links, password links and email links still open `maplestudios.ai`. They work, and the person can then sign in at the new address.
 - Canva, Figma and Instagram accounts are connected from `maplestudios.ai`, where those services return to.
-- The privacy notice does not mention invite requests. Suggested section, for the owner to approve: "If you ask for an invite to Maple Content, we keep your email address and your optional answer to contact you about access and plan the beta. We delete the list when Maple Content opens to the public, or sooner if you ask."
+- The privacy notice has its own section on invite requests, approved by the owner. It follows as a second release, before the address opens.
 - If the reel team is switched on and later off, reels it directed wait until it is on again: their storyboard cannot be approved or unlocked meanwhile.
 - A notice that joins several handed-over posts is not updated when one of them moves on.
 

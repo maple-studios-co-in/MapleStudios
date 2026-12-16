@@ -27,6 +27,9 @@ export default function PrivacyPage() {
           <p>When you apply for a role on our careers page, we store the name, email, phone number, portfolio link and message you enter, the resume you attach, the role you applied for, and when you applied and agreed to this. We use them to consider you for that role and to contact you about it. Only people at Maple Studios who have been given access to job applications can see them, and they may add review notes.</p>
           <p>Applications have no fixed automatic deletion period. Email us at any time to ask for your application and resume to be deleted.</p>
         </section>
+        <section id="invite-requests" className="space-y-3"><h2 className="text-2xl font-semibold">Invite requests for Maple Content</h2>
+          <p>If you ask for an invite to Maple Content, we keep your email address and your optional answer to contact you about access and plan the beta. We delete the list when Maple Content opens to the public, or sooner if you ask.</p>
+        </section>
         <section id="creative-connections" className="space-y-3"><h2 className="text-2xl font-semibold">Your Canva and Figma connections</h2>
           <p>You can connect your own Canva or Figma account to your individual Maple Studios account. Maple uses that authorization only for actions you request on content you are permitted to access. Connecting a provider does not give you access to additional Maple projects or give other Maple users your provider credentials.</p>
           <p>Maple stores the access and refresh credentials needed to keep your connection working, their expiry information and the connection&apos;s link to your Maple account. Figma may also return an account identifier, which Maple stores with that connection. Stored provider credentials are encrypted on the server. While you are authorizing, Maple also holds a temporary request identifier, its expiry and an encrypted verification value.</p>
