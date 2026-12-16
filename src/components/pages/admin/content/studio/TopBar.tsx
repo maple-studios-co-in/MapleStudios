@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { ArrowLeft, Check, ChevronDown, Download, History, Keyboard, Moon, Play, Redo2, RefreshCw, Save, Send, Sparkles, Sun, Undo2, Upload } from "lucide-react";
+import { ScanLine, ArrowLeft, Check, ChevronDown, Download, History, Keyboard, Moon, Play, Redo2, RefreshCw, Save, Send, Sparkles, Sun, Undo2, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { primaryAction } from "./editor-shell";
 import { setEditorTheme, warnText, type EditorTheme } from "./editor-theme";
@@ -79,6 +79,7 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
           )}
           <MenuSeparator />
           {s.canGenerate && <MenuItem onSelect={() => s.openGenerate()}><Sparkles aria-hidden="true" />Generate with AI</MenuItem>}
+          <MenuItem onSelect={()=>s.setDialog("checks")}><ScanLine aria-hidden/>Creative review</MenuItem>
           <MenuItem onSelect={onPreview}><Play aria-hidden="true" />Preview the slides</MenuItem>
           {frame.onReview && <MenuItem disabled={frame.disabled} onSelect={frame.onReview}><Send aria-hidden="true" />Open review</MenuItem>}
           <MenuItem disabled={!!busy || !!pending} onSelect={s.reload}><RefreshCw aria-hidden="true" />Reload the saved deck</MenuItem>
@@ -120,6 +121,7 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
             <button type="button" className={icon} aria-label="Redo" title="Redo (Shift + Cmd/Ctrl + Z)" disabled={!s.canRedo} onClick={s.redoEdit}><Redo2 aria-hidden="true" /></button>
           </div>
         )}
+        <button type="button" className={cn(quiet,"max-lg:hidden")} onClick={()=>s.setDialog("checks")} title="Check copy, design and sources"><ScanLine aria-hidden/>Check deck</button>
         <button type="button" className={cn(quiet, "max-md:hidden")} aria-label="Preview the slides" title="Preview the slides one at a time" onClick={onPreview}><Play aria-hidden="true" /><span className="max-lg:sr-only">Preview</span></button>
         {frame.platform && platform && (
           frame.platform.options.length > 1 ? (

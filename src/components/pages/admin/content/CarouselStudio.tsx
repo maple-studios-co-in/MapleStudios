@@ -11,6 +11,7 @@ import { canAccess } from "@/lib/admin/permissions";
 import { cn } from "@/lib/utils";
 import { useAdmin } from "../AdminShell";
 import { deckStatus } from "./carousel-draft";
+import { WorkspaceTools } from "./studio/WorkspaceTools";
 import { ContextPanel } from "./studio/ContextPanel";
 import { ExportPanel } from "./studio/ExportPanel";
 import { Filmstrip, type DrawnInfo, type FilmstripHandle } from "./studio/Filmstrip";
@@ -321,6 +322,7 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
           </SheetContent>
         </Sheet>
       )}
+      <WorkspaceTools s={s} inspect={pickSlide} onCloseAutoFocus={restoreFocus}/>
       <GeneratePanel s={s} styleList={styleList} layouts={layouts} onCloseAutoFocus={restoreFocus} />
       <ExportPanel s={s} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} handoff={handoffNode} onCloseAutoFocus={restoreFocus} />
       {slide && (

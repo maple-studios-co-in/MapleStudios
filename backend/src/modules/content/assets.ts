@@ -358,7 +358,7 @@ export async function claimForArchive(projectId: string, itemId: string, assetId
   if (asset.storage !== "r2" || !asset.r2Recovery || asset.mime !== "video/mp4") return { outcome: "local" };
   if (asset.archivedRender) return asset.archivedRender.n === n ? { outcome: "claimed", size: asset.size } : { outcome: "held" };
   const claimed = await assets().updateOne(
-    { _id, projectId, itemId, storage: "r2", archivedRender: { $exists: false }, $expr: { $or: [{ $eq: [{ $type: "$attachHeldAt" }, "missing"] }, { $lt: ["$attachHeldAt", { $subtract: ["$$NOW", attachHoldMs] }] }] } },
+    { _id, projectId, itemId, storage: "r2", "library.retain": { $ne: true }, archivedRender: { $exists: false }, $expr: { $or: [{ $eq: [{ $type: "$attachHeldAt" }, "missing"] }, { $lt: ["$attachHeldAt", { $subtract: ["$$NOW", attachHoldMs] }] }] } },
     [{ $set: { archivedRender: { renderId: { $literal: renderId }, n: { $literal: n }, at: "$$NOW" } } }],
   );
   if (claimed.modifiedCount) return { outcome: "claimed", size: asset.size };

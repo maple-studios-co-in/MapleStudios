@@ -1,18 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
-import { ChevronRight, Settings2 } from "lucide-react";
+import { ChartNoAxesColumn, CalendarDays, FolderOpen, House, PanelsTopLeft, Settings2 } from "lucide-react";
 import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
 import ContentPlanner from "./ContentPlanner";
 import { touchTargets } from "./studio/types";
 import Channels from "./Channels";
-import { contentPath, contentView } from "./project-home";
+import { contentPath, contentView, type ContentView } from "./project-home";
 import { cn } from "@/lib/utils";
 
-const names = { home:"Home", topics:"Ideas", production:"Library", review:"Review queue", calendar:"Planner", publishing:"Publishing", channels:"Channels" };
+const primary = [
+  ["home", "Home", House],
+  ["calendar", "Planner", CalendarDays],
+  ["production", "Studio", PanelsTopLeft],
+  ["media", "Library", FolderOpen],
+  ["analytics", "Analytics", ChartNoAxesColumn],
+] as const;
 
 export default function ContentWorkspace() {
   const { account } = useAdmin();
@@ -21,29 +27,111 @@ export default function ContentWorkspace() {
   const channels = canAccess(account, "socialAccounts", "read") || canAccess(account, "socialPosts", "read");
   const ideas = canAccess(account, "ideas", "read");
   const settings = canAccess(account, "generation", "read");
+  const media = canAccess(account, "content", "download");
   const [projectSlot, setProjectSlot] = useState<HTMLElement | null>(null);
   const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
-  const view = contentView(params.get("view"), content, ideas, channels);
+  const requested = contentView(params.get("view"), content, ideas, channels);
+  const view = requested === "media" && !media ? "home" : requested;
   const project = params.get("project");
-  const subpage = view && view !== "home" && content;
-  return <div className={cn("maple-workspace maple-studio min-w-0 bg-background text-foreground",touchTargets)}>
-    <header className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-3 border-b pb-4">
-      <h1 className="mr-auto flex min-w-0 items-center gap-2 text-xl font-semibold tracking-tight sm:text-2xl">
-        {subpage ? <>
-          <Link href={contentPath(params.toString(),"home")} aria-label="Content home" className="rounded-md text-sm font-medium text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-ring">Content</Link>
-          <ChevronRight className="size-4 text-muted-foreground" aria-hidden/>
-          <span className="text-base sm:text-xl">{names[view]}</span>
-        </> : "Content"}
-      </h1>
-      <div ref={setProjectSlot} className="order-last min-w-0 basis-full empty:hidden sm:order-none sm:basis-56" />
-      {settings && <Link href={`/admin/content/settings${project ? `?project=${encodeURIComponent(project)}` : ""}`}
-        aria-label="Creative settings" title="Creative settings"
-        className="inline-flex size-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
-        <Settings2 aria-hidden className="size-4"/>
-      </Link>}
-      <div ref={setActionSlot} className="empty:hidden" />
-    </header>
-    {!view ? <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">Open Creative settings to manage the projects available to your role.</p> :
-      view === "channels" ? <Channels /> : <ContentPlanner key={view} workspaceView={view} projectSlot={projectSlot} actionSlot={actionSlot} />}
-  </div>;
+  const current =
+    view === "topics" || view === "review"
+      ? "production"
+      : view === "publishing" || view === "channels"
+        ? "calendar"
+        : view;
+  const sub: [ContentView, string][] =
+    current === "calendar"
+      ? [
+          ["calendar", "Calendar"],
+          ["publishing", "Publishing"],
+          ...(channels ? [["channels", "Channels"] as [ContentView, string]] : []),
+        ]
+      : current === "production"
+        ? [
+            ["production", "All work"],
+            ["review", "Review queue"],
+            ...(ideas && project === "6b0edcdd63642319d8242c9b" ? [["topics", "Ideas"] as [ContentView, string]] : []),
+          ]
+        : [];
+  const nav = (id: ContentView, label: string, icon?: ReactNode) => (
+    <Link
+      key={id}
+      href={contentPath(params.toString(), id)}
+      aria-current={view === id ? "page" : undefined}
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center gap-1.5 font-medium outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-ring",
+        icon
+          ? "min-h-12 flex-1 flex-col border-b-2 px-1 text-[11px] sm:flex-none sm:flex-row sm:px-3 sm:text-sm"
+          : "min-h-9 rounded-lg px-3 text-sm",
+        icon
+          ? current === id
+            ? "border-current text-foreground"
+            : "border-transparent text-muted-foreground hover:text-foreground"
+          : view === id
+            ? "bg-muted text-foreground"
+            : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {icon}
+      {label}
+    </Link>
+  );
+  return (
+    <div
+      style={
+        {
+          "--primary": "#154f40",
+          "--ring": "#377a67",
+          "--accent": "#edf5ef",
+          "--accent-foreground": "#174839",
+          "--muted": "#f5f6f5",
+          "--border": "#e2e7e4",
+          "--input": "#d9deda",
+        } as CSSProperties
+      }
+      className={cn("maple-workspace maple-studio min-w-0 bg-background text-foreground", touchTargets)}
+    >
+      <header className="mb-5">
+        <div className="flex flex-wrap items-center gap-2 pb-2 sm:gap-3">
+          <h1 className="mr-auto min-w-0 text-xl font-semibold tracking-tight sm:text-2xl">Content</h1>
+          <div ref={setProjectSlot} className="order-last min-w-0 basis-full empty:hidden sm:order-none sm:basis-56" />
+          {settings && (
+            <Link
+              href={"/admin/content/settings" + (project ? "?project=" + encodeURIComponent(project) : "")}
+              aria-label="Creative settings"
+              title="Creative settings"
+              className="grid size-10 place-items-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:outline-2"
+            >
+              <Settings2 aria-hidden className="size-4" />
+            </Link>
+          )}
+          <div ref={setActionSlot} className="empty:hidden" />
+        </div>
+        {content && (
+          <nav aria-label="Content workspace" className="flex items-end gap-1 border-b sm:gap-3">
+            {primary
+              .filter(([id]) => id !== "media" || media)
+              .map(([id, title, Icon]) => nav(id, title, <Icon aria-hidden className="size-4" />))}
+          </nav>
+        )}
+        {content && sub.length > 0 && (
+          <nav
+            aria-label={current === "calendar" ? "Planner views" : "Studio views"}
+            className="mt-4 flex flex-wrap gap-1"
+          >
+            {sub.map(([id, title]) => nav(id, title))}
+          </nav>
+        )}
+      </header>
+      {!view ? (
+        <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
+          Open Creative settings to manage the projects available to your role.
+        </p>
+      ) : view === "channels" ? (
+        <Channels />
+      ) : (
+        <ContentPlanner key={view} workspaceView={view} projectSlot={projectSlot} actionSlot={actionSlot} />
+      )}
+    </div>
+  );
 }

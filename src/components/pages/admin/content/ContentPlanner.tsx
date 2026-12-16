@@ -25,7 +25,8 @@ import { Choice, option, statusOptions, channelOptions, WorkBoard, WorkCalendar,
 
 import { formatOptions } from "./DeliveryControls";
 import { PlanPost, type PlanSeed } from "./PlanPost";
-import { WorkspaceLink } from "./WorkspaceLink";
+import {MediaLibrary} from "./MediaLibrary";
+import {ContentInsights} from "./ContentInsights";
 import { CreateContent, type QuickFormat } from "./CreateContent";
 import { ProjectHome } from "./ProjectHome";
 import type { PlannerView as WorkspaceView } from "./project-home";
@@ -244,11 +245,14 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
       </div>}
       {home ? <>
         {error && <p role="alert" className="text-sm text-destructive">{error} Showing last loaded results.</p>}
-        <CampaignStudio enabled={canAccess(account,"generation","read")} projectId={projectId}
+        <CampaignStudio showMedia={canAccess(account,"content","download")} enabled={canAccess(account,"generation","read")} projectId={projectId}
           canCreate={!!project.capabilities.createContent} disabled={loading||!!error} onOpen={id=>void openItem(id)} onDraft={day=>{focus(day);refresh();}} onCreate={create}/>
         <ProjectHome focusDay={focusDay} items={items} userId={account.id} person={person} onOpen={open} disabled={loading || !!error} ideas={ideas}
           onPlan={canPlan ? setPlan : undefined} />
-      </> : workspaceView === "topics" ? <>
+      </> : workspaceView === "media" ? (
+        <MediaLibrary key={projectId} projectId={projectId} items={items} onOpen={id=>void openItem(id)}
+          canManage={canAccess(account,"content","update")} canUpload={uploadsEnabled&&canAccess(account,"content","upload")} disabled={loading||!!error}/>
+      ) : workspaceView === "analytics" ? <ContentInsights items={items} onOpen={open} person={person}/> : workspaceView === "topics" ? <>
         {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
         {ideas ? <IdeaInbox project={project} people={people} onOpen={id=>void openItem(id)}/> : <p className="rounded-lg border border-dashed p-8 text-sm text-muted-foreground">The topic library is available for Maple Studios Marketing. Use Create to start a new draft.</p>}
       </> : workspaceView === "publishing" ? <>
@@ -258,14 +262,6 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">{workspaceView==="review"?"Review queue":workspaceView==="calendar"?"Content calendar":"All content"}</h2><p className="mt-1 text-sm text-muted-foreground">{workspaceView==="review"?`${pending} waiting for review`:workspaceView==="calendar"?"Planned times in IST. Confirm actual schedules in Publishing.":`${items.filter(i=>!i.archived).length} active creatives`}</p></div>
           <div className="flex shrink-0 gap-2"><Button variant="outline" size="icon" aria-label="Refresh planner" disabled={loading} onClick={refresh}><RefreshCw className={loading?"size-4 animate-spin motion-reduce:animate-none":"size-4"} aria-hidden="true"/></Button>{!actionSlot&&newContent}</div>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-5">
-          {workspaceView === "production" && <>
-            {ideas && <WorkspaceLink view="topics">Saved ideas</WorkspaceLink>}
-            <WorkspaceLink view="review">Review queue</WorkspaceLink>
-          </>}
-          {workspaceView === "calendar" && <WorkspaceLink view="publishing">Publishing schedule</WorkspaceLink>}
-          {workspaceView === "review" && <WorkspaceLink view="production">All content</WorkspaceLink>}
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <div className="relative min-w-48 flex-1 max-sm:basis-full"><Search className="absolute bottom-2.5 left-3 size-4 text-muted-foreground" aria-hidden="true"/><Input aria-label="Search creatives" className="pl-9" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search title or campaign"/></div>

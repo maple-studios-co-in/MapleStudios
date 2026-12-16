@@ -37,14 +37,14 @@ export function ProjectHome({ focusDay,items, userId, person, onOpen, onPlan, di
   return <div className="space-y-7">
     <WeekPlanner key={focusDay} focusDay={focusDay} items={items} onOpen={onOpen} disabled={disabled} now={now}
       onPlan={onPlan && ((day,channel)=>onPlan({ day,channel }))}/>
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5">
+    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
       <div className="relative min-w-0 grow sm:max-w-xs">
         <Search aria-hidden className="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground"/>
         <Input type="search" className="h-10 rounded-lg pl-9" aria-label="Search active content" placeholder="Search your content" value={search} onChange={e=>setSearch(e.target.value)} />
       </div>
       <div className="flex flex-wrap items-center gap-4">
         {ideas && <WorkspaceLink view="topics">Saved ideas</WorkspaceLink>}
-        <WorkspaceLink view="production">Open library</WorkspaceLink>
+        <WorkspaceLink view="production">Open studio</WorkspaceLink>
       </div>
     </div>
     {term ? <section className="space-y-4">

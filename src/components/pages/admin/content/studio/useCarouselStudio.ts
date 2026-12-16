@@ -24,7 +24,7 @@ import { marketingProjectId } from "./types";
 
 /** Which screen of the Generate dialog is open: the whole carousel, the copy or one illustration, or the results. */
 export type GenerateStep = "make" | "cost" | "part" | "results";
-export type StudioDialog = null | "generate" | "export";
+export type StudioDialog = null | "generate" | "export" | "checks" | "media";
 
 const sameSlides = (a: Slide[], b: Slide[]) => JSON.stringify(a) === JSON.stringify(b);
 const makeSlide = (heading = "", brand?: Studio["brand"]): Slide => ({
@@ -886,7 +886,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   return {
     item, projectId, path, studio, slides, selected, slide, index, allAssets, assetFor, loadMedia,
     concepts,setConcepts,preparing,setPreparing,canAddProduct:canUpload&&uploadsEnabled&&!!studio?.capabilities.export,
-    addProduct:(asset:Asset)=>setAssets(previous=>[...previous,asset]),
+    addProduct:(asset:Asset)=>setAssets(previous=>previous.some(a=>a.id===asset.id)?previous:[...previous,asset]),
     dirty, unsavedDeck, editable, mayEdit, locked, canEditDeck, canGenerate, canApply: canEdit, generationClean, clean, otherDirty, conflict, pending,
     // While the item is locked every control that checks `busy` is disabled too, in the workspace and in its dialogs.
     error, notice, busy: busy || (locked ? "item" : ""), setError, setNotice,

@@ -1295,6 +1295,9 @@ export const routeManifest:RoutePermission[] = [
     ],
     "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
   },
+{method:"GET",path:"/api/v1/content/projects/:projectId/media",public:false,authority:"permission",permissions:["content.download"],note:"Item scope requires both read and download."},
+{method:"PATCH",path:"/api/v1/content/projects/:projectId/items/:id/media/:assetId",public:false,authority:"permission",permissions:["content.update"],note:"Also requires read and download on the source item."},
+{method:"POST",path:"/api/v1/content/projects/:projectId/items/:id/media/copy",public:false,authority:"permission",permissions:["content.upload"],note:"Read and download source, read, update, download and upload target."},
   {
     "method": "POST",
     "path": "/api/v1/content/projects/:projectId/items/:id/assets",

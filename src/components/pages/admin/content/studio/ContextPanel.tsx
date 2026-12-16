@@ -302,6 +302,9 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
     body = (
       <fieldset disabled={!editable} className="min-w-0 space-y-4 px-4 py-3.5">
         {cover && <p role="note" className="rounded-lg border bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">{cover.note}</p>}
+        {studio.capabilities.export && canUpload && uploadsEnabled && slide.type === "image" && !slide.locked && (
+          <Button type="button" variant="outline" className="w-full" onClick={()=>s.setDialog("media")}>Browse project images</Button>
+        )}
         {studio.capabilities.export && slide.type === "image" && images.length > 0 ? (
           <PicturePicker images={images} selected={slide.assetId} loadMedia={s.loadMedia} onChange={(assetId) => s.change({ assetId })} />
         ) : (

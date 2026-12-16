@@ -42,6 +42,7 @@ const refs = (item) => [
  * backend/src/modules/content/reel-edit.ts). The two look in the same places, and a test checks them one by one.
  */
 export async function archivedInUse(db, asset) {
+  if (asset.library?.retain) return true;
   const item = ObjectId.isValid(asset.itemId)
     ? await db.collection("content_items").findOne({ _id: new ObjectId(asset.itemId), projectId: asset.projectId })
     : null;
@@ -660,6 +661,8 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
     const item = await db
       .collection("content_items")
       .findOne({ _id: ObjectId.isValid(a.itemId)?new ObjectId(a.itemId):null });
+    // Curated files can precede a post. Keep them while the owning brief exists.
+    if (a.library?.retain && item && item.projectId === a.projectId && !item.deleted) continue;
     if ((item && refs(item).some((r) => r.id === String(a._id))) || await sourceAssetParent(db,a) || await studioAssetReferenced(db,a,item) || await characterAssetReferenced(db,a) || await reelStillReferenced(db,a) || await reelClipReferenced(db,a) || await reelEditReferenced(db,a) || await productAssetReferenced(db,a) || reelTemplateReferenced(item,a)) continue;
     await assets.deleteOne({ _id: a._id });
     removed++;

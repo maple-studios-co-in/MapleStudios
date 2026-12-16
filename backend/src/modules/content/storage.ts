@@ -13,6 +13,7 @@ export const db = () => {
 };
 export const items = () => db().collection<Item>("content_items");
 export type StoredAsset = Omit<Asset, "id"> & {
+  library?: {title:string;category:"general"|"reference"|"product"|"logo"|"campaign";favorite:boolean;retain:boolean;revision:number};
   projectId: string;
   itemId: string;
   createdAt: Date;

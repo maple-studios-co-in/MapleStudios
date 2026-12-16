@@ -74,3 +74,12 @@ test("calendar follows the chosen week and rejects invalid dates from links",()=
   for(const bad of [null,"","2026-02-29","2026-06-32","today!"])assert.equal(calendarDate(bad,"today"),"today");
   assert.equal(contentPath("project=demo&day=2028-02-29&platform=x","home"),"/admin/content?project=demo&view=home");
 });
+test("project views preserve scope and count channel stages separately from publishing dates",()=>{
+ const {productionBreakdown}=loadModule("./project-home.ts",import.meta.url);
+ assert.equal(contentView("media",true,false,false),"media");
+ assert.equal(contentView("analytics",false,false,false),null);
+ assert.equal(contentPath("item=old&project=chosen&day=2026-12-16","media"),"/admin/content?project=chosen&view=media");
+ const map=productionBreakdown([draft(variant("instagram","ready","2026-01-01"),variant("x","published")),draft(variant("instagram","approved")), {...draft(variant("x","idea")),archived:true}]);
+ assert.deepEqual(map.get("instagram"),{draft:1,review:0,approved:1,published:0});
+ assert.deepEqual(map.get("x"),{draft:0,review:0,approved:0,published:1});
+});

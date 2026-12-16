@@ -1,3 +1,4 @@
+import {reviewCarousel} from "../../../../shared/carousel-review.mjs";
 import {chooseCover,directLayout,selectionLimit,visualLimit,type VisionRole} from './carousel-direction.js';
 import {selectedPitch} from './carousel-pitches.js';
 import {placeProduct,productCutout,stageProduct} from './carousel-product.js';
@@ -480,6 +481,13 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
    if(!reviewed.approved)composed.quality.warnings.push('Design critic requested more changes. Check the final preview before applying.',...(reviewed.outstanding??[]));
    if(composed.slides.some(s=>s.assetId&&!media.has(s.assetId)))composed.quality.warnings.push('Some existing or large images were omitted from visual review. Check them in the preview.');
    await recheck();
+  }
+  if (c.options?.finish) {
+    const scan = reviewCarousel(composed.slides);
+    composed.quality.checks.push("Copy, layout, brand, sequence and evidence checks");
+    for(const finding of scan.findings.slice(0,12)) {
+      composed.quality.warnings.push("Slide "+(finding.index+1)+" · "+finding.reason+". "+finding.fix);
+    }
   }
   const current=await studioJobs().findOne(activeFilter());if(!current)throw AppError.conflict('Generation interrupted.');
   await settleKnownCarousel(current);

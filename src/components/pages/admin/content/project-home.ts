@@ -1,7 +1,7 @@
 import type { ItemSummary } from "./api";
 import type { Row } from "./views";
 
-export type PlannerView = "home" | "topics" | "production" | "review" | "calendar" | "publishing";
+export type PlannerView = "home" | "media" | "analytics" | "topics" | "production" | "review" | "calendar" | "publishing";
 export type ContentView = PlannerView | "channels";
 
 export function contentPath(params: string, view: ContentView) {
@@ -16,7 +16,7 @@ export function contentView(requested: string | null, content: boolean, ideas: b
   if (requested === "channels" && channels) return "channels";
   if (!content) return channels ? "channels" : null;
   if (requested === "topics" && ideas) return requested;
-  if (requested === "production" || requested === "review" || requested === "calendar" || requested === "publishing") return requested;
+  if (requested === "media" || requested === "analytics" || requested === "production" || requested === "review" || requested === "calendar" || requested === "publishing") return requested;
   return "home";
 }
 
@@ -49,4 +49,20 @@ export function projectHome(items: ItemSummary[], userId: string) {
     drafts: drafts.sort(order),
     reviews: reviews.sort((a,b) => due(a) - due(b) || order(a,b)),
   };
+}
+
+export function productionBreakdown(items:ItemSummary[]){
+ const counts=new Map<string,{draft:number;review:number;approved:number;published:number}>();
+ for(const item of items){
+  if(item.archived)continue;
+  for(const v of item.variants){
+   const row=counts.get(v.channel)??{draft:0,review:0,approved:0,published:0};
+   if(v.status==="in_review")row.review++;
+   else if(v.status==="published")row.published++;
+   else if(v.status==="approved")row.approved++;
+   else row.draft++;
+   counts.set(v.channel,row);
+  }
+ }
+ return counts;
 }

@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
 import { channels, contentApi, dayKey, type Channel } from "./api";
 import { CampaignBrand, type Settings } from "./CampaignBrand";
 import { CampaignProposal, steps, type Campaign, type Proposal } from "./CampaignProposal";
-import { FormatArt, Landscape } from "./StudioArtwork";
+import { FormatArt } from "./StudioArtwork";
+import {ProjectStrip} from "./MediaLibrary";
 import type { QuickFormat } from "./CreateContent";
 
 type Quote = { token: string; maximum?: number; model: string; stages: (keyof typeof steps)[] };
@@ -25,6 +26,7 @@ const formats = [
 ] as const;
 export function CampaignStudio({
   projectId,
+  showMedia,
   enabled,
   canCreate,
   onOpen,
@@ -33,6 +35,7 @@ export function CampaignStudio({
   disabled,
 }: {
   projectId: string;
+  showMedia?: boolean;
   enabled: boolean;
   canCreate: boolean;
   onOpen: (id: string) => void;
@@ -154,16 +157,15 @@ export function CampaignStudio({
     <div className="space-y-4">
       <section
         aria-label="Campaign planning"
-        className="relative isolate overflow-hidden rounded-2xl bg-[#ffedda] text-[#3c222d]"
+        className="grid min-w-0 gap-5 rounded-2xl bg-[#eaf2eb] p-4 text-[#142f27] sm:p-6 md:has-[.project-photos]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:p-7"
       >
-        <Landscape />
-        <div className="relative space-y-3 p-5 max-md:bg-[#fff2df]/70 sm:p-7 md:w-[71%] lg:pl-9">
+        <div className="my-auto min-w-0 space-y-4 py-1 md:pr-3">
           {profile && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm font-medium">
               {edit ? (
                 <button
                   disabled={busy || working}
-                  className="inline-flex min-h-8 max-w-full wrap-anywhere items-center gap-1.5 rounded-md text-[#79253e] hover:underline"
+                  className="inline-flex min-h-8 max-w-full wrap-anywhere items-center gap-1.5 rounded-md text-[#215547] hover:underline"
                   onClick={() => open("brand")}
                 >
                   <Palette size={16} />
@@ -183,12 +185,12 @@ export function CampaignStudio({
               )}
             </div>
           )}
-          <h2 className="text-[clamp(1.7rem,3vw,2.6rem)] leading-tight font-semibold tracking-[-.045em]">
-            {run ? "What are we planning?" : canCreate ? "What will you make today?" : "Your week in content"}
+          <h2 className="text-[clamp(1.7rem,3vw,2.6rem)] leading-tight font-semibold tracking-[-.036em]">
+            {run ? "Plan your next campaign" : canCreate ? "What will you make today?" : "Your week in content"}
           </h2>
           {run && (ready || edit) ? (
             <form
-              className="flex max-w-2xl flex-wrap items-center gap-2 rounded-xl border border-white/60 bg-white p-2 shadow-[0_5px_18px_#57231312]"
+              className="flex max-w-2xl flex-wrap items-center gap-2 rounded-xl border border-[#cddfd4] bg-white p-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!busy && !disabled) open(working ? "results" : "brief");
@@ -197,7 +199,7 @@ export function CampaignStudio({
               <Textarea
                 aria-label="Campaign goal"
                 rows={2}
-                className="min-h-12 min-w-40 flex-1 resize-none border-transparent bg-transparent text-sm leading-5 shadow-none sm:py-1"
+                className="min-h-12 min-w-0 flex-1 max-sm:basis-full resize-none border-transparent bg-transparent text-sm leading-5 shadow-none sm:py-1"
                 maxLength={240}
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
@@ -209,7 +211,7 @@ export function CampaignStudio({
                 }}
                 placeholder={profile?.planning?.goal || "What would you like your audience to do?"}
               />
-              <Button className="h-11 rounded-lg max-sm:w-full" disabled={busy || disabled}>
+              <Button className="h-11 rounded-lg bg-[#154f40] text-white hover:bg-[#123e34] max-sm:w-full" disabled={busy || disabled}>
                 <Sparkles />
                 {working ? "View progress" : ready ? "Plan with AI" : "Set up & plan"}
               </Button>
@@ -224,7 +226,7 @@ export function CampaignStudio({
             </p>
           )}
           {run && ready && (
-            <p className="line-clamp-2 max-w-lg text-sm text-[#5a3532] wrap-anywhere">
+            <p className="line-clamp-2 max-w-lg text-sm text-[#436359] wrap-anywhere">
               {profile!.planning!.audience} · {profile!.planning!.themes.slice(0, 2).join(" / ")}
             </p>
           )}
@@ -244,22 +246,23 @@ export function CampaignStudio({
             </p>
           )}
         </div>
+        {showMedia&&!disabled&&<ProjectStrip projectId={projectId} onOpen={onOpen}/>}
       </section>
       {canCreate && (
-        <div className="grid grid-cols-5 gap-1 sm:gap-3" aria-label="Start a draft">
+        <div className="grid grid-cols-5 gap-1 border-b pb-4 sm:gap-3" aria-label="Start a draft">
           {formats.map(([format, name]) => (
             <button
               key={format}
               type="button"
               disabled={disabled}
               onClick={() => onCreate(format)}
-              className="group flex min-w-0 flex-col items-center gap-1 rounded-xl border-transparent text-[11px] font-medium hover:bg-muted focus-visible:outline-2 sm:gap-3 sm:border sm:border-border sm:p-2 sm:text-sm md:flex-row"
+              className="group flex min-w-0 flex-col items-center gap-1 rounded-xl text-[11px] font-medium hover:bg-muted focus-visible:outline-2 sm:gap-2 sm:p-2 sm:text-sm md:flex-row"
             >
-              <span className="w-14 max-w-full shrink-0 motion-safe:transition-transform motion-safe:group-hover:-rotate-6">
+              <span className="w-12 max-w-full shrink-0 motion-safe:transition-transform motion-safe:group-hover:-rotate-6">
                 <FormatArt format={format} />
               </span>
               {name}
-              <ArrowRight aria-hidden className="ml-auto mr-2 hidden size-4 text-muted-foreground lg:block" />
+              <ArrowRight aria-hidden className="ml-auto mr-2 hidden size-4 text-muted-foreground lg:block lg:opacity-0 group-hover:opacity-100" />
             </button>
           ))}
         </div>
