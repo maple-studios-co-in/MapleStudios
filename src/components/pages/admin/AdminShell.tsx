@@ -243,7 +243,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       <div className="maple-workspace min-h-screen bg-background text-foreground">
         {/* ——— fixed rail ——— */}
         <aside
-          className={`fixed inset-y-0 left-0 z-40 flex w-[228px] flex-col overflow-y-auto border-r border-border bg-muted/30 transition-transform duration-300 lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-40 flex w-[228px] flex-col overflow-y-auto border-r border-border bg-background transition-transform lg:bg-muted/30 duration-300 lg:translate-x-0 ${
             navOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
