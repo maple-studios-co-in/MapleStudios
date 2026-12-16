@@ -62,7 +62,7 @@ const quantities = (s: string) =>
   [
     ...s
       .toLowerCase()
-      .replace(/(\d+)\s*[-–]\s*(\d+)\s*(seconds?|minutes?|hours?|grams?|ml)\b/g, "$1 $3 to $2 $3")
+      .replace(/(\d+)(?:\s*[-–]\s*|\s+to\s+)(\d+)\s*(seconds?|minutes?|hours?|grams?|ml)\b/g, "$1 $3 to $2 $3")
       .replace(
         /\b(one|two|three|four|five|six|seven|eight|nine|ten)\b(?=\s+(?:seconds?|minutes?|hours?|days?|weeks?|grams?|ml)\b)/g,
         (m) => String("zero one two three four five six seven eight nine ten".split(" ").indexOf(m)),

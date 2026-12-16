@@ -26,6 +26,9 @@ const second: Slide = { ...card, id: "b", heading: "Take it slowly", layout: "cl
 it("compares equivalent durations, distinguishes units and refuses new numbers", () => {
   const proof = "Allow 45 seconds to one minute.";
   expect(unsupportedNumber("45–60 seconds", proof)).toBeUndefined();
+  expect(unsupportedNumber("Take 45 to 60 seconds", proof)).toBeUndefined();
+  expect(unsupportedNumber("Take 45 to 90 seconds", proof)).toBeTruthy();
+  expect(unsupportedNumber("Take 45 to 60 minutes", proof)).toBeTruthy();
   expect(unsupportedNumber("45 minutes", proof)).toBeTruthy();
   expect(unsupportedNumber("4 minutes", proof)).toBeTruthy();
   expect(unsupportedNumber("60 grams", proof)).toBeTruthy();
