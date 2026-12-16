@@ -41,6 +41,8 @@ export const videoClipsEnabled=()=>process.env.CONTENT_VIDEO_CLIPS_ENABLED==='tr
 export const videoClipsOff='Generating video with your own provider account is not switched on for this workspace yet.';
 export type VideoProvider={
  id:string;name:string;model:string;
+ /** A provider that only stands in for a real one while the reel is being built. Its clips cost nothing and are never finished work. */
+ standIn?:true;
  /** Whose account is charged, in words for the screen. */
  account:string;
  /** The provider's own limits on the person's account that a run can meet, in words for the estimate. */

@@ -22,6 +22,7 @@ export const steps = {
 };
 export type Campaign = {
   period?: "month";
+  artDirection?:string;
   goal: string;
   start: string;
   count: number;
@@ -154,6 +155,7 @@ export function CampaignProposal({
           {campaign.goal} · {day(campaign.start)} – {day(moveDate(campaign.start, days - 1))}
         </DialogDescription>
       </div>
+      {campaign.artDirection&&<p className="rounded-xl bg-accent p-3 text-sm"><strong>Creative direction · </strong>{campaign.artDirection}</p>}
       <details className="rounded-xl border bg-muted/25 px-4 py-3 text-sm">
         <summary className="cursor-pointer font-medium">
           How we chose these ideas · {research.findings.length} findings · {competition?.observations.length ?? 0}{" "}

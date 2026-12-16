@@ -1,6 +1,8 @@
+import {reelTeamManifest,reelTeamEnabled} from "./reel-team-manifest.js";
 // Explicit route allowlist. Update inventory and authorization tests when adding endpoints.
 export type RoutePermission = {method:string;path:string;public:boolean;authority:string;permissions:string[];note?:string;conditional?:string};
 export const routeManifest:RoutePermission[] = [
+  ...(reelTeamEnabled ? reelTeamManifest : []),
 {method:"POST",path:"/api/v1/careers/applications",public:true,authority:"public",permissions:[],note:"Public job application with a PDF resume. Rate limited before the body is read; the website checks that the vacancy is open, and its general API proxy refuses this path."},
 {method:"GET",path:"/api/v1/admin/applications",public:false,authority:"permission",permissions:["applications.read"],note:"Applicants' personal data. Never returns a resume."},
 {method:"GET",path:"/api/v1/admin/applications/:id/resume",public:false,authority:"permission",permissions:["applications.download"],note:"Handler additionally requires applications.read."},
@@ -144,6 +146,7 @@ export const routeManifest:RoutePermission[] = [
 {method:"POST",path:"/api/v1/content/projects/:projectId/studio/characters/:characterId/references",public:false,authority:"owner",permissions:[],note:"Only candidates generated in Maple for this character; no upload."},
 {method:"GET",path:"/api/v1/content/studio/settings",public:false,authority:"owner",permissions:[]},
 {method:"PUT",path:"/api/v1/content/studio/settings",public:false,authority:"owner",permissions:[]},
+{method:"PUT",path:"/api/v1/content/projects/:projectId/items/:id/results/:channel",public:false,authority:"permission",permissions:["content.publish"],note:"Only for a recorded publication on a readable item."},
 {method:"POST",path:"/api/v1/content/projects/:projectId/items/:id/handoff",public:false,authority:"permission",permissions:["content.update"],note:"Current maker or item assign authority; active eligible target within same project."},
 {method:"POST",path:"/api/v1/content/projects/:projectId/items/:id/delivery",public:false,authority:"permission",permissions:["content.update"],note:"Item-scoped update; revision checked, no published variants or destination overwrites."},
 {method:"GET",path:"/api/v1/content-delivery/:jobId/:assetId",public:true,authority:"public",permissions:[],note:"Signed, expiring job/asset capability; current approval and publisher permission required."},

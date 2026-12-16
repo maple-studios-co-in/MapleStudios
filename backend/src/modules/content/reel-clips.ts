@@ -16,7 +16,7 @@ import {inspectReference,loadReferenceImages,type AssetReference,type CharacterR
 import {referenceImageLimit} from './studio-settings.js';
 import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
 import {characterRule} from './studio-carousel.js';
-import {readReel} from './reel.js';
+import {readReel,assertStoryboardApproved} from './reel.js';
 import {clipPlanFor,clipResolutions,type ClipResolution,type ReelScene,type ReelClipPlan,type ReelClipScene} from './reel-schema.js';
 import {stillsForClips,openingShot,storePaid,type SceneStills} from './reel-stills.js';
 import {readMp4,Mp4Error} from './mp4-lite.js';
@@ -161,7 +161,10 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
  const item=await readReel(req,projectId,itemId,channel,'update');
  await assertPermission(req,'content','upload',accessContext(item,req.admin!.id));
  const reel=item.reels?.[channel];if(!reel)throw AppError.conflict('Save the storyboard first.');
+ assertStoryboardApproved(reel);
  const options=optionsSchema.parse(value??{});
+ // The team's order of work is storyboard, pictures, clips: a clip opens only on a picture a reviewer has approved.
+ if(reel.direction&&options.unreviewedStills)throw AppError.conflict('Approve the pictures before making clips from them.');
  const config=await settings().findOne({_id:projectId});if(!config?.enabled)throw AppError.conflict('Enable content generation in Settings first.');
  if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');
  const connection=await videoConnectionOf(req.admin!.id),provider=(connection?videoProvider(connection.provider):undefined)??geminiOmniFlash;
@@ -176,7 +179,10 @@ async function clipsContext(req:PolicyRequest,projectId:string,itemId:string,cha
  const chosen=options.sceneIds?options.sceneIds.map(sceneId=>{const scene=reel.scenes.find(s=>s.id===sceneId);if(!scene)throw AppError.badRequest('Choose scenes from the saved storyboard.');
    if(planned(scene).kind==='none')throw AppError.badRequest(`Scene ${reel.scenes.indexOf(scene)+1} is planned to have no clip. Change its plan to generate one.`);return scene;})
   :reel.scenes.filter(scene=>planned(scene).kind!=='none'&&!hasCurrent(scene));
- const targets=reel.scenes.filter(scene=>chosen.includes(scene));
+ // A locked scene keeps the clip it has.
+ const fixed=chosen.find(scene=>reel.direction?.locked.includes(scene.id)&&takes.has(scene.id));
+ if(fixed&&options.sceneIds)throw AppError.conflict(`Scene ${reel.scenes.indexOf(fixed)+1} is locked and keeps its clip. Unlock it to make another take.`);
+ const targets=reel.scenes.filter(scene=>chosen.includes(scene)&&!(reel.direction?.locked.includes(scene.id)&&takes.has(scene.id)));
  if(!targets.length)throw AppError.conflict(reel.scenes.every(scene=>planned(scene).kind==='none')?'Every scene is planned to have no clip.':'Every scene already has a take for the storyboard and plan as they are saved now. Choose a scene to generate another take.');
  const character=options.characterId?await resolveRunCharacter(req,projectId,options.characterId):undefined;
  if(character&&character.references.length>provider.limits.characterImages)throw AppError.conflict(`A clip travels with at most ${provider.limits.characterImages} images of a character.`);
@@ -473,6 +479,22 @@ async function finishRun(key:string,note?:string){
  await runs().updateOne({_id:key,state:'running'},{$set:{state,entries,costMicros:entries.reduce((sum,entry)=>sum+(entry.costMicros??0),0),finishedAt:now(),...(stopped?{error:stopped.error??note??'A request did not end with a stored clip.'}:{})}});
 }
 /**
+ * Stops a run of clips for the person whose key it uses. Requests not yet sent never are. One that is out cannot be called
+ * back: it ends by itself, may be charged, and its clip is stored if it comes.
+ */
+export async function cancelReelClips(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
+ const input=z.object({runId:z.string().min(1).max(200)}).strict().parse(value);
+ return withWrite(async()=>{
+  await readReel(req,projectId,itemId,channel,'update');
+  const run=await runs().findOne({_id:input.runId,projectId,itemId,channel,actor:req.admin!.id,state:{$in:['queued','running']}});
+  if(!run)throw AppError.conflict('This run has already ended, or another person started it.');
+  await runs().updateOne({_id:run._id,state:{$in:['queued','running']}},{$set:{state:'running','entries.$[left].state':'unsent','entries.$[left].error':'You stopped this run before this clip was sent.'}},{arrayFilters:[{'left.state':'pending'}]});
+  const out=!!(await runs().findOne({_id:run._id,'entries.state':'sent'}));
+  if(!out)await finishRun(run._id);
+  return {stopped:true,out};
+ });
+}
+/**
  * A run whose worker stopped while a request was out is closed without sending anything more. That request stays
  * uncertain. Nothing is written while a request is out, so "stopped" is judged by how long ago the request was claimed:
  * longer than the provider is ever waited for.
@@ -658,7 +680,7 @@ registerTick('content-reel-clips',async()=>{
 export async function takesForEdit(projectId:string,itemId:string,channel:Channel){
  const rows=await records().find({kind:{$in:['take','choice']},projectId,itemId,channel}).sort({_id:1}).limit(4000).toArray();
  const chosen=new Map((rows.filter(row=>row.kind==='choice') as Choice[]).map(choice=>[choice.sceneId,choice.takeId]));
- return (rows.filter(row=>row.kind==='take') as Take[]).map(take=>({id:take._id.toHexString(),sceneId:take.sceneId,assetId:take.assetId,kind:take.clipKind,step:take.step,seconds:take.totalSeconds,durationMs:take.video.durationMs,width:take.video.width,height:take.video.height,audio:take.video.audio,createdAt:take.createdAt,chosen:chosen.get(take.sceneId)===take._id.toHexString()}));
+ return (rows.filter(row=>row.kind==='take') as Take[]).map(take=>({id:take._id.toHexString(),sceneId:take.sceneId,assetId:take.assetId,kind:take.clipKind,step:take.step,seconds:take.totalSeconds,durationMs:take.video.durationMs,width:take.video.width,height:take.video.height,audio:take.video.audio,createdAt:take.createdAt,...(videoProvider(take.provider)?.standIn||take.provider==='stand-in'?{standIn:true as const}:{}),chosen:chosen.get(take.sceneId)===take._id.toHexString()}));
 }
 /** One stored take of a reel, as the product library reads it before keeping a copy. */
 export async function takeForLibrary(projectId:string,itemId:string,channel:Channel,takeId:string,reel:{scenes:ReelScene[];clipPlan?:ReelClipPlan;revision:number}|undefined){

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import {Results,type ResultsProps} from "./PostResults";
 import { productionBreakdown } from "./project-home";
 import { channels, type Channel, type ItemSummary } from "./api";
 import { WorkList, type Row } from "./views";
@@ -13,7 +14,8 @@ export function ContentInsights({
   items,
   onOpen,
   person,
-}: {
+  ...results
+}: ResultsProps & {
   items: ItemSummary[];
   onOpen: (row: Row) => void;
   person: (id: string | null) => string;
@@ -29,6 +31,7 @@ export function ContentInsights({
     );
   return (
     <section className="space-y-6">
+      <Results items={items} {...results}/>
       <header>
         <h2 className="text-2xl font-semibold tracking-tight">Production by channel</h2>
         <p className="mt-1 text-sm text-muted-foreground">

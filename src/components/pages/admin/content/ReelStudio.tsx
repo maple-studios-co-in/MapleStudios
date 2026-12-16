@@ -2,7 +2,8 @@
 
 import {useEffect,useId,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {ArrowDown,ArrowUp,Download,Film,Flag,Pause,Play,Plus,RefreshCw,Save,Trash2} from 'lucide-react';
+import dynamic from 'next/dynamic';
+import {ArrowDown,ArrowUp,Clapperboard,Download,Film,Flag,Pause,Play,Plus,RefreshCw,Save,Trash2} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
@@ -13,13 +14,14 @@ import {ReelProduction} from './ReelProduction';
 import {ReelTemplate} from './ReelTemplate';
 import {claimStatuses,cleanScenes,planProblems,type Beat,type Claim,type ClaimStatus,type ReelWire,type Scene,type Shot} from './reel-plan';
 
+const ReelWorkspace=dynamic(()=>import('./reel/ReelWorkspace'),{ssr:false});
 type Wire=ReelWire;
-type Props={item:Item;projectId:string;channel:Channel;active:boolean;canEdit:boolean;otherDirty:boolean;onSaved:(channel?:Channel)=>Promise<void>;reportDirty:(section:string,dirty:boolean)=>void;onBusy:(busy:boolean)=>void};
+type Props={onReview:()=>void;item:Item;projectId:string;channel:Channel;active:boolean;canEdit:boolean;otherDirty:boolean;onSaved:(channel?:Channel)=>Promise<void>;reportDirty:(section:string,dirty:boolean)=>void;onBusy:(busy:boolean)=>void};
 const emptyScene=():Scene=>({id:crypto.randomUUID(),durationMs:5000,onScreenText:'',narration:'',visualDirection:''});
 function download(content:string,name:string,type:string){downloadBlob(new Blob([content],{type}),name);}
 function downloadBlob(blob:Blob,name:string){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
-export function ReelStudio({item,projectId,channel,active,canEdit,otherDirty,onSaved,reportDirty,onBusy}:Props){
+export function ReelStudio({onReview,item,projectId,channel,active,canEdit,otherDirty,onSaved,reportDirty,onBusy}:Props){
  const [data,setData]=useState<Wire|null>(null),[scenes,setScenes]=useState<Scene[]>([]),[beats,setBeats]=useState<Beat[]>([]),[dirty,setDirty]=useState(false),[recordDirty,setRecordDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0),[stale,setStale]=useState(false);
  const [previewError,setPreviewError]=useState<string|null>(null);
  const [selected,setSelected]=useState(0),[playing,setPlaying]=useState(false),[elapsed,setElapsed]=useState(0);
@@ -31,6 +33,9 @@ export function ReelStudio({item,projectId,channel,active,canEdit,otherDirty,onS
  // Set after a write whose response already holds the new revision, so the item refresh does not fetch it again.
  const fresh=useRef(false);
  const revisionRef=useRef(data?.reel.revision);revisionRef.current=data?.reel.revision;
+ // While the workspace is open it keeps its own state. The page behind it is brought up to date once, when it closes.
+ const [manual,showManual]=useState(false);
+ const [workspace,setWorkspace]=useState(false),touched=useRef(false);
  const field=useId(),path=`/projects/${projectId}/items/${item.id}/reel/${channel}`;
  useEffect(()=>{reportDirty('reel',dirty||recordDirty);},[dirty,recordDirty,reportDirty]);
  useEffect(()=>()=>reportDirty('reel',false),[reportDirty]);
@@ -48,7 +53,7 @@ export function ReelStudio({item,projectId,channel,active,canEdit,otherDirty,onS
  useEffect(()=>{if(!playing)return;const start=performance.now();const timer=window.setInterval(()=>{const time=performance.now()-start;setElapsed(Math.min(total,time));if(time>=total)setPlaying(false);},50);return()=>window.clearInterval(timer);},[playing,total]);
  let offset=0;const previewIndex=playing?scenes.findIndex(s=>{offset+=s.durationMs;return elapsed<offset;}):selected;
  const current=scenes[Math.max(0,previewIndex)]??scenes[0];
- useEffect(()=>{const ctx=canvasRef.current?.getContext('2d');if(ctx&&current)setPreviewError(drawReelPreview(ctx,current,Math.max(0,previewIndex),scenes.length));else setPreviewError(null);},[current,previewIndex,scenes.length]);
+ useEffect(()=>{const ctx=canvasRef.current?.getContext('2d');if(ctx&&current)setPreviewError(drawReelPreview(ctx,current,Math.max(0,previewIndex),scenes.length));else setPreviewError(null);},[current,previewIndex,scenes.length,manual]);
  const dataMatches=!!data&&data.reel.channel===channel&&data.reel.itemId===item.id;
  const editable=dataMatches&&canEdit&&data?.capabilities.edit&&!busy&&!stale&&!otherDirty&&!recordDirty;
  const problems=planProblems(scenes,beats);
@@ -66,13 +71,18 @@ export function ReelStudio({item,projectId,channel,active,canEdit,otherDirty,onS
  async function exportFile(captions:boolean){if(!dataMatches)return;await action(async()=>{const result=await contentApi<{package:unknown;captionsSrt:string|null;warnings:string[]}>(path+'/export');if(captions){if(!result.captionsSrt)throw Error('Add narration to at least one scene to export captions.');download(result.captionsSrt,`reel-${channel}-${item.id}.srt`,'application/x-subrip');}else download(JSON.stringify(result,null,2),`reel-${channel}-${item.id}.json`,'application/json');setNotice('Exported the saved storyboard. Verify timing against the final recording.');});}
  async function renderVideo(){if(!dataMatches)return;await action(async()=>{const result=await contentApi<{package:{scenes:Scene[]}}>(path+'/export');const controller=new AbortController();renderController.current=controller;setRenderProgress(0);try{const blob=await renderReelMp4(result.package.scenes,controller.signal,setRenderProgress);downloadBlob(blob,`reel-${channel}-${item.id}.mp4`);setNotice('Silent template MP4 exported. Review it, add narration or footage in your editor if needed, then upload the final MP4.');}finally{renderController.current=null;setRenderProgress(null);}});}
  return <section className="space-y-4 rounded-xl border bg-card p-4" aria-label="Reel storyboard">
-  <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="flex items-center gap-2 font-semibold"><Film className="size-4"/>Reel storyboard</h3><p className="mt-1 text-sm text-muted-foreground">Plan beats, scenes, shots and on-screen claims, preview the sequence, and hand the plan to the outside render pipeline.</p></div><span className="text-xs text-muted-foreground">{scenes.length}/20 scenes · {(total/1000).toFixed(1)} sec</span></div>
+  <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="flex items-center gap-2 font-semibold"><Film className="size-4"/>Reel storyboard</h3><p className="mt-1 text-sm text-muted-foreground">Build scenes from the saved copy, check the timing and prepare the video for review.</p></div><span className="text-xs text-muted-foreground">{scenes.length}/20 scenes · {(total/1000).toFixed(1)} sec</span></div>
+  {item.artDirection&&<p className="rounded-lg bg-accent p-3 text-sm">{item.artDirection}</p>}
+  {dataMatches&&data?.features?.team&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4"><div><p className="text-sm font-semibold">Make this reel with the reel team</p><p className="mt-1 text-sm text-muted-foreground">Choose a direction, then shape the storyboard, pictures, sound and video in one place.</p></div><Button type="button" disabled={busy||dirty||recordDirty||otherDirty||stale} onClick={()=>setWorkspace(true)}><Clapperboard className="size-4"/>Open the reel workspace</Button></div>}
+  {workspace&&dataMatches&&data&&<ReelWorkspace projectId={projectId} itemId={item.id} channel={channel} title={item.title} canEdit={canEdit&&data.capabilities.edit} initial={data} onChanged={async()=>{touched.current=true;}} onClose={async review=>{setWorkspace(false);setReload(n=>n+1);try{if(touched.current||review)await onSaved(channel);touched.current=false;if(review)onReview();}catch(e){setError(message(e));}}}/>}
   {previewError&&<p role="alert" className="text-sm text-destructive">Preview: {previewError} Your scene draft is preserved.</p>}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
   {otherDirty&&<p className="text-sm text-muted-foreground">Save changes in the other sections before editing the storyboard.</p>}
   {stale&&<p role="alert" className="text-sm text-destructive">The creative changed while this draft was open. Copy any changes you want to keep, then discard and reload.</p>}
   {!!data?.reel.flags.length&&<div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm"><p className="flex items-center gap-2 font-medium"><Flag className="size-4"/>{data.reel.flags.length} open flag{data.reel.flags.length===1?'':'s'} to settle before review</p><ul className="mt-1 list-disc pl-5 text-muted-foreground">{data.reel.flags.map(flag=><li key={flag.message}>{flag.message}</li>)}</ul><p className="mt-1 text-xs text-muted-foreground">Flags come from the saved plan. They do not stop a save or a review request; they are shown to the reviewer and kept with each stills round.</p></div>}
   {data?.reel.sourceChanged&&<p className="text-sm text-muted-foreground">The saved script changed since these scenes were created. Check the narration or create a new draft from the saved script.</p>}
+  {dataMatches&&data?.features?.team&&<Button type="button" variant="ghost" aria-expanded={manual} disabled={dirty||busy||recordDirty} onClick={()=>{setPlaying(false);showManual(!manual)}}>{manual?"Hide manual tools":"Manual storyboard and production tools"}</Button>}
+  {(!data?.features?.team||manual)&&<>
   <div className="flex flex-wrap gap-2">
    <Button type="button" variant="outline" size="sm" disabled={!editable||dirty} onClick={()=>void action(async()=>{const result=await contentApi<{scenes:Scene[]}>(path+'/draft','POST',{revision:data!.reel.revision});update(result.scenes);setNotice('Draft scenes created from the saved script. Add on-screen copy and visual directions, check timing, then save.');})}><RefreshCw className="size-4"/>{scenes.length?'New draft from script':'Create scenes from script'}</Button>
    <Button type="button" variant="outline" size="sm" disabled={!editable||scenes.length>=20} onClick={()=>{update([...scenes,emptyScene()]);setSelected(scenes.length);}}><Plus className="size-4"/>Add scene</Button>
@@ -125,8 +135,9 @@ export function ReelStudio({item,projectId,channel,active,canEdit,otherDirty,onS
   {renderProgress!==null&&createPortal(<div role="dialog" aria-modal="true" aria-label="Rendering silent template MP4" className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"><div className="space-y-4 rounded-xl border bg-background p-6 shadow-xl"><p role="status" className="text-sm">Rendering {Math.round(renderProgress*100)}% · Keep this tab visible.</p><Button autoFocus type="button" variant="outline" onClick={()=>renderController.current?.abort()}>Cancel render</Button></div></div>,document.body)}
   <p className="text-xs text-muted-foreground">{mp4Supported?'MP4 export uses the fixed text-card template, with no audio or footage. Add on-screen text to every scene. Rendering takes the reel duration, up to 180 seconds and 100 MiB.':'This browser does not support MP4 recording. Use the production package and captions in your video editor.'}</p>
   <p className="text-xs text-muted-foreground">Saving the storyboard starts a fresh channel review when needed and makes an earlier stills approval outdated. The production package holds the saved beats, scenes, shots, claims that are not cut, the asset register, credits, sound cues and style notes in one file for the outside pipeline.</p>
-  {dataMatches&&data&&data.features?.videoClips&&(data.capabilities.edit||data.reel.template)&&<ReelTemplate projectId={projectId} itemId={item.id} path={path} revision={data.reel.revision} hasStoryboard={data.reel.storyboardRevision!==null} applied={data.reel.template}
+  {!workspace&&dataMatches&&data&&data.features?.videoClips&&(data.capabilities.edit||data.reel.template)&&<ReelTemplate projectId={projectId} itemId={item.id} path={path} revision={data.reel.revision} hasStoryboard={data.reel.storyboardRevision!==null} applied={data.reel.template}
    canApply={data.capabilities.edit&&canEdit&&data.capabilities.upload} locked={busy||stale||otherDirty||dirty||recordDirty} run={runRecord}/>}
-  {dataMatches&&data&&data.reel.storyboardRevision!==null&&<ReelProduction reel={data.reel} viewerId={data.viewerId} capabilities={{...data.capabilities,edit:data.capabilities.edit&&canEdit}} projectId={projectId} path={path} locked={busy||stale||otherDirty||dirty} run={runRecord} onDirty={setRecordDirty} videoClips={data.features?.videoClips!==false}/>}
+  {!workspace&&dataMatches&&data&&data.reel.storyboardRevision!==null&&<ReelProduction reel={data.reel} viewerId={data.viewerId} capabilities={{...data.capabilities,edit:data.capabilities.edit&&canEdit}} projectId={projectId} path={path} locked={busy||stale||otherDirty||dirty} run={runRecord} onDirty={setRecordDirty} videoClips={data.features?.videoClips!==false}/>}
+  </>}
  </section>;
 }

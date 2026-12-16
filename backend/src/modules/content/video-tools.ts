@@ -12,7 +12,7 @@ import {isAbsolute} from 'node:path';
  *
  * It is always run as a child process with a list of arguments, never through a shell, and never looked up through PATH.
  */
-export type VideoTools={available:true;path:string;version:string;dissolve:boolean}|{available:false;reason:string;path?:string;version?:string;missing?:string[];/** The tool did not answer this time. That is not an answer about what it can do, so it is asked again. */transient?:true};
+export type VideoTools={available:true;path:string;version:string;dissolve:boolean;/** Camera movement on a still picture. */motion?:boolean;/** A caption track laid over the whole video. */captions?:boolean;/** Voice, effects and music mixed and levelled together. */mix?:boolean}|{available:false;reason:string;path?:string;version?:string;missing?:string[];/** The tool did not answer this time. That is not an answer about what it can do, so it is asked again. */transient?:true};
 /** What assembly cannot do without: two encoders and the plain filters. */
 export const requiredEncoders=['libx264','aac'] as const;
 export const requiredFilters=['trim','setpts','scale','crop','setsar','fps','format','overlay','fade','concat','atrim','asetpts','aresample','afade'] as const;
@@ -23,6 +23,7 @@ export const requiredFilters=['trim','setpts','scale','crop','setsar','fps','for
 export const requiredDemuxers=['mov','mp3','png_pipe','jpeg_pipe'] as const;
 /** What is used when it is there and left out when it is not. */
 export const optionalFilters={dissolve:'xfade'} as const;
+export const motionFilters=['zoompan'] as const,captionFilters=['color'] as const,mixFilters=['amix','adelay','volume','apad','asplit','aformat','sidechaincompress','loudnorm'] as const;
 const places=()=>[process.env.CONTENT_FFMPEG_PATH,'/usr/bin/ffmpeg','/usr/local/bin/ffmpeg','/opt/homebrew/bin/ffmpeg'].filter((path):path is string=>typeof path==='string'&&isAbsolute(path)&&!/[\0\n\r]/.test(path));
 export type RunResult={code:number|null;signal:NodeJS.Signals|null;stdout:string;stderr:string;timedOut:boolean};
 export type RunOptions={timeoutMs:number;cwd?:string;lowPriority?:boolean;keep?:number};
@@ -63,7 +64,7 @@ export async function inspectTools(path:string,run:Runner=runProgram):Promise<Vi
  const has={encoders:names(encoders.stdout),filters:names(filters.stdout),demuxers:demuxerNames(demuxers.stdout)};
  const missing=[...requiredEncoders.filter(name=>!has.encoders.has(name)).map(name=>'the '+name+' encoder'),...requiredFilters.filter(name=>!has.filters.has(name)).map(name=>'the '+name+' filter'),...requiredDemuxers.filter(name=>!has.demuxers.has(name)).map(name=>'the '+name+' reader')];
  if(missing.length)return {available:false,path,version:label,missing,reason:`The video tool on this server (ffmpeg ${label}) lacks ${missing.length===1?missing[0]:missing.slice(0,-1).join(', ')+' and '+missing.at(-1)}, which putting a video together needs.`};
- return {available:true,path,version:label,dissolve:has.filters.has(optionalFilters.dissolve)};
+ return {available:true,path,version:label,dissolve:has.filters.has(optionalFilters.dissolve),...(motionFilters.every(name=>has.filters.has(name))?{motion:true}:{}),...(captionFilters.every(name=>has.filters.has(name))?{captions:true}:{}),...(mixFilters.every(name=>has.filters.has(name))?{mix:true}:{})};
 }
 let found:Promise<VideoTools>|undefined,askedAt=0;
 /**

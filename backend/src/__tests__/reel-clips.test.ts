@@ -819,7 +819,8 @@ describe('where generating video is not switched on for the server',()=>{
   expect(google.sent.length).toBe(sent);
   // The reel says what the server has switched on, so the screens can leave out what cannot be used.
   const token=signAccessToken({sub:owner,email:'owner@test.com',role:'owner',ver:0}),reel=()=>request(createApp()).get(`/api/v1/content/projects/${marketingProject}/items/${itemId}/reel/${channel}`).auth(token,{type:'bearer'});
-  expect((await reel()).body.features).toEqual({videoClips:false});
-  vi.stubEnv('CONTENT_VIDEO_CLIPS_ENABLED','true');expect((await reel()).body.features).toEqual({videoClips:true});
+  const team=process.env.CONTENT_REEL_DIRECTOR_ENABLED==='true'?{team:true}:{};
+  expect((await reel()).body.features).toEqual({videoClips:false,...team});
+  vi.stubEnv('CONTENT_VIDEO_CLIPS_ENABLED','true');expect((await reel()).body.features).toEqual({videoClips:true,...team});
  });
 });

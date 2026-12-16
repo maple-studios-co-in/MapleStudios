@@ -1,0 +1,74 @@
+{
+ "note": "Copied from the shared handoff (reel-fixture.json), with the project style used by the carousel example. Synthetic item; no database identifiers.",
+ "look": {
+  "background": "#fff4dd",
+  "foreground": "#092d49",
+  "accent": "#016499"
+ },
+ "profile": {
+  "brand": {
+   "name": "Blue Tokai",
+   "website": "https://bluetokaicoffee.com",
+   "voice": "Like a patient barista. Plain words, one precise action at a time.",
+   "assets": []
+  },
+  "planning": {
+   "audience": "First-time French press owners",
+   "offer": "Single-origin coffee and home brewing guides",
+   "goal": "Help first-time brewers get the last minute of a French press right",
+   "themes": [
+    "Home brewing",
+    "Common mistakes",
+    "Coffee rituals"
+   ],
+   "example": "Start a timer before you press.",
+   "avoid": "No promises of perfect coffee or health claims.",
+   "sources": [
+    {
+     "title": "Blue Tokai · French press brewing guide",
+     "url": "https://bluetokaicoffee.com/pages/how-to-make-coffee-from-frenchpress",
+     "excerpt": "After steeping, the recipe calls for a slow plunge over one minute. The guide gives 45 seconds to one minute as the range for the plunge. Rushing the plunge can leave grit in the cup. Serve immediately after plunging to avoid over-extraction."
+    }
+   ],
+   "competitors": [
+    {
+     "title": "Third Wave Coffee · French press",
+     "url": "https://www.thirdwavecoffeeroasters.com/blogs/brewing-guides/french-press",
+     "excerpt": "The recipe gives a four-minute total and tells the reader to stir once at the four-minute mark before plunging."
+    },
+    {
+     "title": "Starbucks at Home · Coffee press",
+     "url": "https://www.starbucksathome.com/sg/brewing-guides/brewing-at-home/coffee-press",
+     "excerpt": "The guide shows a sequence of seven steps including a four-minute wait and a steady press."
+    }
+   ]
+  },
+  "defaults": {
+   "format": "reel",
+   "styleId": "blue-morning",
+   "slideCount": 5,
+   "imageCount": 0,
+   "imageTreatment": "photographic",
+   "reuseFirst": true,
+   "captionLength": "short"
+  },
+  "learningEnabled": true
+ },
+ "item": {
+  "format": "reel",
+  "revision": 0,
+  "campaign": "Help first-time brewers get the last minute of a French press right",
+  "audience": "First-time French press owners",
+  "title": "Timing is Everything",
+  "brief": "Home brewing\nEducate\nA good plunge time can make all the difference in your coffee brewing experience.\nNone found.\nhttps://bluetokaicoffee.com/pages/how-to-make-coffee-from-frenchpress\nhttps://bluetokaicoffee.com/pages/how-to-make-coffee-from-frenchpress",
+  "variants": [
+   {
+    "channel": "instagram",
+    "revision": 0,
+    "script": "The perfect plunge time for your French press\n\nWhat's the recommended time for plunging a French press?\n\nWhy serving immediately after plunging matters\n\nCommon mistakes to avoid when plunging\n\nTry plunging for 45-60 seconds next time and see the difference!",
+    "intendedAt": "2027-01-04T03:30:00.000Z",
+    "sourceUrl": "https://bluetokaicoffee.com/pages/how-to-make-coffee-from-frenchpress"
+   }
+  ]
+ }
+}

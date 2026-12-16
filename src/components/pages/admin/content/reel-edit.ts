@@ -1,15 +1,15 @@
 /** Shapes and pure rules for putting a reel together. The server decides; this says it in words and draws the text. */
 import {fitReelText} from './reel-renderer';
 export type EditSource={kind:'take';takeId:string}|{kind:'image';assetId:string};
-export type EditCut={id:string;source:EditSource;inMs:number;outMs:number;speed:number;overlay?:{assetId:string;fadeMs:number};join:'cut'|'dissolve';joinMs?:number};
+export type EditCut={id:string;source:EditSource;inMs:number;outMs:number;speed:number;overlay?:{assetId:string;fadeMs:number;enter?:'fade'|'rise';text?:string};join:'cut'|'dissolve';joinMs?:number;look?:string;motion?:string;sceneId?:string};
 export type EditSound={kind:'none'}|{kind:'asset';assetId:string;startMs:number};
-export type EditTake={id:string;sceneId:string;position:number|null;kind:'silent'|'talking';seconds:number;durationMs:number;audio:boolean;chosen:boolean;assetId:string;mime:string;size:number};
+export type EditTake={id:string;sceneId:string;position:number|null;kind:'silent'|'talking';seconds:number;durationMs:number;audio:boolean;chosen:boolean;assetId:string;mime:string;size:number;standIn?:boolean};
 /** A sound track of the item: an MP3 or M4A, shown as a named file with its length, with whether someone has said they may use it and its beat when that was found. */
-export type EditTrack={assetId:string;name:string;mime:string;size:number;durationMs:number;approximate:boolean;rights:{confirmed:true;at:string;mine:boolean}|{confirmed:false};beats?:{found:true;bpm:number;offsetMs:number;confidence:number;steady:boolean}|{found:false;reason:string}};
+export type EditTrack={assetId:string;name:string;mime:string;size:number;durationMs:number;approximate:boolean;standIn?:boolean;role?:'music'|'voice'|'effect';sceneId?:string;words?:string;rights:{confirmed:true;at:string;mine:boolean}|{confirmed:false};beats?:{found:true;bpm:number;offsetMs:number;confidence:number;steady:boolean}|{found:false;reason:string}};
 export type EditRender={id:string;state:'queued'|'running'|'rendered'|'failed';editRevision:number;seconds:number;cuts:number;assetId?:string;mime?:string;size?:number;error?:string;createdAt:string;finishedAt?:string};
-export type EditView={revision:number;storyboardRevision:number|null;tools:{available:true;dissolve:boolean}|{available:false;reason:string};
+export type EditView={revision:number;storyboardRevision:number|null;tools:{available:true;dissolve:boolean;motion?:boolean;captions?:boolean;mix?:boolean}|{available:false;reason:string};
  limits:{cuts:number;totalSeconds:number;cutMinSeconds:number;cutMaxSeconds:number;width:number;height:number;fps:number;outputBytes:number;rendersKept?:number};
- edit:{revision:number;cuts:EditCut[];sound:EditSound;updatedAt:string}|null;takes:EditTake[];images:{assetId:string;mime:string;size:number}[];tracks?:EditTrack[];renders:EditRender[];/** Older finished videos whose files could not be removed yet. */waiting?:{count:number;bytes:number;remote:boolean};capabilities:{edit:boolean;render:boolean};
+ edit:{revision:number;cuts:EditCut[];sound:EditSound;updatedAt:string;/** What the reel workspace adds: timed captions, voice lines, effects and levels. */captions?:{y:number;items:{id:string;assetId:string;startMs:number;endMs:number;text:string;sceneId?:string}[]};voice?:{id:string;assetId:string;atMs:number;gainDb?:number;sceneId?:string}[];effects?:{id:string;assetId:string;atMs:number}[];soundGainDb?:number;duck?:boolean}|null;takes:EditTake[];images:{assetId:string;mime:string;size:number}[];tracks?:EditTrack[];renders:EditRender[];/** Older finished videos whose files could not be removed yet. */waiting?:{count:number;bytes:number;remote:boolean};capabilities:{edit:boolean;render:boolean};
  /** The cut list of the template the reel was started from, when it was started from one. */
  template?:import('./reel-template').Recipe|null};
 export const editSpeeds=[0.5,1,1.5,2,3,4] as const;

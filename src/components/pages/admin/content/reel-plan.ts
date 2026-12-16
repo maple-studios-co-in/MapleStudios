@@ -15,7 +15,7 @@ export type SavedVersion={revision:number;scenes:Scene[];updatedAt:string};
 export type Reel={schemaVersion:1;itemId:string;channel:Channel;title:string;revision:number;storyboardRevision:number|null;scenes:Scene[];beats:Beat[];versions:SavedVersion[];sourceChanged:boolean;assets:RegisterAsset[];cues:Cue[];styleNotes:string;credits:{line:string|null;block:string|null};flags:{code:string;message:string}[];stills:{status:StillsStatus;rounds:StillsRound[];assets:Asset[]};finalMp4:{assetId:string|null;stillsApproved:boolean;overrideRecorded:boolean;overrides:StillsOverride[]};
  /** The template the reel was last started from, with its blanks as they were filled. */
  template?:{id:string;name:string;productId:string;productName:string;characterId?:string;setting:string;wording:Record<string,string>;appliedAt:string}};
-export type ReelWire={reel:Reel;viewerId:string;/** What the server has switched on. */features?:{videoClips:boolean};capabilities:{edit:boolean;export:boolean;review:boolean;upload:boolean}};
+export type ReelWire={reel:Reel;viewerId:string;/** What the server has switched on. */features?:{videoClips:boolean;/** The reel team's workspace. */team?:boolean};capabilities:{edit:boolean;export:boolean;review:boolean;upload:boolean}};
 export const stillsLabels:Record<StillsStatus,string>={none:'No stills strip has been sent for this storyboard.',requested:'A stills strip is waiting for review.',returned:'The last stills strip was returned with notes.',approved:'The stills for this storyboard are approved.',outdated:'The storyboard changed after the last stills strip. Send a new strip.'};
 export const maxCueSheetBytes=60000;
 const text=(value:string|undefined)=>value?.trim()??'';

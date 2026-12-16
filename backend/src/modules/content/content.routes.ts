@@ -49,6 +49,7 @@ import {
   submissionIssues,
   type Item,
 } from "./workflow.js";
+import { checkFinalVideo } from "./reel-edit.js";
 import { upload, download, uploadsEnabled, audioMimes, holdForAttach } from "./assets.js";
 
 import { automationRoutes } from "./automation.routes.js";
@@ -202,6 +203,9 @@ contentRoutes.get(base, async (req, res) => {
           projectId: 1,
           title: 1,
           campaign: 1,
+          artDirection: 1,
+          results: 1,
+          publishingLock: 1,
           format: 1,
           deadline: 1,
           ownerId: 1,
@@ -257,6 +261,23 @@ contentRoutes.patch(path, async (req, res) => {
       event(ctx.item, req, "edit");
     }),
   );
+});
+// Results describe a specific live post. They never modify its approved snapshot or the current draft.
+contentRoutes.put(path + "/results/:channel", async (req, res) => {
+  const key = channel.parse(req.params.channel);
+  const input = z.object({
+    revision, publishedAt: z.string().datetime(),
+    views: z.number().int().positive().max(1e12),
+    interactions: z.number().int().min(0).max(1e12),
+  }).strict().parse(req.body);
+  res.json(await change(req, input.revision, "publish", ({item}) => {
+    const live = item.variants.find(v => v.channel === key)?.publications.find(p => p.publishedAt === input.publishedAt);
+    if (!live) throw AppError.conflict("Select an existing publication for this platform.");
+    const others = (item.results ?? []).filter(row => row.channel !== key || row.publishedAt !== live.publishedAt);
+    item.results = [...others, {channel: key, publishedAt: live.publishedAt, format: live.snapshot.format,
+      views: input.views, interactions: input.interactions, recordedAt: new Date().toISOString()}];
+    event(item, req, "results", key);
+  }));
 });
 contentRoutes.post(path + "/handoff", async (req, res) => {
   const input = z.object({revision,ownerId:id}).strict().parse(req.body);
@@ -331,6 +352,7 @@ contentRoutes.put(variant, async (req, res) => {
       // A video among them may be an older render. It is held before the save, so it is not archived in between; one
       // that is archived already is kept for recovery only, is not found above and cannot be attached.
       const videos = (ordered ?? []).filter((a) => a.mime === "video/mp4").map((a) => a.id);
+      for (const id of videos) await checkFinalVideo(item.projectId, item._id.toHexString(), id);
       if (videos.length && !(await holdForAttach(item.projectId, item._id.toHexString(), videos)))
         throw AppError.badRequest("Choose assets uploaded to this item.");
       editVariant(v, { ...patch, ...(ordered ? { assets: ordered } : {}) });
@@ -343,11 +365,17 @@ contentRoutes.post(variant + "/:action", async (req, res) => {
     action = actions.parse(req.params.action);
   const input = actionInput.parse(req.body);
   res.json(
-    await change(req, input.revision, action === "submit" ? "submit" : action==="publish"?"publish":"review", ({ item }) => {
+    await change(req, input.revision, action === "submit" ? "submit" : action==="publish"?"publish":"review", async ({ item }) => {
       const v = item.variants.find((v) => v.channel === key);
       if (!v) throw AppError.notFound();
       if (v.revision !== input.variantRevision)
         throw AppError.conflict("Reload this variant.");
+      // Also protect earlier saves while still allowing a reviewer to request changes.
+      if (action !== "changes") {
+        for (const asset of v.assets) {
+          if (asset.mime === "video/mp4") await checkFinalVideo(item.projectId, item._id.toHexString(), asset.id);
+        }
+      }
       review(item, v, action, actor(req), req.admin!.role === "owner", input);
     }),
   );

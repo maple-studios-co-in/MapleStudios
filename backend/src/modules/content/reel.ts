@@ -13,6 +13,7 @@ import {syncProductionTask} from './production.js';
 import {invalidateItemExamples} from './learning.js';
 import {withEditorialMutation} from './references.js';
 import {videoClipsEnabled} from './video-provider.js';
+import {brokenLock,type ReelDirection} from './reel-direction.js';
 type Channel=z.infer<typeof channel>;
 type ReelVersion={revision:number;scenes:ReelScene[];beats?:ReelBeat[];sourceScriptHash:string;updatedAt:string;updatedBy:string};
 /** One review of a stills strip. Rounds are appended and never rewritten after a decision. */
@@ -33,10 +34,15 @@ export type ReelRecipe={id:string;name:string;version:number;productId:string;pr
  * plans a clip for such a scene after all makes it an ordinary scene again.
  */
 export const drawnScenes=(reel:{template?:Pick<ReelRecipe,'cuts'>;clipPlan?:ReelClipPlan}|undefined)=>new Set((reel?.template?.cuts??[]).filter(cut=>cut.kind==='card'&&reel!.clipPlan?.scenes.find(row=>row.sceneId===cut.sceneId)?.kind==='none').map(cut=>cut.sceneId));
-type Reel=ReelVersion & {versions:ReelVersion[];assets?:ReelAsset[];cues?:ReelCue[];styleNotes?:string;clipPlan?:ReelClipPlan;template?:ReelRecipe;stills?:StillsRound[];overrides?:StillsOverride[]};
-type ReelItem=StudioItem & {reels?:Partial<Record<Channel,Reel>>};
+export type Reel=ReelVersion & {versions:ReelVersion[];assets?:ReelAsset[];cues?:ReelCue[];styleNotes?:string;clipPlan?:ReelClipPlan;template?:ReelRecipe;/** What the reel team made for this reel: its direction, its continuity sheet, its shots and its locks. */direction?:ReelDirection;stills?:StillsRound[];overrides?:StillsOverride[]};
+export type ReelItem=StudioItem & {reels?:Partial<Record<Channel,Reel>>};
 const reelItems=()=>items() as unknown as mongoose.mongo.Collection<ReelItem>;
-const scriptHash=(script:string)=>createHash('sha256').update(script).digest('hex');
+export const scriptHash=(script:string)=>createHash('sha256').update(script).digest('hex');
+/**
+ * Money is spent on pictures and clips only after a person has approved the storyboard they are made from. This holds for a
+ * reel the team directed; a storyboard made by hand keeps its own flow.
+ */
+export function assertStoryboardApproved(reel:Reel){if(reel.direction&&reel.direction.approved?.storyboardRevision!==reel.revision)throw AppError.conflict(reel.direction.approved?'The storyboard changed after it was approved. Approve it again before making pictures or clips.':'Approve the storyboard before making pictures or clips.');}
 /** Where the stills review stands for the storyboard as it is saved now. */
 export function stillsStatus(reel?:Reel):StillsStatus{const last=reel?.stills?.at(-1);return !reel||!last?'none':last.storyboardRevision!==reel.revision?'outdated':last.status;}
 export async function readReel(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,action='read'){
@@ -57,11 +63,13 @@ export async function reelWire(req:PolicyRequest,item:ReelItem,channel:Channel){
   ...(reel?.template?{template:{id:reel.template.id,name:reel.template.name,productId:reel.template.productId,productName:reel.template.productName,...(reel.template.characterId?{characterId:reel.template.characterId}:{}),setting:reel.template.setting,wording:reel.template.wording,appliedAt:reel.template.appliedAt}}:{})},
   viewerId:req.admin!.id,
   // What this server has switched on, so a screen can leave out what cannot be used here.
-  features:{videoClips:videoClipsEnabled()},
+  features:{videoClips:videoClipsEnabled(),...(process.env.CONTENT_REEL_DIRECTOR_ENABLED==='true'?{team:true}:{})},
   capabilities:{edit:await can(req,'content','update',ctx),export:await can(req,'content','download',ctx),review:await can(req,'content','review',ctx),upload:await can(req,'content','upload',ctx)}};
 }
 type Wire=Awaited<ReturnType<typeof reelWire>>;
-export async function saveReel(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,expected:number,input:{scenes?:ReelScene[];beats?:ReelBeat[];restoreRevision?:number},editorialLocked=false):Promise<Wire>{
+/** What the reel team saves together with a storyboard. It is worked out from the saved reel, inside the same guarded write. */
+export type DirectedSave={event:string;reason?:string;next:(old:Reel|undefined)=>{direction:ReelDirection;clipPlan?:ReelClipPlan;styleNotes?:string};/** Locks that stay on through this save. Left out, every saved lock does. */locked?:(old:Reel|undefined)=>string[]};
+export async function saveReel(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,expected:number,input:{scenes?:ReelScene[];beats?:ReelBeat[];restoreRevision?:number;directed?:DirectedSave},editorialLocked=false):Promise<Wire>{
  const {scenes,restoreRevision}=input;
  return withWrite(async()=>{
  const item=await readReel(req,projectId,itemId,channel,'update');
@@ -76,14 +84,17 @@ export async function saveReel(req:PolicyRequest,projectId:string,itemId:string,
  // A client that sends no beats keeps the saved ones; a restored version brings back its own.
  const beats=reelBeatsSchema.parse(restored?restored.beats??[]:input.beats??old?.beats??[]);
  checkBeats(parsed,beats);
+ // A locked scene is finished work. No save, restore or redraft may change or drop it; a person unlocks it first.
+ const broken=old?brokenLock(old.scenes,parsed,input.directed?.locked?.(old)??old.direction?.locked):null;
+ if(broken!==null)throw AppError.conflict(`Scene ${broken} is locked. Unlock it before changing or removing it.`);
  const versions=[...(old?.versions??[]),...(old?[{revision:old.revision,scenes:old.scenes,...(old.beats?{beats:old.beats}:{}),sourceScriptHash:old.sourceScriptHash,updatedAt:old.updatedAt,updatedBy:old.updatedBy}]:[])].slice(-10);
  const now=new Date().toISOString();
  // The production record and every stills round are carried over; a new storyboard revision makes the last round outdated.
- const carried=old?Object.fromEntries(Object.entries({assets:old.assets,cues:old.cues,styleNotes:old.styleNotes,clipPlan:old.clipPlan,template:old.template,stills:old.stills,overrides:old.overrides}).filter(([,value])=>value!=null)):{};
- item.reels={...item.reels,[channel]:{...carried,revision:expected+1,scenes:parsed,beats,sourceScriptHash:restored?.sourceScriptHash??scriptHash(item.variants.find(v=>v.channel===channel)!.script),updatedAt:now,updatedBy:req.admin!.id,versions}};
+ const carried=old?Object.fromEntries(Object.entries({assets:old.assets,cues:old.cues,styleNotes:old.styleNotes,clipPlan:old.clipPlan,template:old.template,direction:old.direction,stills:old.stills,overrides:old.overrides}).filter(([,value])=>value!=null)):{};
+ item.reels={...item.reels,[channel]:{...carried,...(input.directed?.next(old)??{}),revision:expected+1,scenes:parsed,beats,sourceScriptHash:restored?.sourceScriptHash??scriptHash(item.variants.find(v=>v.channel===channel)!.script),updatedAt:now,updatedBy:req.admin!.id,versions}};
  // Storyboard edits invalidate review, but never replace an approved render or its publication history.
  editVariant(variant,{});
- item.history.push({action:restored?'reel_restore':'reel_edit',channel,actor:req.admin!.id,at:now});item.revision++;
+ item.history.push({action:restored?'reel_restore':input.directed?.event??'reel_edit',channel,actor:req.admin!.id,at:now,...(input.directed?.reason?{reason:input.directed.reason}:{})});item.revision++;
  if(mongoose.mongo.BSON.calculateObjectSize(item)>15*1024*1024)throw AppError.conflict('History limit reached. Start a new creative.');
  await readReel(req,projectId,itemId,channel,'update');
  const result=await reelItems().replaceOne({_id:item._id,revision:expected,publishingLock:{$exists:false}},item);
@@ -96,7 +107,7 @@ export async function saveReel(req:PolicyRequest,projectId:string,itemId:string,
 }
 type Change={event:string;reason?:string};
 /** One guarded write to a saved reel that leaves the storyboard and its revision alone. */
-async function changeReel(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,expected:number,action:'update'|'review',apply:(ctx:{item:ReelItem;reel:Reel;variant:Variant;now:string})=>Promise<Change>|Change,editorialLocked=false):Promise<Wire>{
+export async function changeReel(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,expected:number,action:'update'|'review',apply:(ctx:{item:ReelItem;reel:Reel;variant:Variant;now:string})=>Promise<Change>|Change,editorialLocked=false):Promise<Wire>{
  return withWrite(async()=>{
  const item=await readReel(req,projectId,itemId,channel,action);
  if(item.revision!==expected)throw AppError.conflict('This creative changed. Reload before saving.');

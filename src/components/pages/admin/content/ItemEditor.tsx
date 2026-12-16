@@ -1,5 +1,6 @@
 "use client";
 
+import {ResultEntry,type Entry} from "./PostResults";
 import CreativeFlow, {creativeStages} from "./CreativeFlow";
 import { marketingProjectId } from "./studio/types";
 import {allowCreativeTransition, creativeStageFacts, initialCreativeStage, losesCreativeDraft, type CreativeStage} from "./creative-flow";
@@ -63,7 +64,7 @@ const actionLabels = { submit: "Submit for review", approve: "Approve", changes:
 const historyLabels: Record<string, string> = {
   studio_edit: "Edited carousel", studio_figma_import: "Imported Figma edits", studio_storyboard_approved: "Approved slide copy", studio_apply_storyboard: "Applied generated copy", studio_apply_image: "Applied generated image", studio_apply_carousel: "Applied generated carousel",
   studio_canva_import: "Brought text back from Canva", studio_brief_saved: "Kept the audience and takeaway typed for the generated carousel", studio_restore: "Restored an earlier carousel version",
-  reel_edit: "Edited reel storyboard", reel_record_edit: "Edited reel production record", reel_cues_import: "Imported reel sound cues", reel_stills_request: "Sent reel stills for review", reel_stills_approve: "Approved reel stills", reel_stills_return: "Returned reel stills", reel_final_attach: "Attached final reel MP4", reel_stills_override: "Attached final reel MP4 without approved stills",
+  results:"Updated post results", reel_edit: "Edited reel storyboard", reel_record_edit: "Edited reel production record", reel_cues_import: "Imported reel sound cues", reel_stills_request: "Sent reel stills for review", reel_stills_approve: "Approved reel stills", reel_stills_return: "Returned reel stills", reel_final_attach: "Attached final reel MP4", reel_stills_override: "Attached final reel MP4 without approved stills",
   create: "Created item", edit: "Edited brief", edit_variant: "Edited channel", submit: "Submitted for review",
   approve: "Approved", changes: "Requested changes", publish: "Recorded publication", archive: "Archived item",
 };
@@ -408,7 +409,7 @@ function ReviewActionForm({ actions, onAction, version, requiresReason }: {
 }
 
 function VariantPanel({
-  section, item, variant, channel, projectId, canEdit, canReview, currentUser, uploadsEnabled, remainingBytes, person, onSave, onAction, onUpload, people, onDelivery, onHandoff,
+  section, item, variant, channel, projectId, canEdit, canReview, currentUser, uploadsEnabled, remainingBytes, person, onSave, onAction, onUpload, people, onDelivery, onHandoff, onLog,
 }: {
   section:CreativeStage; item: Item; variant?: Variant; channel: Channel; projectId: string; canEdit: boolean; canReview: boolean;
   currentUser: EditorProps["currentUser"]; uploadsEnabled: boolean; remainingBytes?:number; person: (id: string | null) => string;
@@ -417,6 +418,7 @@ function VariantPanel({
   onUpload: (file: File) => Promise<Asset | null>;
   people:Person[];
   onDelivery:(channel:Channel,format:string)=>void;
+  onLog:(entry:Entry)=>void;
   onHandoff:(ownerId:string)=>void;
 }) {
   const permissions=useContext(ItemPermissions);
@@ -577,6 +579,7 @@ function VariantPanel({
               <summary className="cursor-pointer text-sm font-medium">Version {publication.snapshot.version} · {formatInstant(publication.publishedAt)}</summary>
               <p className="mt-2 text-xs text-muted-foreground">Recorded by {person(publication.publishedBy)} · Approved by {person(publication.approvedBy)}</p>
               <ExternalLink href={publication.publishedUrl}>Open published post</ExternalLink>
+              <ResultEntry item={item} publishedAt={publication.publishedAt} channel={channel} allowed={!!permissions.publish&&!item.publishingLock&&!item.archived&&!hasUnsaved} onLog={onLog}/>
               <ReviewSnapshot snapshot={publication.snapshot} projectId={projectId} person={person} />
             </details>
           ))}
@@ -814,7 +817,7 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
                 onSubmit={(fields) => void mutate(() => contentApi(path, "POST", fields), "Content item created.")} />
             ) : (
               <Tabs value={tab} className={immersive ? "min-h-0 flex-1 gap-0" : "gap-4"}>
-                <fieldset className="sticky top-0 z-10 min-w-0 space-y-1 border-b bg-background py-1" hidden={immersive} disabled={working || stale}>
+                <fieldset className="sticky -top-4 z-10 min-w-0 space-y-1 sm:-top-6 border-b bg-background py-1" hidden={immersive} disabled={working || stale}>
                   <div className="flex flex-wrap items-end gap-2">
                     <Choice label="Platform" className="w-36" value={selectedChannel} onChange={channel=>navigateStage(stage,channel as Channel)} options={channelKeys.filter(channel=>canEdit||item.variants.some(v=>v.channel===channel)).map(channel=>option(channel,channels[channel]))}/>
                     <div className="min-w-0 flex-1 basis-[540px] max-lg:order-last"><CreativeFlow compact value={tab==='activity'?null:stage} facts={creativeStageFacts(item,item.variants.find(v=>v.channel===selectedChannel))} onChange={next=>navigateStage(next)}/></div>
@@ -841,6 +844,7 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
                   </div>}
                 </fieldset>
                 <TabsContent value="brief" forceMount className="space-y-5 data-[state=inactive]:hidden">
+                  {item.artDirection&&<section className="rounded-xl bg-accent p-4 text-sm"><h4 className="mb-1 font-semibold">Campaign visual direction</h4>{item.artDirection}</section>}
                   <BriefForm projectId={project.id}
                     key={`${reloadKey}:${briefKey}`}
                     item={item}
@@ -906,6 +910,7 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
                           const fresh=saved.item.variants.find(v=>v.channel===channel)!;
                           return contentApi(`${variantPath}/submit`,"POST",{revision:saved.item.revision,variantRevision:fresh.revision});
                         },submit?"Submitted for review.":"Draft saved.",{savedChannel:channel})}
+                        onLog={entry=>void mutate(()=>contentApi(path+"/results/"+channel,"PUT",{revision:item.revision,...entry}),"Post results saved.")}
                         onAction={(_, action, fields) => void mutate(() => contentApi(`${variantPath}/${action}`, "POST", { ...revisions, ...fields }), {
                           submit: "Submitted for review.", approve: "Snapshot approved.", changes: "Changes requested.", publish: "Publication recorded.",
                         }[action])}
@@ -915,7 +920,7 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
                     </TabsContent>
                   );
                 })}
-                {item.format==='reel'&&<div hidden={stage!=='design'||tab==='activity'}><ReelStudio key={`${item.id}:${selectedChannel}:${reloadKey}`} item={item} projectId={project.id} channel={selectedChannel} active={stage==='design'&&tab!=='activity'} canEdit={canEdit} otherDirty={Object.entries(dirtySections).some(([section,dirty])=>section!=='reel'&&dirty)} reportDirty={reportDirty} onBusy={setWorking} onSaved={async channel=>{accept(await contentApi<{item:Item}>(path));if(channel)setSavedChannels(current=>({...current,[channel]:(current[channel]??0)+1}));}}/></div>}
+                {item.format==='reel'&&<div hidden={stage!=='design'||tab==='activity'}><ReelStudio onReview={()=>navigateStage("review")} key={`${item.id}:${selectedChannel}:${reloadKey}`} item={item} projectId={project.id} channel={selectedChannel} active={stage==='design'&&tab!=='activity'} canEdit={canEdit} otherDirty={Object.entries(dirtySections).some(([section,dirty])=>section!=='reel'&&dirty)} reportDirty={reportDirty} onBusy={setWorking} onSaved={async channel=>{accept(await contentApi<{item:Item}>(path));if(channel)setSavedChannels(current=>({...current,[channel]:(current[channel]??0)+1}));}}/></div>}
                 {handoffNode&&createPortal(<CreativeHandoff projectId={project.id} itemId={item.id} revision={item.revision} resetKey={reloadKey} channel={selectedChannel} disabled={working||stale||Object.entries(dirtySections).some(([section,dirty])=>section!=='handoff'&&dirty)} reportDirty={reportDirty} onBusy={handoffBusy} onSaved={async(message)=>{accept(await contentApi<{item:Item}>(path));if(message)setNotice(message);}}/>,handoffNode)}
                 {/* In the carousel designer the handoff panel lives in the studio's Export dialog; everywhere else it sits here as before. */}
                 <div hidden={stage!=='design'||tab==='activity'||tab==='studio'}>{tab!=='studio'&&<HostedNode node={handoffNode}/>}</div>

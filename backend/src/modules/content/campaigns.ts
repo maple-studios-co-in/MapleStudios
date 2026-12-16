@@ -397,6 +397,7 @@ export async function acceptIdea(req: PolicyRequest, projectId: string, eventId:
       },
       req.admin!.id,
     );
+    if (row.campaign.artDirection) Object.assign(item, { artDirection: row.campaign.artDirection });
     Object.assign(item.variants[0]!, {
       intendedAt,
       script: [hook, ...idea.outline, idea.cta].join("\n\n"),

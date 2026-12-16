@@ -1,5 +1,7 @@
 "use client";
 
+import {Feed,MoveDraft,Workload,type Move,type Ops} from "./PlannerActions";
+import {movable} from "./planner-tools";
 import { CalendarDays, ChevronLeft, ChevronRight, Film, ImageIcon, Layers, Type, CircleUserRound } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -193,11 +195,19 @@ function weekStart(key: string) {
   return shift(key, -((new Date(`${key}T00:00:00Z`).getUTCDay() + 6) % 7));
 }
 
-export function WorkCalendar({ rows, onOpen, person, onPlan, day, setDay }: Props & {day:string;setDay:(date:string)=>void; onPlan?:(day:string)=>void}) {
+export function WorkCalendar({ rows, onOpen, person, onPlan, day, setDay, ops }: Props & {ops:Ops;day:string;setDay:(date:string)=>void; onPlan?:(day:string)=>void}) {
   const [today] = useState(() => dayKey(new Date()));
 
   const [mode, setMode] = useState<"month" | "week">("month");
   const [agenda, showAgenda] = useState(()=> typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches);
+  const [panel,view]=useState<"dates"|"people"|"feed">("dates");
+  const [move,promptMove]=useState<Move>();
+  const [notice,note]=useState("");
+  const [over,highlight]=useState("");
+  const drag=useRef<Row|null>(null);
+  function moveButton(row:Row){
+    return ops.canMove&&movable(row)?<Button type="button" size="sm" variant="ghost" aria-label={"Move "+row.item.title} onClick={()=>promptMove({row,day:dayKey(row.variant!.intendedAt!)})}>Move</Button>:null;
+  }
   const calendar = useRef<HTMLDivElement>(null);
   const month = `${day.slice(0, 7)}-01`;
   const start = weekStart(mode === "month" ? month : day);
@@ -251,10 +261,10 @@ export function WorkCalendar({ rows, onOpen, person, onPlan, day, setDay }: Prop
             <Button aria-label={`Previous ${mode}`} size="icon-sm" variant="outline" onClick={() => navigate(-1)}><ChevronLeft aria-hidden="true" /></Button>
             <Button size="sm" variant="outline" onClick={() => setDay(today)}>Today</Button>
             <Button aria-label={`Next ${mode}`} size="icon-sm" variant="outline" onClick={() => navigate(1)}><ChevronRight aria-hidden="true" /></Button>
-            <Button variant={agenda ? "secondary" : "outline"} size="sm" aria-pressed={agenda} onClick={()=>showAgenda(!agenda)}>Agenda</Button>
+            <Button variant={agenda&&panel==="dates" ? "secondary" : "outline"} size="sm" aria-pressed={agenda&&panel==="dates"} onClick={()=>{view("dates");showAgenda(true);}}>Agenda</Button>
             <div className="ml-1 flex gap-1 rounded-md bg-muted p-0.5" aria-label="Calendar range" role="group">
-              <Button size="sm" variant={!agenda && mode === "month" ? "outline" : "ghost"} aria-pressed={!agenda && mode === "month"} onClick={() => {setMode("month");showAgenda(false);}}>Month</Button>
-              <Button size="sm" variant={!agenda && mode === "week" ? "outline" : "ghost"} aria-pressed={!agenda && mode === "week"} onClick={() => {setMode("week");showAgenda(false);}}>Week</Button>
+              <Button size="sm" variant={panel==="dates" && !agenda && mode === "month" ? "outline" : "ghost"} aria-pressed={panel==="dates" && !agenda && mode === "month"} onClick={() => {view("dates");setMode("month");showAgenda(false);}}>Month</Button>
+              <Button size="sm" variant={panel==="dates" && !agenda && mode === "week" ? "outline" : "ghost"} aria-pressed={panel==="dates" && !agenda && mode === "week"} onClick={() => {view("dates");setMode("week");showAgenda(false);}}>Week</Button>
             </div>
           </div>
         </CardHeader>
@@ -263,19 +273,28 @@ export function WorkCalendar({ rows, onOpen, person, onPlan, day, setDay }: Prop
             {([["Drafts",periodRows.length-inReview-approved-published,"#728079"],["In review",inReview,"#b3782e"],["Approved",approved,"#4a74b2"],["Published",published,"#22735d"]] as const).map(([label,n,color])=>
              <div key={label} className="flex items-center gap-2 px-1 text-xs text-[#485950] sm:px-3 sm:text-sm"><span className="size-2 rounded-full" style={{background:color}}/><span>{label}</span><strong className="ml-auto text-lg tabular-nums text-[#153c30]">{n}</strong></div>)}
           </div>
-          <p className="text-xs text-muted-foreground">{periodRows.length} posts · Times in IST. A date reserves a place in the plan. Use Publishing to schedule.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+           <div role="group" aria-label="Planner tools" className="flex flex-wrap gap-1">
+           {([["dates","Posts"],["people","Workload"],["feed","Instagram grid"]] as const).map(([key,title])=><Button key={key} size="sm" variant={panel===key?"secondary":"ghost"} aria-pressed={panel===key} onClick={()=>view(key)}>{title}</Button>)}
+           </div>
+           <p className="text-xs text-muted-foreground">{periodRows.length} posts · Times in IST. Use Publishing to schedule.</p>
+          </div>
+          {notice&&<p role="status" className="text-sm">{notice}</p>}
+          {move&&<MoveDraft move={move} ops={ops} close={()=>promptMove(undefined)} done={date=>{setDay(date);note("Moved “"+move.row.item.title+"” to "+date+".");promptMove(undefined)}}/>}
+          {panel==="people"?<Workload key={start} rows={periodRows} ops={ops} person={person} onOpen={onOpen}/>:panel==="feed"?<Feed rows={periodRows} download={ops.download} onOpen={onOpen}/>:<>
+          {ops.canMove&&<p className="text-xs text-muted-foreground">{!agenda&&<span className="max-lg:hidden">Drag drafts between days or select a date to move a post. </span>}Review and published dates stay locked here.</p>}
           {agenda ? <section className="divide-y" aria-label="Planned posts">
             {onPlan && <Button size="sm" variant="outline" onClick={()=>onPlan(day)}>Plan a post</Button>}
             {!agendaDays.length && <p className="py-6 text-sm text-muted-foreground">No posts planned for this {mode}.</p>}
             {agendaDays.map(date => <div key={date} className="grid items-start gap-2 py-4 md:grid-cols-[12rem_minmax(0,1fr)]">
               <h3 className="text-sm font-semibold">{dateLabel.format(new Date(date))}</h3>
               <ul className="divide-y">{grouped.get(date)!.map(row =>
-                <li key={rowKey(row)}><button onClick={()=>onOpen(row)} className="flex w-full flex-wrap items-center gap-3 rounded-md p-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+                <li className="flex items-center gap-1" key={rowKey(row)}><button onClick={()=>onOpen(row)} className="flex min-w-0 flex-1 flex-wrap items-center gap-3 rounded-md p-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
                   <time className="text-xs tabular-nums text-muted-foreground" dateTime={scheduled(row)!}>{timeLabel.format(new Date(scheduled(row)!))}</time>
                   <CreativeThumb row={row} className="w-9"/>
                   <span className="min-w-24 flex-1 font-medium wrap-anywhere">{row.item.title}<span className="block text-xs font-normal text-muted-foreground">{channelText(row)} · {person(row.item.ownerId)}</span></span>
                   <StatusBadge row={row}/>
-                </button></li>)}</ul>
+                </button>{moveButton(row)}</li>)}</ul>
             </div>)}
           </section> : <>
           <div aria-label="Calendar dates" role="group" className="overflow-hidden rounded-lg border">
@@ -287,7 +306,10 @@ export function WorkCalendar({ rows, onOpen, person, onPlan, day, setDay }: Prop
                 const events = grouped.get(date) ?? [];
                 const selected = date === day;
                 return (
-                  <div key={date} className={cn("min-w-0 bg-background p-0.5 lg:min-h-24 lg:p-1", date.slice(0, 7) !== month.slice(0, 7) && "bg-muted/40")}>
+                  <div key={date}
+                    onDragOver={e=>{if(drag.current){e.preventDefault();e.dataTransfer.dropEffect="move";highlight(date);}}}
+                    onDrop={e=>{const row=drag.current;drag.current=null;highlight("");if(!row||!ops.canMove)return;e.preventDefault();promptMove({row,day:date});}}
+                    className={cn(over===date&&"ring-2 ring-primary ring-inset","min-w-0 bg-background p-0.5 lg:min-h-24 lg:p-1", date.slice(0, 7) !== month.slice(0, 7) && "bg-muted/40")}>
                     <Button
                       variant={selected ? "default" : "ghost"}
                       size="icon-sm"
@@ -304,7 +326,9 @@ export function WorkCalendar({ rows, onOpen, person, onPlan, day, setDay }: Prop
                     </Button>
                     <div className="hidden space-y-1 pt-1 lg:block">
                       {events.slice(0, 2).map((row) => (
-                        <button key={rowKey(row)} type="button" onClick={() => onOpen(row)} className={cn("block w-full cursor-pointer rounded-lg border-l-2 px-1.5 py-1.5 text-left text-xs leading-4 text-slate-900 hover:brightness-95 focus-visible:outline-2",platformColors[row.variant!.channel])} title={channelText(row)+" · "+row.item.title} aria-label={`${row.item.title}, ${channelText(row)}`}>
+                        <button key={rowKey(row)} type="button" draggable={ops.canMove&&movable(row)}
+                          onDragStart={e=>{if(!ops.canMove||!movable(row)){e.preventDefault();return;}drag.current=row;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain","Planned post");}}
+                          onDragEnd={()=>{drag.current=null;highlight("")}} onClick={() => onOpen(row)} className={cn("block w-full cursor-pointer rounded-lg border-l-2 px-1.5 py-1.5 text-left text-xs leading-4 text-slate-900 hover:brightness-95 focus-visible:outline-2",platformColors[row.variant!.channel])} title={channelText(row)+" · "+row.item.title} aria-label={`${row.item.title}, ${channelText(row)}`}>
                           <span className="flex items-center justify-between gap-1 text-[10px] font-medium">
                           <span className="truncate">{channelText(row)}</span><span>{timeLabel.format(new Date(scheduled(row)!))}</span></span>
                           <span className="my-1 line-clamp-2 font-semibold wrap-anywhere">{row.item.title}</span>
@@ -327,18 +351,18 @@ export function WorkCalendar({ rows, onOpen, person, onPlan, day, setDay }: Prop
             {!selected.length ? <p className="text-sm text-muted-foreground">No items planned for this date.</p> : (
               <ul className="divide-y rounded-md border">
                 {selected.map((row) => (
-                  <li key={rowKey(row)}>
-                    <button type="button" onClick={() => onOpen(row)} className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2">
+                  <li className="flex items-center" key={rowKey(row)}>
+                    <button type="button" onClick={() => onOpen(row)} className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2">
                       <span className="min-w-0 wrap-anywhere"><strong>{row.item.title}</strong> · {channelText(row)}</span>
                       <StatusBadge row={row}/>
                       <time className="text-muted-foreground" dateTime={row.variant!.intendedAt!}>{formatInstant(row.variant!.intendedAt!)}</time>
-                    </button>
+                    </button>{moveButton(row)}
                   </li>
                 ))}
               </ul>
             )}
           </section>
-          </>}
+          </>}</>}
         </CardContent>
       </Card>
       <section className="space-y-2" aria-labelledby="content-backlog">

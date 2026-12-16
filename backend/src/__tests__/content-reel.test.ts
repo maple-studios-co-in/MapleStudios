@@ -168,6 +168,35 @@ describe('reel production record',()=>{
   await send('/stills',{revision:1,assetId:strip});await send('',{revision:2,scenes:[scene()]},member,'put');
   const r=await send('/stills/approve',{revision:3,round:1},lead);expect(r.status).toBe(409);
  });
+ it.each(['final','instagram','facebook'])('blocks a draft render and accepts a finished one through %s',async destination=>{
+  await savePlan();
+  const draft=await upload(mp4,'video/mp4'),finished=await upload(mp4,'video/mp4');
+  const db=mongoose.connection.db!,voice=new mongoose.mongo.ObjectId().toHexString();
+  await db.collection<{_id:string,projectId:string,itemId:string,standIn:boolean,name:string}>('content_reel_tracks').insertOne({_id:voice,projectId,itemId,standIn:true,name:'Test voice'});
+  await db.collection('content_reel_renders').insertMany([draft,finished].map(assetId=>({
+   projectId,itemId,channel:'instagram',assetId,plan:{cuts:[],clips:assetId===draft?[{assetId:voice}]:[]}
+  })));
+  const attach=async(assetId:string)=>{
+   if(destination==='final')return send('/final',{revision:1,assetId,acknowledgeUnapprovedStills:true});
+   const item=await stored();
+   return request(app).put(base.replace('/reel/instagram','/variants/'+destination)).set('Authorization',auth(member))
+    .send({revision:item.revision,variantRevision:item.variants.find((v:{channel:string})=>v.channel===destination).revision,assets:[assetId]});
+  };
+  const blocked=await attach(draft);
+  expect(blocked.status,JSON.stringify(blocked.body)).toBe(409);
+  expect(JSON.stringify(blocked.body)).toContain('Test voice');
+  expect((await stored()).variants.every((v:{assets:unknown[]})=>v.assets.length===0)).toBe(true);
+  const ok=await attach(finished);expect(ok.status,JSON.stringify(ok.body)).toBe(200);
+  if(destination==='instagram'){
+   // Simulate an older draft saved with a stand-in before the attachment guard.
+   await db.collection('content_reel_renders').updateOne({assetId:finished},{$set:{'plan.clips':[{assetId:voice}]}});
+   const item=await stored();
+   const submission=await request(app).post(base.replace('/reel/instagram','/variants/instagram/submit'))
+    .set('Authorization',auth(member)).send({revision:item.revision,variantRevision:item.variants[0].revision});
+   expect(submission.status,JSON.stringify(submission.body)).toBe(409);
+   expect(JSON.stringify(submission.body)).toContain('Test voice');
+  }
+ });
  it('warns before attaching the final MP4 without approved stills and records the override',async()=>{
   await savePlan();const video=await upload(mp4,'video/mp4'),strip=await upload(png,'image/png');
   expect((await send('/final',{revision:1,assetId:strip,acknowledgeUnapprovedStills:true})).status).toBe(400);

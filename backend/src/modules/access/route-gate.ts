@@ -4,10 +4,14 @@ import {AppError} from '../../lib/AppError.js';
 import {canAny} from './policy.js';
 import {AdminUser} from '../auth/admin.model.js';
 import {routeManifest} from './route-manifest.js';
-const routes=routeManifest.map(r=>({...r,pattern:new RegExp('^'+r.path.replace('/api/v1','').split('/').map(p=>p.startsWith(':')?'[^/]+':p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('/')+'/?$','i')}));
+import {reelTeamManifest,reelTeamEnabled} from './reel-team-manifest.js';
+const compile=(entries:typeof routeManifest)=>entries.map(r=>({...r,pattern:new RegExp('^'+r.path.replace('/api/v1','').split('/').map(p=>p.startsWith(':')?'[^/]+':p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('/')+'/?$','i')}));
+const routes=compile(routeManifest);
+const disabled=compile(reelTeamEnabled ? [] : reelTeamManifest);
 /** Unknown protected routes cannot become reachable simply by mounting a router. */
 export const routeGate:RequestHandler=(req,res,next)=>{
  const route=routes.find(r=>r.method===(req.method==='HEAD'?'GET':req.method)&&r.pattern.test(req.path));
+ if(!route && disabled.some(r=>r.method===(req.method==='HEAD'?'GET':req.method)&&r.pattern.test(req.path)))return next(AppError.notFound());
  if(!route)return next(AppError.forbidden('This endpoint has no registered access policy.'));
  if(route.public)return next();
  authenticate(req,res,async(error)=>{

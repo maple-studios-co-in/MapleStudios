@@ -95,7 +95,7 @@ export function ReelEdit({projectId,itemId,path,revision,refresh,clipsOffered,lo
   const track=built.wantsTrack?(view.tracks??[]).find(one=>one.rights.confirmed):undefined;
   setCuts(next);setSound(track?{kind:'asset',assetId:track.assetId,startMs:0}:built.sound);setDirty(true);setNotice(recipeNotice(built,!!track,logoState));
  });
- const save=()=>act(async()=>{const saved=await contentApi<{edit:NonNullable<EditView['edit']>}>(base,'PUT',{revision:view.edit?.revision??0,edit:editBody(list,sound)});setDirty(false);setNotice('Edit saved.');setView({...view,edit:saved.edit});});
+ const save=()=>act(async()=>{if(view.edit?.captions||view.edit?.voice)throw Error('This edit has captions and voice lines from the reel workspace, which this view cannot keep. Change it there.');const saved=await contentApi<{edit:NonNullable<EditView['edit']>}>(base,'PUT',{revision:view.edit?.revision??0,edit:editBody(list,sound)});setDirty(false);setNotice('Edit saved.');setView({...view,edit:saved.edit});});
  const render=()=>act(async()=>{await contentApi(`${base}/renders`,'POST',{eventId:crypto.randomUUID(),revision:view.edit!.revision});setNotice('The video is being put together. It appears here when it is ready.');await load();});
  const talking=view.takes.filter(take=>take.audio),tracks=view.tracks??[],usable=tracks.filter(track=>track.rights.confirmed);
  const chosenTrack=sound.kind==='asset'?tracks.find(track=>track.assetId===sound.assetId):undefined,beat=chosenTrack?.beats?.found&&chosenTrack.beats.steady?chosenTrack.beats:undefined;

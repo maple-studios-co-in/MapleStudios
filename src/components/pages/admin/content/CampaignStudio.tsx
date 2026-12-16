@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { channels, contentApi, dayKey, type Channel } from "./api";
 import { CampaignBrand, type Settings } from "./CampaignBrand";
 import { CampaignProposal, steps, type Campaign, type Proposal } from "./CampaignProposal";
+import {directions} from "./planner-tools";
 import { nextMonth } from "./month-plan";
 import { workspaceTheme } from "./workspace-theme";
 import { ProjectStrip } from "./MediaLibrary";
@@ -21,6 +22,7 @@ export function CampaignStudio({
   projectId,
   showMedia,
   plannerDay,
+  experiment,
   enabled,
   canCreate,
   onOpen,
@@ -31,6 +33,7 @@ export function CampaignStudio({
   projectId: string;
   showMedia?: boolean;
   plannerDay?: string;
+  experiment?:{goal:string;channel:Channel};
   enabled: boolean;
   canCreate: boolean;
   onOpen: (id: string) => void;
@@ -52,6 +55,7 @@ export function CampaignStudio({
     [start, date] = useState(() => dayKey(new Date())),
     [count, size] = useState(3);
   const today = dayKey(new Date());
+  const [art,describe]=useState("");
   const [monthly, setMonthly] = useState(false);
   function changePeriod(month: boolean) {
     setMonthly(month);
@@ -122,13 +126,14 @@ export function CampaignStudio({
     if (panel.current) panel.current.scrollTop = 0;
   }, [page, plan?.state, quote]);
   function open(target: Page) {
-    if (target === "brief" && !goal.trim()) setGoal(profile?.planning?.goal ?? "");
+    if (!experiment && target === "brief" && !goal.trim()) setGoal(profile?.planning?.goal ?? "");
     fail("");
     estimate(undefined);
     wizard.current = target === "brief";
     show(target === "brief" && !ready ? "brand" : target);
   }
   const campaign: Campaign = {
+    ...(art.trim()?{artDirection:art.trim()}:{}),
     ...(monthly ? { period: "month" as const } : {}),
     goal: goal.trim() || profile?.planning?.goal || "",
     start,
@@ -176,11 +181,12 @@ export function CampaignStudio({
               disabled={busy || disabled}
               onClick={() => {
                 changePeriod(true);
+                if(experiment){pick([experiment.channel]);setGoal(experiment.goal);}
                 open("brief");
               }}
             >
               <Sparkles />
-              Plan month
+              {experiment?"Plan this experiment":"Plan month"}
             </Button>
           )}
           {status && (
@@ -336,6 +342,7 @@ export function CampaignStudio({
               {quote ? (
                 <div className="space-y-4 text-sm">
                   <p className="text-lg font-medium">{campaign.goal}</p>
+                  {campaign.artDirection&&<p>{campaign.artDirection}</p>}
                   <p>
                     {count} suggestions from {start} IST · {platforms.map((p) => channels[p]).join(", ")}
                   </p>
@@ -389,6 +396,12 @@ export function CampaignStudio({
                       onChange={(e) => setGoal(e.target.value)}
                     />
                   </label>
+                  <fieldset className="space-y-2">
+                    <legend className="font-medium">Creative direction</legend>
+                    <p className="text-xs text-muted-foreground">Use the brand defaults or give every carousel and Reel a shared visual style.</p>
+                    <div className="grid grid-cols-3 gap-2">{directions.map(d=><button key={d.name} type="button" aria-pressed={art===d.text} className="rounded-lg border p-2 text-left text-xs aria-pressed:border-primary aria-pressed:bg-accent" onClick={()=>describe(art===d.text?"":d.text)}><span className="mb-2 flex h-6 overflow-hidden rounded">{d.colors.map(c=><span key={c} className="flex-1" style={{backgroundColor:c}}/>)}</span>{d.name}</button>)}</div>
+                    <Textarea aria-label="Shared visual direction" className="min-h-16" maxLength={320} placeholder="Optional lighting, composition and colour notes" value={art} onChange={e=>describe(e.target.value)}/>
+                  </fieldset>
                   <div className="flex rounded-xl bg-muted p-1" role="group" aria-label="Campaign duration">
                     {[false, true].map((m) => (
                       <Button

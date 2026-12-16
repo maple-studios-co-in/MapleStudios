@@ -254,7 +254,7 @@ it("rejects duplicate sources, dangerous links and invalid formats before saving
 });
 
 it("spans a calendar month and keeps approval of the last slot idempotent", async () => {
-  const month = {...campaign,period:"month",start:"2027-01-01",count:12};
+  const month = {...campaign,period:"month",start:"2027-01-01",count:12,artDirection:"Warm editorial light"};
   const slots = Array.from({length:12},(_,i)=>({...answers[2]!.slots![i%2],day:Math.round(i*30/11)}));
   outputs[2]={...answers[2],slots};
   outputs[3]={ideas:slots.map((_,i)=>({...answers[3]!.ideas![0],title:"Brew lesson "+i}))};
@@ -266,6 +266,7 @@ it("spans a calendar month and keeps approval of the last slot idempotent", asyn
   const choice={index:11,title:"Final lesson",hook:"How was the brew?",day:30,time:"23:55"};
   const draft=await acceptIdea(req,pid,eventId,choice);
   expect(await acceptIdea(req,pid,eventId,choice)).toEqual(draft);
+  expect(await items().findOne({})).toMatchObject({artDirection:"Warm editorial light"});
   expect((await items().findOne({}))?.variants[0]?.intendedAt).toBe("2027-01-31T18:25:00.000Z");
   await expect(acceptIdea(req,pid,eventId,{...choice,index:9})).rejects.toThrow(/another post/i);
   expect(await items().countDocuments()).toBe(1);

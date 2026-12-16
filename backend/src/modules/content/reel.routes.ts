@@ -5,7 +5,8 @@ import {params} from './studio.js';
 import {id,revision,channel} from './workflow.js';
 import {readReel,reelWire,saveReel,saveReelRecord,saveReelClipPlan,importReelCues,requestStills,decideStills,attachFinalMp4,stillsStatus} from './reel.js';
 import {reelClipsWire,reelClipsEstimate,queueReelClips,chooseReelClip,resolveReelClip} from './reel-clips.js';
-import {reelEditWire,saveReelEdit,queueReelRender,addReelTrack,confirmReelTrackRights,findReelTrackBeats} from './reel-edit.js';
+import {reelEditWire,saveReelEdit,queueReelRender,addReelTrack,confirmReelTrackRights,findReelTrackBeats,checkFinalVideo} from './reel-edit.js';
+import {mountReelTeam} from './reel-director.routes.js';
 import {reelStillsWire,reelStillsEstimate,queueReelStills,reconcileReelStill,composeReelStrip} from './reel-stills.js';
 import {draftReel,reelScenesSchema,reelBeatsSchema,reelAssetsSchema,reelCuesSchema,reelStyleNotesSchema,cueCsvSchema,reelProductionPackage} from './reel-schema.js';
 export const reelRoutes=Router();
@@ -21,7 +22,10 @@ reelRoutes.post(path+'/cues/import',async(req,res)=>{const p=params(req),c=chann
 // Stills review: a maker sends one strip per round; a reviewer approves it or returns it with notes.
 reelRoutes.post(path+'/stills',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,assetId:id}).strict().parse(req.body);res.status(201).json(await requestStills(req,p.projectId,p.itemId,c,input.revision,input.assetId));});
 reelRoutes.post(path+'/stills/:decision',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),decision=z.enum(['approve','return']).parse(req.params.decision),input=z.object({revision,round:z.number().int().min(1).max(50),notes:z.string().trim().min(1).max(2000).optional()}).strict().parse(req.body);res.json(await decideStills(req,p.projectId,p.itemId,c,input.revision,{round:input.round,decision,notes:input.notes}));});
-reelRoutes.post(path+'/final',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,assetId:id,acknowledgeUnapprovedStills:z.boolean().optional()}).strict().parse(req.body);res.json(await attachFinalMp4(req,p.projectId,p.itemId,c,input.revision,input));});
+reelRoutes.post(path+'/final',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel),input=z.object({revision,assetId:id,acknowledgeUnapprovedStills:z.boolean().optional()}).strict().parse(req.body);
+ // A draft that still has a computer's voice or a stand-in clip in it is never put on a post.
+ await readReel(req,p.projectId,p.itemId,c,'update');await checkFinalVideo(p.projectId,p.itemId,input.assetId);
+ res.json(await attachFinalMp4(req,p.projectId,p.itemId,c,input.revision,input));});
 // Stills generated from the storyboard: one image per scene. Reading follows the reel. Estimating and generating are for the same people
 // as a carousel generation (generation.run in the one project generation is allowed for, and the right to change the item and add images
 // to it). Recording what an unknown request was charged is owner-only. Composing the strip needs the right to change the item and add images.
@@ -56,3 +60,4 @@ reelRoutes.post(edit+'/renders',async(req,res)=>{const p=params(req),c=channel.p
 reelRoutes.post(edit+'/tracks',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.status(201).json(await addReelTrack(req,p.projectId,p.itemId,c,req.body));});
 reelRoutes.post(edit+'/tracks/rights',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.json(await confirmReelTrackRights(req,p.projectId,p.itemId,c,req.body));});
 reelRoutes.post(edit+'/tracks/beats',async(req,res)=>{const p=params(req),c=channel.parse(req.params.channel);res.json(await findReelTrackBeats(req,p.projectId,p.itemId,c,req.body));});
+mountReelTeam(reelRoutes);

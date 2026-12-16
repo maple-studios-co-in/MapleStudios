@@ -192,6 +192,25 @@ describe("project-scoped content", () => {
       (await request(app).get(item).set("Authorization", token(owner))).status,
     ).toBe(401);
   });
+  it("tracks results only for a published version with publish permission and a current revision", async () => {
+    const log = (user:string, revision:number, publishedAt:string, views=200) => request(app).put(item + "/results/x")
+      .set("Authorization", token(user)).send({ revision, publishedAt, views, interactions: 9 });
+    expect((await log(owner, 0, new Date().toISOString())).status).toBe(409);
+    const act = (action:string,rev:number,extra={}) => request(app).post(item+"/variants/x/"+action)
+      .set("Authorization",token(action==="submit"?member:owner)).send({revision:rev,variantRevision:rev,...extra});
+    await act("submit",0); await act("approve",1);
+    const live = await act("publish",2,{publishedUrl:"https://example.test/coffee"});
+    const original=live.body.item.variants[0].publications;
+    const when=original[0].publishedAt;
+    expect((await log(member,3,when)).status).toBe(403);
+    expect((await log(owner,3,when,0)).status).toBe(400);
+    expect((await log(owner,3,when)).status).toBe(200);
+    expect((await log(owner,3,when)).status).toBe(409);
+    const updated=await log(owner,4,when,310);
+    expect(updated.body.item.results).toHaveLength(1);
+    expect(updated.body.item.results[0].views).toBe(310);
+    expect(updated.body.item.variants[0].publications).toEqual(original);
+  });
   it("enforces review transitions, stale revisions and immutable published history on the HTTP path", async () => {
     const action = (
       name: string,

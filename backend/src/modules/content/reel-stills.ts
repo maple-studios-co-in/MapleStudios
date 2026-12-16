@@ -23,7 +23,7 @@ import {creativeGenerationContext} from './creative-settings.js';
 import {generateReferencedImage,inspectReference,assertReferences,readableReferences,type AnyReference,type AssetReference} from './studio-references.js';
 import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imageSizes,imageQualities,ownerSettings,referenceImageLimit,referenceImageBounds,type ImageOptions} from './studio-settings.js';
 import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
-import {readReel,stillsStatus,drawnScenes} from './reel.js';
+import {readReel,stillsStatus,drawnScenes,assertStoryboardApproved} from './reel.js';
 import type {ReelScene} from './reel-schema.js';
 import {decodePng,encodePng,cropCentre,composeSheet,pngSize,PNG_LIMITS} from './png-lite.js';
 /**
@@ -47,7 +47,7 @@ export const reelStillLimit=20;
 type Entry={sceneId:string;requestId:string;state:'pending'|'sent'|'stored'|'unsent'|'failed'|'uncertain';holdMicros:number;assetId?:string;error?:string;costMicros?:number};
 type Run={_id:string;projectId:string;itemId:string;channel:Channel;storyboardRevision:number;actor:string;tokenVersion:number;state:'queued'|'running'|'generated'|'failed'|'uncertain';
  /** What the person confirmed: the context and the stills as they stood. `contextHash` is the part the worker holds every still to. */
- token?:string;imageQuality:ImageOptions['quality'];anchor:boolean;characterId?:string;character?:{id:string;revision:number;name:string};productAssetIds?:string[];acknowledgeStrip:boolean;stills:Entry[];contextHash:string;reservationMicros:number;model:string;
+ token?:string;imageQuality:ImageOptions['quality'];anchor:boolean;characterId?:string;character?:{id:string;revision:number;name:string};productAssetIds?:string[];acknowledgeStrip:boolean;/** Set when a person stops the run: nothing more is sent. */stop?:true;stills:Entry[];contextHash:string;reservationMicros:number;model:string;
  costMicros?:number;error?:string;createdAt:string;startedAt?:string;heartbeatAt?:string;finishedAt?:string};
 /**
  * What one still was made with, so a later step (a video model taking the still as its first frame) can be given the same
@@ -164,6 +164,7 @@ async function stillsContext(req:PolicyRequest,projectId:string,itemId:string,ch
  const item=await readReel(req,projectId,itemId,channel,'update');
  await assertPermission(req,'content','upload',accessContext(item,req.admin!.id));
  const reel=item.reels?.[channel];if(!reel)throw AppError.conflict('Save the storyboard first.');
+ assertStoryboardApproved(reel);
  const options=optionsSchema.parse(value??{});
  const config=await settings().findOne({_id:projectId});if(!config?.enabled)throw AppError.conflict('Enable content generation in Settings first.');
  const generation=normalizeGeneration(config),ic=await imageConfig();
@@ -177,7 +178,10 @@ async function stillsContext(req:PolicyRequest,projectId:string,itemId:string,ch
  const drawn=drawnScenes(reel);
  // Without a choice, the scenes that have no still for the storyboard as it is saved now.
  const chosen=options.sceneIds?options.sceneIds.map(sceneId=>{const scene=reel.scenes.find(s=>s.id===sceneId);if(!scene)throw AppError.badRequest('Choose scenes from the saved storyboard.');
-  if(drawn.has(scene.id))throw AppError.badRequest(`Scene ${reel.scenes.indexOf(scene)+1} is a card that Maple draws when the video is put together. It has no still.`);return scene;}):reel.scenes.filter(scene=>!drawn.has(scene.id)&&(!stills.has(scene.id)||isOutdated(scene)));
+  if(drawn.has(scene.id))throw AppError.badRequest(`Scene ${reel.scenes.indexOf(scene)+1} is a card that Maple draws when the video is put together. It has no still.`);return scene;}):reel.scenes.filter(scene=>!drawn.has(scene.id)&&(!stills.has(scene.id)||isOutdated(scene)&&!reel.direction?.locked.includes(scene.id)));
+ // A locked scene keeps the picture it has. One that has none yet may still be given its first.
+ const kept=chosen.find(scene=>reel.direction?.locked.includes(scene.id)&&stills.has(scene.id));
+ if(kept&&options.sceneIds)throw AppError.conflict(`Scene ${reel.scenes.indexOf(kept)+1} is locked and keeps its picture. Unlock it to make another.`);
  // In storyboard order, whatever order they were named in, so the first scene sets the look for the rest.
  const targets=reel.scenes.filter(scene=>chosen.includes(scene));
  if(!targets.length)throw AppError.conflict('Every scene already has a still for the saved storyboard. Choose a scene to generate its still again.');
@@ -310,7 +314,8 @@ async function runReelStills(key:string,deps:{generateImage:typeof generateImage
   const check=async()=>{
    const c=await stillsContext(req,run.projectId,run.itemId,run.channel,optionsOf(run),{figures:false});
    if(c.hash!==run.contextHash||c.reel.revision!==run.storyboardRevision)throw AppError.conflict('The storyboard, the style or the settings changed. Check the cost again before generating.');
-   if(!await runs().findOne({_id:key,state:'running'}))throw AppError.conflict('Generating stills was interrupted.');
+   const live=await runs().findOne({_id:key,state:'running'},{projection:{stop:1}});if(!live)throw AppError.conflict('Generating stills was interrupted.');
+   if(live.stop)throw AppError.conflict('You stopped this run before this picture was sent.');
    return c;
   };
   // The first still this run stores sets the look for the ones after it, unless the reel already had one to follow.
@@ -399,7 +404,7 @@ export async function reelStillsWire(req:PolicyRequest,projectId:string,itemId:s
  return {storyboardRevision:reel?.revision??null,frame:REEL_FRAME.pixels,
   scenes:scenes.map((scene,index)=>{const still=stills.get(scene.id),file=still?files.get(still.assetId):undefined;
    // A card Maple draws itself is listed, so the numbers match the storyboard, and marked: it needs no still.
-   return {sceneId:scene.id,position:index+1,...(drawn.has(scene.id)?{drawn:true as const}:{}),...(still&&file?{still:{assetId:still.assetId,mime:file.mime,size:file.size,createdAt:still.createdAt,storyboardRevision:still.storyboardRevision,outdated:still.sceneHash!==sceneHash(scene),...(still.frame?.cropped===false?{uncropped:true}:{}),...(still.references?{madeWith:{...(still.references.character?{character:{id:still.references.character.id,revision:still.references.character.revision}}:{}),productAssetIds:still.references.product,...(still.references.earlierStill?{earlierStillAssetId:still.references.earlierStill}:{}),style:{id:still.references.style.id,revision:still.references.style.revision}}}:{}),...(strip?{reviewed:seen.has(still.assetId)&&last!.status==='approved',inStrip:seen.has(still.assetId)}:{})}}:{})};}),
+   return {sceneId:scene.id,position:index+1,...(drawn.has(scene.id)?{drawn:true as const}:{}),...(still&&file?{still:{assetId:still.assetId,mime:file.mime,size:file.size,createdAt:still.createdAt,storyboardRevision:still.storyboardRevision,outdated:still.sceneHash!==sceneHash(scene),...(still.runId.startsWith('uploaded:')?{uploaded:true as const}:{}),...(still.frame?.cropped===false?{uncropped:true}:{}),...(still.references?{madeWith:{...(still.references.character?{character:{id:still.references.character.id,revision:still.references.character.revision}}:{}),productAssetIds:still.references.product,...(still.references.earlierStill?{earlierStillAssetId:still.references.earlierStill}:{}),style:{id:still.references.style.id,revision:still.references.style.revision}}}:{}),...(strip?{reviewed:seen.has(still.assetId)&&last!.status==='approved',inStrip:seen.has(still.assetId)}:{})}}:{})};}),
   runs:recent.map(run=>runWire(run,costs)),
   // Images uploaded to this item that could travel as product references, newest first: for people who may generate only.
   ...(generate?{productCandidates:await productCandidates(projectId,itemId)}:{}),
@@ -474,6 +479,43 @@ export async function composeReelStrip(req:PolicyRequest,projectId:string,itemId
   const row:Strip={_id:new mongoose.mongo.ObjectId(),kind:'strip',projectId,itemId,channel,assetId:asset.id,storyboardRevision:reel.revision,stills:shown.map(({scene})=>({sceneId:scene.id,assetId:stills.get(scene.id)!.assetId})),createdBy:req.admin!.id,createdAt:new Date().toISOString()};
   await records().insertOne(row);
   return {strip:{assetId:asset.id,mime:asset.mime,size:asset.size,storyboardRevision:reel.revision,scenes:row.stills.length}};
+ });
+}
+/** Stops a run of stills. A picture that is already out is still paid for and stored; no other one is sent. */
+export async function cancelReelStills(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
+ const input=z.object({runId:z.string().min(1).max(200)}).strict().parse(value);
+ return withWrite(async()=>{
+  await readReel(req,projectId,itemId,channel,'update');
+  const scope={_id:input.runId,projectId,itemId,channel},waiting=await runs().updateOne({...scope,state:'queued'},{$set:{state:'failed',error:'You stopped this run before anything was sent.',finishedAt:new Date().toISOString()}});
+  if(!waiting.modifiedCount&&!(await runs().updateOne({...scope,state:'running'},{$set:{stop:true}})).matchedCount)throw AppError.conflict('This run has already ended.');
+  return {stopped:true};
+ });
+}
+const assignInput=z.object({sceneId:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),assetId:id}).strict();
+/**
+ * Uses an image uploaded to this item as a scene's picture: a product photograph, a frame from a shoot, or a still approved
+ * earlier. It is cut to the reel's frame and stored as that scene's still, so review, clips and the edit treat it like any
+ * other. Nothing is generated, sent or spent.
+ */
+export async function assignReelStill(req:PolicyRequest,projectId:string,itemId:string,channel:Channel,value:unknown){
+ const input=assignInput.parse(value);
+ return withWrite(async()=>{
+  const check=async()=>{const item=await readReel(req,projectId,itemId,channel,'update');await assertPermission(req,'content','upload',accessContext(item,req.admin!.id));const reel=item.reels?.[channel];if(!reel)throw AppError.conflict('Save the storyboard first.');return reel;};
+  const reel=await check(),index=reel.scenes.findIndex(s=>s.id===input.sceneId),scene=reel.scenes[index];
+  if(!scene)throw AppError.badRequest('Choose a scene from the saved storyboard.');
+  assertStoryboardApproved(reel);
+  if(drawnScenes(reel).has(scene.id))throw AppError.badRequest(`Scene ${index+1} is a card that Maple draws. It has no still.`);
+  const current=(await currentStills(projectId,itemId,channel)).get(scene.id);
+  if(current&&reel.direction?.locked.includes(scene.id))throw AppError.conflict(`Scene ${index+1} is locked and keeps its picture. Unlock it to use another.`);
+  const held=await imageBytes(projectId,itemId,input.assetId,32*1024*1024);
+  if(!held)throw AppError.notFound('Choose an image uploaded to this creative.');
+  if(held.mime!=='image/png')throw AppError.badRequest('Use a PNG for a scene picture. The screen converts other images before it uploads them.');
+  const framed=frameStill(held.bytes);
+  if(!framed.frame.cropped||framed.frame.width<360)throw AppError.badRequest('This image is too small or is not a PNG Maple can cut to the reel frame. Use one at least 640 pixels wide.');
+  const asset=await upload(stream(framed.bytes),projectId,itemId,async()=>{await check();});
+  const row:Still={_id:new mongoose.mongo.ObjectId(),kind:'still',projectId,itemId,channel,sceneId:scene.id,assetId:asset.id,storyboardRevision:reel.revision,sceneHash:sceneHash(scene),runId:'uploaded:'+input.assetId,model:'uploaded image',imageQuality:'high',frame:framed.frame,createdBy:req.admin!.id,createdAt:new Date().toISOString()};
+  await records().insertOne(row);
+  return {still:{sceneId:scene.id,assetId:asset.id,mime:asset.mime,size:asset.size}};
  });
 }
 // A run is started here and not waited for: the scheduler is shared, and a run of twenty stills takes minutes that the

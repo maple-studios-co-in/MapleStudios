@@ -1,0 +1,436 @@
+{
+ "note": "What the reel team wrote on 16 December 2026 with llama3.2 (3B) on this computer, saved unedited by a person except where said. Scene 4 was cut from 6.9 to 5 seconds after the review, and scene 6 was changed once by the scene editor.",
+ "treatment": {
+  "id": "field-guide",
+  "concept": "A 20-second vertical video demonstrating the correct plunging technique for French press coffee, from steeping to serving.",
+  "hook": "Plunge for 45 seconds.",
+  "emotion": "Curiosity to confidence",
+  "beats": [
+   {
+    "name": "Hook",
+    "purpose": "Direct instruction"
+   },
+   {
+    "name": "Steeping",
+    "purpose": "Establishing the process"
+   },
+   {
+    "name": "Pause",
+    "purpose": "Highlighting the crucial step"
+   },
+   {
+    "name": "Correct Plunge",
+    "purpose": "Demonstrating the correct action"
+   },
+   {
+    "name": "Over-Extraction",
+    "purpose": "Showing the negative consequence"
+   },
+   {
+    "name": "Serve",
+    "purpose": "Encouraging the viewer to try it"
+   }
+  ],
+  "closing": "Try plunging for 45-60 seconds next time",
+  "pacing": "Brisk and even. One action per scene, with a clear pause on the step that matters most.",
+  "seconds": 20
+ },
+ "hooks": [
+  "Get the most out of your French press",
+  "Timing is everything in coffee",
+  "The secret to great French press coffee is in the plunge."
+ ],
+ "continuity": {
+  "product": "A cylindrical French press coffee maker with a transparent glass body and a stainless steel handle, approximately 12 cm in height and 8 cm in diameter.",
+  "people": "One pair of adult hands, from the wrist up, holding the French press and moving it",
+  "wardrobe": "A plain white or light-colored apron or shirt with sleeves",
+  "setting": "A simple, clutter-free kitchen counter with a light-colored background and a small tablecloth",
+  "lighting": "A single, soft overhead light source, positioned to the left of the camera and angled downwards",
+  "grade": "A muted color palette with a focus on warm, earthy tones, and a gentle contrast between light and dark areas",
+  "props": "A coffee scoop, a coffee filter, and a cup or carafe",
+  "camera": "A camera with a fixed lens and a low to medium height, positioned to capture the French press and the person's hands",
+  "exclude": "Any branding, logos, or text, and the person's face or upper body"
+ },
+ "scenes": [
+  {
+   "n": 1,
+   "id": "s3705cb58-1",
+   "seconds": 2.9,
+   "narration": "Plunge for 45 seconds.",
+   "onScreen": "45 seconds",
+   "purpose": "Direct instruction",
+   "subject": "the French press",
+   "action": "is plunged slowly down",
+   "environment": "the kitchen counter, with a light-colored background and a small tablecloth",
+   "angle": "medium",
+   "movement": "tilt-down",
+   "lighting": "A single, soft overhead light source, positioned to the left of the camera and angled downwards",
+   "transition": "cut",
+   "proof": [
+    {
+     "url": "https://bluetokaicoffee.com/pages/how-to-make-coffee-from-frenchpress",
+     "text": "The guide gives 45 seconds to one minute as the range for the plunge."
+    }
+   ],
+   "notes": []
+  },
+  {
+   "n": 2,
+   "id": "s3705cb58-2",
+   "seconds": 2.7,
+   "narration": "Steep your coffee grounds.",
+   "onScreen": "Steeping",
+   "purpose": "Establishing the process",
+   "subject": "coffee grounds",
+   "action": "are poured into the French press",
+   "environment": "the kitchen counter, with a light-colored background and a small tablecloth",
+   "angle": "wide",
+   "movement": "pan-left",
+   "lighting": "A single, soft overhead light source, positioned to the left of the camera and angled downwards",
+   "transition": "cut",
+   "proof": [
+    {
+     "url": "https://bluetokaicoffee.com/pages/how-to-make-coffee-from-frenchpress",
+     "text": "After steeping, the recipe calls for a slow plunge over one minute."
+    }
+   ],
+   "notes": []
+  },
+  {
+   "n": 3,
+   "id": "s3705cb58-3",
+   "seconds": 2.1,
+   "narration": "Pause.",
+   "onScreen": "",
+   "purpose": "Highlighting the crucial step",
+   "subject": "the French press",
+   "action": "pauses for a moment",
+   "environment": "the kitchen counter, with a light-colored background and a small tablecloth",
+   "angle": "medium",
+   "movement": "pan-right",
+   "lighting": "A single, soft overhead light source, positioned to the left of the camera and angled downwards",
+   "transition": "cut",
+   "proof": [],
+   "notes": []
+  },
+  {
+   "n": 4,
+   "id": "s3705cb58-4",
+   "seconds": 5,
+   "narration": "The guide gives 45 seconds to one minute as the range for the plunge.",
+   "onScreen": "",
+   "purpose": "Demonstrating the correct action",
+   "subject": "the guide's hand",
+   "action": "gestures to the timer",
+   "environment": "the kitchen counter, with a light-colored background and a small tablecloth",
+   "angle": "wide",
+   "movement": "pan-left",
+   "lighting": "A single, soft overhead light source, positioned to the left of the camera and angled downwards",
+   "transition": "cut",
+   "proof": [
+    {
+     "url": "https://bluetokaicoffee.com/pages/how-to-make-coffee-from-frenchpress",
+     "text": "The guide gives 45 seconds to one minute as the range for the plunge."
+    }
+   ],
+   "notes": [
+    "The writer's line was not supported, so the source's own sentence stands here. Reason: The evidence review doubts it: The phrase \"Correct Plunge\" is not a clear claim, but rather a descriptive phrase."
+   ]
+  },
+  {
+   "n": 5,
+   "id": "s3705cb58-5",
+   "seconds": 2.7,
+   "narration": "Don't rush the plunge.",
+   "onScreen": "Over-Extraction",
+   "purpose": "Showing the negative consequence",
+   "subject": "Coffee grounds",
+   "action": "Are disturbed by the metal plunger.",
+   "environment": "A plain white or light-colored apron or shirt with sleeves.",
+   "angle": "medium",
+   "movement": "push-in",
+   "lighting": "A single, soft overhead light source, positioned to the left of the camera and angled downwards",
+   "transition": "cut",
+   "proof": [
+    {
+     "url": "https://bluetokaicoffee.com/pages/how-to-make-coffee-from-frenchpress",
+     "text": "Rushing the plunge can leave grit in the cup."
+    }
+   ],
+   "notes": []
+  },
+  {
+   "n": 6,
+   "id": "s3705cb58-6",
+   "seconds": 2.5,
+   "narration": "Serve immediately.",
+   "onScreen": "Serve",
+   "purpose": "Encouraging the viewer to try it",
+   "subject": "the coffee",
+   "action": "is poured into a cup",
+   "environment": "the kitchen counter, with a light-colored background and a small tablecloth",
+   "angle": "wide",
+   "movement": "pan-left",
+   "lighting": "A single, soft overhead light source, positioned to the left of the camera and angled downwards",
+   "transition": "cut",
+   "proof": [
+    {
+     "url": "https://bluetokaicoffee.com/pages/how-to-make-coffee-from-frenchpress",
+     "text": "Serve immediately after plunging to avoid over-extraction."
+    }
+   ],
+   "notes": []
+  }
+ ],
+ "runs": [
+  {
+   "step": "revise",
+   "state": "ready",
+   "model": "llama3.2:latest",
+   "asked": [
+    {
+     "role": "Scene editor",
+     "state": "answered",
+     "ms": 21592
+    },
+    {
+     "role": "Scene editor",
+     "state": "answered",
+     "ms": 14101
+    }
+   ],
+   "costMicros": 0
+  },
+  {
+   "step": "revise",
+   "state": "ready",
+   "model": "llama3.2:latest",
+   "asked": [
+    {
+     "role": "Scene editor",
+     "state": "answered",
+     "ms": 16914
+    }
+   ],
+   "costMicros": 0
+  },
+  {
+   "step": "draft",
+   "state": "ready",
+   "model": "llama3.2:latest",
+   "asked": [
+    {
+     "role": "Scriptwriter",
+     "state": "answered",
+     "ms": 6235
+    },
+    {
+     "role": "Scriptwriter",
+     "state": "answered",
+     "ms": 6650
+    },
+    {
+     "role": "Evidence review",
+     "state": "answered",
+     "ms": 4109
+    },
+    {
+     "role": "Scriptwriter",
+     "state": "answered",
+     "ms": 6471
+    },
+    {
+     "role": "Evidence review",
+     "state": "answered",
+     "ms": 3893
+    },
+    {
+     "role": "Art director",
+     "state": "answered",
+     "ms": 5464
+    },
+    {
+     "role": "Storyboard artist",
+     "state": "answered",
+     "ms": 10743
+    },
+    {
+     "role": "Storyboard artist",
+     "state": "answered",
+     "ms": 6925
+    }
+   ],
+   "costMicros": 0
+  },
+  {
+   "step": "draft",
+   "state": "ready",
+   "model": "llama3.2:latest",
+   "asked": [
+    {
+     "role": "Scriptwriter",
+     "state": "answered",
+     "ms": 6521
+    },
+    {
+     "role": "Evidence review",
+     "state": "answered",
+     "ms": 4655
+    },
+    {
+     "role": "Art director",
+     "state": "answered",
+     "ms": 5098
+    },
+    {
+     "role": "Storyboard artist",
+     "state": "answered",
+     "ms": 12579
+    },
+    {
+     "role": "Storyboard artist",
+     "state": "answered",
+     "ms": 6695
+    },
+    {
+     "role": "Storyboard artist",
+     "state": "answered",
+     "ms": 11819
+    }
+   ],
+   "costMicros": 0
+  },
+  {
+   "step": "directions",
+   "state": "ready",
+   "model": "llama3.2:latest",
+   "asked": [
+    {
+     "role": "Reel director",
+     "state": "answered",
+     "ms": 6423
+    },
+    {
+     "role": "Reel director",
+     "state": "answered",
+     "ms": 4124
+    },
+    {
+     "role": "Reel director",
+     "state": "answered",
+     "ms": 5054
+    }
+   ],
+   "costMicros": 0
+  }
+ ],
+ "review": {
+  "renderId": "reel-render:6b2239bf92165d91160ccc98:0493a182-a167-4bbd-90d0-89c3a961bc76",
+  "state": "done",
+  "findings": [
+   {
+    "id": "f1",
+    "sceneId": "s3705cb58-1",
+    "scene": 1,
+    "area": "claims",
+    "level": "must",
+    "by": "rule",
+    "needs": "a person",
+    "text": "A claim has not been checked against the source."
+   },
+   {
+    "id": "f2",
+    "sceneId": "s3705cb58-2",
+    "scene": 2,
+    "area": "claims",
+    "level": "must",
+    "by": "rule",
+    "needs": "a person",
+    "text": "A claim has not been checked against the source."
+   },
+   {
+    "id": "f3",
+    "sceneId": "s3705cb58-4",
+    "scene": 4,
+    "area": "claims",
+    "level": "must",
+    "by": "rule",
+    "needs": "a person",
+    "text": "A claim has not been checked against the source."
+   },
+   {
+    "id": "f4",
+    "sceneId": "s3705cb58-4",
+    "scene": 4,
+    "area": "story",
+    "level": "note",
+    "by": "rule",
+    "needs": "a person",
+    "text": "The writer's line was not supported, so the source's own sentence stands here. Reason: The evidence review doubts it: The phrase \"Correct Plunge\" is not a clear claim, but rather a descriptive phrase."
+   },
+   {
+    "id": "f5",
+    "sceneId": "s3705cb58-5",
+    "scene": 5,
+    "area": "claims",
+    "level": "must",
+    "by": "rule",
+    "needs": "a person",
+    "text": "A claim has not been checked against the source."
+   },
+   {
+    "id": "f6",
+    "sceneId": "s3705cb58-6",
+    "scene": 6,
+    "area": "claims",
+    "level": "must",
+    "by": "rule",
+    "needs": "a person",
+    "text": "A claim has not been checked against the source."
+   },
+   {
+    "id": "f7",
+    "area": "file",
+    "level": "must",
+    "by": "rule",
+    "needs": "a person",
+    "text": "This is a draft: it uses Stand-in voice, scene 1, Stand-in voice, scene 2, Stand-in voice, scene 3, Stand-in voice, scene 4 and 2 more. Replace them before it is attached to a post."
+   },
+   {
+    "id": "m1",
+    "sceneId": "s3705cb58-3",
+    "scene": 3,
+    "area": "text",
+    "level": "should",
+    "by": "model",
+    "needs": "a person",
+    "text": "The model finds the words over this picture hard to read. Look at it yourself."
+   }
+  ],
+  "looked": {
+   "by": "qwen3-vl:2b (local model on this computer)",
+   "scenes": 6,
+   "failed": 0
+  },
+  "startedAt": "2026-12-16T07:28:34.978Z",
+  "measured": {
+   "width": 1080,
+   "height": 1920,
+   "durationMs": 17900,
+   "audio": true,
+   "loudness": -13.5,
+   "peak": -1.5,
+   "black": [],
+   "frozen": []
+  },
+  "finishedAt": "2026-12-16T07:29:29.038Z",
+  "seen": {
+   "s3705cb58-1": "A person in a blue shirt and beige apron is using a French press coffee maker, plunging it into a cup of coffee with a black lid and handle.",
+   "s3705cb58-2": "A clear glass coffee press with black accents contains a pile of brown coffee grounds on a light-colored countertop. A blue rectangular label at the top reads 'Steeping', and a black rectangular label at the bottom reads 'Steep your coffee",
+   "s3705cb58-3": "A person wearing a blue shirt and beige apron is holding a French press coffee maker with a dark liquid inside, pressing down on the handle of the press.",
+   "s3705cb58-4": "A woman wearing a blue shirt and beige apron is using a French press coffee maker, with her right hand holding the handle.",
+   "s3705cb58-5": "A close-up of a glass coffee maker with black accents containing dark brown tea leaves, labeled 'Over-Extraction' in white text on a blue background.",
+   "s3705cb58-6": "A person is pouring coffee from a French press into a ceramic mug on a wooden surface. The background is a neutral beige wall with a small plant visible in the corner."
+  }
+ }
+}

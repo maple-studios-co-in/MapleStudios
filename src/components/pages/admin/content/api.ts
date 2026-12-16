@@ -47,7 +47,10 @@ export type Variant = Working & {
   approvedBy: string | null;
   publications: { snapshot: Snapshot; approvedBy: string; publishedBy: string; publishedAt: string; publishedUrl: string }[];
 };
+export type PostResult={channel:Channel;publishedAt:string;format:string;views:number;interactions:number;recordedAt:string};
 export type Item = Brief & {
+  results?:PostResult[];
+  artDirection?:string;
   publishingLock?:string;
   deleted?:boolean;
   capabilities?: Record<string,boolean>;
@@ -66,12 +69,13 @@ export type Item = Brief & {
 };
 
 export type VariantSummary = Pick<Variant, "channel" | "status" | "intendedAt" | "revision">;
-export type ItemSummary = Pick<Item, "id" | "projectId" | "title" | "campaign" | "format" | "deadline" | "ownerId" | "contributorIds" | "archived" | "revision">
+export type ItemSummary = Pick<Item, "results"|"artDirection"|"publishingLock"|"id" | "projectId" | "title" | "campaign" | "format" | "deadline" | "ownerId" | "contributorIds" | "archived" | "revision">
   & { variants: VariantSummary[] };
 
 export function summarizeItem(item: Item): ItemSummary {
   const { id, projectId, title, campaign, format, deadline, ownerId, contributorIds, archived, revision, variants } = item;
   return {
+    results:item.results,artDirection:item.artDirection,publishingLock:item.publishingLock,
     id, projectId, title, campaign, format, deadline, ownerId, contributorIds, archived, revision,
     variants: variants.map(({ channel, status, intendedAt, revision }) => ({ channel, status, intendedAt, revision })),
   };
