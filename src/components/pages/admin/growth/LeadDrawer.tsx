@@ -1,15 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ExternalLink, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, ExternalLink, Plus, Trash2 } from "lucide-react";
 
 import { canAccess } from "@/lib/admin/permissions";
 import { useAdmin } from "../AdminShell";
-import { Badge, Btn, Confirm, CsvField, Field, Input, Select, Spinner, Textarea } from "../cms/ui";
+import { Badge, Btn, CsvField, Field, Input, Select, Spinner, Textarea } from "../cms/ui";
 import { useAction, useApi, useItem, useList } from "./api";
-import { Drawer, ErrorText, Kv, cap, fmtIst, fullName, growthTone, isoToIstInput, istInputToIso } from "./shared";
+import { ErrorText, Kv, cap, fmtIst, fullName, growthTone, isoToIstInput, istInputToIso } from "./shared";
 import { LEAD_STAGES, type Lead, type LeadAssignee, type LeadStage, type OutreachTarget } from "./types";
+import LeadPanel, { Ask, quiet, solid } from "./LeadPanel";
 import ProposalPanel from "./ProposalPanel";
 import LinkedEnquiries from "./LinkedEnquiries";
 import { FollowUpLog, ClientHandoff } from "./SalesHandoff";
@@ -23,7 +24,7 @@ export default function LeadDrawer({
   leadId,
   onClose,
   onChanged,
-  show,
+  show: toast,
 }: {
   leadId: string | "new";
   onClose: () => void;
@@ -34,12 +35,17 @@ export default function LeadDrawer({
   const { account } = useAdmin();
   const isNew = leadId === "new";
   const { item, loading, error, setItem } = useItem<Lead>(isNew ? null : `/leads/${leadId}`);
+  const [said, setSaid] = useState("");
+  // The toast sits outside this panel, where a screen reader no longer listens, so the panel says it too.
+  const show = (text: string, bad?: boolean) => { toast(text, bad); setSaid(text); };
   const { busy, run } = useAction(show);
   const [confirming, setConfirming] = useState(false);
   const [outreach, setOutreach] = useState(false);
   const [proposalRefresh, setProposalRefresh] = useState(0);
+  const [dirty, setDirty] = useState(false);
 
   const lead = isNew ? null : item;
+  const canSave = canAccess(account, "leads", isNew ? "create" : "update");
 
   const del = () =>
     run(
@@ -51,32 +57,41 @@ export default function LeadDrawer({
       },
       "Lead deleted"
     );
+  const save = (values: LeadHandoffInput) =>
+    run(
+      "save",
+      async () => {
+        if (isNew) {
+          await api.request<{ item: Lead }>("POST", "/leads", values);
+          onChanged();
+          onClose();
+        } else {
+          const res = await api.request<{ item: Lead }>("PATCH", `/leads/${leadId}`, values);
+          setItem(res.item);
+          onChanged();
+        }
+      },
+      isNew ? "Lead created" : "Saved"
+    );
 
+  const name = lead ? fullName(lead) || lead.email || "This lead" : "";
   return (
-    <Drawer
-      title={isNew ? "New lead" : lead ? fullName(lead) || lead.email || "Lead" : "Lead"}
-      sub={
-        lead ? (
-          <>
-            Added {fmtIst(lead.createdAt)} · updated {fmtIst(lead.updatedAt)}
-            {lead.source ? ` · from ${lead.source}` : ""}
-          </>
-        ) : undefined
-      }
+    <LeadPanel
+      leadId={leadId}
+      title={isNew ? "New lead" : lead ? name : "Lead"}
+      sub={lead ? `${lead.company ? `${lead.company}. ` : ""}Added ${fmtIst(lead.createdAt, false)}${lead.source ? ` from ${lead.source}` : ""}` : undefined}
+      said={said}
+      unsaved={dirty}
+      first={isNew ? "lead-firstName" : undefined}
+      onEscape={() => { if (!confirming && !outreach) return false; setConfirming(false); setOutreach(false); return true; }}
       onClose={onClose}
-      footer={
-        !isNew && lead ? (
-          <>
-            <Btn variant="quiet" onClick={() => setConfirming(true)} disabled={busy !== null || !canAccess(account, "leads", "delete")}>
-              <Trash2 size={12} /> Delete
-            </Btn>
-            <span className="flex-1" />
-            <Btn onClick={() => setOutreach(true)} disabled={busy !== null || !canAccess(account, "outreach", "create")}>
-              <Plus size={12} /> Add to outreach
-            </Btn>
-          </>
-        ) : undefined
-      }
+      foot={confirming ? <Ask text={`Delete ${name}? Their notes and activity go too, and this cannot be undone.`} no="Keep" yes="Delete lead" onNo={() => setConfirming(false)} onYes={() => { setConfirming(false); void del(); }} /> : isNew || lead ? (
+        <>
+          {lead && canAccess(account, "leads", "delete") ? <button type="button" className={quiet} onClick={() => setConfirming(true)} disabled={busy !== null}><Trash2 className="size-4" aria-hidden="true" /><span className="max-sm:sr-only">Delete</span></button> : null}
+          {lead && canAccess(account, "outreach", "create") ? <button type="button" className={quiet} onClick={() => setOutreach(true)} disabled={busy !== null || outreach}><Plus className="size-4" aria-hidden="true" />Add to outreach</button> : null}
+          <button type="submit" form="lead-details" className={`${solid} ml-auto`} disabled={busy !== null || !canSave || (!isNew && !dirty)}>{busy === "save" ? "Saving…" : isNew ? "Create lead" : "Save details"}</button>
+        </>
+      ) : null}
     >
       <ErrorText>{error}</ErrorText>
       {!isNew && loading && !lead ? <Spinner /> : null}
@@ -86,24 +101,9 @@ export default function LeadDrawer({
           // remount on every save so the draft shows the server's normalised values
           key={lead ? `${lead.id}:${lead.updatedAt}` : "new"}
           lead={lead}
-          busy={busy === "save"}
-          onSave={async (values) => {
-            await run(
-              "save",
-              async () => {
-                if (isNew) {
-                  await api.request<{ item: Lead }>("POST", "/leads", values);
-                  onChanged();
-                  onClose();
-                } else {
-                  const res = await api.request<{ item: Lead }>("PATCH", `/leads/${leadId}`, values);
-                  setItem(res.item);
-                  onChanged();
-                }
-              },
-              isNew ? "Lead created" : "Saved"
-            );
-          }}
+          canSave={canSave}
+          onDirty={setDirty}
+          onSave={save}
         />
       )}
 
@@ -132,22 +132,10 @@ export default function LeadDrawer({
         </>
       ) : null}
 
-      {confirming && lead ? (
-        <Confirm
-          title="Delete this lead?"
-          body={`${fullName(lead) || lead.email || "This lead"} and their notes and activity will be removed permanently.`}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => {
-            setConfirming(false);
-            void del();
-          }}
-        />
-      ) : null}
-
       {outreach && lead ? (
         <AddToOutreach lead={lead} onClose={() => setOutreach(false)} show={show} />
       ) : null}
-    </Drawer>
+    </LeadPanel>
   );
 }
 
@@ -240,183 +228,162 @@ function toInput(d: Draft, editing: boolean): LeadHandoffInput {
   };
 }
 
-function LeadForm({
-  lead,
-  busy,
-  onSave,
-}: {
-  lead: Lead | null;
-  busy: boolean;
-  onSave: (values: LeadHandoffInput) => Promise<void>;
-}) {
+type Part = "fit" | "business" | "custom";
+/** Where a problem is, so the form can open that part and put the cursor there. */
+type Problem = { text: string; field: string; part?: Part };
+
+function check(d: Draft): Problem | null {
+  if (!d.firstName.trim()) return { text: "Add a first name, or a label such as Reception.", field: "firstName" };
+  if (!d.email.trim() && !d.phone.trim()) return { text: "Add an email address or a phone number.", field: "email" };
+  if (d.nextNote.trim() && !d.nextAt) return { text: "Choose a follow-up date to keep the next action, or clear it.", field: "nextAt" };
+  if (d.nextAt && !istInputToIso(d.nextAt)) return { text: "Choose a valid follow-up date and time.", field: "nextAt" };
+  if (d.sourceUrl.trim() && !/^https?:\/\/\S+$/i.test(d.sourceUrl.trim())) return { text: "Use a full web address that starts with https:// or http://.", field: "sourceUrl", part: "fit" };
+  const twice = d.custom.findIndex((c) => HANDOFF_KEYS.includes(c.key.trim()));
+  if (twice >= 0) return { text: `“${d.custom[twice].key.trim()}” already has its own place under Why they may be a good fit.`, field: `custom-${twice}`, part: "custom" };
+  return null;
+}
+
+function LeadForm({ lead, canSave, onSave, onDirty }: { lead: Lead | null; canSave: boolean; onSave: (values: LeadHandoffInput) => Promise<unknown>; onDirty: (dirty: boolean) => void }) {
   const { account } = useAdmin();
   const canAssign = canAccess(account, "leads", "assign");
   const assignees = useList<LeadAssignee>(canAssign ? "/leads/assignees" : null);
   const canConsent = canAccess(account, "leads", "consent");
-  const canSave = canAccess(account, "leads", lead ? "update" : "create");
   const [d, setD] = useState<Draft>(() => toDraft(lead));
-  const [problem, setProblem] = useState<string | null>(null);
+  const [start] = useState(() => JSON.stringify(d));
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const filled = {
+    fit: [d.serviceInterest, d.serviceFit, d.source, d.sourceUrl, d.verifiedAt].filter((v) => v.trim()).length,
+    business: [d.website, d.industry, d.city, d.segment, d.tags.join("")].filter((v) => v.trim()).length,
+    custom: d.custom.filter((c) => c.key.trim()).length,
+  };
+  // What is already known about a lead is shown. A new one starts with only the parts that matter first.
+  const [open, setOpen] = useState<Record<Part, boolean>>({ fit: filled.fit > 0, business: filled.business > 0, custom: filled.custom > 0 });
+
+  const dirty = JSON.stringify(d) !== start;
+  useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
+  const at = (field: string) => ({ id: `lead-${field}`, "aria-invalid": problem?.field === field || undefined, "aria-describedby": problem?.field === field ? "lead-problem" : undefined, autoComplete: "off" });
+  const text = (field: "firstName" | "lastName" | "email" | "phone" | "company" | "role" | "website" | "industry" | "city" | "segment" | "serviceInterest" | "source" | "sourceUrl") => ({ ...at(field), value: d[field], onChange: (e: { target: { value: string } }) => set(field, e.target.value) });
+  const wrong = (...fields: string[]) => problem && fields.includes(problem.field) ? <p id="lead-problem" role="alert" className="text-sm text-destructive sm:col-span-2">{problem.text}</p> : null;
 
   const submit = () => {
-    if (!d.firstName.trim()) return setProblem("A first name or business contact label is required.");
-    if (!d.email.trim() && !d.phone.trim()) return setProblem("An email or a phone number is required.");
-    if (d.nextNote.trim() && !d.nextAt) return setProblem("Choose a follow-up date to save the next action, or clear the next action text.");
-    if (d.nextAt && !istInputToIso(d.nextAt)) return setProblem("Choose a valid follow-up date and time.");
-    if (d.custom.some((field) => HANDOFF_KEYS.includes(field.key.trim()))) return setProblem("Edit sales handoff fields in the Sales handoff section instead of adding a duplicate custom field.");
-    if (d.sourceUrl.trim() && !/^https?:\/\/\S+$/i.test(d.sourceUrl.trim())) return setProblem("Use a full source URL starting with https:// or http://.");
-    setProblem(null);
-    void onSave(prepareLeadHandoffInput(toInput(d, Boolean(lead)), lead, { canAssign, canConsent }));
+    const found = check(d);
+    setProblem(found);
+    if (!found) return void onSave(prepareLeadHandoffInput(toInput(d, Boolean(lead)), lead, { canAssign, canConsent }));
+    if (found.part) setOpen((o) => ({ ...o, [found.part!]: true }));
+    requestAnimationFrame(() => document.getElementById(`lead-${found.field}`)?.focus());
   };
+  const part = (id: Part, title: string, children: ReactNode) => (
+    <Part title={title} count={filled[id]} open={open[id]} onOpen={(v) => setOpen((o) => ({ ...o, [id]: v }))}>{children}</Part>
+  );
+  const grid = "grid grid-cols-1 gap-x-3 gap-y-4 sm:grid-cols-2";
 
   return (
-    <section>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="First name / business contact" required hint="Use a public contact label when a person is not named">
-          <Input value={d.firstName} onChange={(e) => set("firstName", e.target.value)} />
-        </Field>
-        <Field label="Last name">
-          <Input value={d.lastName} onChange={(e) => set("lastName", e.target.value)} />
-        </Field>
-        <Field label="Email" hint={lead?.unsubscribedAt ? `Unsubscribed ${fmtIst(lead.unsubscribedAt)}` : undefined}>
-          <Input type="email" value={d.email} onChange={(e) => set("email", e.target.value)} />
-        </Field>
-        <Field label="Phone" hint="+91 added to 10-digit numbers">
-          <Input value={d.phone} onChange={(e) => set("phone", e.target.value)} />
-        </Field>
-        <Field label="Company">
-          <Input value={d.company} onChange={(e) => set("company", e.target.value)} />
-        </Field>
-        <Field label="Role">
-          <Input value={d.role} onChange={(e) => set("role", e.target.value)} />
-        </Field>
-        <Field label="Website">
-          <Input value={d.website} onChange={(e) => set("website", e.target.value)} placeholder="https://" />
-        </Field>
-        <Field label="Industry">
-          <Input value={d.industry} onChange={(e) => set("industry", e.target.value)} />
-        </Field>
-        <Field label="City">
-          <Input value={d.city} onChange={(e) => set("city", e.target.value)} />
-        </Field>
-        <Field label="Segment">
-          <Input value={d.segment} onChange={(e) => set("segment", e.target.value)} />
-        </Field>
-        <Field label="Stage" hint={!canConsent && lead?.stage === "unsubscribed" ? "Consent permission is required to change an unsubscribed lead’s stage" : "Changing it records a stage activity"}>
-          <Select
-            value={d.stage}
-            disabled={!canSave || (!canConsent && lead?.stage === "unsubscribed")}
-            onChange={(e) => set("stage", e.target.value as LeadStage)}
-            options={LEAD_STAGES.filter((s) => canConsent || s !== "unsubscribed" || s === lead?.stage).map((s) => ({ value: s, label: cap(s) }))}
-          />
-        </Field>
-        <CsvField label="Tags" value={d.tags} onChange={(v) => set("tags", v)} />
-      </div>
-
-      <section className="mt-6 border-t border-[#d8c3a5]/45 pt-5 [&_label>span]:text-[#4a443d] [&_input::placeholder]:text-[#76695c]" aria-labelledby="sales-handoff-title">
-        <h3 id="sales-handoff-title" className="font-sans-luxury text-[15px] font-semibold text-[#11100e]">Sales handoff</h3>
-        <p className="mb-4 mt-1 font-sans-luxury text-[12.5px] leading-relaxed text-[#4a443d]">
-          Give the salesperson a reason to reach out, the evidence behind it, and a clear next step.
-        </p>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Responsible account" hint={`Options can read and update their assigned leads.${lead?.owner ? ` Legacy owner label: ${lead.owner}. Kept for reference.` : " Existing assignments are preserved until changed."}`}>
-            <Select aria-label="Responsible account" value={d.ownerId} disabled={!canSave || !canAssign || assignees.loading}
-              onChange={(e) => set("ownerId", e.target.value)}
-              options={[{ value: "", label: "Unassigned" },
-                ...(d.ownerId && !assignees.items.some((a) => a.id === d.ownerId) ? [{ value: d.ownerId, label: d.ownerId === account?.id ? "Assigned to you" : "Current assignment (not in available options)" }] : []),
-                ...assignees.items.map((a) => ({ value: a.id, label: `${a.name} · ${a.email}` }))]} />
-            <ErrorText>{assignees.error}</ErrorText>
-          </Field>
-          <Field label="Potential service" hint="A proposed service, not confirmed interest">
-            <Input value={d.serviceInterest} maxLength={1000} onChange={(e) => set("serviceInterest", e.target.value)} placeholder="Website, content production, ads…" />
-          </Field>
-          <Field label="Why this business may fit" className="sm:col-span-2" hint="Record the observed need and label any inference; do not assume buying intent">
-            <Textarea rows={3} value={d.serviceFit} maxLength={1000} onChange={(e) => set("serviceFit", e.target.value)} />
-          </Field>
-          <Field label="Lead source" hint="Where this lead was found">
-            <Input value={d.source} maxLength={120} onChange={(e) => set("source", e.target.value)} />
-          </Field>
-          <Field label="Source URL" hint="Public page supporting the contact details or service fit">
-            <Input type="url" value={d.sourceUrl} maxLength={1000} onChange={(e) => set("sourceUrl", e.target.value)} placeholder="https://" />
-          </Field>
-          <Field label="Contact details verified on" hint="Leave blank if not checked">
-            <Input type="date" value={d.verifiedAt} onChange={(e) => set("verifiedAt", e.target.value)} />
-          </Field>
-          <Field label="Next follow-up (IST)">
-            <Input type="datetime-local" value={d.nextAt} onChange={(e) => set("nextAt", e.target.value)} />
-          </Field>
-          <Field label="Next action" className="sm:col-span-2" hint="Choose a follow-up date above to save this action">
-            <Input value={d.nextNote} maxLength={400} onChange={(e) => set("nextNote", e.target.value)} placeholder="Review the business and prepare a first call" />
-          </Field>
-        </div>
-        {d.nextAt || d.nextNote ? (
-          <Btn className="mt-3" onClick={() => { set("nextAt", ""); set("nextNote", ""); }}>
-            Clear follow-up
-          </Btn>
-        ) : null}
-      </section>
-
-      <div className="mt-4">
-        <Field label="Custom fields" hint="Available to templates as {{custom_<name>}}">
-          <div className="space-y-2">
-            {d.custom.map((c, i) => (
-              <div key={i} className="flex gap-2">
-                <Input
-                  placeholder="name"
-                  value={c.key}
-                  onChange={(e) => {
-                    const next = [...d.custom];
-                    next[i] = { ...next[i], key: e.target.value };
-                    set("custom", next);
-                  }}
-                />
-                <Input
-                  placeholder="value"
-                  value={c.value}
-                  onChange={(e) => {
-                    const next = [...d.custom];
-                    next[i] = { ...next[i], value: e.target.value };
-                    set("custom", next);
-                  }}
-                />
-                <button
-                  type="button"
-                  aria-label="Remove custom field"
-                  onClick={() => set("custom", d.custom.filter((_, j) => j !== i))}
-                  className="shrink-0 cursor-pointer rounded-full p-2 text-[#8b8178] transition-colors hover:bg-[#a3231b]/10 hover:text-[#a3231b]"
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            ))}
-            <Btn onClick={() => set("custom", [...d.custom, { key: "", value: "" }])}>
-              <Plus size={12} /> Add field
-            </Btn>
+    <form id="lead-details" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <fieldset disabled={!canSave} className="min-w-0">
+        <Group title="Contact">
+          <div className={grid}>
+            <Field label="First name" required hint="Or a label, such as Reception"><Input {...text("firstName")} aria-required="true" /></Field>
+            <Field label="Last name"><Input {...text("lastName")} /></Field>
+            {wrong("firstName")}
+            <Field label="Email" hint={lead?.unsubscribedAt ? `Unsubscribed ${fmtIst(lead.unsubscribedAt)}` : undefined}><Input type="email" {...text("email")} /></Field>
+            <Field label="Phone" hint="+91 is added to 10-digit numbers"><Input type="tel" {...text("phone")} /></Field>
+            {wrong("email") ?? (lead ? null : <p className="-mt-2 text-xs text-muted-foreground sm:col-span-2">An email address or a phone number is needed.</p>)}
+            <Field label="Company"><Input {...text("company")} /></Field>
+            <Field label="Their role"><Input {...text("role")} /></Field>
           </div>
-        </Field>
-      </div>
+        </Group>
+
+        <Group title="Owner and stage">
+          <div className={grid}>
+            <Field label="Owner" hint={canAssign ? (lead?.owner ? `Earlier owner label: ${lead.owner}` : "Sees this lead and follows it up") : "Someone who assigns leads chooses the owner"}>
+              <Select {...at("ownerId")} value={d.ownerId} disabled={!canAssign || assignees.loading}
+                onChange={(e) => set("ownerId", e.target.value)}
+                options={[{ value: "", label: "Nobody yet" },
+                  ...(d.ownerId && !assignees.items.some((a) => a.id === d.ownerId) ? [{ value: d.ownerId, label: d.ownerId === account?.id ? "You" : "Current owner (cannot be chosen again)" }] : []),
+                  ...assignees.items.map((a) => ({ value: a.id, label: a.name }))]} />
+              <ErrorText>{assignees.error}</ErrorText>
+            </Field>
+            <Field label="Stage" hint={!canConsent && lead?.stage === "unsubscribed" ? "Consent permission is needed to change an unsubscribed lead" : lead ? "A change is kept in the activity" : undefined}>
+              <Select {...at("stage")} value={d.stage}
+                disabled={!canConsent && lead?.stage === "unsubscribed"}
+                onChange={(e) => set("stage", e.target.value as LeadStage)}
+                options={LEAD_STAGES.filter((s) => canConsent || s !== "unsubscribed" || s === lead?.stage).map((s) => ({ value: s, label: cap(s) }))} />
+            </Field>
+          </div>
+        </Group>
+
+        <Group title="Next follow-up">
+          <div className={grid}>
+            <Field label="Date and time (India)"><Input type="datetime-local" {...at("nextAt")} value={d.nextAt} onChange={(e) => set("nextAt", e.target.value)} /></Field>
+            <Field label="What to do"><Input {...at("nextNote")} value={d.nextNote} maxLength={400} onChange={(e) => set("nextNote", e.target.value)} placeholder="Call about their website" /></Field>
+            {wrong("nextAt")}
+          </div>
+          {d.nextAt || d.nextNote ? <button type="button" className={`${quiet} -ml-3 mt-1`} onClick={() => { set("nextAt", ""); set("nextNote", ""); }}>Clear follow-up</button> : null}
+        </Group>
+
+        <div className="mt-6 divide-y divide-border border-y border-border">
+          {part("fit", "Why they may be a good fit", (
+            <div className={grid}>
+              <Field label="Service they may need" hint="Your idea, not their request"><Input {...text("serviceInterest")} maxLength={1000} placeholder="Website, content, ads" /></Field>
+              <Field label="Where you found them"><Input {...text("source")} maxLength={120} /></Field>
+              <Field label="Why this business" className="sm:col-span-2" hint="What you saw. Mark anything you are only guessing."><Textarea {...at("serviceFit")} rows={3} value={d.serviceFit} maxLength={1000} onChange={(e) => set("serviceFit", e.target.value)} /></Field>
+              <Field label="Link to the source" hint="A public page that supports this"><Input type="url" {...text("sourceUrl")} maxLength={1000} placeholder="https://" /></Field>
+              <Field label="Contact details checked on" hint="Leave empty if nobody has checked"><Input type="date" {...at("verifiedAt")} value={d.verifiedAt} onChange={(e) => set("verifiedAt", e.target.value)} /></Field>
+              {wrong("sourceUrl")}
+            </div>
+          ))}
+          {part("business", "About the business", (
+            <div className={grid}>
+              <Field label="Website"><Input {...text("website")} placeholder="https://" /></Field>
+              <Field label="Industry"><Input {...text("industry")} /></Field>
+              <Field label="City"><Input {...text("city")} /></Field>
+              <Field label="Segment"><Input {...text("segment")} /></Field>
+              <CsvField label="Tags" value={d.tags} onChange={(v) => set("tags", v)} />
+            </div>
+          ))}
+          {part("custom", "Custom fields", (
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">Email templates can use these as {"{{custom_name}}"}.</p>
+              {d.custom.map((c, i) => {
+                const change = (patch: Partial<typeof c>) => set("custom", d.custom.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+                return (
+                  <div key={i} className="flex gap-2">
+                    <Input {...at(`custom-${i}`)} placeholder="Name" aria-label={`Custom field ${i + 1}: name`} value={c.key} onChange={(e) => change({ key: e.target.value })} />
+                    <Input placeholder="Value" aria-label={`Custom field ${i + 1}: value`} value={c.value} onChange={(e) => change({ value: e.target.value })} />
+                    <button type="button" aria-label={`Remove custom field ${i + 1}`} onClick={() => set("custom", d.custom.filter((_, j) => j !== i))} className={`${quiet} shrink-0 px-2.5`}><Trash2 className="size-4" aria-hidden="true" /></button>
+                  </div>
+                );
+              })}
+              {problem?.part === "custom" ? wrong(problem.field) : null}
+              <button type="button" className={`${quiet} -ml-3`} onClick={() => set("custom", [...d.custom, { key: "", value: "" }])}><Plus className="size-4" aria-hidden="true" />Add a field</button>
+            </div>
+          ))}
+        </div>
+      </fieldset>
 
       {lead ? (
-        <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[#d8c3a5]/45 pt-4 sm:grid-cols-3">
+        <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Kv label="Last recorded contact">{lead.lastContactedAt ? fmtIst(lead.lastContactedAt) : "Not recorded"}</Kv>
           <Kv label="Suppressed">{lead.suppressed ? <Badge tone="archived">Yes</Badge> : "No"}</Kv>
-          <Kv label="Import batch">{lead.importBatchId ?? "—"}</Kv>
+          <Kv label="Import batch">{lead.importBatchId ?? "None"}</Kv>
         </dl>
       ) : null}
+    </form>
+  );
+}
 
-      {problem ? (
-        <p role="alert" className="mt-3 font-sans-luxury text-[12.5px] text-[#a3231b]">
-          {problem}
-        </p>
-      ) : null}
-
-      <div className="mt-4 flex justify-end">
-        <Btn variant="primary" onClick={submit} disabled={busy || !canSave}>
-          {busy ? "Saving…" : lead ? "Save changes" : "Create lead"}
-        </Btn>
-      </div>
-    </section>
+const Group = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section aria-label={title} className="mt-6 first:mt-2"><h3 className="mb-3 text-[15px] font-semibold">{title}</h3>{children}</section>
+);
+/** An optional part of the form. Closed, it still says how much is in it. */
+function Part({ title, count, open, onOpen, children }: { title: string; count: number; open: boolean; onOpen: (open: boolean) => void; children: ReactNode }) {
+  return (
+    <details open={open} onToggle={(e) => { if (e.currentTarget.open !== open) onOpen(e.currentTarget.open); }} className="group/part">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-lg text-[15px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"><ChevronRight className="size-4 text-muted-foreground transition-transform group-open/part:rotate-90 motion-reduce:transition-none" aria-hidden="true" />{title}<span className="ml-auto text-sm font-normal text-muted-foreground">{count ? `${count} filled` : "Optional"}</span></summary>
+      <div className="pb-5 pt-1">{children}</div>
+    </details>
   );
 }
 

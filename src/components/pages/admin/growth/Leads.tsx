@@ -1,21 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
-import { Download, Plus, Upload, LayoutGrid, List } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
+import { Bookmark, Download, LayoutGrid, List, MoreHorizontal, Plus, Search, SlidersHorizontal, Upload, X } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Card as SalesCard, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { canAccess } from "@/lib/admin/permissions";
-import { EmptyState, useAdmin } from "../AdminShell";
-import { Badge, Btn, Card, Check, Input, PageHead, Select, Spinner, Table, Td, Tr, useToast } from "../cms/ui";
+import { usePhone } from "@/lib/admin/use-phone";
+import { cn } from "@/lib/utils";
+import { useAdmin } from "../AdminShell";
+import { Btn, Input, Select, useToast } from "../cms/ui";
 import { useAction, useApi, useList } from "./api";
 import ImportWizard from "./ImportWizard";
 import LeadDrawer from "./LeadDrawer";
+import LeadList from "./LeadList";
+import { plain, quiet, solid } from "./LeadPanel";
 import SegmentsManager from "./Segments";
-import { ErrorText, Muted, Pager, cap, fmtIst, fullName, growthTone, useDebounced } from "./shared";
+import { ErrorText, Pager, cap, useDebounced } from "./shared";
 import { EMPTY_FILTERS, filterParams, fromLeadFilter, toLeadFilter, type Filters } from "./leadFilter";
-import { LEAD_STAGES, type BulkResult, type Lead, type LeadAssignee, type LeadFilter, type LeadStage, type Segment } from "./types";
+import { chips, queues, whyEmpty, type Queue } from "./leadView";
+import { LEAD_STAGES, type BulkResult, type Lead, type LeadAssignee, type LeadStage, type Segment } from "./types";
 
 const splitCsv = (s: string) =>
   s
@@ -25,72 +30,83 @@ const splitCsv = (s: string) =>
 
 const LIMIT = 50;
 
-const STAGE_OPTIONS = [
-  { value: "", label: "All stages" },
-  ...LEAD_STAGES.map((s) => ({ value: s, label: cap(s) })),
-];
-
 const SORTS = [
-  { value: "nextAction", label: "Follow-up date" },
-  { value: "updatedAt", label: "Recently updated" },
-  { value: "createdAt", label: "Recently added" },
-  { value: "company", label: "Company A–Z" },
+  { value: "nextAction", label: "Follow-up" },
+  { value: "updatedAt", label: "Last change" },
+  { value: "createdAt", label: "Date added" },
+  { value: "company", label: "Company" },
 ];
+const control = "h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base outline-none transition-shadow placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 sm:text-sm";
+const tool = "inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm outline-none transition-colors hover:bg-[#f5f2f4] focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9";
 
 export default function Leads() {
   const api = useApi();
-  const searchParams = useSearchParams();
-  const linkedLead = searchParams.get("lead");
+  const linkedLead = useSearchParams().get("lead");
   const { account } = useAdmin();
   const { show, node: toast } = useToast();
   const { busy, run } = useAction(show);
+  const phone = usePhone();
 
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [sort, setSort] = useState("nextAction");
-  const [queue, setQueue] = useState<LeadFilter["followUp"] | "">("today");
+  const [queue, setQueue] = useState<Queue>("today");
   const [ownerId, setOwnerId] = useState("");
-  const [view, setView] = useState<"list" | "cards">("list");
+  // Cards suit a phone and lines suit a desk, until someone says otherwise.
+  const [chosen, setChosen] = useState<"list" | "cards">();
+  const view = chosen ?? (phone ? "cards" : "list");
+  const canUpdate = canAccess(account, "leads", "update"), canCreate = canAccess(account, "leads", "create");
+  const canExport = canAccess(account, "leads", "export"), canImport = canCreate && canAccess(account, "leads", "import"), canSegments = canAccess(account, "segments", "read");
   const assignees = useList<LeadAssignee>(canAccess(account, "leads", "assign") ? "/leads/assignees" : null);
-  const ownerLabel = (lead: Lead) => !lead.ownerId ? "Unassigned" : lead.ownerId === account?.id ? "You" : assignees.items.find((a) => a.id === lead.ownerId)?.name ?? "Assigned account";
+  const ownerLabel = (lead: Lead) => !lead.ownerId ? "Nobody yet" : lead.ownerId === account?.id ? "You" : assignees.items.find((a) => a.id === lead.ownerId)?.name ?? "Another account";
   const [page, setPage] = useState(1);
   const [more, setMore] = useState(false);
-  const q = useDebounced(filters.q, 300);
+  // Every key press would otherwise be a search.
+  const settled = useDebounced(filters, 300);
 
-  const leadFilter = useMemo(() => ({ ...toLeadFilter({ ...filters, q }), ...(ownerId ? { ownerId } : {}), ...(queue ? { followUp: queue } : {}) }), [filters, q, ownerId, queue]);
-  const params = useMemo(
-    () => ({ ...filterParams(leadFilter), ownerId: ownerId || undefined, followUp: queue || undefined, page, limit: LIMIT, sort }),
-    [leadFilter, ownerId, queue, page, sort]
-  );
+  const matching = useMemo(() => ({ ...toLeadFilter(settled), ...(ownerId ? { ownerId } : {}) }), [settled, ownerId]);
+  const leadFilter = useMemo(() => ({ ...matching, ...(queue ? { followUp: queue } : {}) }), [matching, queue]);
+  const params = useMemo(() => ({ ...filterParams(leadFilter), page, limit: LIMIT, sort }), [leadFilter, page, sort]);
 
   const list = useList<Lead>("/leads", params);
-  const segments = useList<Segment>(canAccess(account, "segments", "read") ? "/segments" : null);
+  const segments = useList<Segment>(canSegments ? "/segments" : null);
+  const filtered = Object.keys(matching).length > 0;
+  // Counted only when the list is empty. The server counts what this person may see, never the whole book.
+  const none = !list.loading && !list.error && list.meta?.total === 0;
+  const everything = useList<Lead>(none ? "/leads" : null, { limit: 1 });
+  const elsewhere = useList<Lead>(none && filtered && queue ? "/leads" : null, { ...filterParams(matching), limit: 1 });
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | "new" | null>(null);
   useEffect(() => { if (linkedLead && /^[a-f0-9]{24}$/i.test(linkedLead)) setOpen(linkedLead.toLowerCase()); }, [linkedLead]);
   const [importing, setImporting] = useState(false);
   const [managing, setManaging] = useState(false);
+  const panelId = useId(), search = useRef<HTMLInputElement>(null), strip = useRef<HTMLDivElement>(null);
+  // On a phone the queues scroll sideways; the one in use is never out of sight.
+  useEffect(() => { strip.current?.querySelector("[aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "center" }); }, [queue]);
 
-  const setFilter = useCallback(<K extends keyof Filters>(k: K, v: Filters[K]) => {
-    setFilters((f) => ({ ...f, [k]: v }));
-    setPage(1);
-  }, []);
-
-  const applySegment = (s: Segment | null) => {
-    setFilters(s ? fromLeadFilter(s.filter) : EMPTY_FILTERS);
-    setOwnerId(s?.filter.ownerId ?? "");
-    setQueue(s?.filter.followUp ?? "");
+  const change = useCallback((patch: Partial<Filters>) => {
+    setFilters((f) => ({ ...f, ...patch }));
     setSelected(new Set());
     setPage(1);
+  }, []);
+  const toQueue = (next: Queue) => { setQueue(next); setPage(1); setSelected(new Set()); };
+  const clear = () => { change(EMPTY_FILTERS); setOwnerId(""); };
+  const applySegment = (s: Segment) => {
+    change(fromLeadFilter(s.filter));
+    setOwnerId(s.filter.ownerId ?? "");
+    setQueue(s.filter.followUp ?? "");
+  };
+  const closeLead = () => {
+    setOpen(null);
+    // A link to a lead has done its work; left behind, it would not open the same lead twice.
+    if (linkedLead) window.history.replaceState(null, "", window.location.pathname);
   };
 
   const pageIds = list.items.map((l) => l.id);
-  const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   const toggleAll = () =>
     setSelected((prev) => {
-      const next = new Set(prev);
-      if (allOnPage) pageIds.forEach((id) => next.delete(id));
-      else pageIds.forEach((id) => next.add(id));
+      const next = new Set(prev), all = pageIds.every((id) => prev.has(id));
+      pageIds.forEach((id) => (all ? next.delete(id) : next.add(id)));
       return next;
     });
   const toggle = (id: string) =>
@@ -116,230 +132,112 @@ export default function Leads() {
   const exportCsv = () =>
     run(
       "export",
-      () =>
-        api.download(
-          "/leads.csv",
-          `maple-leads-${new Date().toISOString().slice(0, 10)}.csv`,
-          { ...filterParams(leadFilter), ownerId: ownerId || undefined, followUp: queue || undefined }
-        ),
+      () => api.download("/leads.csv", `maple-leads-${new Date().toISOString().slice(0, 10)}.csv`, filterParams(leadFilter)),
       "Export started"
     );
 
-  const stageValue = filters.stage.length === 1 ? filters.stage[0] : filters.stage.length ? "__several" : "";
-  const stageOptions =
-    filters.stage.length > 1
-      ? [{ value: "__several", label: `${filters.stage.length} stages (from segment)` }, ...STAGE_OPTIONS]
-      : STAGE_OPTIONS;
-
-  const activeFilters = Object.keys(leadFilter).length;
+  const ownerName = ownerId ? (ownerId === account?.id ? "you" : assignees.items.find((a) => a.id === ownerId)?.name ?? "another account") : "";
+  const shown = chips(filters, ownerName, (s) => cap(s));
+  const empty = whyEmpty({ queue, filtered, total: everything.meta?.total, matching: elsewhere.meta?.total });
+  const stages = filters.stage.length > 1 ? "__several" : filters.stage[0] ?? "";
+  const extras = [
+    canImport && { label: "Import from a CSV file", icon: Upload, act: () => setImporting(true) },
+    canExport && { label: "Export this list as CSV", icon: Download, act: exportCsv, off: busy === "export" || !list.items.length },
+    canSegments && { label: `Saved segments${segments.items.length ? ` (${segments.items.length})` : ""}`, icon: Bookmark, act: () => setManaging(true) },
+  ].filter((x) => !!x);
 
   return (
     <>
-      <PageHead
-        title="Sales follow-ups"
-        sub="Research potential customers, assign a sales owner, and keep the next follow-up clear."
-        action={
-          <>
-            <Btn onClick={exportCsv} disabled={busy === "export" || list.items.length === 0 || !canAccess(account, "leads", "export")}>
-              <Download size={12} /> Export CSV
-            </Btn>
-            <Btn onClick={() => setImporting(true)} disabled={!canAccess(account, "leads", "import") || !canAccess(account, "leads", "create")}>
-              <Upload size={12} /> Import CSV
-            </Btn>
-            <Btn variant="primary" onClick={() => setOpen("new")} disabled={!canAccess(account, "leads", "create")}>
-              <Plus size={13} /> New lead
-            </Btn>
-          </>
-        }
-      />
-
-      <div className="mb-4 flex flex-wrap items-center gap-2" aria-label="Follow-up queues">
-        {[{ value: "overdue", label: "Overdue" }, { value: "today", label: "Today" }, { value: "waiting", label: "Waiting for client" }, { value: "upcoming", label: "Upcoming" }, { value: "unassigned", label: "Unassigned" }, { value: "", label: "All leads" }].map((tab) => (
-          <Button key={tab.value} variant={queue === tab.value ? "default" : "outline"} size="sm" aria-pressed={queue === tab.value} onClick={() => { setQueue(tab.value as LeadFilter["followUp"] | ""); setPage(1); setSelected(new Set()); }}>{tab.label}</Button>
-        ))}
-        <div className="ml-auto flex items-center gap-1">
-          <Button size="icon-sm" variant={view === "list" ? "secondary" : "ghost"} aria-label="List view" aria-pressed={view === "list"} onClick={() => setView("list")}><List /></Button>
-          <Button size="icon-sm" variant={view === "cards" ? "secondary" : "ghost"} aria-label="Card view" aria-pressed={view === "cards"} onClick={() => setView("cards")}><LayoutGrid /></Button>
-        </div>
-      </div>
-      <p className="mb-3 text-xs text-[#76695c]">Follow-up dates use IST. Queues exclude won, lost and unsubscribed leads; All leads includes every stage.</p>
-      {queue === "waiting" && <p className="mb-3 text-xs text-[#76695c]">The latest manually logged outcome is Waiting. Leads remain here until another outcome is recorded or the lead is closed.</p>}
-      {/* ——— filter bar ——— */}
-      <Card className="mb-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr]">
-          <Input
-            value={filters.q}
-            onChange={(e) => setFilter("q", e.target.value)}
-            placeholder="Search name, company, email…"
-            aria-label="Search leads"
-          />
-          <Select
-            aria-label="Stage"
-            value={stageValue}
-            onChange={(e) => setFilter("stage", e.target.value && e.target.value !== "__several" ? [e.target.value as LeadStage] : [])}
-            options={stageOptions}
-          />
-          <Input
-            value={filters.tags}
-            onChange={(e) => setFilter("tags", e.target.value)}
-            placeholder="Tags (any of, comma-separated)"
-            aria-label="Tags"
-          />
-          <Select aria-label="Responsible account filter" value={ownerId} onChange={(e) => { setOwnerId(e.target.value); setPage(1); }} options={[
-            { value: "", label: "All visible accounts" },
-            ...(account ? [{ value: account.id, label: "Assigned to me" }] : []),
-            ...assignees.items.filter((a) => a.id !== account?.id).map((a) => ({ value: a.id, label: a.name })),
-          ]} />
-          <Select
-            aria-label="Saved segment"
-            value=""
-            onChange={(e) => {
-              const s = segments.items.find((x) => x.id === e.target.value) ?? null;
-              if (s) applySegment(s);
-            }}
-            options={[
-              { value: "", label: segments.items.length ? "Apply a segment…" : "No segments saved" },
-              ...segments.items.map((s) => ({ value: s.id, label: s.name })),
-            ]}
-          />
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
-          <button
-            type="button"
-            onClick={() => setMore((v) => !v)}
-            className="cursor-pointer font-sans-luxury text-[11px] font-bold uppercase tracking-[0.12em] text-[#741a14] hover:underline"
-          >
-            {more ? "Fewer filters" : "More filters"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setManaging(true)}
-            disabled={!canAccess(account, "segments", "read")}
-            className="cursor-pointer font-sans-luxury text-[11px] font-bold uppercase tracking-[0.12em] text-[#741a14] hover:underline"
-          >
-            Segments ({segments.items.length})
-          </button>
-          {activeFilters ? (
-            <button
-              type="button"
-              onClick={() => applySegment(null)}
-              className="cursor-pointer font-sans-luxury text-[11px] font-bold uppercase tracking-[0.12em] text-[#8b8178] hover:text-[#741a14]"
-            >
-              Clear filters
-            </button>
+      <div className="maple-workspace maple-studio text-foreground">
+        <div className="flex items-center gap-2">
+          <h1 id="leads-title" tabIndex={-1} className="mr-auto text-[26px] font-semibold tracking-[-0.02em] outline-none">Leads</h1>
+          {extras.length ? (
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger className={cn(tool, "px-2.5")} aria-label="Import, export and segments" title="Import, export and segments"><MoreHorizontal className="size-5" aria-hidden="true" /></DropdownMenu.Trigger>
+              <DropdownMenu.Portal><DropdownMenu.Content align="end" sideOffset={6} className="maple-workspace maple-studio z-40 min-w-60 rounded-xl border border-border bg-popover p-1 text-foreground shadow-[0_12px_32px_-8px_rgba(60,30,42,0.22)] outline-none">
+                {extras.map(({ label, icon: Icon, act, ...x }) => <DropdownMenu.Item key={label} disabled={"off" in x && x.off} onSelect={() => void act()} className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none data-[disabled]:cursor-default data-[highlighted]:bg-muted data-[disabled]:opacity-45"><Icon className="size-4 text-muted-foreground" aria-hidden="true" />{label}</DropdownMenu.Item>)}
+              </DropdownMenu.Content></DropdownMenu.Portal>
+            </DropdownMenu.Root>
           ) : null}
-          <span className="ml-auto">
-            <Muted>
-              {list.meta ? `${list.meta.total} lead${list.meta.total === 1 ? "" : "s"}` : ""}
-            </Muted>
-          </span>
-          <div className="w-[180px]">
-            <Select
-              aria-label="Sort"
-              value={sort}
-              onChange={(e) => {
-                setSort(e.target.value);
-                setPage(1);
-              }}
-              options={SORTS}
-            />
+          {canCreate ? <button type="button" className={solid} onClick={() => setOpen("new")}><Plus className="size-4" aria-hidden="true" />New lead</button> : null}
+        </div>
+
+        <div ref={strip} className="-mx-5 mt-4 flex scroll-px-5 gap-1 overflow-x-auto px-5 py-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden" role="group" aria-label="Show leads by follow-up">
+          {queues.map((q) => <button key={q.id} type="button" aria-pressed={queue === q.id} onClick={() => toQueue(q.id)} className={cn(tool, queue === q.id ? "bg-accent font-medium text-accent-foreground hover:bg-accent" : "text-muted-foreground hover:text-foreground")}>{q.label}</button>)}
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <label className="relative min-w-0 flex-1 basis-full sm:max-w-xs sm:basis-auto"><span className="sr-only">Search leads</span><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <input ref={search} type="search" value={filters.q} onChange={(e) => change({ q: e.target.value })} placeholder="Search name, company or email" className={cn(control, "pl-9")} /></label>
+          <button type="button" aria-expanded={more} aria-controls={panelId} onClick={() => setMore(!more)} className={cn(tool, "border border-input", more && "bg-muted")}><SlidersHorizontal className="size-4" aria-hidden="true" />Filters{shown.length ? <span className="rounded-md bg-accent px-1.5 text-xs font-medium leading-5 text-accent-foreground">{shown.length}<span className="sr-only"> in use</span></span> : null}</button>
+          <select aria-label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }} className={cn(control, "w-auto flex-1 cursor-pointer sm:h-9 sm:flex-none")}>{SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</select>
+          <div className="flex rounded-lg bg-[#f5f2f4] p-0.5 sm:ml-auto" role="group" aria-label="View">
+            {([["list", "List", List], ["cards", "Cards", LayoutGrid]] as const).map(([id, label, Icon]) => <button key={id} type="button" aria-label={label} title={label} aria-pressed={view === id} onClick={() => setChosen(id)} className={cn("inline-flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring sm:size-8", view === id ? "bg-white shadow-[0_1px_2px_rgba(60,30,42,0.14)]" : "text-muted-foreground hover:text-foreground")}><Icon className="size-4" aria-hidden="true" /></button>)}
           </div>
         </div>
 
         {more ? (
-          <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[#d8c3a5]/45 pt-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Input
-              value={filters.industry}
-              onChange={(e) => setFilter("industry", e.target.value)}
-              placeholder="Industry"
-              aria-label="Industry"
-            />
-            <Input
-              value={filters.city}
-              onChange={(e) => setFilter("city", e.target.value)}
-              placeholder="City"
-              aria-label="City"
-            />
-            <Check label="Has email" checked={filters.hasEmail} onChange={(v) => setFilter("hasEmail", v)} />
-            <Check label="Has phone" checked={filters.hasPhone} onChange={(v) => setFilter("hasPhone", v)} />
-          </div>
+          <section id={panelId} aria-label="Filters" className="mt-3 grid gap-3 rounded-xl bg-[#f8f5f7] p-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Box label="Stage"><select value={stages} onChange={(e) => { if (e.target.value !== "__several") change({ stage: e.target.value ? [e.target.value as LeadStage] : [] }); }} className={control}>{filters.stage.length > 1 ? <option value="__several">{filters.stage.length} stages</option> : null}<option value="">Any stage</option>{LEAD_STAGES.map((s) => <option key={s} value={s}>{cap(s)}</option>)}</select></Box>
+            <Box label="Owner"><select value={ownerId} onChange={(e) => { setOwnerId(e.target.value); setSelected(new Set()); setPage(1); }} className={control}><option value="">Anyone</option>{account ? <option value={account.id}>You</option> : null}{assignees.items.filter((a) => a.id !== account?.id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Box>
+            {segments.items.length ? <Box label="Use a saved segment"><select value="" onChange={(e) => { const s = segments.items.find((x) => x.id === e.target.value); if (s) applySegment(s); }} className={control}><option value="">Choose one</option>{segments.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Box> : null}
+            <Box label="Tags"><input value={filters.tags} onChange={(e) => change({ tags: e.target.value })} placeholder="Any of these, with commas" className={control} /></Box>
+            <Box label="Industry"><input value={filters.industry} onChange={(e) => change({ industry: e.target.value })} className={control} /></Box>
+            <Box label="City"><input value={filters.city} onChange={(e) => change({ city: e.target.value })} className={control} /></Box>
+            <div className="flex flex-wrap items-end gap-x-5">{([["hasEmail", "Has an email"], ["hasPhone", "Has a phone number"]] as const).map(([key, label]) => <label key={key} className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={filters[key]} onChange={(e) => change({ [key]: e.target.checked })} className="size-[18px] accent-primary" />{label}</label>)}</div>
+          </section>
         ) : null}
-      </Card>
 
-      {/* ——— bulk bar ——— */}
-      {selected.size > 0 ? (
-        <BulkBar
-          count={selected.size}
-          busy={busy === "bulk"}
-          onClear={() => setSelected(new Set())}
-          onStage={(stage) => bulk({ set: { stage } }, "Stage set")}
-          onOwner={(ownerId) => bulk({ set: { ownerId } }, "Account assigned")}
-          assignees={assignees.items}
-          onAddTags={(tags) => bulk({ addTags: tags }, "Tags added")}
-          onRemoveTags={(tags) => bulk({ removeTags: tags }, "Tags removed")}
-        />
-      ) : null}
+        {shown.length ? (
+          <ul aria-label="Filters in use" className="mt-3 flex flex-wrap items-center gap-1.5">
+            {shown.map((c) => <li key={c.key}><button type="button" onClick={() => { if (c.without === "owner") { setOwnerId(""); setSelected(new Set()); setPage(1); } else change(c.without); search.current?.focus({ preventScroll: true }); }} aria-label={`Remove filter: ${c.label}`} className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-lg bg-accent px-2.5 text-sm text-accent-foreground outline-none hover:bg-[#f6e3e9] focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"><span className="truncate">{c.label}</span><X className="size-3.5 shrink-0" aria-hidden="true" /></button></li>)}
+            <li><button type="button" className={cn(quiet, "sm:min-h-8")} onClick={clear}>Clear all</button></li>
+          </ul>
+        ) : null}
+        <p className="mb-3 mt-4 text-sm text-muted-foreground"><span role="status">{list.meta && !none ? `${list.meta.total.toLocaleString("en-IN")} ${list.meta.total === 1 ? "lead" : "leads"}. ` : ""}</span>{queue === "waiting" ? "The last outcome logged was Waiting." : queue ? "Dates are in India time. Won, lost and unsubscribed leads are only in All leads." : "Every stage, including won and lost."}</p>
 
-      <ErrorText>{list.error}</ErrorText>
+        {selected.size > 0 ? (
+          <BulkBar
+            count={selected.size}
+            busy={busy === "bulk"}
+            onClear={() => setSelected(new Set())}
+            onStage={(stage) => bulk({ set: { stage } }, "Stage set")}
+            onOwner={(ownerId) => bulk({ set: { ownerId } }, "Owner set")}
+            assignees={assignees.items}
+            onAddTags={(tags) => bulk({ addTags: tags }, "Tags added")}
+            onRemoveTags={(tags) => bulk({ removeTags: tags }, "Tags removed")}
+          />
+        ) : null}
 
-      {list.loading ? (
-        <Spinner />
-      ) : list.items.length === 0 ? (
-        <EmptyState>
-          {activeFilters || queue || ownerId
-            ? "No leads match these filters."
-            : "No leads yet — import a CSV or add the first one by hand."}
-        </EmptyState>
-      ) : (
-        <>
-          {view === "cards" ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {list.items.map((lead) => (
-                <SalesCard key={lead.id} className="border-[#d8c3a5]/50 bg-[#fff8ed] py-0 shadow-none">
-                  <CardContent className="p-4">
-                    <div className="mb-3 flex items-start justify-between gap-2"><button className="text-left text-sm font-semibold hover:underline" onClick={() => setOpen(lead.id)}>{fullName(lead)}</button><Badge tone={growthTone(lead.stage)}>{cap(lead.stage)}</Badge></div>
-                    <p className="truncate text-xs text-[#76695c]">{lead.company || lead.email || lead.phone}</p>
-                    <p className="mt-3 line-clamp-2 text-sm">{lead.nextAction?.note || "Choose the next step"}</p>
-                    <div className="mt-3 flex items-center justify-between gap-2 text-xs text-[#76695c]"><span>{lead.nextAction?.at ? fmtIst(lead.nextAction.at) : "Not scheduled"}</span><span>{ownerLabel(lead)}</span></div>
-                    <Button className="mt-3 w-full" size="sm" variant="outline" onClick={() => setOpen(lead.id)}>Open lead</Button>
-                  </CardContent>
-                </SalesCard>
-              ))}
+        <ErrorText>{list.error}</ErrorText>
+
+        {list.loading ? (
+          <div role="status" aria-label="Loading leads" className="space-y-2">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-14 rounded-xl" />)}</div>
+        ) : none ? (
+          <div className="py-12 sm:py-16">
+            <h2 className="text-lg font-semibold">{empty.title}</h2>
+            {empty.body ? <p className="mt-1.5 max-w-md text-[15px] leading-6 text-muted-foreground">{empty.body}</p> : null}
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {empty.act === "all" ? <button type="button" className={solid} onClick={() => toQueue("")}>{empty.label}</button> : empty.act === "clear" ? <button type="button" className={solid} onClick={clear}>{empty.label}</button> : empty.act === "new" && canCreate ? <button type="button" className={solid} onClick={() => setOpen("new")}>Add a lead</button> : null}
+              {empty.also ? <button type="button" className={quiet} onClick={clear}>Clear search and filters</button> : null}
+              {empty.act === "new" && canImport ? <button type="button" className={quiet} onClick={() => setImporting(true)}>Import from a CSV file</button> : null}
             </div>
-          ) : <Table head={["", "Contact / company", "Stage", "Responsible account", "Next follow-up (IST)"]} empty="No leads match.">
-            {list.items.map((l) => (
-              <Tr key={l.id}>
-                <Td className="w-[36px]"><input type="checkbox" checked={selected.has(l.id)} onChange={() => toggle(l.id)} aria-label={`Select ${fullName(l)}`} className="h-[15px] w-[15px] accent-[#741a14]" /></Td>
-                <Td className="max-w-[260px]"><button onClick={() => setOpen(l.id)} className="text-left font-medium text-[#11100e] hover:underline">{fullName(l)}</button><span className="block truncate text-xs text-[#76695c]">{l.company || l.email || l.phone}</span></Td>
-                <Td><Badge tone={growthTone(l.stage)}>{cap(l.stage)}</Badge>{l.suppressed ? <span className="ml-1"><Badge tone="archived">Suppressed</Badge></span> : null}</Td>
-                <Td><span>{ownerLabel(l)}</span>{!l.ownerId && l.owner ? <span className="block text-xs text-[#76695c]">Legacy: {l.owner}</span> : null}</Td>
-                <Td className="max-w-[300px]"><button onClick={() => setOpen(l.id)} className="text-left hover:underline"><span className="block tabular-nums">{l.nextAction?.at ? fmtIst(l.nextAction.at) : "Not scheduled"}</span>{l.nextAction?.note ? <span className="block truncate text-xs text-[#76695c]">{l.nextAction.note}</span> : null}</button></Td>
-              </Tr>
-            ))}
-          </Table>}
-          <div className="mt-2 flex items-center gap-3">
-            <label className="flex cursor-pointer items-center gap-2 font-sans-luxury text-[11.5px] text-[#8b8178]">
-              <input
-                type="checkbox"
-                checked={allOnPage}
-                onChange={toggleAll}
-                className="h-[14px] w-[14px] cursor-pointer accent-[#741a14]"
-              />
-              Select all on this page
-            </label>
           </div>
-          <Pager meta={list.meta} page={page} onPage={setPage} />
-        </>
-      )}
+        ) : list.items.length ? (
+          <>
+            <LeadList items={list.items} view={view} selected={selected} canSelect={canUpdate} onToggle={toggle} onToggleAll={toggleAll} onOpen={setOpen} owner={ownerLabel} />
+            <Pager meta={list.meta} page={page} onPage={setPage} />
+          </>
+        ) : null}
+      </div>
 
       {open ? (
         <LeadDrawer
           key={open}
           leadId={open}
-          onClose={() => setOpen(null)}
+          onClose={closeLead}
           onChanged={() => void list.reload()}
-          show={show}
+          show={(text, bad) => show(open === "new" && queue && text === "Lead created" ? "Lead created. Find it in All leads." : text, bad)}
         />
       ) : null}
 
@@ -374,6 +272,8 @@ export default function Leads() {
   );
 }
 
+const Box = ({ label, children }: { label: string; children: ReactNode }) => <label className="block min-w-0 text-sm font-medium"><span className="mb-1.5 block">{label}</span>{children}</label>;
+
 /* ————— bulk bar ————— */
 
 function BulkBar({
@@ -405,9 +305,9 @@ function BulkBar({
   const [remove, setRemove] = useState("");
 
   return (
-    <div className="mb-4 rounded-[12px] border-2 border-[#741a14] bg-[#fff8ed] px-4 py-3">
+    <section aria-label="Change the selected leads" className={cn("mb-4 rounded-xl bg-accent px-4 py-3", plain)}>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="rounded-full bg-[#741a14] px-3 py-1 font-sans-luxury text-[11px] font-bold uppercase tracking-[0.16em] text-[#fff8ed]">
+        <span role="status" className="text-sm font-semibold text-accent-foreground">
           {count} selected
         </span>
 
@@ -427,7 +327,7 @@ function BulkBar({
 
         <div className="flex items-center gap-1.5">
           <div className="w-[130px]">
-            <Select aria-label="Set responsible account" disabled={!canAssign} value={owner} onChange={(e) => setOwner(e.target.value)} options={[{ value: "", label: "Choose account…" }, { value: "__clear", label: "Unassign" }, ...assignees.map((a) => ({ value: a.id, label: a.name }))]} />
+            <Select aria-label="Set owner" disabled={!canAssign} value={owner} onChange={(e) => setOwner(e.target.value)} options={[{ value: "", label: "Set owner…" }, { value: "__clear", label: "Nobody" }, ...assignees.map((a) => ({ value: a.id, label: a.name }))]} />
           </div>
           <Btn disabled={!owner.trim() || busy || !canAssign} onClick={() => onOwner(owner === "__clear" ? null : owner)}>
             Set
@@ -476,11 +376,12 @@ function BulkBar({
 
         <button
           onClick={onClear}
-          className="ml-auto cursor-pointer font-sans-luxury text-[11px] font-bold uppercase tracking-[0.12em] text-[#8b8178] hover:text-[#741a14]"
+          type="button"
+          className={cn(quiet, "ml-auto")}
         >
           Clear selection
         </button>
       </div>
-    </div>
+    </section>
   );
 }
