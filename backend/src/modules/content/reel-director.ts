@@ -18,7 +18,7 @@ import { changeReel, readReel, reelWire, saveReel, scriptHash, type Reel, type R
 import type { ReelBeat, ReelScene } from "./reel-schema.js";
 import { changeable, direct, designContinuity, questionBytes, revise, storyboard, tries, write, type Changeable, type Revision, type Role, type Send, type TeamInput } from "./reel-team.js";
 import { db, withWrite } from "./storage.js";
-import { prepareStudioCall, releaseUnsentStudioCall, settleStudioCall } from "./studio-budget.js";
+import { budgetDay, prepareStudioCall, releaseUnsentStudioCall, settleStudioCall } from "./studio-budget.js";
 import { readCreativeSettings } from "./creative-settings.js";
 import { resolveStudioStyle } from "./studio-styles.js";
 import { id, type channel as channelSchema } from "./workflow.js";
@@ -199,7 +199,7 @@ async function work(key: string, brainOf: (c: Context) => Brain = (c) => c.brain
       const question = { role, ...q, maxOutputTokens: c.tokens }, jobId = `${key}:${n}`, ident = digest([brain.model, role, q.system, q.prompt]), had = spent.get(ident);
       const row: Asked = { key: ident, role, model: brain.model, state: "sent", jobId, costMicros: 0, at: now() };
       if (had) { await record(n, { ...row, state: "reused", output: had.output }); return had.output; }
-      const day = new Date().toISOString().slice(0, 10);
+      const day = budgetDay();
       const receipt = brain.paid ? await prepareStudioCall({ jobId, projectId: run.projectId, model: brain.model, day, month: day.slice(0, 7), amount: brain.ceiling(Buffer.byteLength(q.system + withShape(question)), c.tokens), monthlyLimit: Math.round(c.config.monthlyUsd * 1e6), dailyLimit: Math.round(c.g.dailyUsd * 1e6) }) : undefined;
       let sent = false;
       const settle = async (cost: number, usage: unknown) => { if (receipt) await settleStudioCall(receipt, cost, usage); await runs().updateOne({ _id: key }, { $inc: { costMicros: cost } }); };

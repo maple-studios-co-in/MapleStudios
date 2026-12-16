@@ -91,13 +91,13 @@ function Confirmation({ w }: { w: Workspace }) {
 }
 export default function ReelWorkspace({ onClose, ...props }: WorkspaceProps & { onClose: (review?:boolean) => void }) {
   const w = useReelWorkspace(props), player = usePlayer(w), wide = useWide("(min-width: 900px)"), [tab, setTab] = useState<Tab>("words"), [choosing, setChoosing] = useState(false), [sheet, setSheet] = useState(false), [leaving, setLeaving] = useState(false), root = useRef<HTMLDivElement>(null);
-  const directed = !!w.team?.direction && !!w.board?.scenes.length, editing = directed && !choosing, close = () => (w.dirty ? setLeaving(true) : onClose());
+  const directed = !!w.team?.direction && !!w.board?.scenes.length, editing = directed && !choosing, close = () => (w.dirty || w.unmade ? setLeaving(true) : onClose());
   // A step that starts writing a storyboard belongs to the direction screen; when it is applied, the editor opens.
   const revision = w.wire.reel.storyboardRevision;
   useEffect(() => { setChoosing(false); }, [revision]);
   useEffect(() => { const before = document.activeElement as HTMLElement | null, flow = document.body.style.overflow; document.body.style.overflow = "hidden"; root.current?.focus(); return () => { document.body.style.overflow = flow; before?.focus?.(); }; }, []);
   useEffect(() => { if (!player.playing) return; const i = w.plan.spans.findLastIndex((s) => player.ms >= s.from); if (i >= 0 && i !== w.selected) w.setSelected(i); }, [player.playing, player.ms, w]);
-  useEffect(() => { if (!w.dirty) return; const warn = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn); }, [w.dirty]);
+  useEffect(() => { if (!w.dirty && !w.unmade) return; const warn = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn); }, [w.dirty, w.unmade]);
   const keys = (e: React.KeyboardEvent) => {
     // React also bubbles shortcuts from portalled children such as the media picker.
     if (!e.currentTarget.contains(e.target as Node)) return;
@@ -137,6 +137,7 @@ export default function ReelWorkspace({ onClose, ...props }: WorkspaceProps & { 
       </div>
       </div>
       <Confirmation w={w} />
-      {leaving && <Ask title="Leave without saving?" yes="Save and close" no="Stay" busy={!!w.busy} onNo={() => setLeaving(false)} onYes={() => void w.save().then(ok => { if(ok) onClose(); else setLeaving(false); })}><p>Your last changes to the storyboard are not saved.</p><button type="button" className={cn(quiet, "px-0 underline underline-offset-2")} onClick={()=>onClose()}>Close and lose them</button></Ask>}
+      {leaving && !w.dirty && <Ask title="Leave without making the video?" yes="Leave" no="Stay" busy={!!w.busy} onNo={() => setLeaving(false)} onYes={() => onClose()}><p>The music, caption and clip settings you changed are kept only once you make the video.</p></Ask>}
+      {leaving && w.dirty && <Ask title="Leave without saving?" yes="Save and close" no="Stay" busy={!!w.busy} onNo={() => setLeaving(false)} onYes={() => void w.save().then(ok => { if(ok) onClose(); else setLeaving(false); })}><p>Your last changes to the storyboard are not saved.{w.unmade && " The music, caption and clip settings you changed are kept only once you make the video."}</p><button type="button" className={cn(quiet, "px-0 underline underline-offset-2")} onClick={()=>onClose()}>Close and lose them</button></Ask>}
     </Dialog.Content></Dialog.Portal></Dialog.Root>;
 }

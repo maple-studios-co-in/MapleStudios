@@ -15,7 +15,7 @@ import {studioEditorialRules} from './learning.js';
 import {normalizeGeneration} from './generation-settings.js';
 import {generate,preflight,ProviderResultError} from './automation-provider.js';
 import {reservationMicros} from './model-catalog.js';
-import {prepareStudioCall,releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
+import {budgetDay,prepareStudioCall,releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
 import {claimStudioSeat,releaseStudioSeat} from './studio-admission.js';
 import type {CallReceipt} from './generation-budget.js';
 
@@ -118,7 +118,7 @@ export async function proposeCopywriting(req:PolicyRequest,projectId:string,item
   try{
    const record:RequestRecord={_id:jobId,kind:'copywriting_request',projectId,itemId,actor:req.admin!.id,contextHash:c.hash,state:'preparing',createdAt:new Date().toISOString(),model:c.model};
    try{await requests().insertOne(record);inserted=true;}catch(error){if(error&&typeof error==='object'&&'code'in error&&error.code===11000)throw AppError.conflict('This copywriting request is already running.');throw error;}
-   const day=new Date().toISOString().slice(0,10);receipt=await prepareStudioCall({jobId,projectId,model:c.model,month:day.slice(0,7),day,amount:c.reservation,monthlyLimit:Math.round(c.config.monthlyUsd*1e6),dailyLimit:Math.round(c.generation.dailyUsd*1e6)});
+   const day=budgetDay();receipt=await prepareStudioCall({jobId,projectId,model:c.model,month:day.slice(0,7),day,amount:c.reservation,monthlyLimit:Math.round(c.config.monthlyUsd*1e6),dailyLimit:Math.round(c.generation.dailyUsd*1e6)});
    const result=await generate('anthropic',c.prompt,{model:c.model,maxOutputTokens:c.generation.maxOutputTokens,effort:c.generation.effort,systemInstructions:copywritingSystem,beforeSend:async()=>{
     if((await context(req,projectId,itemId,input)).hash!==c.hash)throw AppError.conflict('Copywriting context changed before sending. Estimate again.');
     if(!(await requests().updateOne({_id:jobId,state:'preparing'},{$set:{state:'sent'}})).modifiedCount)throw AppError.conflict('This request is already sent.');sent=true;

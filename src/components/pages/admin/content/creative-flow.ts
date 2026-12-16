@@ -44,9 +44,12 @@ export function openChangeRequest(history:Pick<Item,'history'>['history'],channe
   return last?.action==='changes'&&last.reason?.trim()?{reason:last.reason.trim(),actor:last.actor}:undefined;
 }
 
-/** Whether the slides were changed after this platform's post was last saved, so the images on it show an older version. */
+/**
+ * Whether the slides were changed after this platform's files were last saved, so the images on it show an older version.
+ * A save that kept the files says "Same files" in the history (content.routes.ts) and does not count.
+ */
 export function slidesNewerThanPost(history:Pick<Item,'history'>['history'],channel:string){
-  const last=[...history].reverse().find(entry=>(entry.action==='edit_variant'&&entry.channel===channel)||/^studio_(?:edit|restore|apply_|figma_import|canva_import)/.test(entry.action));
+  const last=[...history].reverse().find(entry=>(entry.action==='edit_variant'&&entry.channel===channel&&entry.reason!=='Same files')||/^studio_(?:edit|restore|apply_|figma_import|canva_import)/.test(entry.action));
   return !!last&&last.action!=='edit_variant';
 }
 

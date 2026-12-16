@@ -107,3 +107,13 @@ it("makes the creator the owner of a new post, so a maker can edit what they sta
   // Naming someone else still takes the permission to assign.
   expect((await start(maker,{ownerId:next})).status).toBe(403);
 });
+
+it("says in the history when a save kept the files, so a later caption does not make old images look new",async()=>{
+  const save=(revision:number,body:object)=>call("put","/variants/instagram").send({revision,variantRevision:revision,...body});
+  const caption=await save(0,{caption:"A new caption"});
+  expect(caption.status,JSON.stringify(caption.body)).toBe(200);
+  expect(caption.body.item.history.at(-1)).toMatchObject({action:"edit_variant",channel:"instagram",reason:"Same files"});
+  const files=await save(1,{assets:[]});
+  expect(files.status,JSON.stringify(files.body)).toBe(200);
+  expect(files.body.item.history.at(-1).reason).toBeUndefined();
+});

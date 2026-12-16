@@ -100,6 +100,7 @@ test('says when the images on a post are older than its slides',()=>{
   assert.equal(slidesNewerThanPost([slides,saved,{action:'changes',actor:'r',channel:'instagram',at},slides],'instagram'),true);
   assert.equal(slidesNewerThanPost([slides,saved,{action:'studio_apply_carousel',actor:'d',at}],'instagram'),true);
   assert.equal(slidesNewerThanPost([slides,saved,{action:'studio_brief_saved',actor:'d',at}],'instagram'),false);
+  assert.equal(slidesNewerThanPost([saved,slides,{...saved,reason:'Same files'}],'instagram'),true,'a caption saved later does not make old images new');
   assert.equal(slidesNewerThanPost([],'instagram'),false);
   assert.deepEqual(reviewGaps({brief:''},{caption:'Hello',script:'',sourceUrl:''},true).map(gap=>gap.id),['slides']);
 });

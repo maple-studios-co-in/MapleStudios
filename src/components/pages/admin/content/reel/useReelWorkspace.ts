@@ -31,6 +31,8 @@ export function useReelWorkspace({ projectId, itemId, channel, canEdit, initial,
   const board = history?.now ?? null, revision = wire.reel.revision;
   const saved = useMemo(() => (team ? boardOf(wire, team) : null), [wire, team]);
   const dirty = !!board && !!saved && JSON.stringify(board) !== JSON.stringify(saved);
+  // Music, captions and clip settings are kept by making the video, not by saving the storyboard.
+  const [kept, setKept] = useState(defaultSettings), unmade = JSON.stringify(settings) !== JSON.stringify(kept);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const settled = useRef(false);
@@ -39,7 +41,7 @@ export function useReelWorkspace({ projectId, itemId, channel, canEdit, initial,
     const [w, t, s, c, e] = await Promise.all([contentApi<ReelWire>(path), contentApi<Team>(`${path}/team`), contentApi<StillsView>(`${path}/generated-stills`), contentApi<ClipsView>(`${path}/clips`).catch(() => null), contentApi<EditView>(`${path}/edit`)]);
     setWire(w); setTeam(t); setStills(s); setClips(c); setEdit(e);
     if (!keep || !dirtyRef.current) setHistory(start(boardOf(w, t)));
-    if (!settled.current) { settled.current = true; setSettings(settingsOf(e.edit)); }
+    if (!settled.current) { settled.current = true; const now = settingsOf(e.edit); setSettings(now); setKept(now); }
     return { wire: w, team: t, stills: s, clips: c, edit: e };
   }, [path]);
   useEffect(() => { void loadFace(); void load().catch((e) => setError(message(e))); }, [load]);
@@ -157,6 +159,7 @@ export function useReelWorkspace({ projectId, itemId, channel, canEdit, initial,
     for (let i = 0; i < ask.length; i += 4) await Promise.all(ask.slice(i, i + 4).map(async (one) => { drawnFor.current.set(one.key, await upload(await pngOf(one.paint()), "words.png")); setProgress(`Words ${++done} of ${ask.length}`); }));
     const overlays = new Map(plan.spans.filter((s) => s.words).map((s) => [s.sceneId, drawnFor.current.get(style + "|" + s.words)!])), captions = new Map(plan.cues.map((c) => [c.text, drawnFor.current.get("caption|" + c.text)!]));
     const body = toEdit(plan, { overlays, captions }, settings), next = await contentApi<{ edit: { revision: number } }>(`${path}/edit`, "PUT", { revision: edit.edit?.revision ?? 0, edit: body });
+    setKept(settings);
     await contentApi(`${path}/edit/renders`, "POST", { eventId: crypto.randomUUID(), revision: next.edit.revision });
     setEdit(await contentApi<EditView>(`${path}/edit`));
   });
@@ -183,7 +186,7 @@ export function useReelWorkspace({ projectId, itemId, channel, canEdit, initial,
     return asked;
   }, [projectId]);
   return {
-    projectId, path, wire, team, stills, clips, edit, board, saved, dirty, history, settings, setSettings, selected, setSelected, picked, setPicked, busy, progress, error, setError, notice, setNotice, confirm, setConfirm, canEdit,
+    projectId, path, wire, team, stills, clips, edit, board, saved, dirty, unmade, history, settings, setSettings, selected, setSelected, picked, setPicked, busy, progress, error, setError, notice, setNotice, confirm, setConfirm, canEdit,
     pictures, outdated, plan, direction, look, render, renderCurrent: current, review, stage, live: { team: teamLive, review: reviewLive, stills: stillsLive, clips: clipsLive, render: renderLive },
     edits, save, approve, ask, startStep, applyRun, cancelRun, usePictures, usePicture, pricePictures, makePictures, stopPictures, sendPictures, decidePictures, priceClips, makeClips, stopClips, chooseTake, addSound, confirmRights, standInVoice, makeVideo, check, fix, attach, loadFile, reload: () => act("Reloading", async () => { await load(); }),
   };

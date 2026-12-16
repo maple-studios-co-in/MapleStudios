@@ -144,6 +144,8 @@ it("passes evidence, comparison, voice and strategy forward, creates only select
   const selection = { index: 0, title: "My amended title", hook: "What is your rush?", day: 2, time: "10:30" };
   const saved = await acceptIdea(req, pid, eventId, selection);
   expect(await acceptIdea(req, pid, eventId, selection)).toEqual(saved);
+  // Someone who does not work on the project leaves the post unassigned, as when a post is made by hand.
+  expect((await items().findOne({}))!.ownerId).toBeNull();
   expect((await readPlan(req, pid)).plan?.saved).toEqual([saved.id, null]);
   expect(await items().findOne({})).toMatchObject({
     title: selection.title,

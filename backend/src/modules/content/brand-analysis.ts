@@ -8,7 +8,7 @@ import { creativeGenerationContext } from "./creative-settings.js";
 import { generate, preflight, ProviderResultError } from "./automation-provider.js";
 import { normalizeGeneration } from "./generation-settings.js";
 import { reservationMicros } from "./model-catalog.js";
-import { prepareStudioCall, releaseUnsentStudioCall, settleStudioCall } from "./studio-budget.js";
+import { budgetDay, prepareStudioCall, releaseUnsentStudioCall, settleStudioCall } from "./studio-budget.js";
 import { claimStudioSeat, releaseStudioSeat } from "./studio-admission.js";
 import { db, withWrite } from "./storage.js";
 import { decodePng, encodePng, pngSize } from "./png-lite.js";
@@ -158,7 +158,7 @@ export async function runStudy(
   await claimStudioSeat(actor, jobId);
   let sent = false;
   try {
-    const day = new Date().toISOString().slice(0, 10);
+    const day = budgetDay();
     const receipt = await prepareStudioCall({
       jobId,
       projectId,

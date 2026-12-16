@@ -12,7 +12,9 @@ import { generate, preflight, ProviderResultError } from "./automation-provider.
 import { mergeEvidence, researchReservation, researchWeb, verifyResearch } from "./research.js";
 import { reservationMicros } from "./model-catalog.js";
 import { claimStudioSeat, releaseStudioSeat } from "./studio-admission.js";
-import { prepareStudioCall, releaseUnsentStudioCall, settleStudioCall } from "./studio-budget.js";
+import { Project } from "../business/business.model.js";
+import { creatorAsOwner } from "./assignments.js";
+import { budgetDay, prepareStudioCall, releaseUnsentStudioCall, settleStudioCall } from "./studio-budget.js";
 import {
   campaignInput,
   planDays,
@@ -178,7 +180,7 @@ async function run(req: PolicyRequest, row: RecordPlan, c: Context) {
       stage = step;
       await current(req, row);
       const jobId = _id + ":" + step;
-      const day = new Date().toISOString().slice(0, 10);
+      const day = budgetDay();
       await claimStudioSeat(actor, jobId);
       let sent = false,
         settled = false;
@@ -397,6 +399,8 @@ export async function acceptIdea(req: PolicyRequest, projectId: string, eventId:
       },
       req.admin!.id,
     );
+    const project = await Project.findById(projectId);
+    if (project) item.ownerId = await creatorAsOwner(project, req.admin!.id);
     if (row.campaign.artDirection) Object.assign(item, { artDirection: row.campaign.artDirection });
     Object.assign(item.variants[0]!, {
       intendedAt,
