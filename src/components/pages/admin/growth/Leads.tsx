@@ -20,7 +20,7 @@ import OfferList from "./OfferList";
 import OfferPicker, { Offers, useOffers } from "./OfferPicker";
 import { asOffer, splitOffers, type Offer } from "./offers";
 import SegmentsManager from "./Segments";
-import { ErrorText, Pager, cap, useDebounced } from "./shared";
+import { Pager, cap, useDebounced } from "./shared";
 import { EMPTY_FILTERS, filterParams, fromLeadFilter, toLeadFilter, type Filters } from "./leadFilter";
 import { chips, queues, whyEmpty, type Queue } from "./leadView";
 import { LEAD_STAGES, type BulkResult, type Lead, type LeadAssignee, type LeadStage, type Segment } from "./types";
@@ -216,7 +216,7 @@ export default function Leads() {
           />
         ) : null}
 
-        <ErrorText>{list.error}</ErrorText>
+        {list.error ? <p role="alert" className="mb-4 flex flex-wrap items-center gap-x-1 text-sm text-destructive">{list.error}<button type="button" className={quiet} onClick={() => { void list.reload(); void offers.reload(); }}>Try again</button></p> : null}
 
         {list.loading ? (
           <div role="status" aria-label="Loading leads" className="space-y-2">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-14 rounded-xl" />)}</div>
