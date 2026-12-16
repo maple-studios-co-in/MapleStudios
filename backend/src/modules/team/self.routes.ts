@@ -28,16 +28,22 @@ async function ownedOffer(req:Request){
  await assertPermission(req,"offers",req.method==="GET"?"download":"upload",{employeeId:employee.id});
  return offer;
 }
+/**
+ * Work sent to this person, and work from the people who report straight to them when nobody else was chosen.
+ * Each row is checked again, so a lost permission empties the list at once.
+ */
+export async function reviewInbox(req:Request,projectIds:string[]){
+ const reports=await directReportAccounts(req.admin!.email);
+ const rows=await Work.find({$and:[await scopeFilter(req,"tasks","read",{project:"projectId",owner:["assigneeId","reviewerId"]}),{$or:[{reviewerId:req.admin!.id},{assigneeId:{$in:reports},reviewerId:{$in:['',null]}}]}],projectId:{$in:projectIds},deleted:{$ne:true},archived:{$ne:true},kind:'tasks',assigneeId:{$ne:req.admin!.id},status:'in-review'}).select('-history').sort({updatedAt:1}).limit(200);
+ return (await Promise.all(rows.map(async t=>await canReviewTask(req,t)?t:null))).filter(t=>t!==null);
+}
 selfRoutes.get('/',async(req,res)=>{
  const employee=await employeeFor(req);
  const offers=await TeamOffer.find({$and:[{employeeId:employee.id,status:{$in:visibleStatuses}},await scopeFilter(req,"offers","read",{employee:"employeeId"})]}).sort({createdAt:-1});
  const projects=employee.status==='active'?await Project.find({$and:[projectMembershipFilter(req.admin!.id),await scopeFilter(req,"projects","read",{project:"_id"})],deleted:{$ne:true},status:{$ne:'archived'}}).select('title status'):[];
  const deliverables=await Deliverable.find({...await scopeFilter(req,"deliverables","read",{project:"projectId",owner:"assigneeId"}),projectId:{$in:projects.map(p=>p.id)},assigneeId:req.admin!.id}).select('title status dueDate projectId').sort({dueDate:1}).limit(200);
  const tasks=await Work.find({...await scopeFilter(req,"tasks","read",{project:"projectId",owner:"assigneeId"}),projectId:{$in:projects.map(p=>p.id)},deleted:{$ne:true},kind:'tasks',assigneeId:req.admin!.id}).sort({dueDate:1,createdAt:-1}).limit(200);
- // Work sent to this person, and work from the people who report straight to them when nobody else was chosen. Each row is checked again below.
- const reports=await directReportAccounts(req.admin!.email);
- const reviewRows=await Work.find({$and:[await scopeFilter(req,"tasks","read",{project:"projectId",owner:["assigneeId","reviewerId"]}),{$or:[{reviewerId:req.admin!.id},{assigneeId:{$in:reports},reviewerId:{$in:['',null]}}]}],projectId:{$in:projects.map(p=>p.id)},deleted:{$ne:true},archived:{$ne:true},kind:'tasks',assigneeId:{$ne:req.admin!.id},status:'in-review'}).sort({updatedAt:1}).limit(200);
- const reviews=(await Promise.all(reviewRows.map(async t=>await canReviewTask(req,t)?t:null))).filter(t=>t!==null);
+ const reviews=await reviewInbox(req,projects.map(p=>p.id));
  const projectChoices=await Promise.all(projects.map(async p=>({id:p.id,title:p.title,status:p.status,tasksCreate:!['archived','completed'].includes(p.status)&&await can(req,'tasks','create',{projectId:p.id})})));
  const taskWire=(t:InstanceType<typeof Work>)=>({id:t.id,title:t.title,status:t.status,dueDate:t.dueDate,projectId:t.projectId,priority:t.priority,reviewerId:t.reviewerId});
  const offerCapabilities={download:await can(req,"offers","download",{employeeId:employee.id}),upload:await can(req,"offers","upload",{employeeId:employee.id})};

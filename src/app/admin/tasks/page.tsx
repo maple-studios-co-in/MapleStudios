@@ -1,5 +1,5 @@
-import MyTasks from "@/components/pages/admin/team/MyTasks";
+import TasksHome from "@/components/pages/admin/tasks/TasksHome";
 
 export default function Page() {
-  return <MyTasks />;
+  return <TasksHome />;
 }

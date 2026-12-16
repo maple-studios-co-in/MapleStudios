@@ -336,7 +336,8 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             </div>
           </header>
 
-          <main className="mx-auto max-w-[1240px] px-5 pb-24 pt-7 sm:px-8">
+          {/* A board is read from left to right, so task and project pages may use a wide screen. */}
+          <main className={`mx-auto px-5 pb-24 pt-7 sm:px-8 ${/^\/admin\/(tasks$|projects\/)/.test(pathname ?? "") ? "max-w-[1680px]" : "max-w-[1240px]"}`}>
             {error ? <p role="alert" className="mb-4 text-red-800">{error}</p> : null}
             {canVisitAdmin(account,pathname) ? children : <p role="alert">Your account does not have read permission for this area. Ask an Owner to update your assigned roles.</p>}
           </main>

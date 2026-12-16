@@ -118,6 +118,24 @@ async function canReadWork(req: PolicyRequest, kind: "tasks" | "milestones", row
   return await can(req, kind, "read", {projectId:row.projectId, ownerId:row.assigneeId || undefined}) ||
     (kind === "tasks" && !!row.reviewerId && await can(req, kind, "read", {projectId:row.projectId, ownerId:row.reviewerId}));
 }
+type WorkRow = {_id:unknown; projectId:string; assigneeId?:string|null; reviewerId?:string|null; toJSON:()=>object};
+/** What a list may say about tasks the caller was already allowed to read: what they can do with each, and how many comments it has. */
+export async function taskRows(req: PolicyRequest, rows: WorkRow[]) {
+  // Rights depend only on the project and the people on a task, so each combination is worked out once.
+  const known = new Map<string, Promise<Record<"update"|"assign"|"review",boolean>>>();
+  const rights = (t: WorkRow) => {
+    const key = [t.projectId,t.assigneeId,t.reviewerId].join("/"), ctx = {projectId:t.projectId,ownerId:t.assigneeId||undefined};
+    if (!known.has(key)) known.set(key,(async()=>({update:await can(req,"tasks","update",ctx),assign:await can(req,"tasks","assign",ctx),review:await canReviewTask(req,t)}))());
+    return known.get(key)!;
+  };
+  const counts = new Map((await Work.aggregate<{_id:unknown;n:number}>([
+    {$match:{_id:{$in:rows.map(t=>t._id)}}},
+    {$project:{n:{$size:{$filter:{input:{$ifNull:["$history",[]]},as:"h",cond:{$gt:["$$h.comment",""]}}}}}},
+  ])).map(c=>[String(c._id),c.n]));
+  return Promise.all(rows.map(async t=>({...t.toJSON(),comments:counts.get(String(t._id))??0,capabilities:await rights(t)})));
+}
+/** The fields every task list returns. History and the description stay with the single task. */
+export const taskFields = "title projectId status dueDate assigneeId reviewerId milestoneId priority blockedReason revision kind contentItemId archived updatedAt";
 /** Teammates with review access, then the people above the assignee who can open this project's tasks. */
 async function taskReviewers(p: ProjectDoc, assigneeId?: string|null) {
   const ids = projectMemberships(p).filter(m=>m.role!=="viewer").map(m=>m.userId);
@@ -186,9 +204,7 @@ for (const kind of ["tasks", "milestones"] as const) {
     const filter = { deleted:{$ne:true}, projectId: String(p._id), kind, ...await scopeFilter(req,kind,"read",{project:"projectId",owner:kind === "tasks" ? ["assigneeId","reviewerId"] : "assigneeId"}) };
     const [items, total, done] = await Promise.all([
       Work.find(filter)
-        .select(
-          "title status dueDate assigneeId reviewerId milestoneId priority blockedReason revision kind contentItemId archived",
-        )
+        .select(taskFields)
         .sort({ _id: 1 })
         .skip((page - 1) * limit)
         .limit(limit),
@@ -196,7 +212,7 @@ for (const kind of ["tasks", "milestones"] as const) {
       Work.countDocuments({ ...filter, status: "done" }),
     ]);
     res.json({
-      items,
+      items: kind === "tasks" ? await taskRows(req,items) : items,
       done,
       meta: {
         page,
@@ -252,8 +268,9 @@ for (const kind of ["tasks", "milestones"] as const) {
       },
     ]);
     if (!slice) throw AppError.notFound();
+    const names = new Map((await AdminUser.find({email:{$in:slice.items.map((h:{actor?:string})=>h.actor)}}).select("name email")).map(u=>[u.email,u]));
     res.json({
-      items: slice.items,
+      items: slice.items.map((h:{actor?:string})=>({...h,actorId:names.get(h.actor??"")?.id??"",actorName:names.get(h.actor??"")?.name??""})),
       meta: {
         page,
         limit,
@@ -272,7 +289,7 @@ for (const kind of ["tasks", "milestones"] as const) {
       throw AppError.conflict("Reopen the project before adding work.");
     const input =
       kind === "tasks"
-        ? taskDraft.parse(req.body)
+        ? taskDraft.extend({status:z.enum(["backlog","ready","in-progress"]).default("backlog")}).parse(req.body)
         : milestoneDraft.parse(req.body);
     if ("assigneeId" in input) {
       if (!canAssign) input.assigneeId = req.admin!.id;
@@ -280,8 +297,7 @@ for (const kind of ["tasks", "milestones"] as const) {
       await checkReviewer(p, input);
     }
     const status = "status" in input ? input.status : "backlog";
-    res.status(201).json({
-      item: await Work.create({
+    const item = await Work.create({
         ...input,
         kind,
         status,
@@ -294,8 +310,8 @@ for (const kind of ["tasks", "milestones"] as const) {
             status,
           },
         ],
-      }),
-    });
+      });
+    res.status(201).json({ item: kind === "tasks" ? (await taskRows(req,[item]))[0] : item });
   });
   workRoutes.patch(path + "/:workId", async (req, res) => {
     requireOnboarding();
@@ -409,6 +425,6 @@ for (const kind of ["tasks", "milestones"] as const) {
       { new: true, runValidators: true },
     );
     if (!item) throw AppError.conflict("Work changed. Refresh before saving.");
-    res.json({ item });
+    res.json({ item: kind === "tasks" ? (await taskRows(req,[item]))[0] : item });
   });
 }

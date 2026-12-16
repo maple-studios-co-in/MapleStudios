@@ -30,7 +30,7 @@ import {
 import { ErrorBox, TeamPicker } from "./shared";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Roles } from "./WorkspaceControls";
-import TaskBoard from "./TaskBoard";
+import ProjectTasks from "../tasks/ProjectTasks";
 import Inventory from "./Inventory";
 import { onboardingEnabled } from "./api";
 import RecordLifecycle from "./RecordLifecycle";
@@ -302,7 +302,14 @@ export default function ProjectDetail({ id }: { id: string }) {
       </>
     );
   return (
-    <div className="maple-workspace maple-projects maple-studio studio-canvas text-foreground">
+    <div className={`maple-workspace maple-projects maple-studio text-foreground ${tab === "work-board" ? "" : "studio-canvas"}`}>
+      {/* The board needs the height, so on Tasks the project is one line. */}
+      {tab === "work-board" ? (
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 className="text-xl font-semibold tracking-[-0.015em]"><Link href="/admin/projects" className="font-normal text-muted-foreground hover:text-foreground hover:underline hover:underline-offset-4">Projects</Link><span aria-hidden="true" className="px-2 font-normal text-[#c9bfc5]">/</span>{p.title}</h1>
+          <ProjectStatus status={p.status}/>
+        </div>
+      ) : <>
       <Link
         href="/admin/projects"
         className="mb-4 inline-block text-sm text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
@@ -314,9 +321,10 @@ export default function ProjectDetail({ id }: { id: string }) {
         sub={p.kind === "internal" ? "Internal product" : p.clientName || "Client project"}
         action={manager && <Btn onClick={()=>openProjectEditor()}><Pencil className="size-4"/>Edit project</Btn>}
       />
+      </>}
       {saved && <p role="status" className="mb-4 text-sm text-muted-foreground">Project changes saved.</p>}
-      <div className="mb-5 flex flex-wrap items-center gap-2"><ProjectStatus status={p.status}/><span className="text-xs text-muted-foreground">{p.startDate ? projectDate(p.startDate) : "Start not set"} <span aria-hidden="true">→</span> {p.dueDate ? projectDate(p.dueDate) : "Target not set"}</span></div>
-      {onboardingEnabled && (
+      {tab !== "work-board" && <div className="mb-5 flex flex-wrap items-center gap-2"><ProjectStatus status={p.status}/><span className="text-xs text-muted-foreground">{p.startDate ? projectDate(p.startDate) : "Start not set"} <span aria-hidden="true">→</span> {p.dueDate ? projectDate(p.dueDate) : "Target not set"}</span></div>}
+      {onboardingEnabled && tab !== "work-board" && (
         <ProjectReadiness
           project={p}
           onNavigate={(nextTab, field) => {
@@ -348,7 +356,7 @@ export default function ProjectDetail({ id }: { id: string }) {
         </TabsList>
         <TabsContent value={tab}>
           {tab === "work-board" && (
-            <TaskBoard
+            <ProjectTasks
               project={p}
               people={people}
               userId={account?.id}
