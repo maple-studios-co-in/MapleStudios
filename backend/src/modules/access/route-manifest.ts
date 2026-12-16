@@ -125,6 +125,7 @@ export const routeManifest:RoutePermission[] = [
 {method:"POST",path:"/api/v1/content/projects/:projectId/items/:itemId/studio/jobs/:jobId/apply",public:false,authority:"permission",permissions:["content.update"]},
 {method:"POST",path:"/api/v1/content/projects/:projectId/items/:itemId/studio/jobs/:jobId/cancel",public:false,authority:"permission",permissions:["content.update"]},
 {method:"GET",path:"/api/v1/content/projects/:projectId/items/:itemId/studio/estimate",public:false,authority:"permission",permissions:["content.update"]},
+{method:"POST",path:"/api/v1/content/projects/:projectId/items/:itemId/studio/concepts",public:false,authority:"permission",permissions:["content.update","generation.run"]},
 {method:"GET",path:"/api/v1/content/studio/styles",public:false,authority:"permission",permissions:["generation.run","generation.update","generation.read"],note:"Any current generation-run or settings-update grant; mutations owner-only."},
 {method:"GET",path:"/api/v1/content/studio/styles/reference-images",public:false,authority:"owner",permissions:[],note:"Lists stored images of the generation project that the owner may open, for choosing a style's reference images. Metadata only."},
 {method:"POST",path:"/api/v1/content/studio/styles/preview",public:false,authority:"owner",permissions:[]},

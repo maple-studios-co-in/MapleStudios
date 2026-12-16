@@ -92,6 +92,7 @@ export type Brief = {
   campaign: Campaign;
   name: string;
   voice: string;
+  preferences?:string[];
   planning: NonNullable<CreativeProfile["planning"]>;
   recent: string[];
   occupied: string[];
@@ -118,6 +119,7 @@ export function promptFor(stage: Agent, b: Brief, work: Work) {
     name: b.name,
     voice: b.voice,
     brand,
+    ...(b.preferences?.length && (stage==="strategy"||stage==="concepts")?{approvedPreferences:b.preferences}:{}),
     ...(visual && (stage === "strategy" || stage === "concepts")
       ? { visualTreatment: visual.routes[visual.preferred] }
       : {}),

@@ -47,13 +47,20 @@ export function composeLayers(s, index, total, media, measure) {
         y: 0,
         width: W,
         height: H,
-        stops: [
-          [0, a],
-          [0.28, a * 0.92],
-          [0.46, a * 0.63],
-          [0.72, 0],
-          [1, 0],
-        ],
+        stops:
+          layers.treatment === "product"
+            ? [
+                [0, a],
+                [0.38, a * 0.94],
+                [0.54, 0],
+              ]
+            : [
+                [0, a],
+                [0.28, a * 0.92],
+                [0.46, a * 0.63],
+                [0.72, 0],
+                [1, 0],
+              ],
       });
     }
   }
@@ -66,6 +73,7 @@ export function composeLayers(s, index, total, media, measure) {
       color: accent,
       commands: stroke.map(([x, y], i) => [i === 0 ? "M" : "L", X(x), Y(y)]),
     });
+  const treatment = layers.treatment;
   const brand = s.brand?.trim(),
     top = layers.showBrand ? 132 : 27;
   if (layers.showBrand) {
@@ -93,6 +101,19 @@ export function composeLayers(s, index, total, media, measure) {
         part: 0,
       });
     };
+    // Keep decoration outside the editable frames and away from photos.
+    if (!media && treatment === "guide") {
+      ops.push(
+        { op: "rect", x: 65, y: 118, width: 950, height: 3, color: s.textColor },
+        { op: "rect", x: 65, y: 114, width: Math.round((950 * (index + 1)) / total), height: 10, color: accent },
+      );
+    }
+    if (!media && treatment === "poster") {
+      ops.push({ op: "rect", x: 0, y: 0, width: 14, height: H, color: accent });
+    }
+    if (!media && treatment === "folio") {
+      ops.push({ op: "rect", x: 72, y: 120, width: 96, height: 3, color: accent });
+    }
     if (name) badge(name, false);
     badge(counter, true);
   }
@@ -109,12 +130,16 @@ export function composeLayers(s, index, total, media, measure) {
     const heading = key === "heading",
       value = heading && s.headingCase === "upper" ? s.heading.toUpperCase() : s[key];
     const family = heading ? "display" : "slide",
-      weight = heading ? 800 : 400;
+      weight = heading ? (treatment === "folio" ? 400 : 800) : 400;
     const min = heading ? 48 : 32;
     let fitted = false;
     for (let px = size; px >= min; px--) {
+      // The canvas wrapper can split a word. Try smaller whole-word lines first.
+      if (px > min && value.split(/\s+/).some((word) => measure.width(word, px, weight, family) > width)) continue;
       const lines = measure.wrap(value, width, px, weight, family);
-      const step = Math.ceil(px * (heading ? 1.04 : 1.22));
+      const step = Math.ceil(
+        px * (heading ? (treatment === "poster" ? 0.98 : treatment === "folio" ? 1.1 : 1.04) : 1.22),
+      );
       if (step * lines.length > bottom - y || lines.some((line) => measure.width(line, px, weight, family) > width + 1))
         continue;
       const x = align === "left" ? left : align === "right" ? left + width : left + width / 2;

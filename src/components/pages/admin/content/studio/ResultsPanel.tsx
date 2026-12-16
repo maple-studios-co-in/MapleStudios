@@ -1,6 +1,7 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
+import { BrandMemory } from "./BrandMemory";
 import { CreativeTeam } from "./CreativeTeam";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,6 +61,8 @@ export function ResultsPanel({ s, layouts = [], pinnedId }: { s: StudioControlle
               {job.options?.agentChannel && (
                 <CreativeTeam slides={job.options.slideCount ?? 0} pictures={job.options.imageCount ?? 0} job={job} />
               )}
+              {job.state==="applied" && job.options?.agentChannel && job._id===jobs.find(j=>j.state==="applied"&&j.options?.agentChannel)?._id &&
+                <BrandMemory projectId={s.projectId} job={job} slides={slides} changed={()=>{s.setConcepts(undefined);s.setGeneration({pitchId:undefined,direction:undefined});}} />}
               {job.progress && job.state !== "applied" && (
                 <div className="space-y-1">
                   <p role="status" className="text-xs text-muted-foreground">{sentence(job.progress.stage)} · {job.progress.completedImages} of {job.progress.totalImages} illustrations</p>

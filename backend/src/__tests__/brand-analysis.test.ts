@@ -178,6 +178,13 @@ it("keeps visual examples out of factual research and rejects unreadable, repeat
     occupied: [],
     evidence: [],
   };
+  const withPreferences = { ...brief, preferences: ["Use an editorial opener."] };
+  for (const stage of ["research", "competition"] as const) {
+    expect(promptFor(stage, withPreferences, {}).prompt).not.toContain("Use an editorial opener.");
+  }
+  for (const stage of ["strategy", "concepts"] as const) {
+    expect(promptFor(stage, withPreferences, {}).prompt).toContain("Use an editorial opener.");
+  }
   expect(promptFor("research", brief, {}).prompt).not.toContain("Lead with a verb");
   expect(promptFor("strategy", brief, {}).prompt).toContain("Lead with a verb");
   expect(promptFor("concepts", brief, {}).prompt).not.toContain("Close on the leaf");

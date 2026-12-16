@@ -116,3 +116,15 @@ test("creative direction belongs to a saved channel and changes the estimate", (
   assert.equal(sameRequest(request, {...request, direction: "photo-essay"}), false);
   assert.equal(carouselRequest({...options, direction:"bold-type"}, {}, automatic).direction, undefined);
 });
+
+test("the estimate is bound to the pitch, photograph and placement choice", () => {
+  const selection = { ...options, agentChannel: "instagram", direction: "field-guide", pitchId: "pitch", productId: "photo", productMode: "place" };
+  const request = carouselRequest(selection, {}, automatic);
+  const params = new URLSearchParams(estimateQuery(request));
+  for (const k of ["productMode", "productId", "pitchId"]) {
+    assert.equal(params.get(k), selection[k]);
+    assert.equal(sameRequest(request, { ...request, [k]: "different" }), false);
+  }
+  assert.deepEqual(carouselRequest({ ...selection, agentChannel: undefined }, {}, automatic), options);
+  assert.equal(carouselRequest({ ...selection, imageCount: 0 }, {}, automatic).productId, undefined);
+});

@@ -11,6 +11,7 @@ export type Composition = {
   photo: { zoom: number; x: number; y: number; opacity: number };
   // Each stroke is a list of coordinate pairs, not a string interpreted as SVG.
   strokes: number[][][];
+  treatment?: "poster" | "folio" | "guide" | "product";
   weight: number;
   showBrand: boolean;
 };

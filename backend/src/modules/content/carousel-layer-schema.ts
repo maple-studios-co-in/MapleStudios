@@ -30,6 +30,7 @@ export const designSchema = z
 export const layersSchema = designSchema
   .extend({
     photo: z.object({ zoom: z.number().int().min(100).max(200), x: percent, y: percent, opacity: percent }).strict(),
+    treatment:z.enum(["poster","folio","guide","product"]).optional(),
     weight: z.number().int().min(2).max(32),
     showBrand: z.boolean(),
   })

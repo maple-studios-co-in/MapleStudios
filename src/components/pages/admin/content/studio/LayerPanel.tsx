@@ -121,6 +121,11 @@ export function LayerPanel({
           </button>
         ))}
       </div>
+      <label className="flex items-center justify-between gap-2 text-xs font-semibold">Type treatment
+        <select className="rounded-lg border bg-background p-2 text-sm" value={layers.treatment??""} onChange={event=>update({treatment:(event.target.value||undefined) as Composition["treatment"]})}>
+          <option value="">Classic</option><option value="poster">Poster</option><option value="folio">Editorial</option><option value="guide">Progress line</option><option value="product">Product</option>
+        </select>
+      </label>
       {text && (
         <>
           {range("Left", text.x, 0, 98 - text.width, (x) => update({ [part]: { ...text, x } }, part + "-x"))}

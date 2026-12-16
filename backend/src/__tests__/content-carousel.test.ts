@@ -353,3 +353,50 @@ it("sends an off-brief deck back before paying for images",async()=>{
   expect(generateImage).not.toHaveBeenCalled();
   expect(await studioJobs().findOne({_id:job._id})).toMatchObject({state:"failed"});
 });
+
+it("keeps an evidence rejection across editorial revisions and blocks art if the final claim fails", async () => {
+  await saveScript("The timer uses an unverified feature.");
+  const url = "https://example.org/guide";
+  await items().updateOne({ _id: new mongoose.mongo.ObjectId(itemId) }, { $set: { "variants.0.sourceUrl": url } });
+  const { readCreativeSettings, saveCreativeSettings } = await import("../modules/content/creative-settings.js");
+  const { profile, revision } = await readCreativeSettings(req, marketingProject);
+  await saveCreativeSettings(req, marketingProject, { revision, profile: { ...profile, planning: {
+    offer: "Coffee", audience: "Home brewers", goal: "Teach", themes: ["Brewing"], example: "", avoid: "",
+    sources: [{ url, title: "Press guide", excerpt: "Plunge slowly." }], competitors: [],
+  } } });
+  const provider = await import("../modules/content/automation-provider.js");
+  const mock = vi.spyOn(provider, "generate").mockImplementationOnce(async (_p, _q, o) => {
+    await o!.beforeSend!();
+    return { output: { recommended: "field-guide", concepts: ["field-guide","photo-essay","bold-type"].map(direction =>
+      ({ direction, hook: "Try " + direction, story: "Start " + direction, art: "Draw " + direction })) },
+      model: "test", costMicros: 100, usage: { input_tokens: 10, output_tokens: 10 } };
+  });
+  const { pitchCarousel } = await import("../modules/content/carousel-pitches.js");
+  const { token } = await pitchCarousel(req, marketingProject, itemId, { channel: "instagram" });
+  const pitchId = "bb20179c-76a4-442b-8692-741e97ab2ea8";
+  await pitchCarousel(req, marketingProject, itemId, { channel: "instagram", confirm: { token, eventId: pitchId } });
+  mock.mockRestore();
+  const opts = { ...agentOptions, pitchId };
+  const job = await queue(opts);
+  const respond = teamResponses(), generateImage = vi.fn(image);
+  let reviews = 0;
+  const generate = async (provider: unknown, prompt: string, opts?: { reviewImage?: Buffer }) => {
+    const reply = await respond(provider, prompt, opts);
+    if (prompt.startsWith("Evidence review")) {
+      reviews++;
+      Object.assign(reply.output, { editorial: { pass: reviews !== 2, reason: "Check the close.", revision: "Try a new close." } });
+      const { checks } = reply.output as { checks: {status: string;reason: string}[] };
+      if (reviews !== 2) Object.assign(checks[2]!, { status: "unsupported", reason: "Unsupported timer feature." });
+    }
+    return reply;
+  };
+  await processStudioJob(job._id, { generate, generateImage });
+  const row = await studioJobs().findOne({ _id: job._id });
+  expect(reviews, row?.error).toBe(3);
+  const last = respond.mock.calls.filter(c => c[1].startsWith("Copywriter")).at(-1)![1];
+  expect(last).toContain("Unsupported timer feature.");
+  expect(last).toContain("Plunge slowly.");
+  expect(last).not.toContain("The timer uses an unverified feature.");
+  expect(row?.state).toBe("failed");
+  expect(generateImage).not.toHaveBeenCalled();
+});

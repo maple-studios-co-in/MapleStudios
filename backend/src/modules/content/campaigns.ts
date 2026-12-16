@@ -72,7 +72,7 @@ async function visible(req: PolicyRequest, projectId: string) {
   };
 }
 async function context(req: PolicyRequest, projectId: string, campaign: Campaign) {
-  const { revision, profile } = await access(req, projectId);
+  const { revision, profile, guidance } = await access(req, projectId);
   const { planning, brand } = profile;
   if (!planning || !brand.voice.trim()) throw AppError.conflict("Complete the brand profile before planning.");
   const config = await settings().findOne({ _id: projectId });
@@ -100,12 +100,13 @@ async function context(req: PolicyRequest, projectId: string, campaign: Campaign
     projectId,
     revision,
     campaign,
+    guidance,
     config: config.revision,
     model: model.id,
     maximum,
     stages,
   });
-  return { hash, revision, config, g, model, maximum, fee, maxOutputTokens, stages, planning, brand, campaign };
+  return { hash, revision, config, g, model, maximum, fee, maxOutputTokens, stages, planning, brand, guidance, campaign };
 }
 type Context = Awaited<ReturnType<typeof context>>;
 export async function estimatePlan(req: PolicyRequest, projectId: string, value: unknown) {
@@ -149,6 +150,7 @@ async function brief(req: PolicyRequest, projectId: string, c: Context): Promise
   return {
     name: c.brand.name,
     voice: c.brand.voice,
+    preferences:c.guidance.map(rule=>rule.text),
     planning: c.planning,
     campaign: c.campaign,
     occupied,

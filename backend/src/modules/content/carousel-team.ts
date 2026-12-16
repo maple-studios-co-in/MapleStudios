@@ -1,3 +1,4 @@
+import type { Pitch } from "./carousel-pitches.js";
 import { designSchema } from "./carousel-layer-schema.js";
 import { canLayer, startComposition } from "../../../../shared/carousel-layers.mjs";
 import { z } from "zod";
@@ -55,7 +56,12 @@ const writer = z
 const audit = z
   .object({
     onBrief: z.boolean(),
+    revision: z.string().max(400).optional(),
     direction: line,
+    editorial: z
+      .object({ pass: z.boolean(), reason: line, revision: z.string().max(400).optional() })
+      .strict()
+      .optional(),
     checks: z
       .array(z.object({ id, status: z.enum(["supported", "no-claim", "unsupported"]), reason: line }).strict())
       .max(10),
@@ -99,6 +105,8 @@ type Input = {
   style: ReturnType<typeof portableStyle>;
   structure: ReturnType<typeof carouselStructure>;
   brand: string;
+  pitch?: Pitch;
+  productMode?: "place" | "match";
   brandDirection?: string;
   treatment: string;
   character?: string;
@@ -121,28 +129,44 @@ export function carouselTeam(input: Input) {
   const sequence = structure.slots
     .filter((slot) => ids.includes(slot.id))
     .map((s) => ({ id: s.id, role: s.role, picture: !!s.illustrated }));
-  const approach = input.brandDirection
-    ? treatments[direction] + " Approved visual treatment only, never evidence: " + input.brandDirection
+  const shoot =
+    input.productMode === "place"
+      ? "Create only empty environments and light on a table. The application places a real product cutout afterwards. No objects, hands or people."
+      : input.productMode === "match"
+        ? "Use the attached product photo as the non-negotiable subject. Preserve shape, scale and details."
+        : "";
+  const look = input.pitch?.art ?? input.brandDirection;
+  const approach = look
+    ? treatments[direction] + " Approved visual treatment only, never evidence: " + look
     : treatments[direction];
   // A moodboard can suggest a different story. Keep its example actions out
   // of the writing stages, where the selected post is the only brief.
-  const editorial = { brand, goal, approach: treatments[direction], sequence, context: input.writing };
+  const editorial = {
+    brand,
+    goal,
+    chosenPitch: input.pitch,
+    approach: treatments[direction],
+    sequence,
+    context: input.writing,
+  };
   const script = input.writing.script;
   const limits: Record<Role, number> = {
     "Fact checker": bytes(facts) + bytes(script) + 2500,
     "Editorial director": bytes(editorial) + bytes(facts) + 4000,
     Copywriter: bytes(editorial) + bytes(facts) + 8500,
     "Evidence review": bytes(facts) + bytes(script) + 18000,
-    "Art director": bytes(style) + bytes(approach) + 22000,
-    Designer: 26000 + bytes(approach) + bytes(style.tokens) + bytes(structure.layouts),
+    "Art director": bytes(input.writing.voiceRules ?? []) + bytes(style) + bytes(approach) + 22000,
+    Designer:
+      26000 + bytes(input.writing.voiceRules ?? []) + bytes(approach) + bytes(style.tokens) + bytes(structure.layouts),
     "Design critic": 12000,
   };
-  // Each text stage can revise once. The visual stage has a separate allowance
+  // A chosen pitch allows one extra writer/editor exchange, included in the quote. The visual stage has a separate allowance
   // for the raster per request and checks its revised rendering once.
+  const attemptsFor = (role: Role) => (input.pitch && (role === "Copywriter" || role === "Evidence review") ? 3 : 2);
   const holds = roles.map((role) => ({
     role,
     bytes: limits[role] + (role === "Design critic" ? 8192 : 0),
-    attempts: 2,
+    attempts: attemptsFor(role),
   }));
   if (holds.some((h) => h.bytes > 96000))
     throw AppError.badRequest("Shorten the script or attached evidence before generation.");
@@ -151,6 +175,9 @@ export function carouselTeam(input: Input) {
     limits,
     async run(sources: Set<string>, send: Send) {
       const revisions: string[] = [];
+      let editorialWarning = "";
+      const evidenceFaults = new Set<string>();
+      let writerPass = 0;
       async function ask<T>(
         role: Role,
         task: string,
@@ -159,13 +186,32 @@ export function carouselTeam(input: Input) {
         check: (v: T) => string | Promise<string>,
       ): Promise<T> {
         let feedback = "";
-        for (let attempt = 0; attempt < 2; attempt++) {
+        for (let attempt = 0; attempt < attemptsFor(role); attempt++) {
+          if (role === "Copywriter") writerPass = attempt + 1;
+          // If a revision reintroduced a disputed claim, stop feeding the
+          // writer the conflicting script and pitch. Still audit against both.
+          const grounded = role === "Copywriter" && attempt >= 2 && evidenceFaults.size && bank.length;
           const prompt =
             role +
             ". " +
             task +
+            (grounded
+              ? " FINAL CORRECTION. The approved fact bank is the sole source. Discard any step or result outside it, even if the earlier script asked for it. Use an observation or a reader choice as the closing action. No new product capabilities. Preserve the sequence."
+              : feedback && role === "Copywriter"
+                ? " REVISION PASS. Address the editorial faults in revision. The script governs the facts and subject ONLY. If the concept hook is vague, replace it with the concrete topic in plain language. Do not repeat a final CTA from the script that restarts an earlier action. Instead close with the payoff or the immediate decision at the endpoint. Preserve every actual step, with no invented steps. Return the whole corrected object."
+                : "") +
             "\nINPUT_DATA\n" +
-            JSON.stringify({ ...data, ...(feedback ? { revision: feedback } : {}) });
+            JSON.stringify(
+              grounded
+                ? {
+                    ...data,
+                    script: undefined,
+                    concept: undefined,
+                    revision: feedback.split(" Revise this prior copy:")[0],
+                    unsupported: [...evidenceFaults].join(" ").slice(0, 600),
+                  }
+                : { ...data, ...(feedback ? { revision: feedback } : {}) },
+            );
           if (Buffer.byteLength(teamSystem + "\n" + prompt) > limits[role])
             throw AppError.badRequest(role + " input exceeded its confirmed limit.");
           const parsed = schema.safeParse(await send(role, prompt));
@@ -183,9 +229,12 @@ export function carouselTeam(input: Input) {
             feedback = await check(parsed.data);
             if (!feedback) return parsed.data;
           }
-          if (!attempt) revisions.push(role + " · " + feedback);
+          if (attempt + 1 < attemptsFor(role))
+            revisions.push(role + " · " + feedback.split(" Revise this prior copy:")[0]!.slice(0, 300));
         }
-        throw AppError.conflict(role + " still needs review. " + feedback);
+        throw AppError.conflict(
+          role + " still needs review. " + feedback.split(" Revise this prior copy:")[0]!.slice(0, 300),
+        );
       }
       const checked = await ask(
         "Fact checker",
@@ -204,7 +253,10 @@ export function carouselTeam(input: Input) {
       const proof = bank.map((x) => x.text).join(" ");
       const plan = await ask(
         "Editorial director",
-        "Pitch three genuinely different concepts for the SAME saved post. The script is the brief. The campaign goal is background. The evidence bank limits factual claims, never the story order. Preserve the promised action, cut unrelated facts even when interesting. Return concepts (three short alternative hooks, each under 50 characters), selected (1-based integer), angle (develop only that hook), closing (one practical action from the script), decision (why this route wins). Use a concrete reader tension and a visual reveal. No unsupported claims, promises or generic slogans.",
+        (input.pitch
+          ? "The person selected chosenPitch. Develop three variations on that one concept. Keep its narrative and hook if supported by the saved script. "
+          : "") +
+          "Pitch three genuinely different concepts for the SAME saved post. The script is the brief. The campaign goal is background. The evidence bank limits factual claims, never the story order. Preserve the promised action, cut unrelated facts even when interesting. Return concepts (three short alternative hooks, each under 50 characters), selected (1-based integer), angle (develop only that hook), closing (one practical action from the script), decision (why this route wins). Use a concrete reader tension and a visual reveal. No unsupported claims, promises or generic slogans.",
         { ...editorial, bank },
         director,
         (r) =>
@@ -212,7 +264,11 @@ export function carouselTeam(input: Input) {
           editorialIssue(r.angle + " " + r.closing) ||
           (unsupportedNumber(r.angle + " " + r.closing, proof) ? "Use only supported figures." : ""),
       );
-      const concept = { hook: plan.concepts[plan.selected - 1]!, angle: plan.angle, closing: plan.closing };
+      const concept = {
+        hook: input.pitch?.hook ?? plan.concepts[plan.selected - 1]!,
+        angle: input.pitch?.story ?? plan.angle,
+        closing: plan.closing,
+      };
       const choices = (rows: z.infer<typeof writer>["slides"]) =>
         rows.map((row) => {
           const index = slots.findIndex((s) => s.id === row.id),
@@ -239,7 +295,7 @@ export function carouselTeam(input: Input) {
       const accepted = new Map<string, z.infer<typeof writer>["slides"][number]>();
       const copy = await ask(
         "Copywriter",
-        "Write final carousel copy for the reader in their language. Use exactly three top-level keys: takeaway, decision, slides. Omit concept fields. Stay faithful to the chosen concept and script. Use only relevant bank facts as evidence, in story order. Make the first slide deliver the premise. Keep each slide distinct. Use headlines a person would say. Use a different short, specific heading on every card. On picture slides use a complete heading under 32 characters and leave body empty. On other slides aim for 18 to 85 characters of body. If the last slide is a picture the final action still needs a short body. The last slide must include one self-contained action in its body. No references to external content, production notes, claims without evidence, or invented details. Return takeaway and decision strings and slides in sequence order, each with id, heading, body, facts (array of supporting bank IDs). " +
+        "Lead with the actual topic. Where a saved call to action repeats the first step, close on its consequence instead. Write final carousel copy for the reader in their language. Write like a senior magazine editor. Open with a concrete, self-contained line naming the subject or tension. Cut throat-clearing, generic questions, slogans and filler such as try it today. Use a different specific verb at each turn. The final line must pay off the opening without restarting a completed action. Preserve qualifications. Prefer a useful detail to an adjective. Use exactly three top-level keys: takeaway, decision, slides. Omit concept fields. Stay faithful to the chosen concept and script. Use only relevant bank facts as evidence, in story order. Make the first slide deliver the premise. Keep each slide distinct. Use headlines a person would say. Use a different short, specific heading on every card. On picture slides use a complete heading under 32 characters and leave body empty. On other slides aim for 18 to 85 characters of body. If the last slide is a picture the final action still needs a short body. The last slide must include one self-contained action in its body. No references to external content, production notes, claims without evidence, or invented details. Return takeaway and decision strings and slides in sequence order, each with id, heading, body, facts (array of supporting bank IDs). " +
           instructions,
         {
           brand,
@@ -313,6 +369,31 @@ export function carouselTeam(input: Input) {
           );
           if (!review.success || !sameIds(review.data.checks, ids))
             throw AppError.conflict("The evidence review was incomplete.");
+          if (input.pitch && !review.data.editorial)
+            throw AppError.conflict("The independent editor did not return a decision.");
+          for (const check of review.data.checks) {
+            if (check.status === "unsupported") evidenceFaults.add(check.reason);
+          }
+          const again = writerPass === attemptsFor("Copywriter");
+          if (again && review.data.onBrief && review.data.editorial?.pass === false) {
+            editorialWarning = "Editor · " + review.data.editorial.reason;
+          } else if (review.data.editorial?.pass === false) {
+            accepted.clear();
+            return (
+              "Independent editor · " +
+              review.data.editorial.reason +
+              " " +
+              review.data.direction +
+              " " +
+              (review.data.revision ?? review.data.editorial.revision ?? "") +
+              (evidenceFaults.size
+                ? " Prior evidence vetoes still apply. The bank overrides the script and editor. Omit disputed claims and end on a useful reader action that needs no extra facts. " +
+                  [...evidenceFaults].join(" ").slice(0, 540)
+                : "") +
+              " Override any conflicting hook. Revise this prior copy: " +
+              JSON.stringify(r.slides.map((s) => [s.heading, s.body])).slice(0, 1200)
+            );
+          }
           if (!review.data.onBrief) {
             accepted.clear();
             return "Restore the approved post from the first slide. " + review.data.direction;
@@ -337,13 +418,18 @@ export function carouselTeam(input: Input) {
       const layoutOptions = choices(copy.slides);
       const directionPlan = await ask(
         "Art director",
-        "Direct one coherent shoot for the chosen concept. Return scene (under 200 characters defining a repeatable location, distinctive prop materials, light direction and palette shared by all shots), a decision string and pictures in pictureIds order. Keep physical scale, wear, reflections, cast shadows and perspective credible. Avoid catalogue symmetry and decorative filler. Each entry has id and visualPrompt. Write a distinct standalone scene per photo as two natural sentences, no filenames, lists or delimiters. Name the exact product or equipment from the goal in each shot. Show it in use, with a consistent setting. Name the physical subject, action, lighting, setting, angle and free space. Vary wide, detail and outcome views. Use only the subjects and actions in this copy. Adapt visual examples to this story, even when they suggest a different subject or number of frames. Follow the approved treatment. If photographic use realistic camera scenes. Include any supplied recurring character by name. No captions, lettering, logos, real people or existing characters. No pictures means an empty list.",
+        input.productMode === "place"
+          ? shoot +
+              " Direct a location shoot for EMPTY background plates. Use the story and brand only to choose a setting, textures and light. Ignore cast, props and actions, even when requested by the concept. Return scene (under 180 characters defining the location, surface, light and palette), decision and pictures in pictureIds order. Each entry needs id and a distinct two sentence visualPrompt. Describe only the empty background and bare flat surface across the lower third, in level perspective. Vary scale, depth and light. Avoid naming any foreground subject or brand, even negatively. The image provider will receive your description for a backdrop only."
+          : shoot +
+              " Direct one coherent shoot for the chosen concept. Return scene (under 200 characters defining a repeatable location, distinctive prop materials, light direction and palette shared by all shots), a decision string and pictures in pictureIds order. Keep physical scale, wear, reflections, cast shadows and perspective credible. Avoid catalogue symmetry and decorative filler. Each entry has id and visualPrompt. Write a distinct standalone scene per photo as two natural sentences, no filenames, lists or delimiters. Name the exact product or equipment from the goal in each shot. Show it in use, with a consistent setting. Name the physical subject, action, lighting, setting, angle and free space. Vary wide, detail and outcome views. Use only the subjects and actions in this copy. Adapt visual examples to this story, even when they suggest a different subject or number of frames. Follow the approved treatment. If photographic use realistic camera scenes. Include any supplied recurring character by name. No captions, lettering, logos, real people or existing characters. No pictures means an empty list.",
         {
           brand,
           goal,
           approach,
           treatment,
           concept,
+          approvedPreferences: voiceRules,
           character: input.character,
           style,
           copy: copy.slides.map(({ heading, body, id }) => ({ id, heading, body })),
@@ -360,6 +446,7 @@ export function carouselTeam(input: Input) {
         "Return decision and slides in choices order. Each slide requires id, layout from allowed, tone (base, reverse or accent), design. Act as an editorial graphic designer on a 1080x1350 portrait. Design is {heading:{x,y,width,size},body:{x,y,width,size},align,shade,strokes}. Each frame uses INTEGER percentages x,y from top left and width (24 to 92, x+width <= 98); size in pixels (heading 80-180, body 40-66). Supply both frames even when blank. Reserve the top 12% for folios. Headline first, body below, with enough space for all lines. Use tight headlines, asymmetric scale, intentional negative space. Align is left, center or right. For photos pick a layout that matches the planned free space, shade left, right, top or bottom behind type, keep the subject clear. For plain cards shade none. Strokes is an array of up to 12 open polylines of 2-24 [x,y] integer percent points each, e.g. [[[6,56],[25,54],[31,56]]]. Draw an original simple line diagram on a text card in free space between heading and body if it helps explain a step. No text or numbers in strokes. Otherwise use []. Never cover words. Follow the chosen concept and vary rhythm. No editing the words.",
         {
           approach,
+          approvedPreferences: voiceRules,
           style: style.tokens,
           copy: copy.slides,
           concept,
@@ -387,7 +474,30 @@ export function carouselTeam(input: Input) {
         if (!choice || protectedSlide(s)) return s;
         const slide = setTone(s, choice.tone);
         if (!canLayer({ ...slide, layout: choice.layout })) return slide;
-        return { ...slide, layers: { ...startComposition(s), ...choice.design } };
+        const treatment =
+          direction === "bold-type"
+            ? ("poster" as const)
+            : direction === "photo-essay"
+              ? ("folio" as const)
+              : ("guide" as const);
+        const { heading, ...design } = choice.design;
+        return {
+          ...slide,
+          layers: {
+            ...startComposition(s),
+            ...design,
+            treatment,
+            heading: {
+              ...heading,
+              size:
+                treatment === "poster"
+                  ? Math.min(204, Math.round(heading.size * 1.2))
+                  : treatment === "folio"
+                    ? Math.min(heading.size, 110)
+                    : heading.size,
+            },
+          },
+        };
       });
       // Correct runs of the same colour without introducing any new brand colours.
       for (let i = 1; i < planned.length; i++)
@@ -401,6 +511,7 @@ export function carouselTeam(input: Input) {
         }
       return {
         slots: planned,
+        editorialWarning,
         revisions,
         output: {
           slides: slots.map((s) => {
@@ -421,7 +532,9 @@ export function carouselTeam(input: Input) {
             takeaway: copy.takeaway,
             decisions: [
               "Fact checker · " + checked.decision,
-              "Concept " + plan.selected + " of 3 · " + concept.hook + " — " + plan.decision.slice(0, 148),
+              input.pitch
+                ? "Concept · " + concept.hook + " — " + concept.angle
+                : "Concept " + plan.selected + " of 3 · " + concept.hook + " — " + plan.decision.slice(0, 148),
               "Alternatives · " + plan.concepts.filter((_, i) => i !== plan.selected - 1).join(" / "),
               "Copywriter · " + copy.decision,
               "Shoot · " + directionPlan.scene,
@@ -435,7 +548,7 @@ export function carouselTeam(input: Input) {
 }
 function auditPrompt(bank: unknown, slides: unknown, limit: number, brief: object) {
   const prompt =
-    "Evidence review. First check the whole story against the chosen script: does the opening lead into the promised action, without getting sidetracked by other facts? Return onBrief (boolean), direction (short explanation or actionable rewrite guidance), and checks. Separately check factual errors using the supplied facts as a whole. Brief headlines without a claim are fine. No need for citations or further details. Only flag false or unsupported visible claims. Equivalent quantities using different time units are valid. A time within the stated range is valid. Ignore reused citations. Return checks for every slide in order with id, status and a short reason. Use supported for claims matching the facts, no-claim for questions, opinions or ordinary calls to save, unsupported only for genuinely false or unsubstantiated claims.\nINPUT_DATA\n" +
+    "Evidence review. Evaluate script scope separately from style. onBrief means the topic and actions are correct. A weak hook or a repetitive call to action is an editorial fault, not a change of topic. An improved final action can omit a repeated CTA. Act as an independent editor. Include editorial:{pass:boolean,reason:string} assessing specificity, repetition and narrative continuity. Reject generic filler, an opener without context, and a close that restarts an action already completed. Give one concrete revision in under 130 characters. Do not reject stylistic preferences. First check the whole story against the chosen script: does the opening lead into the promised action, without getting sidetracked by other facts? Return onBrief (boolean), direction (short explanation or actionable rewrite guidance), and checks. Separately check factual errors using the supplied facts as a whole. Brief headlines without a claim are fine. No need for citations or further details. Only flag false or unsupported visible claims. Equivalent quantities using different time units are valid. A time within the stated range is valid. Ignore reused citations. Return checks for every slide in order with id, status and a short reason. Use supported for claims matching the facts, no-claim for questions, opinions or ordinary calls to save, unsupported only for genuinely false or unsubstantiated claims.\nINPUT_DATA\n" +
     JSON.stringify({ brief, bank, slides });
   if (Buffer.byteLength(teamSystem + "\n" + prompt) > limit)
     throw AppError.badRequest("Evidence review exceeds its confirmed limit.");

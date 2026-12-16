@@ -58,21 +58,66 @@ function reference(value: string) {
 export async function analyseBrand(req: PolicyRequest, projectId: string, value: unknown) {
   const { revision, details, sheet, confirm } = request.parse(value);
   assertScope(projectId);
+  const result = await runStudy(req, projectId, {
+    kind: "brand",
+    revision,
+    confirm,
+    reviewImage: reference(sheet),
+    prompt: instructions + JSON.stringify(details),
+    systemInstructions,
+    check: async () => {
+      for (const action of ["read", "update"]) await assertPermission(req, "generation", action, { projectId });
+    },
+  });
+  if (!("output" in result)) return result;
+  const parsed = response.safeParse(result.output);
+  if (!parsed.success)
+    throw AppError.conflict("The provider returned incomplete brand suggestions. Check usage before retrying.");
+  const { visual } = parsed.data;
+  if (contrastRatio(visual.background, visual.foreground) < 4.5)
+    visual.foreground = contrastRatio(visual.background, "#ffffff") >= 4.5 ? "#ffffff" : "#000000";
+  return { ...parsed.data, ...(result.costMicros !== undefined ? { costMicros: result.costMicros } : {}) };
+}
+
+export async function runStudy(
+  req: PolicyRequest,
+  projectId: string,
+  {
+    kind,
+    revision,
+    confirm,
+    reviewImage,
+    prompt,
+    systemInstructions,
+    check,
+  }: {
+    kind: "brand" | "pitch";
+    revision: number;
+    confirm?: { token: string; eventId: string };
+    reviewImage?: Buffer;
+    prompt: string;
+    systemInstructions: string;
+    check: () => Promise<void>;
+  },
+) {
+  assertScope(projectId);
   const actor = req.admin!.id;
-  const reviewImage = reference(sheet),
-    prompt = instructions + JSON.stringify(details);
   async function estimate() {
-    for (const action of ["read", "update"]) await assertPermission(req, "generation", action, { projectId });
+    await check();
     const current = await creativeGenerationContext(req, projectId);
     if (current.revision !== revision) throw AppError.conflict("Brand changed. Reopen the brand before analysing.");
     const config = await settings().findOne({ _id: projectId });
     if (!config?.enabled) throw AppError.conflict("Enable generation for this project first.");
     const g = normalizeGeneration(config),
       maxOutputTokens = Math.min(g.maxOutputTokens, 1800);
-    const model = preflight(config.provider, prompt, { model: g.topicModel, effort: g.effort, maxOutputTokens });
+    const model = preflight(config.provider, prompt, {
+      model: kind === "pitch" ? g.scriptModel : g.topicModel,
+      effort: g.effort,
+      maxOutputTokens,
+    });
     const maximum = reservationMicros(
       model,
-      Buffer.byteLength(systemInstructions + "\n" + prompt) + 8192,
+      Buffer.byteLength(systemInstructions + "\n" + prompt) + (reviewImage ? 8192 : 0),
       maxOutputTokens,
     );
     if (maximum > Math.round(g.perRunUsd * 1e6)) throw AppError.conflict("Analysis exceeds the project run limit.");
@@ -80,7 +125,7 @@ export async function analyseBrand(req: PolicyRequest, projectId: string, value:
       .update(
         JSON.stringify([actor, projectId, revision, config.revision, model.id, maximum, prompt, systemInstructions]),
       )
-      .update(reviewImage)
+      .update(reviewImage ?? "")
       .digest("hex");
     return {
       token,
@@ -97,7 +142,7 @@ export async function analyseBrand(req: PolicyRequest, projectId: string, value:
   const costs = await can(req, "generation", "costs", { projectId });
   if (!confirm) return { token, ...(costs ? { maximum } : {}), model, provider };
   if (confirm.token !== token) throw AppError.conflict("The brief or estimate changed. Check the cost again.");
-  const jobId = "studio:brand:" + actor + ":" + confirm.eventId;
+  const jobId = "studio:" + kind + ":" + actor + ":" + confirm.eventId;
   const records = db().collection<{ _id: string; projectId: string; sent: boolean; createdAt: Date }>(
     "content_studio_settings",
   );
@@ -147,15 +192,9 @@ export async function analyseBrand(req: PolicyRequest, projectId: string, value:
       );
     });
     await settleStudioCall(receipt, result.costMicros, result.usage);
-    const parsed = response.safeParse(result.output);
-    if (!parsed.success)
-      throw AppError.conflict("The provider returned incomplete brand suggestions. Check usage before retrying.");
-    const { visual } = parsed.data;
-    if (contrastRatio(visual.background, visual.foreground) < 4.5)
-      visual.foreground = contrastRatio(visual.background, "#ffffff") >= 4.5 ? "#ffffff" : "#000000";
     if ((await estimate()).token !== token)
-      throw AppError.conflict("The project changed during analysis. Reopen the brand.");
-    return { ...parsed.data, ...(costs ? { costMicros: result.costMicros } : {}) };
+      throw AppError.conflict("The project changed during analysis. Reopen the brief.");
+    return { jobId, output: result.output, ...(costs ? { costMicros: result.costMicros } : {}) };
   } finally {
     try {
       if (!sent) await releaseUnsentStudioCall(jobId);

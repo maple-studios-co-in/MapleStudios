@@ -66,3 +66,20 @@ test("legacy layers can be removed without changing the original template", () =
   assert.deepEqual(legacy, composeSlide({ ...base, layers: undefined }, 0, 4, true, measure));
   assert.notDeepEqual(draw(), legacy.ops);
 });
+
+test("product shading ends before the cutout, and the type shrinks before breaking a word", () => {
+  const heading = "Screenshot";
+  const ops = draw({ treatment: "product", shade: "left", heading: { x: 6, y: 24, width: 39, size: 117 } }, { ...base, heading });
+  assert.equal(ops.find(o => o.op === "fade").stops.at(-1)[0], 0.54);
+  const title = ops.find(o => o.text === heading);
+  assert.ok(title.size < 117 && title.size >= 48);
+});
+
+test("each text treatment has its own graphic and the folio has a lighter headline", () => {
+  const page = { ...base, assetId: undefined, type: "text" };
+  for (const [treatment, width] of [["poster", 14], ["guide", 950], ["folio", 96]]) {
+    const ops = draw({ treatment }, page);
+    assert.ok(ops.some(o => o.op === "rect" && o.width === width), treatment);
+    assert.equal(ops.find(o => o.text === page.heading).weight, treatment === "folio" ? 400 : 800);
+  }
+});

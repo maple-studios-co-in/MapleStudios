@@ -90,6 +90,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   const [confirmRefusal, setConfirmRefusal] = useState<{ kind: JobKind; text: string } | null>(null);
   // Whether the project keeps a slide's existing image in a new run. It decides how many slides can take a new illustration.
   const [reuseFirst, setReuseFirst] = useState(false);
+  const [concepts,setConcepts]=useState<import("./ConceptStudio").SetOfConcepts>();
+  const [preparing,setPreparing]=useState(false);
   const [chosenOptions, setGenerationOptions] = useState<CarouselOptions>({ slideCount: 5, imageCount: 0, styleId: "maple-retro-editorial" });
   // Until someone picks a number, a run asks for as many illustrations as suit the deck. A project that saved a number starts from it.
   const [autoImages, setAutoImages] = useState(true);
@@ -451,7 +453,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   // Someone who cannot add media here, or a server whose uploads are not ready, would be refused any illustration: automatic asks for none.
   const imageCount = autoImages ? (canUpload && uploadsEnabled ? automaticIllustrations(chosenOptions.slideCount, room.free) : 0) : chosenOptions.imageCount;
   const generationOptions = useMemo(() => ({ ...chosenOptions, imageCount }), [chosenOptions, imageCount]);
-  const requestOptions = { ...generationOptions, ...imageChoice, characterId: chosenCharacter };
+  const requestOptions = { ...generationOptions, ...imageChoice, characterId: generationOptions.productId ? undefined : chosenCharacter };
   const currentRequest = carouselRequest(requestOptions, briefDraft, skillChoice);
   const latestRequest = useRef(currentRequest);
   latestRequest.current = currentRequest;
@@ -522,6 +524,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     });
   }
   async function queue() {
+    if(preparing)return;
     if (!pending && estimate?.kind === "carousel" && (!estimateCurrent || (currentRequest.agentChannel && !currentRequest.direction))) return;
     if (!pending && estimate && (estimate.reservationMicros === undefined || estimate.revision !== studio?.deck.revision)) return;
     if (!pending && generateStep === "part" && estimate?.kind !== partKind) return;
@@ -882,6 +885,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
 
   return {
     item, projectId, path, studio, slides, selected, slide, index, allAssets, assetFor, loadMedia,
+    concepts,setConcepts,preparing,setPreparing,canAddProduct:canUpload&&uploadsEnabled&&!!studio?.capabilities.export,
+    addProduct:(asset:Asset)=>setAssets(previous=>[...previous,asset]),
     dirty, unsavedDeck, editable, mayEdit, locked, canEditDeck, canGenerate, canApply: canEdit, generationClean, clean, otherDirty, conflict, pending,
     // While the item is locked every control that checks `busy` is disabled too, in the workspace and in its dialogs.
     error, notice, busy: busy || (locked ? "item" : ""), setError, setNotice,
