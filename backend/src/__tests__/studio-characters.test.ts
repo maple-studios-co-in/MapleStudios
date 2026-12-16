@@ -158,8 +158,11 @@ describe('character records belong to one project and only owners change them',(
   await expect(readCharacter(req,marketingProject,'not-an-id')).rejects.toThrow();
  });
 
- it('is reachable over HTTP as the route manifest declares: reads for people who generate, writes for owners',async()=>{
-  const app=createApp(),path=`/api/v1/content/projects/${marketingProject}/studio/characters`;
+ it('is reachable over HTTP as the route manifest declares: reads for people who generate, writes for owners',async({onTestFinished})=>{
+  const app=createApp().listen(0,'127.0.0.1');
+  onTestFinished(()=>new Promise<void>(resolve=>app.close(()=>resolve())));
+  await new Promise<void>((resolve,reject)=>app.once('listening',resolve).once('error',reject));
+  const path=`/api/v1/content/projects/${marketingProject}/studio/characters`;
   const as=(id:string,role:string)=>({token:signAccessToken({sub:id,email:id===owner?'owner@test.com':'maker@test.com',role:role as never,ver:0})});
   const call=(who:{token:string},method:'get'|'post'|'put',url:string,body?:unknown)=>{const r=request(app)[method](url).auth(who.token,{type:'bearer'});return body?r.send(body as object):r;};
   const boss=as(owner,'owner'),person=as(member,'member');

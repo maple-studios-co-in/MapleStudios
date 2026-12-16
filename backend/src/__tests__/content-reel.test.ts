@@ -1,4 +1,4 @@
-import {beforeEach,describe,it,expect} from 'vitest';
+import {beforeAll,afterAll,beforeEach,describe,it,expect} from 'vitest';
 import request from 'supertest';
 import mongoose from 'mongoose';
 import {createApp} from '../app.js';
@@ -8,7 +8,14 @@ import {Work} from '../modules/business/work.routes.js';
 import {Employee} from '../modules/team/team.model.js';
 import {migrateAccess} from '../modules/access/migrate.js';
 import {signAccessToken} from '../middleware/auth.js';
-const app=createApp(),owner='100000000000000000000001',member='100000000000000000000002',foreign='100000000000000000000003',lead='100000000000000000000004';
+// Keep the loopback listener for the whole sequence of uploads, edits and reviews.
+let app: ReturnType<ReturnType<typeof createApp>['listen']>;
+beforeAll(async()=>{
+ app=createApp().listen(0,'127.0.0.1');
+ await new Promise<void>((resolve,reject)=>app.once('listening',resolve).once('error',reject));
+});
+afterAll(()=>new Promise<void>(resolve=>app.close(()=>resolve())));
+const owner='100000000000000000000001',member='100000000000000000000002',foreign='100000000000000000000003',lead='100000000000000000000004';
 const auth=(id=owner)=>'Bearer '+signAccessToken({sub:id,email:id+'@test.com',role:id===owner?'owner':'member',ver:0});
 let base:string,itemId:string,projectId:string;
 const scene=(id='one',durationMs=4000)=>({id,durationMs,onScreenText:'A clear point',narration:'Hello world',visualDirection:'An editorial illustration'});
@@ -80,7 +87,11 @@ const png=Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),Buffer.alloc(64)]
 const mp4=Buffer.concat([Buffer.from('00000018','hex'),Buffer.from('ftypisom'),Buffer.alloc(20)]);
 const send=(path:string,body:unknown,who=member,method:'post'|'put'='post')=>request(app)[method](base+path).set('Authorization',auth(who)).send(body as object);
 const upload=async(bytes:Buffer,mime:string,who=member)=>{const r=await request(app).post(base.replace(/\/reel\/instagram$/,'/assets')).set('Authorization',auth(who)).set('Content-Type',mime).send(bytes);expect(r.status,JSON.stringify(r.body)).toBe(201);return r.body.asset.id as string;};
-const wire=async(who=owner)=>(await request(app).get(base).set('Authorization',auth(who))).body.reel;
+const wire=async(who=owner)=>{
+ const response=await request(app).get(base).set('Authorization',auth(who));
+ expect(response.status,JSON.stringify(response.body)).toBe(200);
+ return response.body.reel;
+};
 const stored=async()=>(await mongoose.connection.db!.collection('content_items').findOne({_id:new mongoose.mongo.ObjectId(itemId)}))!;
 const claim=(id:string,status:string,extra:object={})=>({id,text:'Synthetic claim '+id,status,...extra});
 const source={sourceUrl:'https://example.org/source',readOn:'2026-12-03'};
