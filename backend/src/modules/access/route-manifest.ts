@@ -1,6 +1,8 @@
+import { reelConnectorEnabled, reelConnectorManifest } from "./reel-connector-manifest.js";
 // Explicit route allowlist. Update inventory and authorization tests when adding endpoints.
 export type RoutePermission = {method:string;path:string;public:boolean;authority:string;permissions:string[];note?:string;conditional?:string};
 export const routeManifest:RoutePermission[] = [
+  ...(reelConnectorEnabled ? reelConnectorManifest : []),
 {method:"POST",path:"/api/v1/careers/applications",public:true,authority:"public",permissions:[],note:"Public job application with a PDF resume. Rate limited before the body is read; the website checks that the vacancy is open, and its general API proxy refuses this path."},
 {method:"GET",path:"/api/v1/admin/applications",public:false,authority:"permission",permissions:["applications.read"],note:"Applicants' personal data. Never returns a resume."},
 {method:"GET",path:"/api/v1/admin/applications/:id/resume",public:false,authority:"permission",permissions:["applications.download"],note:"Handler additionally requires applications.read."},
