@@ -1,6 +1,6 @@
 # Careers and job applications
 
-Built 16 December 2026 on `dev/careers-applications`. Not released yet.
+Built and released 16 December 2026; see `releases/2026-12-16-careers-reporting-lines-and-tasks.md`.
 
 - **Vacancies** are the website's `careers` collection, edited in Admin → Careers. `/careers` lists published roles; `/careers/<page address>` shows one with its form at `#apply`. Unpublishing a role removes its page and refuses new applications. Until someone saves a role on a server, the list is the UI/UX Designer vacancy in `src/lib/admin/cms/seed.ts`; after that, only the console's list counts.
 - **Applications** go browser → `/api/careers/apply` (checks origin, size, fields and that the role is open) → `POST /api/v1/careers/applications` (checks again, PDF only, 5 MB, 10 an hour per connection, 300 a day) → `JobApplication` in MongoDB, resume included. The general `/api/v2` proxy refuses the public path. Nothing is written to the CMS files, which are public.

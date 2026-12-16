@@ -1,6 +1,6 @@
 # Tasks: board, list, panel and My work
 
-Built 16 December 2026 on `dev/tasks-redesign`, on top of `dev/reporting-lines`. Not released yet.
+Built and released 16 December 2026; see `releases/2026-12-16-careers-reporting-lines-and-tasks.md`.
 
 - **Where.** A project's Tasks tab, and Tasks in the menu. Both use `src/components/pages/admin/tasks/`. They replace TaskBoard, WorkHistory, MyTasks and OwnerTasks.
 - **Board.** One column for each status, left to right. Drag to move; columns that would refuse the task fade. Blocked takes a thin strip until something is in it. On a phone, columns swipe and the status picker moves a task.
