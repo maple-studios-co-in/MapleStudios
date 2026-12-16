@@ -9,7 +9,7 @@ Built and released 16 December 2026; see `releases/2026-12-16-careers-reporting-
 
 ## New look and one Careers screen
 
-Built 16 December 2026 on `dev/careers-design`, on top of `dev/notifications`. Not released yet.
+Built and released 16 December 2026 (live revision `b1e2ee96`).
 
 - **Type.** Careers pages use Anek Latin (Ek Type, Open Font License) from Google Fonts, set by two lines in `.careers` in `src/app/globals.css`. The rest of the website uses Catilde and Red Hat Display, set by `.font-serif-luxury` and `.font-sans-luxury` in the same file; changing those two changes the whole site. The logo lettering also uses the first one, so it needs a class of its own if that is done.
 - **Website.** `/careers` opens with the studio's own hiring line from the About page, then the roles, then real projects. A role page has the facts and an Apply button first, and on phones the button stays in reach. The form takes a dropped file.

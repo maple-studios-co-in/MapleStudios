@@ -1,6 +1,6 @@
 # Notifications
 
-Built 16 December 2026 on `dev/notifications`. Not released yet.
+Built and released 16 December 2026 (live revision `b1e2ee96`). Staff emails are off.
 
 - **The bell** in the admin header lists what concerns the signed-in person, and refreshes every 45 seconds. Opening a task, or the applicants, reads its notices.
 - **Who is told**, never the person who did it:
