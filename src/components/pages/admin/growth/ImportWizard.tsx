@@ -33,6 +33,8 @@ const FIELD_LABEL: Record<string, string> = {
   tags: "Tags",
   source: "Source",
   owner: "Legacy owner label",
+  followUpOn: "Follow up on (date)",
+  followUpNote: "Follow up: what to do",
 };
 
 const CUSTOM = "__custom";
