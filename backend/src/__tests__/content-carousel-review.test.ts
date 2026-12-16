@@ -33,6 +33,18 @@ it("compares equivalent durations, distinguishes units and refuses new numbers",
   expect(unsupportedNumber("4 minutes", proof)).toBeTruthy();
   expect(unsupportedNumber("60 grams", proof)).toBeTruthy();
 });
+const night = "1\n9:40 pm. Someone wants to buy.\n5\nWhat would have caught it\n1. One place for every enquiry\n2. An honest reply\n3. One person who knows who to call first. 40% of shops miss this. We saved Rs 500 in 20 minutes. 3 in 4 owners agree. 18 bookings came on WhatsApp.";
+const logo = "Ten checks before you approve a logo.\n1 See it at the size of a phone icon.\n5 Compare it with the three shops next to yours.\n10 Sleep on it.";
+it.each<[string, string]>([["9:40 pm. Someone wants to buy.", night], ["At 9.40pm, a message", night], ["It is 9:40 at night", night], ["10 checks before you sign", logo], ["Ten checks before you sign", logo], ["6 checks before you sign", logo], ["The 10 checks", logo], ["Check 3: one colour", logo], ["Step 2. Ask", logo], ["1. See it small", logo], ["Compare the 3 shops next door", logo], ["18 bookings moved to WhatsApp", night], ["No numbers here", ""], ["3 simple parts would catch it", "Three simple parts: one inbox."], ["7 quick checks", logo], ["At 21:40 someone writes", night], ["9:40PM", night], ["Part 2: the reply", night]])("lets copy keep a time or a count that only sets the scene: %s", (copy, script) => {
+  expect(unsupportedNumber(copy, "", script)).toBeUndefined();
+});
+it.each<[string, string]>([["40% of shops miss this", night], ["3 in 4 owners agree", night], ["Save Rs 500", night], ["Save ₹500", night], ["It takes 20 minutes", night], ["9:15 pm. Someone wants to buy.", night], ["12 customers left", night], ["18 customers came", night], ["5x more bookings", night], ["10 years of work", logo], ["90 checks a day", logo], ["10% of logos fail", logo], ["10.5 checks", logo], ["9:40 pm", ""], ["10 checks", ""], ["9:40 minutes", night], ["2 million checks", logo], ["$10 checks", logo], ["₹ 10 checks", logo], ["Step 2000", logo], ["sales rose 40", night], ["9 customers place orders", night], ["19 shops near you", logo], ["100 checks", logo], ["1,000 checks", logo], ["10-15 checks", logo], ["10 out of 12 logos", logo], ["Ten checks, 80% fail", logo], ["9:40 pm, 30% lost", night], ["one in 10 owners", night], ["10 times more", logo], ["40 shops miss this", night]])("still asks for a fact: %s", (copy, script) => {
+  expect(unsupportedNumber(copy, "", script)).toBeTruthy();
+});
+it("takes a figure from a fact as before, and never from the script", () => {
+  expect(unsupportedNumber("40% of shops miss this", "A survey found 40% of shops miss it.", "")).toBeUndefined();
+  expect(unsupportedNumber("40% of shops miss this", "", "40% of shops miss this")).toBe("40%");
+});
 it("pairs guide beats with consecutive facts and uses the more precise range", () => {
   const facts = evidenceBank([
     {

@@ -77,4 +77,14 @@ Measured with real answers and stand-in pictures, at the standard settings and a
 
 A project with long writing guides holds somewhat more.
 
-**Still open.** Three of seven measured runs with the new limits stopped because a script held a time or a count ("9:40 pm", "Ten checks"), which the writer's number rule treats as an unproven figure.
+## Which numbers need a source
+
+Added 17 December 2026 (`withoutScenery` and `unsupportedNumber` in `carousel-review.ts`).
+
+Before, the team's writer had to prove every number, so "9:40 pm" and "10 checks" were sent back as statistics. Three of seven measured runs stopped on it.
+
+- **No source needed, if the saved script says it:** a time of day, a count of the same thing ("three shops"), and how many of its own points a post shows ("6 checks" of a script's ten). The label of a step ("Step 2") is never a claim.
+- **Still needs a fact, even when the script states it:** a percentage, money, "3 in 4", a duration, any measurement, and large or decimal numbers. A script may have been written by a model too, so it is never proof.
+- A time, a count or any other number that neither the script nor a fact gives is sent back, and the writer is told which one.
+
+The reviewer is given the same rule.

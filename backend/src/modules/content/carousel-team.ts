@@ -167,7 +167,7 @@ export function carouselTeam(input: Input) {
     sequence,
     context: input.writing,
   };
-  const script = input.writing.script;
+  const script = input.writing.script, told = (script as { text?: string } | undefined)?.text ?? "";
   const limits: Record<Role, number> = {
     "Fact checker": bytes(facts) + bytes(script) + 2500,
     "Editorial director": bytes(editorial) + bytes(facts) + 4000,
@@ -289,7 +289,7 @@ export function carouselTeam(input: Input) {
         (r) =>
           (new Set(r.concepts.map((c) => c.toLowerCase())).size !== 3 ? "Pitch three different hooks." : "") ||
           editorialIssue(r.angle + " " + r.closing) ||
-          (unsupportedNumber(r.angle + " " + r.closing, proof) ? "Use only supported figures." : ""),
+          (unsupportedNumber(r.angle + " " + r.closing, proof, told) ? "Use only supported figures. A time of day or a count of the post's own points may come from the script." : ""),
       );
       const concept = {
         hook: input.pitch?.hook ?? plan.concepts[plan.selected - 1]!,
@@ -352,19 +352,21 @@ export function carouselTeam(input: Input) {
             if (problem) return "Slide " + (position + 1) + ". " + problem;
             if (row.facts.some((f) => !bank.some((x) => x.id === f)))
               throw AppError.badRequest("Copywriter cited an unknown fact.");
-            if (
-              unsupportedNumber(
-                text,
-                bank
-                  .filter((f) => row.facts.includes(f.id))
-                  .map((f) => f.text)
-                  .join(" "),
-              )
-            )
+            const figure = unsupportedNumber(
+              text,
+              bank
+                .filter((f) => row.facts.includes(f.id))
+                .map((f) => f.text)
+                .join(" "),
+              told,
+            );
+            if (figure)
               return (
                 "Slide " +
                 (position + 1) +
-                " has an unsupported quantity. Cite an exact matching fact or remove the number."
+                " has an unsupported quantity (" +
+                figure.slice(0, 20) +
+                "). Cite an exact matching fact or remove the number. Keep times of day and counts of the post's own points as the script gives them."
               );
             if (
               r.slides
@@ -591,7 +593,7 @@ export function carouselTeam(input: Input) {
 }
 function auditPrompt(bank: unknown, slides: unknown, limit: number, brief: object) {
   const prompt =
-    "Evidence review. Evaluate script scope separately from style. onBrief means the topic and actions are correct. A weak hook or a repetitive call to action is an editorial fault, not a change of topic. An improved final action can omit a repeated CTA. Act as an independent editor. Include editorial:{pass:boolean,reason:string} assessing specificity, repetition and narrative continuity. Reject generic filler, an opener without context, and a close that restarts an action already completed. Give one concrete revision in under 130 characters. Do not reject stylistic preferences. First check the whole story against the chosen script: does the opening lead into the promised action, without getting sidetracked by other facts? Return onBrief (boolean), direction (short explanation or actionable rewrite guidance), and checks. Separately check factual errors using the supplied facts as a whole. Brief headlines without a claim are fine. No need for citations or further details. Only flag false or unsupported visible claims. Equivalent quantities using different time units are valid. A time within the stated range is valid. Ignore reused citations. Return checks for every slide in order with id, status and a short reason. Use supported for claims matching the facts, no-claim for questions, opinions or ordinary calls to save, unsupported only for genuinely false or unsubstantiated claims.\nINPUT_DATA\n" +
+    "Evidence review. Evaluate script scope separately from style. onBrief means the topic and actions are correct. A weak hook or a repetitive call to action is an editorial fault, not a change of topic. An improved final action can omit a repeated CTA. Act as an independent editor. Include editorial:{pass:boolean,reason:string} assessing specificity, repetition and narrative continuity. Reject generic filler, an opener without context, and a close that restarts an action already completed. Give one concrete revision in under 130 characters. Do not reject stylistic preferences. First check the whole story against the chosen script: does the opening lead into the promised action, without getting sidetracked by other facts? Return onBrief (boolean), direction (short explanation or actionable rewrite guidance), and checks. Separately check factual errors using the supplied facts as a whole. Brief headlines without a claim are fine. No need for citations or further details. Only flag false or unsupported visible claims. Equivalent quantities using different time units are valid. A time within the stated range is valid. Ignore reused citations. A time of day and a count of the post's own points that brief.script gives only set the scene: they are no-claim. A percentage, an amount, a duration or a result is a claim and needs a fact, even when the script states it. Return checks for every slide in order with id, status and a short reason. Use supported for claims matching the facts, no-claim for questions, opinions or ordinary calls to save, unsupported only for genuinely false or unsubstantiated claims.\nINPUT_DATA\n" +
     JSON.stringify({ brief, bank, slides });
   if (Buffer.byteLength(teamSystem + "\n" + prompt) > limit)
     throw AppError.badRequest("Evidence review exceeds its confirmed limit.");

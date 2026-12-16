@@ -460,3 +460,44 @@ it("refuses premium requests outside saved scripts, unauthorized owners and unpr
   await expect(estimate({finish:"premium"},{admin:{...req.admin!,id:"200000000000000000000002"}})).rejects.toThrow();
   expect(await db().collection("content_ai_calls").countDocuments()).toBe(0);
 });
+
+/** The team's answers with the first slide's words replaced, once or every time the writer answers. */
+function openingWith(...headings: string[]) {
+  const respond = teamResponses();
+  let n = 0;
+  return vi.fn(async (provider: unknown, prompt: string, options?: { reviewImage?: Buffer }) => {
+    const reply = await respond(provider, prompt, options);
+    if (prompt.startsWith("Copywriter")) (reply.output as { slides: { heading: string }[] }).slides[0]!.heading = headings[Math.min(n++, headings.length - 1)]!;
+    return reply;
+  });
+}
+it("keeps a time of day and a count that the saved script gives, at the first attempt", async () => {
+  await saveScript("9:40 pm. Someone wants to buy. Ten checks before you go home.");
+  for (const heading of ["9:40 pm. One late buyer", "10 checks before you go"]) {
+    await items().updateOne({ _id: new mongoose.mongo.ObjectId(itemId) }, { $inc: { revision: 1 } });
+    const job = await queue(agentOptions), generate = openingWith(heading);
+    await processStudioJob(job._id, { generate, generateImage: image });
+    const row = await studioJobs().findOne({ _id: job._id });
+    expect(row?.state, row?.error).toBe("generated");
+    expect(row?.result?.[0]?.heading).toBe(heading);
+    expect(generate.mock.calls.filter(([, prompt]) => prompt.startsWith("Copywriter"))).toHaveLength(1);
+  }
+});
+it("sends back a statistic without a fact, even one the script states, and names it", async () => {
+  await saveScript("9:40 pm. Someone wants to buy. 40% of shops never reply.");
+  const job = await queue(agentOptions), generate = openingWith("40% never reply", "9:40 pm, nobody there");
+  await processStudioJob(job._id, { generate, generateImage: image });
+  const row = await studioJobs().findOne({ _id: job._id });
+  expect(row?.state, row?.error).toBe("generated");
+  expect(row?.result?.[0]?.heading).toBe("9:40 pm, nobody there");
+  const writes = generate.mock.calls.filter(([, prompt]) => prompt.startsWith("Copywriter"));
+  expect(writes).toHaveLength(2);
+  expect(writes[1]![1]).toContain("unsupported quantity (40%)");
+});
+it("stops before any picture when the writer insists on a number nobody gave", async () => {
+  await saveScript("9:40 pm. Someone wants to buy.");
+  const job = await queue(agentOptions), draw = vi.fn(image);
+  await processStudioJob(job._id, { generate: openingWith("7 in 10 buyers leave"), generateImage: draw });
+  expect((await studioJobs().findOne({ _id: job._id }))?.state).toBe("failed");
+  expect(draw).not.toHaveBeenCalled();
+});
