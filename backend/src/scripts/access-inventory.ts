@@ -19,6 +19,7 @@ export async function platformRoutes(){
  import('../modules/inquiries/inquiry.routes.js').then(m=>[[m.publicInquiryRoutes,''],[m.adminInquiryRoutes,'/admin']]),
  import('../modules/careers/application.routes.js').then(m=>[[m.publicApplicationRoutes,''],[m.adminApplicationRoutes,'/admin']]),
  import('../modules/notify/notification.routes.js').then(m=>[[m.notificationRoutes,'/team']]),
+ import('../modules/waitlist/routes.js').then(m=>[[m.waitlistRoutes,'/waitlist']]),
  import('../modules/summary/summary.routes.js').then(m=>[[m.summaryRoutes,'/admin']]),
  import('../modules/leads/lead.routes.js').then(m=>[[m.publicLeadRoutes,''],[m.adminLeadRoutes,'/admin']]),
  import('../modules/templates/template.routes.js').then(m=>[[m.publicTemplateRoutes,''],[m.adminTemplateRoutes,'/admin']]),
