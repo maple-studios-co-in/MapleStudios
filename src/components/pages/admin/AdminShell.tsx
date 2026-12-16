@@ -1,4 +1,5 @@
 "use client";
+import RecoverAccount from "./RecoverAccount";
 import { canVisitAdmin } from "@/lib/admin/permissions";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
@@ -127,6 +128,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const key = "";
   const [account,setAccount]=useState<AdminCtx["account"]>(null);
   const [email,setEmail]=useState("");
+  const [recovering, setRecovering] = useState(false);
   const [signingIn,setSigningIn]=useState(false);
   const [draft, setDraft] = useState("");
   const [authed, setAuthed] = useState(false);
@@ -136,6 +138,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     let alive=true;
+    if(new URLSearchParams(window.location.search).get("forgot")==="1") setRecovering(true);
     sessionStorage.removeItem("maple-admin-key");
     void sessionFetch("/api/admin/session").then(async response=>{
       if(!alive) return;
@@ -180,7 +183,10 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   if (!authed) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#11100e] px-6">
-        <motion.form
+        {recovering ? <RecoverAccount email={email} onEmail={setEmail} onBack={()=>{
+          setRecovering(false);
+          if(new URLSearchParams(window.location.search).get("forgot")==="1") router.replace(pathname);
+        }}/> : <motion.form
           onSubmit={signIn}
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
@@ -193,7 +199,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           <h1 className="mt-3 font-serif-luxury text-[32px] leading-none text-[#11100e]">
             Sign in to Maple
           </h1>
-          <p className="mt-2 font-sans-luxury text-[13px] leading-[1.5] text-[#8b8178]">
+          <p className="mt-2 font-sans-luxury text-[13px] leading-[1.5] text-[#62554b]">
             Use your individual Maple Studios account.
           </p>
           <input type="email" value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="username" aria-label="Work email" placeholder="you@maplestudios.ai" className="mt-6 w-full rounded border border-[#d8c3a5] bg-white px-4 py-3 text-[#11100e]" />
@@ -223,10 +229,12 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           >
             {signingIn ? "Signing in…" : "Sign in"}
           </button>
-          <p className="mt-4 text-center font-sans-luxury text-[12.5px] leading-[1.5] text-[#8b8178]">
-            Forgotten your password? Ask a Maple Studios owner for a reset link.
-          </p>
-        </motion.form>
+          <button type="button" disabled={signingIn}
+            onClick={()=>{setError(null);setDraft("");setRecovering(true);}}
+            className="mx-auto mt-2 block min-h-11 cursor-pointer font-sans-luxury text-sm font-semibold text-[#741a14] underline-offset-4 hover:underline">
+            Forgot password?
+          </button>
+        </motion.form>}
       </div>
     );
   }

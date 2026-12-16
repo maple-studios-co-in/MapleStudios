@@ -16,6 +16,14 @@ export const publicLimiter = rateLimit({
   message: { error: "Too many requests - try again shortly.", code: "RATE_LIMITED" },
 });
 
+/** Keep link requests separate from sign-in and anonymous contact forms. */
+export const recoveryLimiter = rateLimit({
+  ...shared,
+  windowMs: 15 * 60_000,
+  limit: 5,
+  message: { error: "Too many reset requests. Try again in 15 minutes.", code: "RATE_LIMITED" },
+});
+
 /** Anything that writes on behalf of an anonymous visitor. */
 export const writeLimiter = rateLimit({
   ...shared,
@@ -29,10 +37,15 @@ export const writeLimiter = rateLimit({
  * admin is never locked out by their own sign-ins. Keyed on IP (the library
  * default), which handles IPv6 prefixes correctly.
  */
-export const loginLimiter = rateLimit({
+const signInLimit = () => rateLimit({
   ...shared,
   windowMs: 15 * 60_000,
   limit: 5,
   skipSuccessfulRequests: true,
   message: { error: "Too many attempts - try again later.", code: "RATE_LIMITED" },
 });
+
+
+// Failed sign-ins must not consume the time available to redeem an emailed link.
+export const loginLimiter = signInLimit();
+export const resetLinkLimiter = signInLimit();

@@ -23,6 +23,10 @@ export interface IAdmin {
   setupExpiresAt?: Date;
   setupIssuedBy?: string;
   setupCompletedAt?: Date;
+  /** Self-service recovery is independent of a private link issued by an owner. */
+  recoveryTokenHash?: string;
+  recoveryExpiresAt?: Date;
+  recoveryEmail?: string;
   /** A reset link an owner made for this account: its digest, when it stops working, and who made it. */
   resetTokenHash?: string;
   resetExpiresAt?: Date;
@@ -73,6 +77,9 @@ const AdminSchema = new Schema<IAdmin>(
     setupIssuedBy: String,
     setupCompletedAt: Date,
     // Not indexed: there are few accounts, and a link is looked up only when someone uses one.
+    recoveryTokenHash: { type: String, select: false },
+    recoveryExpiresAt: { type: Date, select: false },
+    recoveryEmail: { type: String, select: false },
     resetTokenHash: { type: String, select: false },
     resetExpiresAt: Date,
     resetIssuedBy: String,

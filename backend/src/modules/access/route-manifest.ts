@@ -204,6 +204,14 @@ export const routeManifest:RoutePermission[] = [
   },
   {
     "method": "POST",
+    "path": "/api/v1/auth/password-reset/request",
+    "public": true,
+    "authority": "public",
+    "permissions": [],
+    "note": "Rate-limited recovery request. The same response for all valid addresses. No credentials returned."
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/auth/password-reset",
     "public": true,
     "authority": "public",
