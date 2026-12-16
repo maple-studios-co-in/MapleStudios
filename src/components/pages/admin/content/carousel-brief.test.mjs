@@ -128,3 +128,15 @@ test("the estimate is bound to the pitch, photograph and placement choice", () =
   assert.deepEqual(carouselRequest({ ...selection, agentChannel: undefined }, {}, automatic), options);
   assert.equal(carouselRequest({ ...selection, imageCount: 0 }, {}, automatic).productId, undefined);
 });
+
+test("photography passes are opt-in, reflected in the estimate, and cleared for a brief or text only",()=>{
+ const opts={...options,agentChannel:"instagram",direction:"field-guide",finish:"premium",takes:3};
+ const row=carouselRequest(opts,{},automatic);
+ const query=new URLSearchParams(estimateQuery(row));
+ assert.equal(query.get("finish"),"premium");
+ assert.equal(query.get("takes"),"3");
+ assert.equal(sameRequest(row,{...row,finish:"directed"}),false);
+ assert.equal(sameRequest(row,{...row,takes:undefined}),false);
+ assert.equal(carouselRequest({...opts,agentChannel:undefined},{},automatic).finish,undefined);
+ assert.equal(carouselRequest({...opts,imageCount:0},{},automatic).takes,undefined);
+});

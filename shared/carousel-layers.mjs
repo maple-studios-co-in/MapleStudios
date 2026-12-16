@@ -1,3 +1,18 @@
+export function fadeStops(a, product) {
+  return product
+    ? [
+        [0, a],
+        [0.38, a * 0.94],
+        [0.54, 0],
+      ]
+    : [
+        [0, a],
+        [0.28, a * 0.92],
+        [0.46, a * 0.63],
+        [0.72, 0],
+        [1, 0],
+      ];
+}
 export function canLayer(s) {
   return (
     s.type !== "video" &&
@@ -47,24 +62,28 @@ export function composeLayers(s, index, total, media, measure) {
         y: 0,
         width: W,
         height: H,
-        stops:
-          layers.treatment === "product"
-            ? [
-                [0, a],
-                [0.38, a * 0.94],
-                [0.54, 0],
-              ]
-            : [
-                [0, a],
-                [0.28, a * 0.92],
-                [0.46, a * 0.63],
-                [0.72, 0],
-                [1, 0],
-              ],
+        stops: fadeStops(a, layers.treatment === "product"),
       });
     }
   }
   const accent = s.accent && s.accent !== s.background ? s.accent : s.textColor;
+  const art = layers.artwork;
+  if (art) {
+    const palette = { ink: s.textColor, paper: s.background, accent };
+    for (const path of art.paths) {
+      const commands = path.commands.map(([op, ...coords]) => [
+        op,
+        ...coords.map((n, i) => (i % 2 === 0 ? X(art.x + (n * art.width) / 100) : Y(art.y + (n * art.height) / 100))),
+      ]);
+      ops.push({
+        op: "shape",
+        color: palette[path.ink],
+        opacity: 1,
+        ...(path.weight ? { weight: path.weight } : {}),
+        commands,
+      });
+    }
+  }
   for (const stroke of layers.strokes)
     ops.push({
       op: "shape",
@@ -130,7 +149,7 @@ export function composeLayers(s, index, total, media, measure) {
     const heading = key === "heading",
       value = heading && s.headingCase === "upper" ? s.heading.toUpperCase() : s[key];
     const family = heading ? "display" : "slide",
-      weight = heading ? (treatment === "folio" ? 400 : 800) : 400;
+      weight = heading ? (layers.headingWeight ?? (treatment === "folio" ? 400 : 800)) : 400;
     const min = heading ? 48 : 32;
     let fitted = false;
     for (let px = size; px >= min; px--) {
@@ -138,7 +157,16 @@ export function composeLayers(s, index, total, media, measure) {
       if (px > min && value.split(/\s+/).some((word) => measure.width(word, px, weight, family) > width)) continue;
       const lines = measure.wrap(value, width, px, weight, family);
       const step = Math.ceil(
-        px * (heading ? (treatment === "poster" ? 0.98 : treatment === "folio" ? 1.1 : 1.04) : 1.22),
+        px *
+          (heading
+            ? layers.leading
+              ? layers.leading / 100
+              : treatment === "poster"
+                ? 0.98
+                : treatment === "folio"
+                  ? 1.1
+                  : 1.04
+            : 1.22),
       );
       if (step * lines.length > bottom - y || lines.some((line) => measure.width(line, px, weight, family) > width + 1))
         continue;

@@ -11,7 +11,7 @@ export type ImageQuality = "low" | "medium" | "high";
 /** The size and quality of generated illustrations. Sent only for a run that generates at least one. */
 export type ImageChoice = { imageSize: ImageSize; imageQuality: ImageQuality };
 export type Direction = "field-guide" | "photo-essay" | "bold-type";
-export type ShootOptions = { pitchId?: string; productId?: string; productMode?: "place" | "match" };
+export type ShootOptions = { finish?: "directed" | "premium"; takes?: 2 | 3; pitchId?: string; productId?: string; productMode?: "place" | "match" };
 export type CarouselRequestOptions = ShootOptions & { agentChannel?: Channel; direction?: Direction; slideCount: number; imageCount: number; styleId: string; brief?: CarouselBrief; skillIds?: string[]; /** An approved character to keep recognisable across the run's illustrations. */ characterId?: string } & Partial<ImageChoice>;
 export type Guidance = { brandVoice: boolean; preferences: number; references: number; learnedRules: number; skillsReadable: boolean; style?: { id: string; name: string; revision: number } };
 
@@ -37,11 +37,13 @@ export function carouselRequest(options: ShootOptions & { agentChannel?: Channel
   const character = options.imageCount > 0 && options.characterId ? { characterId: options.characterId } : {};
   const concept=options.agentChannel&&options.direction&&options.pitchId ? {pitchId:options.pitchId}:{};
   const product=options.agentChannel&&options.imageCount>0&&options.productId&&options.productMode ? {productId:options.productId,productMode:options.productMode}:{};
-  return { ...concept,...product,...(options.agentChannel ? { agentChannel: options.agentChannel, ...(options.direction ? {direction: options.direction} : {}) } : {}), slideCount: options.slideCount, imageCount: options.imageCount, styleId: options.styleId, ...image, ...character, ...(brief ? { brief } : {}), ...(skills.automatic ? {} : { skillIds: [...skills.selected] }) };
+  const art=options.agentChannel&&options.imageCount>0&&options.finish?{finish:options.finish,...(options.takes?{takes:options.takes}:{})}:{};
+  return { ...art,...concept,...product,...(options.agentChannel ? { agentChannel: options.agentChannel, ...(options.direction ? {direction: options.direction} : {}) } : {}), slideCount: options.slideCount, imageCount: options.imageCount, styleId: options.styleId, ...image, ...character, ...(brief ? { brief } : {}), ...(skills.automatic ? {} : { skillIds: [...skills.selected] }) };
 }
 
 export function estimateQuery(request: CarouselRequestOptions) {
   return new URLSearchParams({
+    ...(request.finish?{finish:request.finish,...(request.takes?{takes:String(request.takes)}:{})}:{}),
     ...(request.pitchId?{pitchId:request.pitchId}:{}),
     ...(request.productId&&request.productMode?{productId:request.productId,productMode:request.productMode}:{}),
     ...(request.agentChannel ? { agentChannel: request.agentChannel, ...(request.direction ? {direction: request.direction} : {}) } : {}),
@@ -56,7 +58,7 @@ export function estimateQuery(request: CarouselRequestOptions) {
 
 /** True when the estimate on screen still describes what would be generated. */
 export function sameRequest(estimated: CarouselRequestOptions | undefined, current: CarouselRequestOptions) {
-  const key = (r: CarouselRequestOptions) => JSON.stringify([r.agentChannel ?? null, r.direction ?? null, r.pitchId??null, r.productId??null,r.productMode??null, r.slideCount, r.imageCount, r.styleId, r.imageSize ?? null, r.imageQuality ?? null, r.characterId ?? null, Object.entries(r.brief ?? {}).sort(([a], [b]) => a.localeCompare(b)), r.skillIds ?? null]);
+  const key = (r: CarouselRequestOptions) => JSON.stringify([r.agentChannel ?? null, r.direction ?? null, r.finish??null,r.takes??null,r.pitchId??null, r.productId??null,r.productMode??null, r.slideCount, r.imageCount, r.styleId, r.imageSize ?? null, r.imageQuality ?? null, r.characterId ?? null, Object.entries(r.brief ?? {}).sort(([a], [b]) => a.localeCompare(b)), r.skillIds ?? null]);
   return !!estimated && key(estimated) === key(current);
 }
 

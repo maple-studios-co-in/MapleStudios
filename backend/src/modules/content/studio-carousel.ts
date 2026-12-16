@@ -10,7 +10,7 @@ const briefText=z.string().trim().max(300);
 /** What the requester states about the post. Anything omitted is resolved from the item or project, assumed, or reported as missing. */
 export const carouselBriefSchema=z.object({audience:briefText,goal:briefText,takeaway:briefText,callToAction:briefText}).partial().strict();
 export type CarouselBriefInput=z.infer<typeof carouselBriefSchema>;
-export const carouselOptionsSchema=z.object({pitchId:z.string().uuid().optional(),productId:id.optional(),productMode:z.enum(["place","match"]).optional(),agentChannel:channel.optional(),direction:directionSchema.optional(),slideCount:z.number().int().min(2).max(10).default(6),imageCount:z.number().int().min(0).max(10).default(2),styleId:z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).default('maple-editorial'),imageSize:z.enum(['square','portrait']).default('square'),imageQuality:z.enum(imageQualities).default('low'),skillIds:z.array(z.string().uuid()).max(6).refine(v=>new Set(v).size===v.length,'Choose each skill once.').optional(),brief:carouselBriefSchema.optional(),
+export const carouselOptionsSchema=z.object({finish:z.enum(["directed","premium"]).optional(),takes:z.union([z.literal(2),z.literal(3)]).optional(),pitchId:z.string().uuid().optional(),productId:id.optional(),productMode:z.enum(["place","match"]).optional(),agentChannel:channel.optional(),direction:directionSchema.optional(),slideCount:z.number().int().min(2).max(10).default(6),imageCount:z.number().int().min(0).max(10).default(2),styleId:z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).default('maple-editorial'),imageSize:z.enum(['square','portrait']).default('square'),imageQuality:z.enum(imageQualities).default('low'),skillIds:z.array(z.string().uuid()).max(6).refine(v=>new Set(v).size===v.length,'Choose each skill once.').optional(),brief:carouselBriefSchema.optional(),
  // One approved character of the same project. Its reference images travel with every image request of the run.
  characterId:id.optional()}).strict();
 export type CarouselOptions=z.infer<typeof carouselOptionsSchema>;
@@ -113,10 +113,10 @@ export function carouselSlots(item:StudioItem,options:CarouselOptions,style:Styl
  return slots;
 }
 /** Which slots receive a new illustration. Fixed by the slots and the count alone, so the generator can be told before it writes. */
-export function illustrationSlots(slots:Slide[],imageCount:number){
+export function illustrationSlots(slots:Slide[],imageCount:number,bookends=false){
  const free=slots.map((s,i)=>!protectedSlide(s)&&!s.assetId&&!collageSlot(s,i)?i:-1).filter(i=>i>=0),indices:number[]=[];
  // Spread illustrations throughout the sequence instead of producing six identical image cards.
- for(let n=0;n<imageCount;n++)indices.push(free[Math.floor(n*free.length/imageCount)]!);
+ for(let n=0;n<imageCount;n++)indices.push(free[bookends&&imageCount>1?Math.round(n*(free.length-1)/(imageCount-1)):Math.floor(n*free.length/imageCount)]!);
  return indices;
 }
 export const copyLimits={heading:{aim:60,max:100},body:{aim:180,max:280}} as const;
@@ -203,7 +203,7 @@ const roleTask={
  * and how much copy each layout holds at its designed type size. Derived from the same geometry the renderer uses.
  */
 export function carouselStructure(slots:Slide[],options:CarouselOptions,style?:StyleProfile){
- const illustrated=new Set(illustrationSlots(slots,options.imageCount)),last=slots.length-1;
+ const illustrated=new Set(illustrationSlots(slots,options.imageCount,!!options.finish)),last=slots.length-1;
  // A style's favoured layouts come first; every layout stays available so copy can always find a fit.
  const favoured=style?.pack?.layouts??[],ordered=(pool:Layout[])=>[...favoured.filter(l=>pool.includes(l)),...pool.filter(l=>!favoured.includes(l))];
  // The closing call belongs to the last slide only; the headline may open a deck or carry a statement inside it.
@@ -231,7 +231,7 @@ const figures=/\d+(?:[.,]\d+)?\s?%|[$₹€£]\s?\d[\d,.]*|\b\d{1,3}(?:,\d{3})+\
 const attributedQuotation=/["“][^"”]{12,}["”]\s*(?:[—–-]\s*\p{Lu}|,?\s*(?:said|says|according to)\b)/u;
 const compact=(text:string)=>text.toLowerCase().replace(/\s+/g,'');
 // Verbs that ask the reader to do something. Used to tell a closing slide with a next step from one that only summarises.
-const asks=['save','send','share','forward','book','message','email','call','reply','comment','tell','ask','try','start','pick','choose','write','list','run','test','download','read','watch','visit','subscribe','follow','join','register','sign up','get in touch','talk to','contact','reach out','dm','bring','show','use','apply','check','open','keep','pass','begin','make','take','review','audit','map','plan','schedule','request'];
+const asks=['save','send','share','forward','book','message','email','call','reply','comment','tell','ask','try','start','pick','choose','write','list','run','test','download','read','watch','visit','subscribe','follow','join','register','sign up','get in touch','talk to','contact','reach out','dm','bring','show','use','apply','check','open','keep','pass','begin','make','take','review','audit','map','plan','schedule','request','pour','serve','stir','place','turn','wait','add','remove','move','swipe','tap','press'];
 const askPattern=new RegExp('(?:^|[^\\p{L}])('+asks.map(a=>a.replace(' ','\\s+')).join('|')+')(?![\\p{L}])','giu');
 // Imperatives are open-ended, so copy that speaks to the reader directly is also taken as a next step.
 const addressPattern=/\b(?:you|your|yours|yourself|us|we)\b|\?/i;
@@ -387,7 +387,7 @@ export function carouselDraft(output:unknown,slots:Slide[],sources:Set<string>,o
  // Protected copy is never taken from the model, including older, longer manually authored slides.
  const parsed=rows.filter(s=>!protectedSlide(slots.find(old=>old.id===s.id)!)).map(s=>draftSlide.parse(s));
  if(parsed.some(s=>s.sourceIds.some(id=>!sources.has(id))))throw AppError.badRequest('The carousel plan returned unknown sources.');
- const imageIndices=illustrationSlots(slots,options.imageCount),warnings:string[]=[];
+ const imageIndices=illustrationSlots(slots,options.imageCount,!!options.finish),warnings:string[]=[];
  // Rotated among the layouts the style favours; a style that favours none gets the bottom panel.
  const styleBleed=(style?.pack?.layouts??[]).filter(isBleedLayout) as Layout[],favouredBleed:Layout[]=styleBleed.length?styleBleed:['panel-bottom'];
  const slides:Slide[]=slots.map((old,i)=>{

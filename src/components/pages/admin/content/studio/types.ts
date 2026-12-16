@@ -18,7 +18,7 @@ export type Deck = {
   schemaVersion: 1; deckId: string; revision: number; title: string; width: number; height: number;
   slides: Slide[]; storyboardApproved: boolean; versions?: SavedVersion[];
 };
-export type Studio = { deck: Deck; /** Whose slides these are, for a project other than Maple's own. */ brand?: { name: string; footer: string }; capabilities: { edit: boolean; export: boolean; generate: boolean }; assets?: Asset[] };
+export type Studio = { deck: Deck; /** Whose slides these are, for a project other than Maple's own. */ brand?: { name: string; footer: string }; capabilities: { artDirection?:boolean; modelOverride?:boolean; edit: boolean; export: boolean; generate: boolean }; assets?: Asset[] };
 export type JobKind = "storyboard" | "image" | "carousel";
 export type Job = {
   options?: {productMode?: "place"|"match"; picture?: ImageRequest["picture"]; agentChannel?: Channel; direction?: CarouselOptions["direction"]; slideCount?: number; imageCount?: number };
@@ -35,6 +35,7 @@ export type Job = {
   character?: EstimateCharacter;
 };
 export type Estimate = {
+  imageModel?:string; photoRequests?:number;
   brief?: ResolvedBrief; ready?: boolean; guidance?: Guidance; repairReserveMicros?: number; skills?: SkillUse[];
   options?: CarouselOptions; contextToken?: string; slideCount?: number; imageCount?: number; stages?: string[];
   reservationMicros?: number; model: string; revision: number; kind: JobKind; slideId?: string;

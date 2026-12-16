@@ -27,10 +27,48 @@ export const designSchema = z
     strokes,
   })
   .strict();
+// Local coordinates in a bounded illustration frame. No markup or executable paths.
+const coordinate = z.number().min(0).max(100);
+const move = z.tuple([z.literal("M"), coordinate, coordinate]);
+const command = z.union([
+  move,
+  z.tuple([z.literal("L"), coordinate, coordinate]),
+  z.tuple([z.literal("Q"), coordinate, coordinate, coordinate, coordinate]),
+  z.tuple([z.literal("C"), coordinate, coordinate, coordinate, coordinate, coordinate, coordinate]),
+  z.tuple([z.literal("Z")]),
+]);
+export const artworkSchema = z
+  .object({
+    x: percent,
+    y: percent,
+    width: percent.min(4),
+    height: percent.min(4),
+    paths: z
+      .array(
+        z
+          .object({
+            ink: z.enum(["ink", "paper", "accent"]),
+            weight: z.number().int().min(0).max(24),
+            commands: z
+              .array(command)
+              .min(2)
+              .max(32)
+              .refine((c) => c[0]?.[0] === "M" && c.some((k) => k[0] !== "M" && k[0] !== "Z")),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(24),
+  })
+  .strict()
+  .refine((a) => a.width + a.x <= 100 && a.height + a.y <= 100);
 export const layersSchema = designSchema
   .extend({
     photo: z.object({ zoom: z.number().int().min(100).max(200), x: percent, y: percent, opacity: percent }).strict(),
-    treatment:z.enum(["poster","folio","guide","product"]).optional(),
+    artwork: artworkSchema.optional(),
+    headingWeight: z.union([z.literal(400), z.literal(700), z.literal(800)]).optional(),
+    leading: z.number().int().min(95).max(135).optional(),
+    treatment: z.enum(["poster", "folio", "guide", "product"]).optional(),
     weight: z.number().int().min(2).max(32),
     showBrand: z.boolean(),
   })

@@ -106,6 +106,7 @@ type Input = {
   structure: ReturnType<typeof carouselStructure>;
   brand: string;
   pitch?: Pitch;
+  directed?: boolean;
   productMode?: "place" | "match";
   brandDirection?: string;
   treatment: string;
@@ -123,7 +124,7 @@ const bytes = (d: unknown) => Buffer.byteLength(JSON.stringify(d));
 export function carouselTeam(input: Input) {
   const { slots, structure, style, brand, treatment, goal, direction } = input;
   const ids = slots.filter((s) => !protectedSlide(s)).map((s) => s.id);
-  const indices = illustrationSlots(slots, input.imageCount);
+  const indices = illustrationSlots(slots, input.imageCount, input.directed);
   const pictureIds = indices.map((i) => slots[i]!.id);
   const facts = evidenceBank(input.sources);
   const sequence = structure.slots
@@ -162,7 +163,8 @@ export function carouselTeam(input: Input) {
   };
   // A chosen pitch allows one extra writer/editor exchange, included in the quote. The visual stage has a separate allowance
   // for the raster per request and checks its revised rendering once.
-  const attemptsFor = (role: Role) => (input.pitch && (role === "Copywriter" || role === "Evidence review") ? 3 : 2);
+  const attemptsFor = (role: Role) =>
+    (input.pitch || input.directed) && (role === "Copywriter" || role === "Evidence review") ? 3 : 2;
   const holds = roles.map((role) => ({
     role,
     bytes: limits[role] + (role === "Design critic" ? 8192 : 0),
@@ -253,9 +255,12 @@ export function carouselTeam(input: Input) {
       const proof = bank.map((x) => x.text).join(" ");
       const plan = await ask(
         "Editorial director",
-        (input.pitch
-          ? "The person selected chosenPitch. Develop three variations on that one concept. Keep its narrative and hook if supported by the saved script. "
+        (input.directed
+          ? "The goal names the one reader behaviour the story must land. Build from a recognisable tension through one reason to that action in time order. If a script ends with a reminder of an earlier step, move it to the opener. The final action must resolve the tension. Do not introduce technical details or numbers that only occur in the evidence. "
           : "") +
+          (input.pitch
+            ? "The person selected chosenPitch. Develop three variations on that one concept. Keep its narrative and hook if supported by the saved script. "
+            : "") +
           "Pitch three genuinely different concepts for the SAME saved post. The script is the brief. The campaign goal is background. The evidence bank limits factual claims, never the story order. Preserve the promised action, cut unrelated facts even when interesting. Return concepts (three short alternative hooks, each under 50 characters), selected (1-based integer), angle (develop only that hook), closing (one practical action from the script), decision (why this route wins). Use a concrete reader tension and a visual reveal. No unsupported claims, promises or generic slogans.",
         { ...editorial, bank },
         director,
@@ -295,7 +300,10 @@ export function carouselTeam(input: Input) {
       const accepted = new Map<string, z.infer<typeof writer>["slides"][number]>();
       const copy = await ask(
         "Copywriter",
-        "Lead with the actual topic. Where a saved call to action repeats the first step, close on its consequence instead. Write final carousel copy for the reader in their language. Write like a senior magazine editor. Open with a concrete, self-contained line naming the subject or tension. Cut throat-clearing, generic questions, slogans and filler such as try it today. Use a different specific verb at each turn. The final line must pay off the opening without restarting a completed action. Preserve qualifications. Prefer a useful detail to an adjective. Use exactly three top-level keys: takeaway, decision, slides. Omit concept fields. Stay faithful to the chosen concept and script. Use only relevant bank facts as evidence, in story order. Make the first slide deliver the premise. Keep each slide distinct. Use headlines a person would say. Use a different short, specific heading on every card. On picture slides use a complete heading under 32 characters and leave body empty. On other slides aim for 18 to 85 characters of body. If the last slide is a picture the final action still needs a short body. The last slide must include one self-contained action in its body. No references to external content, production notes, claims without evidence, or invented details. Return takeaway and decision strings and slides in sequence order, each with id, heading, body, facts (array of supporting bank IDs). " +
+        (input.directed
+          ? "You are the copy chief. Plan this as a campaign with one memorable observation. Write in the reader's voice, with specific nouns and an original turn of phrase. Treat goal and script as a SINGLE promise. Make it felt on the cover. Never drift into an adjacent tutorial. Let the middle explain the cause or stakes, then close with the payoff. Read adjacent lines aloud together and delete echoes. Write a compact spoken opening with tension, ideally 2–5 words. A title that identifies a topic is not a hook. The source restricts facts, it is not a checklist. Include no number, duration, additional effect or side topic absent from the script. Retain the original degree of certainty (can, might, may). Keep the cause and consequence on the same card. The closing title is a memorable line of at most five words. Its body tells the reader what to do at the precise moment the story ends. Never send them back to the start, even if the original CTA does. Target 32 words for three slides. Avoid semicolons and generic invitations. Body copy adds meaning. For the last picture include one useful short body. "
+          : "") +
+          "Lead with the actual topic. Where a saved call to action repeats the first step, close on its consequence instead. Write final carousel copy for the reader in their language. Write like a senior magazine editor. Open with a concrete, self-contained line naming the subject or tension. Cut throat-clearing, generic questions, slogans and filler such as try it today. Use a different specific verb at each turn. The final line must pay off the opening without restarting a completed action. Preserve qualifications. Prefer a useful detail to an adjective. Use exactly three top-level keys: takeaway, decision, slides. Omit concept fields. Stay faithful to the chosen concept and script. Use only relevant bank facts as evidence, in story order. Make the first slide deliver the premise. Keep each slide distinct. Use headlines a person would say. Use a different short, specific heading on every card. On non-final picture slides use a complete heading under 32 characters and leave body empty. On text slides aim for 18 to 85 characters of body. If the last slide is a picture use a heading of 22 characters or fewer and a body of 20 to 42 characters including spaces. The last slide must include one self-contained action in its body. No references to external content, production notes, claims without evidence, or invented details. Return takeaway and decision strings and slides in sequence order, each with id, heading, body, facts (array of supporting bank IDs). " +
           instructions,
         {
           brand,
@@ -352,7 +360,7 @@ export function carouselTeam(input: Input) {
               return (
                 "Shorten slide " +
                 (position + 1) +
-                " to fit a readable layout. Use only a brief heading on photo slides."
+                " to fit a readable layout. For a final photo use a heading of at most 22 characters AND one action of 20 to 42 characters in the body. Other photo bodies must be empty."
               );
             if (position === slots.length - 1 && !row.body) return "End with one next step in the last body.";
           }
@@ -363,13 +371,23 @@ export function carouselTeam(input: Input) {
                 bank,
                 r.slides.map(({ id, heading, body }) => ({ id, text: [heading, body].filter(Boolean).join(" ") })),
                 limits["Evidence review"],
-                { script, concept },
+                {
+                  script,
+                  concept,
+                  ...(input.directed
+                    ? {
+                        goal,
+                        reviewCriteria:
+                          "Check the degree of certainty, timeframe and which action each number describes. Reject numbers or additional effects absent from the saved script. In editorial review, judge the whole deck against the goal. The last card should finish the action, not repeat the setup. A repeated scripted CTA should be omitted.",
+                      }
+                    : {}),
+                },
               ),
             ),
           );
           if (!review.success || !sameIds(review.data.checks, ids))
             throw AppError.conflict("The evidence review was incomplete.");
-          if (input.pitch && !review.data.editorial)
+          if ((input.pitch || input.directed) && !review.data.editorial)
             throw AppError.conflict("The independent editor did not return a decision.");
           for (const check of review.data.checks) {
             if (check.status === "unsupported") evidenceFaults.add(check.reason);
@@ -421,7 +439,10 @@ export function carouselTeam(input: Input) {
         input.productMode === "place"
           ? shoot +
               " Direct a location shoot for EMPTY background plates. Use the story and brand only to choose a setting, textures and light. Ignore cast, props and actions, even when requested by the concept. Return scene (under 180 characters defining the location, surface, light and palette), decision and pictures in pictureIds order. Each entry needs id and a distinct two sentence visualPrompt. Describe only the empty background and bare flat surface across the lower third, in level perspective. Vary scale, depth and light. Avoid naming any foreground subject or brand, even negatively. The image provider will receive your description for a backdrop only."
-          : shoot +
+          : (input.directed
+              ? "Direct a continuous real campaign shoot. The first and last photographs MUST show different actions and clearly different camera distances. Carry the same objects, materials, wardrobe, lighting and environment between shots. Do not merely mirror a pose. Reserve natural space for type. "
+              : "") +
+              shoot +
               " Direct one coherent shoot for the chosen concept. Return scene (under 200 characters defining a repeatable location, distinctive prop materials, light direction and palette shared by all shots), a decision string and pictures in pictureIds order. Keep physical scale, wear, reflections, cast shadows and perspective credible. Avoid catalogue symmetry and decorative filler. Each entry has id and visualPrompt. Write a distinct standalone scene per photo as two natural sentences, no filenames, lists or delimiters. Name the exact product or equipment from the goal in each shot. Show it in use, with a consistent setting. Name the physical subject, action, lighting, setting, angle and free space. Vary wide, detail and outcome views. Use only the subjects and actions in this copy. Adapt visual examples to this story, even when they suggest a different subject or number of frames. Follow the approved treatment. If photographic use realistic camera scenes. Include any supplied recurring character by name. No captions, lettering, logos, real people or existing characters. No pictures means an empty list.",
         {
           brand,

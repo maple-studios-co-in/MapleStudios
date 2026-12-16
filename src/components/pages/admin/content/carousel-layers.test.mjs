@@ -83,3 +83,15 @@ test("each text treatment has its own graphic and the folio has a lighter headli
     assert.equal(ops.find(o => o.text === page.heading).weight, treatment === "folio" ? 400 : 800);
   }
 });
+
+test("bounded artwork maps curves and closed fills into the same editable frame",()=>{
+ const ops=draw({artwork:{x:10,y:20,width:40,height:60,paths:[
+   {ink:"ink",weight:0,commands:[["M",0,0],["Q",50,50,100,100],["Z"]]},
+   {ink:"accent",weight:5,commands:[["M",0,0],["L",100,100]]}
+ ]},headingWeight:700});
+ const shapes=ops.filter(o=>o.op==="shape");
+ assert.deepEqual(shapes[0].commands,[["M",108,270],["Q",324,675,540,1080],["Z"]]);
+ assert.equal(shapes[0].weight,undefined);
+ assert.equal(shapes[1].weight,5);
+ assert.equal(ops.find(o=>o.text===base.heading).weight,700);
+});

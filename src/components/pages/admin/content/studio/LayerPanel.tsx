@@ -121,9 +121,18 @@ export function LayerPanel({
           </button>
         ))}
       </div>
-      <label className="flex items-center justify-between gap-2 text-xs font-semibold">Type treatment
-        <select className="rounded-lg border bg-background p-2 text-sm" value={layers.treatment??""} onChange={event=>update({treatment:(event.target.value||undefined) as Composition["treatment"]})}>
-          <option value="">Classic</option><option value="poster">Poster</option><option value="folio">Editorial</option><option value="guide">Progress line</option><option value="product">Product</option>
+      <label className="flex items-center justify-between gap-2 text-xs font-semibold">
+        Type treatment
+        <select
+          className="rounded-lg border bg-background p-2 text-sm"
+          value={layers.treatment ?? ""}
+          onChange={(event) => update({ treatment: (event.target.value || undefined) as Composition["treatment"] })}
+        >
+          <option value="">Classic</option>
+          <option value="poster">Poster</option>
+          <option value="folio">Editorial</option>
+          <option value="guide">Progress line</option>
+          <option value="product">Product</option>
         </select>
       </label>
       {text && (
@@ -190,6 +199,52 @@ export function LayerPanel({
         ) : (
           <p className="text-xs">Add a photo in Picture to adjust its crop.</p>
         ))}
+      {part === "heading" && (
+        <>
+          <label className="grid gap-1 text-xs">
+            Headline weight
+            <select
+              className="rounded-lg border bg-background p-2"
+              value={layers.headingWeight ?? ""}
+              onChange={(e) =>
+                update({ headingWeight: e.target.value ? (Number(e.target.value) as 400 | 700 | 800) : undefined })
+              }
+            >
+              <option value="">From treatment</option>
+              <option value="400">Regular</option>
+              <option value="700">Bold</option>
+              <option value="800">Extra bold</option>
+            </select>
+          </label>
+          {range(
+            "Line height",
+            layers.leading ?? (layers.treatment === "folio" ? 110 : layers.treatment === "poster" ? 98 : 104),
+            95,
+            135,
+            (leading) => update({ leading }, "leading"),
+          )}
+        </>
+      )}
+      {part === "strokes" && layers.artwork && (
+        <fieldset className="space-y-2 border-b pb-3">
+          <legend className="text-xs font-semibold">Illustration</legend>
+          {(["x", "y", "width", "height"] as const).map((k) => {
+            const a = layers.artwork!;
+            const minimum = k === "x" || k === "y" ? 0 : 4;
+            const max = 100 - a[({ x: "width", y: "height", width: "x", height: "y" } as const)[k]];
+            return (
+              <div key={k}>
+                {range({ x: "Left", y: "Top", width: "Width", height: "Height" }[k], a[k], minimum, max, (value) =>
+                  update({ artwork: { ...a, [k]: value } }, "art-" + k),
+                )}
+              </div>
+            );
+          })}
+          <button className={choice} type="button" onClick={() => update({ artwork: undefined })}>
+            Remove illustration
+          </button>
+        </fieldset>
+      )}
       {part === "strokes" && (
         <>
           <p className="text-xs text-muted-foreground">

@@ -48,9 +48,12 @@ const extension={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'} as co
  * With reference images the request goes to the edits endpoint as multipart `image[]` fields (up to 16 are accepted there;
  * Maple sends at most three). Endpoints, fields and limits read from OpenAI's image API reference on 6 December 2026.
  */
-export async function generateImage(prompt:string,expected?:{model?:string;revision?:number;beforeSend?:()=>Promise<void>},request:ImageRequest={}){
+export async function generateImage(prompt:string,expected?:{model?:string;revision?:number;sunburst?:boolean;beforeSend?:()=>Promise<void>},request:ImageRequest={}){
  let c:Awaited<ReturnType<typeof imageConfig>>,key:string,options:ImageOptions;const references=request.references??[];
- try{c=await imageConfig();const configuredKey=await imageKey();if(expected?.model!==undefined&&(c.revision!==expected.revision||c.imageModel!==expected.model))throw AppError.conflict('Image settings changed before the request was sent.');if(!c.imageEnabled||!configuredKey)throw AppError.conflict('Enable image generation in Settings first.');key=configuredKey;
+ try{c=await imageConfig();
+ // The job context rechecks owner permission and settings revision before dispatch.
+ if(expected?.sunburst)c={...c,imageModel:'gpt-image-2.5-sunburst'};
+ const configuredKey=await imageKey();if(expected?.model!==undefined&&(c.revision!==expected.revision||c.imageModel!==expected.model))throw AppError.conflict('Image settings changed before the request was sent.');if(!c.imageEnabled||!configuredKey)throw AppError.conflict('Enable image generation in Settings first.');key=configuredKey;
  if(Buffer.byteLength(prompt)>imagePromptLimit)throw AppError.badRequest('Image prompt is too large.');
  options=imageOptionsSchema.parse({size:request.size,quality:request.quality});
  if(references.length>referenceImageLimit)throw AppError.badRequest(`Use at most ${referenceImageLimit} reference images.`);

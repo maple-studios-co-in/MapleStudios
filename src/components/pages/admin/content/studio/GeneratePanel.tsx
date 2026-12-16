@@ -17,6 +17,7 @@ import { CharacterPicker } from "./CharacterPicker";
 import { characterEstimateLine } from "./character-options";
 import { ImageChoiceFields } from "./ImageChoiceFields";
 import { automaticIllustrations, illustrationChoices, illustrationRoomMessage, imageEstimateLines, isIllustrationRoomRefusal } from "./image-options";
+import { ArtDirection } from "./ArtDirection";
 import {ConceptStudio,ProductPhoto} from "./ConceptStudio";
 import { CreativeTeam } from "./CreativeTeam";
 import { ResultsPanel, usableResult } from "./ResultsPanel";
@@ -129,7 +130,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Label htmlFor={field + "-team"}>Starting point</Label>
                     <select id={field + "-team"} className={cn(selectClass,"max-w-full")} disabled={locked} value={generationOptions.agentChannel ?? ""}
-                      onChange={event => {s.setConcepts(undefined);s.setGeneration({pitchId:undefined,productId:undefined,productMode:undefined,direction: undefined, agentChannel: (event.target.value || undefined) as Channel | undefined})}}>
+                      onChange={event => {s.setConcepts(undefined);s.setGeneration({finish:undefined,takes:undefined,pitchId:undefined,productId:undefined,productMode:undefined,direction: undefined, agentChannel: (event.target.value || undefined) as Channel | undefined})}}>
                       <option value="">Quick draft from brief</option>
                       {scripts.map(v => <option key={v.channel} value={v.channel}>Creative team · {channels[v.channel]} script</option>)}
                     </select>
@@ -147,6 +148,9 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                     {s.canAddProduct&&generationOptions.imageCount>0&&<ProductPhoto projectId={s.projectId} itemId={item.id}
                        assets={s.allAssets} options={generationOptions} onChange={s.setGeneration} onUpload={s.addProduct}
                        disabled={locked} setBusy={s.setPreparing}/>}
+                    {studio.capabilities.artDirection&&generationOptions.imageCount>0&&<ArtDirection value={{...generationOptions,...s.imageChoice}} onQuality={s.setImageChoice}
+                       owner={!!studio.capabilities.modelOverride} disabled={locked} onChange={s.setGeneration}
+                       estimate={s.estimateCurrent?carousel??undefined:undefined}/>}
                     <details className="text-sm">
                       <summary className="cursor-pointer font-medium">How the team writes and reviews your slides</summary>
                       <CreativeTeam slides={generationOptions.slideCount} pictures={generationOptions.imageCount} />
@@ -177,7 +181,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                         {imageLines.length > 0 && <ul className="mt-2 space-y-0.5 text-sm leading-6" aria-label="Illustrations in this run">{imageLines.map((line) => <li key={line}>{line}</li>)}</ul>}
                         {characterLine && <p className="mt-1 text-sm leading-6">{characterLine}</p>}
                         {carousel.collageCover && <p className="mt-1 text-sm leading-6">This style&apos;s cover is made from the other slides&apos; pictures, so every illustration here goes to the other slides.</p>}
-                        <p className="mt-2 text-xs text-muted-foreground">Written by {carousel.model}.</p>
+                        <p className="mt-2 text-xs text-muted-foreground">Text and review · {carousel.model}{carousel.imageCount&&carousel.imageModel?" · Photos · "+carousel.imageModel:""}</p>
                       </div>
                     )}
 

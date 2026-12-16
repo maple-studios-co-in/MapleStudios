@@ -400,3 +400,63 @@ it("keeps an evidence rejection across editorial revisions and blocks art if the
   expect(row?.state).toBe("failed");
   expect(generateImage).not.toHaveBeenCalled();
 });
+
+it("holds alternate shots and the selection call, rechecks the model choice, and only stores the chosen take", async () => {
+  await saveScript();
+  const opts = { ...agentOptions, finish: "premium" as const, takes: 2 as const };
+  const single = await studioEstimate(req, marketingProject, itemId, "carousel", undefined, { ...opts, takes: undefined });
+  const quote = await studioEstimate(req, marketingProject, itemId, "carousel", undefined, opts);
+  expect(quote).toMatchObject({ model: "claude-opus-5-5", imageModel: "gpt-image-2.5-sunburst", photoRequests: 2 });
+  expect(quote.reservationMicros! - single.reservationMicros!).toBeGreaterThan(quote.image!.holdMicros!);
+  await expect(queueStudio(req, marketingProject, itemId, {
+    revision: quote.revision, eventId: crypto.randomUUID(), kind: "carousel", options: opts, contextToken: single.contextToken
+  })).rejects.toThrow(/estimate changed/i);
+  const { PNG } = await import("pngjs");
+  const photo = new PNG({width: 100, height: 125});
+  const respond = teamResponses();
+  const generate = async (provider: unknown, prompt: string, options?: {reviewImage?:Buffer;model?:string}) => {
+    expect(options?.model).toBe("claude-opus-5-5");
+    const reply = await respond(provider, prompt, options);
+    if(prompt.startsWith("Evidence review"))Object.assign(reply.output,{editorial:{pass:true,reason:"Enough detail."}});
+    if(prompt.startsWith("Photo editor")) {
+      expect(options?.reviewImage).toBeDefined();
+      Object.assign(reply.output,{pick:2,reason:"Better light.",concern:""});
+    }
+    if(prompt.startsWith("Visual designer")){
+      const sheet=PNG.sync.read(options!.reviewImage!);
+      expect(sheet.data[(Math.floor(sheet.height/2)*sheet.width+100)*4]).toBe(232);
+      const {pages}=JSON.parse(prompt.split("INPUT_DATA\n")[1]!);
+      Object.assign(reply.output,{decision:"Keep the left margin.",slides:pages.map(({position}:{position:number})=>({
+        position,heading:{x:6,y:16,width:58,size:116},body:{x:6,y:70,width:80,size:48},shade:"none",tone:"base",align:"left",opacity:0,leading:104,headingWeight:700
+      }))});
+    }
+    if(prompt.startsWith("Design critic"))Object.assign(reply.output,{concerns:["Use a closer camera position."]});
+    return reply;
+  };
+  let n=0;
+  const generateImage=async (_prompt:string,expected?:{model?:string;sunburst?:boolean;beforeSend?:()=>Promise<void>})=>{
+    await expected?.beforeSend?.();
+    expect(expected).toMatchObject({model:"gpt-image-2.5-sunburst",sunburst:true});
+    photo.data.fill(++n===1?50:232);
+    for(let i=3;i<photo.data.length;i+=4)photo.data[i]=255;
+    return {...await image(),bytes:PNG.sync.write(photo)};
+  };
+  const job=await queue(opts);
+  await processStudioJob(job._id,{generate,generateImage});
+  const row=await studioJobs().findOne({_id:job._id});
+  expect(row?.state,row?.error).toBe("generated");
+  expect(row?.result?.filter(s=>s.assetId)).toHaveLength(1);
+  expect(row?.result?.[0]?.layers?.headingWeight).toBe(700);
+  expect(row?.quality?.warnings).toContain("Use a closer camera position.");
+  expect(row?.steps?.filter(s=>s.stage.startsWith("image:"))).toHaveLength(2);
+  expect((await db().collection("content_studio_settings").findOne({_id:"company" as never}))?.imageModel).toBe("gpt-image-2.5-flare");
+});
+it("refuses premium requests outside saved scripts, unauthorized owners and unpriced extra takes",async()=>{
+  await saveScript();
+  const estimate=(opts:object,r=req)=>studioEstimate(r,marketingProject,itemId,"carousel",undefined,{...agentOptions,...opts});
+  await expect(estimate({takes:3})).rejects.toThrow(/script/);
+  await expect(estimate({finish:"premium",agentChannel:undefined})).rejects.toThrow(/script/);
+  await expect(estimate({finish:"premium",imageCount:0})).rejects.toThrow(/photo/);
+  await expect(estimate({finish:"premium"},{admin:{...req.admin!,id:"200000000000000000000002"}})).rejects.toThrow();
+  expect(await db().collection("content_ai_calls").countDocuments()).toBe(0);
+});
