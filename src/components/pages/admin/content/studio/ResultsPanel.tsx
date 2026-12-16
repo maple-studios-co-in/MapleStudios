@@ -72,7 +72,7 @@ export function ResultsPanel({ s, layouts = [], pinnedId }: { s: StudioControlle
               )}
               {job.resultStyle && <p className="text-xs text-muted-foreground">{job.resultStyle.name} · style v{job.resultStyle.revision}</p>}
               {jobCharacterLine(job.character) && <p className="text-xs text-muted-foreground">{jobCharacterLine(job.character)}</p>}
-              {!!job.quality?.repairs?.length && <div className="text-xs"><p className="text-muted-foreground">Fixed by the self-check before you saw it</p><ul className="list-disc space-y-1 pl-4">{job.quality.repairs.map((repair, n) => <li key={n}>{repair}</li>)}</ul></div>}
+              {!!job.quality?.repairs?.length && <div className="text-xs"><p className="text-muted-foreground">Revisions made during generation</p><ul className="list-disc space-y-1 pl-4">{job.quality.repairs.map((repair, n) => <li key={n}>{repair}</li>)}</ul></div>}
               {!!job.quality?.warnings.length && <div className="text-xs"><p className="text-muted-foreground">{job.state === "applied" ? "Worth checking on the slides" : "Check before you use it"}</p><ul className="list-disc space-y-1 pl-4">{job.quality.warnings.map((warning, n) => <li key={n}>{warning}</li>)}</ul></div>}
               {job.notes && (!!job.notes.takeaway || !!job.notes.assumptions.length || !!job.notes.proofWanted.length || !!job.notes.decisions.length) && (
                 <div className="space-y-2 rounded-md border p-3 text-xs">

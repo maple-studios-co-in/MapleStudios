@@ -519,6 +519,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     });
   }
   async function queue() {
+    if (!pending && estimate?.kind === "carousel" && (!estimateCurrent || (currentRequest.agentChannel && !currentRequest.direction))) return;
     if (!pending && estimate && (estimate.reservationMicros === undefined || estimate.revision !== studio?.deck.revision)) return;
     if (!pending && generateStep === "part" && estimate?.kind !== partKind) return;
     if ((!estimate && !pending)
@@ -832,7 +833,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     if (startOpened.current || !studio || defaultsLoading || !active) return;
     startOpened.current = true;
     if (start.agentChannel && canGenerate) {
-      setGenerationOptions(current => ({ ...current, agentChannel: start.agentChannel }));
+      setGenerationOptions(current => ({ ...current, agentChannel: start.agentChannel, direction: undefined }));
       dropEstimate();
       setGenerateStep("make");
       setDialog("generate");
@@ -862,6 +863,10 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   useEffect(() => {
     if (!arrived || busy || !studio) return;
     autoApply.current.delete(arrived._id);
+    if (arrived.options?.agentChannel && arrived.quality?.warnings.length) {
+      setNotice("Your draft needs a closer look. Open Results to review the flagged slides before applying.");
+      return;
+    }
     const forThisDeck = (job: Job) => job.revision === undefined || job.revision === studio.deck.revision;
     const others = jobs.filter((job) => job._id !== arrived._id);
     if (!forThisDeck(arrived) || !arrivesApplied({

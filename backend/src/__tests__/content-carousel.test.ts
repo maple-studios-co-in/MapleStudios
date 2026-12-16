@@ -160,20 +160,28 @@ it('holds a fixed, documented amount per illustration so six fit under the defau
  expect(six.reservationMicros!).toBeLessThan(5000000);
 });
 
-const agentOptions = { ...options, agentChannel: "instagram" as const, slideCount: 3, imageCount: 1 };
+const agentOptions = { ...options, direction:"field-guide" as const, agentChannel: "instagram" as const, slideCount: 3, imageCount: 1 };
 async function saveScript(text = "A saved hook for this channel") {
   await items().updateOne({ _id: new mongoose.mongo.ObjectId(itemId) }, { $set: { "variants.0.script": text } });
 }
-function teamResponses() {
+function teamResponses(badFirst=false) {
+  let writes=0;
   const ids: string[] = [];
-  return vi.fn(async (_provider: unknown, prompt: string) => {
+  return vi.fn(async (_provider: unknown, prompt: string, opts?:{reviewImage?:Buffer}) => {
     const data = JSON.parse(prompt.split("INPUT_DATA\n")[1]!);
     let output;
-    if (prompt.startsWith("Copywriter")) {
-      ids.push(...data.editableIds);
+    if(prompt.startsWith("Fact checker")) output={approved:data.facts.map((f:{id:string})=>f.id),decision:"Checked the evidence."};
+    else if(prompt.startsWith("Editorial director")) output={angle:"A simple brew",closing:"Try a timer.",decision:"Show one step."};
+    else if(prompt.startsWith("Evidence review")) output={checks:ids.map(id=>({id,status:"no-claim",reason:"No factual claim."}))};
+    else if(prompt.startsWith("Design critic")){
+      expect(opts?.reviewImage?.subarray(1,4).toString()).toBe("PNG");
+      output={summary:"Clear contrast.",changes:[]};
+    } else if (prompt.startsWith("Copywriter")) {
+      writes++;
+      ids.splice(0,ids.length,...data.sequence.map((s:{id:string})=>s.id));
       output = {
         takeaway: "Plan a first brew", decision: "Start with a question.",
-        slides: ids.map((id, i) => ({ id, heading: ["What makes a good brew?", "Try a timer", "Remember your recipe"][i], body: i === 2 ? "Save this for your next brew." : "Make coffee at home.", sourceIds: [] })),
+        slides: ids.map((id, i) => ({ id, heading: ["What makes a good brew?", "Try a timer", "Remember your recipe"][i], body: i === 2 ? badFirst&&writes===1?"Watch our video.":"Save this for your next brew." : i?"Make coffee at home.":"", facts: [] })),
       };
     } else if (prompt.startsWith("Art director")) {
       output = { decision: "Warm natural light.", pictures: [{ id: ids[0], visualPrompt: "A ceramic mug on a table." }] };
@@ -190,17 +198,17 @@ it("carries saved copy through art direction and layout, then applies an editabl
   await processStudioJob(job._id, {generate, generateImage:image});
   const row = await studioJobs().findOne({_id:job._id});
   expect(row?.state, row?.error).toBe("generated");
-  expect(generate.mock.calls[0]![1]).toContain("A saved hook for this channel");
-  expect(generate.mock.calls[1]![1]).toContain("Try a timer");
-  expect(generate.mock.calls[2]![1]).toContain("A ceramic mug");
-  expect(row?.steps?.slice(0,3).map(s=>s.stage)).toEqual(["Copywriter","Art director","Designer"]);
-  expect(row?.notes?.decisions).toHaveLength(3);
-  expect(row?.costMicros).toBe(500);
+  expect(generate.mock.calls[1]![1]).toContain("A saved hook for this channel");
+  expect(generate.mock.calls[4]![1]).toContain("Try a timer");
+  expect(generate.mock.calls[5]![1]).toContain("A ceramic mug");
+  expect(row?.steps?.slice(0,6).map(s=>s.stage)).toEqual(["Fact checker","Editorial director","Copywriter","Evidence review","Art director","Designer"]);
+  expect(row?.notes?.decisions).toHaveLength(6);
+  expect(row?.costMicros).toBe(900);
   const applied = await applyStudioJob(req, marketingProject, itemId,job._id,{revision:0});
   expect(applied.deck.slides[1]).toMatchObject({heading:"Try a timer",layout:"headline"});
   const [history] = await listStudioJobs(req,marketingProject,itemId);
   expect(history?.state).toBe("applied");
-  expect(history?.notes?.decisions).toHaveLength(3);
+  expect(history?.notes?.decisions).toHaveLength(6);
   expect(history?.error).toBeUndefined();
   expect(applied.deck.slides[1]?.background).toBe(applied.deck.slides[0]?.textColor);
 });
@@ -238,14 +246,60 @@ it("limits citations to the matching brand source and rejects competitor claims 
   const job=await queue(agentOptions);
   const generate=vi.fn(async(provider:unknown,prompt:string)=>{
     const reply=await teamResponses()(provider,prompt);
-    const copy=reply.output as {slides:{sourceIds:string[]}[]};
-    copy.slides[0]!.sourceIds=["competitor"];
+    const copy=reply.output as {slides:{facts:string[]}[]};
+    if (prompt.startsWith("Copywriter")) copy.slides[0]!.facts=["competitor"];
     return reply;
   });
   await processStudioJob(job._id,{generate,generateImage:image});
-  expect(generate).toHaveBeenCalledTimes(1);
+  expect(generate).toHaveBeenCalledTimes(3);
   const input=generate.mock.calls[0]![1];
   expect(input).toContain(source.excerpt);
   expect(input).not.toContain("Unrelated rival claim");
-  expect(await studioJobs().findOne({_id:job._id})).toMatchObject({state:"failed",costMicros:100});
+  expect(await studioJobs().findOne({_id:job._id})).toMatchObject({state:"failed",costMicros:300});
+});
+
+it("requires direction approval and refuses a token for a different treatment",async()=>{
+  await saveScript();
+  const est=await studioEstimate(req,marketingProject,itemId,"carousel",undefined,agentOptions);
+  for(const direction of [undefined,"bold-type"]){
+    await expect(queueStudio(req,marketingProject,itemId,{revision:0,eventId:crypto.randomUUID(),kind:"carousel",options:{...agentOptions,direction},contextToken:est.contextToken})).rejects.toThrow(/direction|estimate/i);
+  }
+  expect(await studioJobs().countDocuments()).toBe(0);
+});
+
+it("sends an invented video CTA back to the writer before commissioning art",async()=>{
+  await saveScript();
+  const job=await queue(agentOptions),generate=teamResponses(true),generateImage=vi.fn(image);
+  await processStudioJob(job._id,{generate,generateImage});
+  const row=await studioJobs().findOne({_id:job._id});
+  expect(row?.state,row?.error).toBe("generated");
+  expect(row?.quality?.repairs?.join(" ")).toMatch(/destination/i);
+  expect(generate.mock.calls.filter(call=>call[1].startsWith("Copywriter"))).toHaveLength(2);
+  expect(generateImage).toHaveBeenCalledTimes(1);
+  expect(row?.result?.at(-1)?.body).toMatch(/Save this/);
+});
+
+it("keeps approved copy intact while revising and rechecking the flagged slide",async()=>{
+  await saveScript();
+  const job=await queue(agentOptions), respond=teamResponses();
+  let reviews=0;
+  const generate=async(provider:unknown,prompt:string,opts?:{reviewImage?:Buffer})=>{
+    const reply=await respond(provider,prompt,opts);
+    if(prompt.startsWith("Evidence review")&&reviews++===0){
+      const checks=(reply.output as {checks:{status:string;reason:string}[]}).checks;
+      checks[1]={...checks[1]!,status:"unsupported",reason:"Use a direct action."};
+    }
+    if(prompt.startsWith("Copywriter")&&reviews===1){
+      const rows=(reply.output as {slides:{heading:string}[]}).slides;
+      rows[0]!.heading="Unrequested rewrite";
+      rows[1]!.heading="Set your timer";
+    }
+    return reply;
+  };
+  await processStudioJob(job._id,{generate,generateImage:image});
+  const row=await studioJobs().findOne({_id:job._id});
+  expect(row?.state,row?.error).toBe("generated");
+  expect(reviews).toBe(2);
+  expect(row?.result?.[0]?.heading).toBe("What makes a good brew?");
+  expect(row?.result?.[1]?.heading).toBe("Set your timer");
 });

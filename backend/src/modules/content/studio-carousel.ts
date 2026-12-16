@@ -1,3 +1,4 @@
+import {directionSchema} from "./carousel-review.js";
 import {z} from 'zod';
 import {AppError} from '../../lib/AppError.js';
 import {deepTone,checkCarouselFit,extrasFit,layoutGeometry,layoutCatalog,layoutIds,isBleedLayout,fillsSlide,listItems,compareColumns,BUTTON,type Layout,type LayoutBox} from '../../../../shared/carousel-layout.mjs';
@@ -9,7 +10,7 @@ const briefText=z.string().trim().max(300);
 /** What the requester states about the post. Anything omitted is resolved from the item or project, assumed, or reported as missing. */
 export const carouselBriefSchema=z.object({audience:briefText,goal:briefText,takeaway:briefText,callToAction:briefText}).partial().strict();
 export type CarouselBriefInput=z.infer<typeof carouselBriefSchema>;
-export const carouselOptionsSchema=z.object({agentChannel:channel.optional(),slideCount:z.number().int().min(2).max(10).default(6),imageCount:z.number().int().min(0).max(10).default(2),styleId:z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).default('maple-editorial'),imageSize:z.enum(['square','portrait']).default('square'),imageQuality:z.enum(imageQualities).default('low'),skillIds:z.array(z.string().uuid()).max(6).refine(v=>new Set(v).size===v.length,'Choose each skill once.').optional(),brief:carouselBriefSchema.optional(),
+export const carouselOptionsSchema=z.object({agentChannel:channel.optional(),direction:directionSchema.optional(),slideCount:z.number().int().min(2).max(10).default(6),imageCount:z.number().int().min(0).max(10).default(2),styleId:z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).default('maple-editorial'),imageSize:z.enum(['square','portrait']).default('square'),imageQuality:z.enum(imageQualities).default('low'),skillIds:z.array(z.string().uuid()).max(6).refine(v=>new Set(v).size===v.length,'Choose each skill once.').optional(),brief:carouselBriefSchema.optional(),
  // One approved character of the same project. Its reference images travel with every image request of the run.
  characterId:id.optional()}).strict();
 export type CarouselOptions=z.infer<typeof carouselOptionsSchema>;
@@ -74,7 +75,7 @@ export function briefAssumptions(brief:ResolvedCarouselBrief){
  return out;
 }
 const noteText=z.string().trim().min(1).max(240);
-const notesSchema=z.object({takeaway:z.string().trim().max(240).optional(),assumptions:z.array(noteText).max(8).default([]),proofWanted:z.array(z.object({slideId:z.string().max(128),need:noteText}).strict()).max(10).default([]),decisions:z.array(noteText).max(5).default([])}).strict();
+const notesSchema=z.object({takeaway:z.string().trim().max(240).optional(),assumptions:z.array(noteText).max(8).default([]),proofWanted:z.array(z.object({slideId:z.string().max(128),need:noteText}).strict()).max(10).default([]),decisions:z.array(noteText).max(6).default([])}).strict();
 export type CarouselNotes=z.infer<typeof notesSchema>;
 export const protectedSlide=(s:Slide)=>s.locked||s.type==='video';
 /**

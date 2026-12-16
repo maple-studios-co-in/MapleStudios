@@ -10,7 +10,8 @@ export type ImageSize = "square" | "portrait";
 export type ImageQuality = "low" | "medium" | "high";
 /** The size and quality of generated illustrations. Sent only for a run that generates at least one. */
 export type ImageChoice = { imageSize: ImageSize; imageQuality: ImageQuality };
-export type CarouselRequestOptions = { agentChannel?: Channel; slideCount: number; imageCount: number; styleId: string; brief?: CarouselBrief; skillIds?: string[]; /** An approved character to keep recognisable across the run's illustrations. */ characterId?: string } & Partial<ImageChoice>;
+export type Direction = "field-guide" | "photo-essay" | "bold-type";
+export type CarouselRequestOptions = { agentChannel?: Channel; direction?: Direction; slideCount: number; imageCount: number; styleId: string; brief?: CarouselBrief; skillIds?: string[]; /** An approved character to keep recognisable across the run's illustrations. */ characterId?: string } & Partial<ImageChoice>;
 export type Guidance = { brandVoice: boolean; preferences: number; references: number; learnedRules: number; skillsReadable: boolean; style?: { id: string; name: string; revision: number } };
 
 export const editableBrief: [keyof CarouselBrief, string, string][] = [
@@ -27,18 +28,18 @@ export function cleanBrief(brief: CarouselBrief): CarouselBrief | undefined {
 }
 
 /** Exactly what an estimate and the generation that follows it are asked for. Automatic skill selection sends no list. */
-export function carouselRequest(options: { agentChannel?: Channel; slideCount: number; imageCount: number; styleId: string; characterId?: string } & Partial<ImageChoice>, draft: CarouselBrief, skills: SkillChoice): CarouselRequestOptions {
+export function carouselRequest(options: { agentChannel?: Channel; direction?: Direction; slideCount: number; imageCount: number; styleId: string; characterId?: string } & Partial<ImageChoice>, draft: CarouselBrief, skills: SkillChoice): CarouselRequestOptions {
   const brief = cleanBrief(draft);
   // A typography-only run names no image size or quality: nothing is generated, so nothing is held for it.
   const image = options.imageCount > 0 && options.imageSize && options.imageQuality ? { imageSize: options.imageSize, imageQuality: options.imageQuality } : {};
   // A character only appears in illustrations, so a run without any names none; and no choice sends no field at all.
   const character = options.imageCount > 0 && options.characterId ? { characterId: options.characterId } : {};
-  return { ...(options.agentChannel ? { agentChannel: options.agentChannel } : {}), slideCount: options.slideCount, imageCount: options.imageCount, styleId: options.styleId, ...image, ...character, ...(brief ? { brief } : {}), ...(skills.automatic ? {} : { skillIds: [...skills.selected] }) };
+  return { ...(options.agentChannel ? { agentChannel: options.agentChannel, ...(options.direction ? {direction: options.direction} : {}) } : {}), slideCount: options.slideCount, imageCount: options.imageCount, styleId: options.styleId, ...image, ...character, ...(brief ? { brief } : {}), ...(skills.automatic ? {} : { skillIds: [...skills.selected] }) };
 }
 
 export function estimateQuery(request: CarouselRequestOptions) {
   return new URLSearchParams({
-    ...(request.agentChannel ? { agentChannel: request.agentChannel } : {}),
+    ...(request.agentChannel ? { agentChannel: request.agentChannel, ...(request.direction ? {direction: request.direction} : {}) } : {}),
     slideCount: String(request.slideCount), imageCount: String(request.imageCount), styleId: request.styleId,
     ...(request.imageSize && request.imageQuality ? { imageSize: request.imageSize, imageQuality: request.imageQuality } : {}),
     ...(request.characterId ? { characterId: request.characterId } : {}),
@@ -50,7 +51,7 @@ export function estimateQuery(request: CarouselRequestOptions) {
 
 /** True when the estimate on screen still describes what would be generated. */
 export function sameRequest(estimated: CarouselRequestOptions | undefined, current: CarouselRequestOptions) {
-  const key = (r: CarouselRequestOptions) => JSON.stringify([r.agentChannel ?? null, r.slideCount, r.imageCount, r.styleId, r.imageSize ?? null, r.imageQuality ?? null, r.characterId ?? null, Object.entries(r.brief ?? {}).sort(([a], [b]) => a.localeCompare(b)), r.skillIds ?? null]);
+  const key = (r: CarouselRequestOptions) => JSON.stringify([r.agentChannel ?? null, r.direction ?? null, r.slideCount, r.imageCount, r.styleId, r.imageSize ?? null, r.imageQuality ?? null, r.characterId ?? null, Object.entries(r.brief ?? {}).sort(([a], [b]) => a.localeCompare(b)), r.skillIds ?? null]);
   return !!estimated && key(estimated) === key(current);
 }
 

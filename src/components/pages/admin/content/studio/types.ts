@@ -21,7 +21,7 @@ export type Deck = {
 export type Studio = { deck: Deck; /** Whose slides these are, for a project other than Maple's own. */ brand?: { name: string; footer: string }; capabilities: { edit: boolean; export: boolean; generate: boolean }; assets?: Asset[] };
 export type JobKind = "storyboard" | "image" | "carousel";
 export type Job = {
-  options?: { picture?: ImageRequest["picture"]; agentChannel?: Channel; slideCount?: number; imageCount?: number };
+  options?: { picture?: ImageRequest["picture"]; agentChannel?: Channel; direction?: CarouselOptions["direction"]; slideCount?: number; imageCount?: number };
   steps?: {stage: string; state: "sent" | "complete"}[];
   _id: string; kind: JobKind; slideId?: string;
   state: "queued" | "running" | "generated" | "applied" | "failed" | "uncertain" | "cancelled";

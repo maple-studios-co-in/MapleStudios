@@ -109,3 +109,10 @@ test("team estimates belong to one saved channel and cannot confirm quick genera
   assert.equal(sameRequest(team, { ...team, agentChannel: "linkedin" }), false);
   assert.equal(sameRequest(team, team), true);
 });
+
+test("creative direction belongs to a saved channel and changes the estimate", () => {
+  const request = carouselRequest({...options, agentChannel: "instagram", direction: "field-guide"}, {}, automatic);
+  assert.equal(new URLSearchParams(estimateQuery(request)).get("direction"), "field-guide");
+  assert.equal(sameRequest(request, {...request, direction: "photo-essay"}), false);
+  assert.equal(carouselRequest({...options, direction:"bold-type"}, {}, automatic).direction, undefined);
+});

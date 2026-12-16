@@ -17,6 +17,7 @@ import { CharacterPicker } from "./CharacterPicker";
 import { characterEstimateLine } from "./character-options";
 import { ImageChoiceFields } from "./ImageChoiceFields";
 import { automaticIllustrations, illustrationChoices, illustrationRoomMessage, imageEstimateLines, isIllustrationRoomRefusal } from "./image-options";
+import { DirectionPicker } from "./DirectionPicker";
 import { CreativeTeam } from "./CreativeTeam";
 import { ResultsPanel, usableResult } from "./ResultsPanel";
 import { resultBlock } from "./generate-flow";
@@ -128,7 +129,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Label htmlFor={field + "-team"}>Starting point</Label>
                     <select id={field + "-team"} className={cn(selectClass,"max-w-full")} disabled={locked} value={generationOptions.agentChannel ?? ""}
-                      onChange={event => s.setGeneration({agentChannel: (event.target.value || undefined) as Channel | undefined})}>
+                      onChange={event => s.setGeneration({direction: undefined, agentChannel: (event.target.value || undefined) as Channel | undefined})}>
                       <option value="">Quick draft from brief</option>
                       {scripts.map(v => <option key={v.channel} value={v.channel}>Creative team · {channels[v.channel]} script</option>)}
                     </select>
@@ -138,7 +139,13 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                       <summary className="cursor-pointer font-medium break-words">{source.script?.split("\n")[0]?.slice(0,95)} · View saved script</summary>
                       <p className="mt-2 whitespace-pre-wrap break-words text-muted-foreground">{source.script}</p>
                     </details>
-                    <CreativeTeam slides={generationOptions.slideCount} pictures={generationOptions.imageCount} />
+                    <DirectionPicker value={generationOptions.direction} disabled={locked} pictures={generationOptions.imageCount}
+                      sample={styleList.find(style => style.id === generationOptions.styleId)?.sample}
+                      onChoose={direction => s.setGeneration({direction})} />
+                    <details className="text-sm">
+                      <summary className="cursor-pointer font-medium">How the team writes and reviews your slides</summary>
+                      <CreativeTeam slides={generationOptions.slideCount} pictures={generationOptions.imageCount} />
+                    </details>
                   </>}
                 </div>
               )}
@@ -273,7 +280,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                 </details>
               </div>
               <p className="text-xs leading-5 text-muted-foreground">
-                {studio.deck.slides.length ? "You’ll review the result before replacing saved slides. Protected slides and videos stay unchanged." : "Your first draft opens in the editor when it’s ready."} Nothing is published.
+                {studio.deck.slides.length ? "You’ll review the result before replacing saved slides. Protected slides and videos stay unchanged." : source ? "Flagged drafts wait in Results for your review." : "Your first draft opens in the editor when it’s ready."} Nothing is published.
               </p>
             </section>
           )}
@@ -311,7 +318,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                 ? <Button className="w-48 max-sm:w-full" disabled={!!busy} onClick={s.save}>{busy === "save" ? "Saving…" : "Save and check the cost"}</Button>
                 : <Button variant="outline" className="w-36 max-sm:flex-1" disabled={cannotCheck} onClick={() => void s.getEstimate("carousel")}>{checking ? "Checking…" : carousel ? "Recheck cost" : "Check cost"}</Button>}
               <Button variant="ghost" disabled={busy === "generation"} onClick={() => s.setDialog(null)}>Not now</Button>
-              <Button className="ml-auto max-sm:w-full" disabled={!carousel || !s.estimateCurrent || !!busy || !generationClean || hasRunningJob || carousel.reservationMicros === undefined || !carousel.contextToken || carousel.ready === false || !!s.requiredQuestion} onClick={confirm}>
+              <Button className="ml-auto max-sm:w-full" disabled={!!generationOptions.agentChannel && !generationOptions.direction || !carousel || !s.estimateCurrent || !!busy || !generationClean || hasRunningJob || carousel.reservationMicros === undefined || !carousel.contextToken || carousel.ready === false || !!s.requiredQuestion} onClick={confirm}>
                 <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : `Generate${price ? ` · up to ${price.ceiling}` : ""}`}
               </Button>
             </div>
