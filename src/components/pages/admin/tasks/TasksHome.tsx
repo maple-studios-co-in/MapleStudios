@@ -11,8 +11,10 @@ import { Section, TaskRow } from "./ListView";
 import { DuePicker, Picker } from "./Picker";
 import QuickAdd from "./QuickAdd";
 import TaskPanel, { type Mode } from "./TaskPanel";
-import TaskWorkspace, { Notice } from "./TaskWorkspace";
+import TaskWorkspace, { Notice, useStillThere } from "./TaskWorkspace";
 import { byUrgency, dueBucket, dueLabel, type DueBucket, type Person, type Task } from "./task-logic";
+import { tasksPath, type Place } from "./task-address";
+import { useAddress } from "./useAddress";
 import { useProjectContext, useTasks } from "./useTasks";
 
 type Work = { tasks: Task[]; reviews: Task[]; projects: { id: string; title: string; status: string; canAdd: boolean }[]; people: Person[] };
@@ -20,33 +22,35 @@ type Page = { items: Task[]; projects: { id: string; title: string; status: stri
 
 export default function TasksHome() {
   const { account } = useAdmin();
-  const [view, setView] = useState<"mine" | "everyone">("mine");
-  const owner = account?.role === "owner";
+  const { place, go } = useAddress();
+  const owner = account?.role === "owner", view = owner ? place.view : "mine";
   if (!account) return null;
-  const tab = (id: typeof view, label: string) => <button type="button" aria-pressed={view === id} onClick={() => setView(id)} className={cn("rounded-lg text-[26px] font-semibold tracking-[-0.02em] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring", view === id ? "text-foreground" : "text-[#a1969c] hover:text-foreground")}>{label}</button>;
+  const tab = (id: Place["view"], label: string) => <button type="button" aria-pressed={view === id} onClick={() => { if (view !== id) go({ view: id, task: undefined }); }} className={cn("rounded-lg text-[26px] font-semibold tracking-[-0.02em] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring", view === id ? "text-foreground" : "text-[#a1969c] hover:text-foreground")}>{label}</button>;
   return (
     <div className="maple-workspace maple-studio text-foreground">
       {owner ? <h1 className="mb-5 flex gap-5">{tab("mine", "My work")}{tab("everyone", "Everyone")}</h1> : <h1 className="mb-5 text-[26px] font-semibold tracking-[-0.02em]">My work</h1>}
-      {view === "mine" || !owner ? <MyWork me={account.id ?? ""} /> : <Everyone me={account.id ?? ""} />}
+      {view === "mine" ? <MyWork me={account.id ?? ""} place={place} go={go} /> : <Everyone me={account.id ?? ""} place={place} go={go} />}
     </div>
   );
 }
 
+type At = { me: string; place: Place; go: (patch: Partial<Place>) => void };
 const order: { key: DueBucket; title: string; tone?: string }[] = [{ key: "overdue", title: "Overdue", tone: "text-[#b3372b]" }, { key: "today", title: "Today" }, { key: "week", title: "Next 7 days" }, { key: "later", title: "Later" }, { key: "none", title: "No date" }];
-function MyWork({ me }: { me: string }) {
+function MyWork({ me, place, go }: At) {
   const [info, setInfo] = useState<Omit<Work, "tasks" | "reviews">>({ projects: [], people: [] });
   const store = useTasks(useCallback(async () => {
     const work = await teamRequest<Work>("/team/work");
     setInfo(work);
     return [...work.reviews, ...work.tasks];
   }, []));
-  const [openId, setOpenId] = useState<string>(), [mode, setMode] = useState<Mode>("say");
+  const [mode, setMode] = useState<Mode>("say"), openId = place.task;
+  useStillThere(store, openId, go);
   const rows = store.rows ?? [], now = today();
   const task = rows.find((t) => t.id === openId);
   const { context, failed } = useProjectContext(task?.projectId);
   const titles = useMemo(() => new Map(info.projects.map((p) => [p.id, p.title])), [info.projects]);
   const people = useMemo(() => [...new Map([...info.people, ...(context?.people ?? [])].map((p) => [p.id, p])).values()], [info.people, context]);
-  const open = (id: string, m: Mode = "say") => { setOpenId(id); setMode(m); };
+  const open = (id: string, m: Mode = "say") => { go({ task: id }); setMode(m); };
 
   if (!store.rows) return store.error ? <p role="alert" className="text-sm text-destructive">{store.error} <button type="button" className="underline underline-offset-4" onClick={() => void store.reload()}>Try again</button></p>
     : <div role="status" aria-label="Loading your work" className="max-w-[920px] space-y-3"><Skeleton className="h-5 w-72" />{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-11 rounded-xl" />)}</div>;
@@ -70,7 +74,7 @@ function MyWork({ me }: { me: string }) {
         {done.length ? <Section title="Done in the last two weeks" icon={<StatusGlyph status="done" />} count={done.length} startClosed>{list(done)}</Section> : null}
         {!mine.length && !reviews.length ? <div className="py-10"><h2 className="font-medium">Your list is empty</h2><p className="mt-1.5 max-w-md text-[15px] leading-6 text-muted-foreground">{addable.length ? "Add something above, or wait for work to be assigned to you." : "Tasks appear here when someone assigns them to you or asks for your review."}</p></div> : null}
       </div>
-      {task ? <TaskPanel task={task} store={store} context={context} failed={failed} me={me} names={people} mode={mode} onMode={setMode} onClose={() => setOpenId(undefined)} projectTitle={titles.get(task.projectId)} /> : null}
+      {task ? <TaskPanel task={task} store={store} context={context} failed={failed} me={me} names={people} mode={mode} onMode={setMode} onClose={() => go({ task: undefined })} projectTitle={titles.get(task.projectId)} returnTo={tasksPath({ ...place, view: "mine" })} /> : null}
       <Notice store={store} />
     </div>
   );
@@ -89,7 +93,7 @@ function AddMine({ projects, onAdd }: { projects: { id: string; title: string }[
 }
 
 const MOST_PAGES = 10;
-function Everyone({ me }: { me: string }) {
+function Everyone({ me, place, go }: At) {
   const [info, setInfo] = useState<{ projects: Page["projects"]; people: Person[]; cut: boolean }>({ projects: [], people: [], cut: false });
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -99,5 +103,5 @@ function Everyone({ me }: { me: string }) {
     if (live.current) setInfo({ projects: first.projects, people: first.people, cut: first.meta.pages > MOST_PAGES });
     return [first, ...rest].flatMap((p) => p.items);
   }, []));
-  return <>{info.cut ? <p className="mb-3 text-sm text-muted-foreground">Showing the first {MOST_PAGES * 100} tasks. Open a project to see all of its work.</p> : null}<TaskWorkspace store={store} me={me} people={info.people} projects={info.projects} memory="maple-tasks:everyone" start={{ view: "list", by: "assignee" }} /></>;
+  return <>{info.cut ? <p className="mb-3 text-sm text-muted-foreground">Showing the first {MOST_PAGES * 100} tasks. Open a project to see all of its work.</p> : null}<TaskWorkspace store={store} me={me} people={info.people} projects={info.projects} memory="maple-tasks:everyone" start={{ view: "list", by: "assignee" }} place={place} onPlace={go} /></>;
 }

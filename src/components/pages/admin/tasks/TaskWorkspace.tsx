@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Columns3, ListTree, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,7 @@ import TaskPanel, { type Mode } from "./TaskPanel";
 import { Avatar, PriorityGlyph } from "./glyphs";
 import { Picker } from "./Picker";
 import { filterTasks, groupTasks, noFilters, priorities, startable, type Filters, type Group, type GroupBy, type Person, type Task, type TaskStatus } from "./task-logic";
+import { tasksPath, type Place } from "./task-address";
 import { useProjectContext, type ProjectContext, type TaskStore } from "./useTasks";
 
 type View = { view: "board" | "list"; by: GroupBy };
@@ -27,11 +28,28 @@ export function Notice({ store }: { store: Pick<TaskStore, "notice" | "setNotice
   return <div role="status" className="pointer-events-none fixed inset-x-0 top-4 z-[70] flex justify-center px-4">{store.notice ? <p className="pointer-events-auto flex max-w-lg items-center gap-3 rounded-xl bg-[#2b2327] px-4 py-3 text-sm leading-5 text-white shadow-[0_12px_32px_-8px_rgba(60,30,42,0.5)]">{store.notice}<button type="button" aria-label="Dismiss" className="-mr-1 rounded p-1 hover:bg-white/10" onClick={() => store.setNotice("")}><X className="size-4" aria-hidden="true" /></button></p> : null}</div>;
 }
 
-export default function TaskWorkspace({ store, me, people, context, projects, memory, start, openAtStart, newAtStart, onMilestones }: {
-  store: TaskStore; me?: string; people: Person[]; context?: ProjectContext; projects?: { id: string; title: string; status: string }[]; memory: string; start: View; openAtStart?: string; newAtStart?: boolean; onMilestones?: () => void;
+/** A link can point at a task that has since gone, or that this person does not see here. Say so, rather than open nothing. */
+export function useStillThere(store: TaskStore, id: string | undefined, go: (patch: Partial<Place>) => void) {
+  const checked = useRef(false), { rows, setNotice } = store;
+  useEffect(() => {
+    if (!rows || checked.current) return;
+    checked.current = true;
+    if (id && !rows.some((t) => t.id === id)) { setNotice("That task is not in this list."); go({ task: undefined }); }
+  }, [rows, id, go, setNotice]);
+}
+
+/** On the Tasks page the view lives in the address, given here as `place`. Inside a project it is kept only while the page is open. */
+export default function TaskWorkspace({ store, me, people, context, projects, memory, start, openAtStart, newAtStart, onMilestones, place, onPlace }: {
+  store: TaskStore; me?: string; people: Person[]; context?: ProjectContext; projects?: { id: string; title: string; status: string }[]; memory: string; start: View; openAtStart?: string; newAtStart?: boolean; onMilestones?: () => void; place?: Place; onPlace?: (patch: Partial<Place>) => void;
 }) {
-  const [{ view, by }, remember] = useRemembered(memory, start);
-  const [filters, setFilters] = useState<Filters>(noFilters), [openId, setOpenId] = useState(openAtStart), [mode, setMode] = useState<Mode>("say"), [creating, setCreating] = useState(!!newAtStart);
+  const [kept, keep] = useRemembered(memory, start);
+  const [own, setOwn] = useState<Place>({ view: "everyone", filters: noFilters, task: openAtStart });
+  const goOwn = useCallback((patch: Partial<Place>) => setOwn((p) => ({ ...p, ...patch })), []);
+  const at = place ?? own, go = onPlace ?? goOwn;
+  const filters = at.filters, openId = at.task, view = at.layout ?? kept.view, by = at.by ?? kept.by;
+  const remember = (patch: Partial<View>) => { keep(patch); go({ ...(patch.view ? { layout: patch.view } : {}), ...(patch.by ? { by: patch.by } : {}) }); };
+  const [mode, setMode] = useState<Mode>("say"), [creating, setCreating] = useState(!!newAtStart);
+  useStillThere(store, openId, go);
   const search = useRef<HTMLInputElement>(null);
   const rows = store.rows, task = rows?.find((t) => t.id === openId);
   const other = useProjectContext(task && !context ? task.projectId : undefined);
@@ -40,8 +58,9 @@ export default function TaskWorkspace({ store, me, people, context, projects, me
   const milestones = context?.milestones;
   const openProjects = projects?.filter((p) => !closedIds.has(p.id));
   const canAdd = context ? !!context.project.capabilities.tasksCreate && !context.closed : !!openProjects?.length;
-  const open = (id: string, m: Mode = "say") => { setOpenId(id); setMode(m); };
-  const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
+  const open = (id: string, m: Mode = "say") => { go({ task: id }); setMode(m); };
+  const set = (patch: Partial<Filters>) => go({ filters: { ...filters, ...patch } });
+  const clear = () => go({ filters: noFilters });
 
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
@@ -80,26 +99,26 @@ export default function TaskWorkspace({ store, me, people, context, projects, me
         </div> : null}
         {projects ? <Picker label="Project" value={filters.project} options={[{ value: "", label: "All projects" }, ...projects.map((p) => ({ value: p.id, label: p.title }))]} onPick={(project) => set({ project })} className={cn(tool, filters.project && "bg-accent text-accent-foreground")}><span className="max-w-40 truncate">{titles?.get(filters.project) ?? "Project"}</span></Picker> : null}
         <Picker label="Filter by priority" value={filters.priority || (filters.archived ? "archived" : "")} options={[{ value: "", label: "Any priority" }, ...priorities.map((p) => ({ value: p.id, label: p.label, icon: <PriorityGlyph priority={p.id} /> })), { value: "archived", label: filters.archived ? "Hide archived" : "Show archived" }]} onPick={(v) => set(v === "archived" ? { archived: !filters.archived } : { priority: v })} className={cn(tool, (filters.priority || filters.archived) && "bg-accent text-accent-foreground")}><SlidersHorizontal className="size-4" aria-hidden="true" />{priorities.find((p) => p.id === filters.priority)?.label ?? (filters.archived ? "With archived" : "Filter")}</Picker>
-        {active ? <button type="button" className={cn(tool, "text-accent-foreground")} onClick={() => setFilters(noFilters)}>Clear</button> : null}
+        {active ? <button type="button" className={cn(tool, "text-accent-foreground")} onClick={clear}>Clear</button> : null}
         <div className="ml-auto flex items-center gap-1.5">
-          {view === "list" ? <Picker label="Group by" align="end" value={grouping} options={groupings} onPick={(v) => remember({ by: v as GroupBy })} className={tool}>By {groupings.find((g) => g.value === grouping)?.label.toLowerCase()}</Picker> : null}
+          {view === "list" ? <Picker label="Group by" align="end" value={grouping} options={groupings} onPick={(v) => remember({ by: v as GroupBy })} className={cn(tool, "whitespace-nowrap")}>By {groupings.find((g) => g.value === grouping)?.label.toLowerCase()}</Picker> : null}
           <div className="flex rounded-lg bg-[#f5f2f4] p-0.5" role="group" aria-label="View">
-            {([["board", "Board", Columns3], ["list", "List", ListTree]] as const).map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => remember({ view: id })} className={cn("inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring", view === id ? "bg-white font-medium shadow-[0_1px_2px_rgba(60,30,42,0.14)]" : "text-muted-foreground hover:text-foreground")}><Icon className="size-4" aria-hidden="true" />{label}</button>)}
+            {([["board", "Board", Columns3], ["list", "List", ListTree]] as const).map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => remember({ view: id })} className={cn("inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring", view === id ? "bg-white font-medium shadow-[0_1px_2px_rgba(60,30,42,0.14)]" : "text-muted-foreground hover:text-foreground")}><Icon className="size-4" aria-hidden="true" /><span className="max-sm:sr-only">{label}</span></button>)}
           </div>
-          {canAdd ? <button type="button" onClick={() => setCreating(true)} title="New task (C)" className="ml-1 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground outline-none transition-[background-color,transform] hover:bg-[#87283f] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.98]"><Plus className="size-4" aria-hidden="true" />New task</button> : null}
+          {canAdd ? <button type="button" onClick={() => setCreating(true)} title="New task (C)" className="ml-1 inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground outline-none transition-[background-color,transform] hover:bg-[#87283f] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.98]"><Plus className="size-4" aria-hidden="true" />New task</button> : null}
         </div>
       </div>
       {context ? <div className="mt-2"><Milestones context={context} tasks={rows} value={filters.milestone} onPick={(milestone) => set({ milestone })} onChanged={() => onMilestones?.()} /></div> : null}
       {store.error ? <p role="alert" className="mt-3 text-sm text-destructive">{store.error}</p> : null}
 
       <div className="mt-4">
-        {active && !visible.length ? <div className="py-16 text-center"><p className="font-medium">No tasks match</p><button type="button" className="mt-2 text-sm text-accent-foreground underline underline-offset-4" onClick={() => setFilters(noFilters)}>Show all tasks</button></div>
+        {active && !visible.length ? <div className="py-16 text-center"><p className="font-medium">No tasks match</p><button type="button" className="mt-2 text-sm text-accent-foreground underline underline-offset-4" onClick={clear}>Show all tasks</button></div>
           : !rows.some((t) => !t.archived) && view === "list" && !addTo ? <p className="py-16 text-center text-muted-foreground">No tasks yet.</p>
           : view === "board" ? <BoardView tasks={visible} store={store} context={context} people={people} titles={titles} openId={openId} open={open} closedIds={closedIds} onAdd={addTo ? (title, status: TaskStatus) => addTo(title, { status }) : undefined} />
           : <ListView groups={groups} by={grouping} store={store} context={context} people={people} titles={titles} openId={openId} open={open} closedIds={closedIds} onAdd={addTo ? (title, g) => addTo(title, inGroup(g)) : undefined} />}
       </div>
-      {task ? <TaskPanel task={task} store={store} context={context ?? other.context} failed={other.failed} me={me} names={people} mode={mode} onMode={setMode} onClose={() => setOpenId(undefined)} projectTitle={titles?.get(task.projectId)} /> : null}
-      {creating ? <NewTask store={store} me={me} given={context} projects={context ? undefined : openProjects} onClose={() => setCreating(false)} onMade={(t) => { setCreating(false); open(t.id); }} /> : null}
+      {task ? <TaskPanel task={task} store={store} context={context ?? other.context} failed={other.failed} me={me} names={people} mode={mode} onMode={setMode} onClose={() => go({ task: undefined })} projectTitle={titles?.get(task.projectId)} returnTo={place ? tasksPath({ ...place, layout: view, by: grouping }) : undefined} /> : null}
+      {creating ? <NewTask store={store} me={me} given={context} projects={context ? undefined : openProjects} startProject={filters.project} onClose={() => setCreating(false)} onMade={(t) => { setCreating(false); open(t.id); }} /> : null}
       <Notice store={store} />
     </div>
   );

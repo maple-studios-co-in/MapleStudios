@@ -10,8 +10,8 @@ export type Option = { value: string; label: string; icon?: ReactNode; hint?: st
 const panel = "maple-workspace maple-studio z-[60] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-[0_12px_32px_-8px_rgba(60,30,42,0.22)] outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95";
 
 /** Click a value, choose another, done. Type to narrow a long list; arrow keys and Enter work throughout. */
-export function Picker({ label, value, options, onPick, children, className, disabled, align = "start", many }: {
-  label: string; value: string | string[]; options: Option[]; onPick: (value: string) => void; children: ReactNode; className?: string; disabled?: boolean; align?: "start" | "end"; many?: boolean;
+export function Picker({ label, value, options, onPick, children, className, disabled, align = "start", many, id: buttonId, problem }: {
+  label: string; value: string | string[]; options: Option[]; onPick: (value: string) => void; children: ReactNode; className?: string; disabled?: boolean; align?: "start" | "end"; many?: boolean; id?: string; problem?: string;
 }) {
   const [open, setOpen] = useState(false), [query, setQuery] = useState(""), [active, setActive] = useState(0);
   const id = useId(), list = useRef<HTMLDivElement>(null);
@@ -40,7 +40,7 @@ export function Picker({ label, value, options, onPick, children, className, dis
   }
   return (
     <Popover.Root open={open} onOpenChange={change}>
-      <Popover.Trigger asChild><button type="button" disabled={disabled} aria-label={label} className={className} onClick={(e) => e.stopPropagation()}>{children}</button></Popover.Trigger>
+      <Popover.Trigger asChild><button type="button" id={buttonId} disabled={disabled} aria-label={label} aria-describedby={problem} className={className} onClick={(e) => e.stopPropagation()}>{children}</button></Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align={align} sideOffset={6} collisionPadding={12} className={cn(panel, "w-60")} onKeyDown={keys} onClick={(e) => e.stopPropagation()}
           onOpenAutoFocus={(e) => { if (!searchable) { e.preventDefault(); list.current?.focus(); } }}>

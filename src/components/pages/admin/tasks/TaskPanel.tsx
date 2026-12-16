@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
+import { canVisitAdmin } from "@/lib/admin/permissions";
+import { usePhone } from "@/lib/admin/use-phone";
+import { useAdmin } from "../AdminShell";
 import { Popover } from "radix-ui";
-import { ArrowUp, Link2, MoreHorizontal, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, Link2, MoreHorizontal, X } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, message, type List } from "../business/api";
 import { readNotices } from "../notifications/Bell";
@@ -12,6 +15,7 @@ import { AssigneeField, DueField, PriorityField, Property, ReviewerField, Status
 import { Avatar, StatusGlyph } from "./glyphs";
 import { Picker } from "./Picker";
 import { nextStep, statusLabel, type Person, type Task } from "./task-logic";
+import { contentPath, isContentLink, withoutContentLink } from "./task-address";
 import { taskPath, type ProjectContext, type TaskStore } from "./useTasks";
 
 type Detail = Task & { description: string; reference: string; reviewerName?: string; milestoneTitle?: string; capabilities: Task["capabilities"] & { delete?: boolean; archive?: boolean; restore?: boolean } };
@@ -21,22 +25,27 @@ const solid = "inline-flex min-h-9 items-center justify-center gap-2 rounded-lg 
 const quiet = "inline-flex min-h-9 items-center justify-center rounded-lg px-3 text-sm font-medium text-accent-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 /** One task beside the list it came from. The list stays usable, so moving between tasks is a click, not a round trip. */
-export default function TaskPanel({ task, store, context, failed, me, names, mode: asked, onMode, onClose, projectTitle }: {
-  task: Task; store: TaskStore; context?: ProjectContext; failed?: string; me?: string; names: Person[]; mode: Mode; onMode: (m: Mode) => void; onClose: () => void; projectTitle?: string;
+export default function TaskPanel({ task, store, context, failed, me, names, mode: asked, onMode, onClose, projectTitle, returnTo }: {
+  task: Task; store: TaskStore; context?: ProjectContext; failed?: string; me?: string; names: Person[]; mode: Mode; onMode: (m: Mode) => void; onClose: () => void; projectTitle?: string; returnTo?: string;
 }) {
   const [detail, setDetail] = useState<Detail>(), [error, setError] = useState("");
-  const panel = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null), phone = usePhone(), { account } = useAdmin();
   const path = taskPath(task), closed = !!context?.closed;
   const load = useCallback(async () => {
     try { setDetail((await api<{ item: Detail }>(path)).item); setError(""); } catch (e) { setError(message(e)); }
   }, [path]);
   // The revision moves with every saved change, so rights and wording follow at once.
   useEffect(() => { void load(); }, [load, task.revision]);
-  useEffect(() => { readNotices(`task:${task.id}`); }, [task.id]);
+  const shown = useRef(task.id);
+  useEffect(() => { shown.current = task.id; readNotices(`task:${task.id}`); }, [task.id]);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     panel.current?.focus({ preventScroll: true });
-    return () => { if (before?.isConnected) before.focus({ preventScroll: true }); };
+    return () => {
+      // Back to the task's own line, which may not be where it was opened from: the list stays usable, and links open tasks too.
+      const line = document.querySelector<HTMLElement>(`[data-task="${shown.current}"]`) ?? before;
+      if (line?.isConnected) line.focus({ preventScroll: line === before });
+    };
   }, []);
 
   const person = (id: string, fallback?: string) => names.find((p) => p.id === id) ?? context?.people.find((p) => p.id === id) ?? (id ? { id, name: fallback || "Former teammate" } : undefined);
@@ -44,8 +53,15 @@ export default function TaskPanel({ task, store, context, failed, me, names, mod
   const step = nextStep(task, closed), returning = task.status === "in-review" && task.capabilities.review && !closed && !task.contentItemId;
   const waiting = task.status === "in-review" && !returning && !task.contentItemId;
 
+  const linked = !!task.contentItemId, opensContent = canVisitAdmin(account, "/admin/content"), description = detail?.description ?? "";
+
   return (
-    <div ref={panel} role="dialog" aria-label={`Task: ${task.title}`} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}
+    <div ref={panel} role="dialog" aria-modal={phone || undefined} aria-label={`Task: ${task.title}`} tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") { e.stopPropagation(); onClose(); }
+        // On a phone the panel covers the page, so Tab stays inside it. Lists opened from here handle their own keys.
+        if (e.key === "Tab" && phone && e.currentTarget.contains(e.target as Node)) keepInside(e);
+      }}
       className="task-panel fixed inset-0 z-40 flex flex-col bg-background outline-none sm:inset-y-3 sm:left-auto sm:right-3 sm:w-[min(560px,calc(100vw-24px))] sm:rounded-2xl sm:border sm:border-border sm:shadow-[0_24px_64px_-16px_rgba(60,30,42,0.35)]">
       <header className="flex shrink-0 items-center gap-1 px-4 pt-3 sm:px-5">
         <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{projectTitle ?? context?.project.title}</p>
@@ -55,7 +71,7 @@ export default function TaskPanel({ task, store, context, failed, me, names, mod
       </header>
 
       <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6 sm:px-5">
-        <TextField key={`title:${task.id}`} label="Title" value={task.title} required disabled={!editable} multiline onSave={(title) => store.change(task.id, { title: title.replace(/\s*\n\s*/g, " ") })} className="-mx-2 mt-1 w-[calc(100%+16px)] px-2 py-1.5 text-[22px] font-semibold leading-[1.3] tracking-[-0.015em]" />
+        <TextField key={`title:${task.id}`} label="Title" value={task.title} required disabled={!editable || linked} multiline onSave={(title) => store.change(task.id, { title: title.replace(/\s*\n\s*/g, " ") })} className="-mx-2 mt-1 w-[calc(100%+16px)] px-2 py-1.5 text-[22px] font-semibold leading-[1.3] tracking-[-0.015em]" />
 
         {step || returning || waiting ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -65,7 +81,12 @@ export default function TaskPanel({ task, store, context, failed, me, names, mod
           </div>
         ) : null}
         {task.status === "blocked" && task.blockedReason ? <p className="mt-4 rounded-xl bg-[#fbeeec] px-4 py-3 text-sm leading-6 text-[#7d2a20]"><span className="font-medium">Blocked: </span>{task.blockedReason}</p> : null}
-        {task.contentItemId ? <p className="mt-4 rounded-xl bg-accent px-4 py-3 text-sm leading-6 text-accent-foreground">This task follows a content piece. Its status and people are changed there. <Link className="font-medium underline underline-offset-4" href={`/admin/content?project=${task.projectId}&item=${task.contentItemId}`}>Open in Content</Link></p> : null}
+        {linked ? (
+          <div className="mt-3">
+            {opensContent ? <Link className={solid} href={contentPath(task, returnTo)}>Open in Content<ArrowUpRight className="size-4" aria-hidden="true" /></Link> : null}
+            <p className="mt-3 text-sm leading-6 text-muted-foreground">Content manages the title, status, assignee and reviewer.{editable ? " Change everything else here." : ""}{opensContent ? "" : " This account cannot open Content."}</p>
+          </div>
+        ) : null}
         {task.archived ? <p className="mt-4 rounded-xl bg-muted px-4 py-3 text-sm">This task is archived. Restore it to make changes.</p> : null}
         {closed ? <p className="mt-4 rounded-xl bg-muted px-4 py-3 text-sm">This project is {context?.project.status}. Reopen it to change its tasks.</p> : null}
         {error || failed ? <p role="alert" className="mt-4 text-sm text-destructive">{error || failed}</p> : null}
@@ -84,12 +105,12 @@ export default function TaskPanel({ task, store, context, failed, me, names, mod
               </Picker>
             </Property>
           ) : null}
-          {detail ? <Property label="Link"><LinkField value={detail.reference ?? ""} disabled={!editable} onSave={(reference) => store.change(task.id, { reference }, { base: { reference: detail.reference ?? "" } })} /></Property> : null}
+          {detail && !isContentLink(detail.reference ?? "", task) ? <Property label="Link"><LinkField value={detail.reference ?? ""} disabled={!editable} onSave={(reference) => store.change(task.id, { reference }, { base: { reference: detail.reference ?? "" } })} /></Property> : null}
         </dl>
 
         <div className="mt-5">
-          {detail ? <TextField key={`description:${task.id}`} label="Description" value={detail.description ?? ""} multiline disabled={!editable} placeholder="Add details: what is needed, and how you will know it is finished"
-            onSave={(description) => store.change(task.id, { description }, { base: { description: detail.description ?? "" } })} className="-mx-2 min-h-[72px] w-[calc(100%+16px)] px-2 py-2 text-[15px] leading-7" />
+          {detail ? <TextField key={`description:${task.id}`} label="Description" value={withoutContentLink(description, task)} multiline disabled={!editable} placeholder="Add details: what is needed, and how you will know it is finished"
+            onSave={(description) => store.change(task.id, { description }, { base: { description } })} className="-mx-2 min-h-[72px] w-[calc(100%+16px)] px-2 py-2 text-[15px] leading-7" />
             : error ? null : <div className="space-y-2" role="status" aria-label="Loading task"><Skeleton className="h-4 w-11/12" /><Skeleton className="h-4 w-2/3" /></div>}
         </div>
         <Activity key={task.id} path={path} revision={task.revision} />
@@ -97,6 +118,14 @@ export default function TaskPanel({ task, store, context, failed, me, names, mod
       <Composer key={task.id} task={task} store={store} mode={asked} onMode={onMode} allowed={(task.capabilities.update || returning) && !closed && !task.archived} />
     </div>
   );
+}
+
+function keepInside(e: KeyboardEvent<HTMLDivElement>) {
+  const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("a[href],button,input,textarea,select,[tabindex]")].filter((el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.offsetParent);
+  const from = document.activeElement, edge = e.shiftKey ? stops[0] : stops.at(-1);
+  if (from !== edge && !(e.shiftKey && from === e.currentTarget)) return;
+  e.preventDefault();
+  (e.shiftKey ? stops.at(-1) : stops[0])?.focus();
 }
 
 function LinkField({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (v: string) => Promise<unknown> }) {

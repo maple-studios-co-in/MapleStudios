@@ -20,7 +20,7 @@ export function TaskRow({ task, store, context, people, titles, openId, open, cl
     <li className={cn("group relative flex min-h-12 items-center gap-1 rounded-xl px-1 transition-colors hover:bg-[#f8f5f7]", openId === task.id && "bg-accent hover:bg-accent", task.archived && "opacity-60")}>
       <span className="relative z-10"><StatusField store={store} task={task} open={open} closed={closed} /></span>
       <div className="min-w-0 flex-1 py-2 sm:flex sm:items-center sm:gap-3">
-        <button type="button" onClick={() => open(task.id)} className={cn("block min-w-0 text-left text-[15px] leading-6 outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring sm:truncate", task.status === "done" && "text-muted-foreground")}>{task.title}</button>
+        <button type="button" data-task={task.id} onClick={() => open(task.id)} className={cn("block min-w-0 text-left text-[15px] leading-6 outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring sm:truncate", task.status === "done" && "text-muted-foreground")}>{task.title}</button>
         <span className="flex min-w-0 shrink-0 items-center gap-3 text-xs text-muted-foreground sm:max-w-[40%]">
           {titles ? <span className="truncate">{titles.get(task.projectId)}</span> : null}
           {task.contentItemId ? <FileText className="size-3.5 shrink-0" aria-label="Content piece" /> : null}
