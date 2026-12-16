@@ -52,7 +52,7 @@ export function arrangeFlow(plan: LayoutGeometry, heights: { heading: number; bo
 export function layoutGeometry(layout: Layout | undefined, hasMedia: boolean): LayoutGeometry;
 export function listItems(body: string): string[];
 export function compareColumns(body: string): { label: string; text: string }[];
-type FitSlide = { heading: string; body: string; assetId?: string; type?: "image" | "video"; layout?: Layout; spec?: string; button?: string; footer?: string; brand?: string; headingCase?: "upper" };
+type FitSlide = { layers?: import("./carousel-layers.mjs").Composition; heading: string; body: string; assetId?: string; type?: "image" | "video"; layout?: Layout; spec?: string; button?: string; footer?: string; brand?: string; headingCase?: "upper" };
 export function headingText(slide: { heading: string; headingCase?: "upper" }): string;
 export function checkCarouselFit(slide: FitSlide): { layout: Layout | undefined; valid: boolean; issues: string[] };
 /** Whether a slide's spec line and button label fit the space its own layout gives them. */

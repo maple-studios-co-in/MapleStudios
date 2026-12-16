@@ -1,0 +1,40 @@
+// Browser-safe and deterministic. No database, Node, HTML, remote fonts or model-supplied markup.
+// Positions are percentages of a 4:5 canvas. Font sizes are maxima at 1080px.
+import type { DrawOp, Layout, SlideMeasure } from "./carousel-layout.mjs";
+
+export type TextFrame = { x: number; y: number; width: number; size: number };
+export type Composition = {
+  heading: TextFrame;
+  body: TextFrame;
+  align: "left" | "center" | "right";
+  shade: "top" | "bottom" | "left" | "right" | "none";
+  photo: { zoom: number; x: number; y: number; opacity: number };
+  // Each stroke is a list of coordinate pairs, not a string interpreted as SVG.
+  strokes: number[][][];
+  weight: number;
+  showBrand: boolean;
+};
+type Card = {
+  layout?: Layout;
+  layers?: Composition;
+  background: string;
+  textColor: string;
+  accent?: string;
+  brand?: string;
+  heading: string;
+  body: string;
+  headingCase?: "upper";
+  type?: string;
+  spec?: string;
+  button?: string;
+  assetId?: string;
+};
+export function canLayer(s: Card): boolean;
+export function startComposition(s: Card): Composition;
+export function composeLayers(
+  s: Card,
+  index: number,
+  total: number,
+  media: boolean,
+  measure: SlideMeasure,
+): { layout: Layout; ops: DrawOp[] } | null;

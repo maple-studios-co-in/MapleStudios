@@ -1,3 +1,4 @@
+import {layersSchema} from "./carousel-layer-schema.js";
 import mongoose from 'mongoose';
 import {z} from 'zod';
 import type {Request} from 'express';
@@ -19,7 +20,7 @@ export const slideStyleFields={panelShape:z.enum(panelShapes as [PanelShape,...P
  // How a slide's colour is finished: 'soft' is a gradient on its panels; 'rich' adds gradients, pictures that fade into the colour, and
  // quiet shapes (see RICH in the shared layout file). Absent means flat, which is what every slide saved before the choice existed is.
  surface:z.enum(['soft','rich']).optional()};
-export const slideSchema=z.object({id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),type:z.enum(['image','video']),heading:z.string().max(160),body:z.string().max(800),visualPrompt:z.string().max(3000),assetId:id.optional(),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),textColor:z.string().regex(/^#[0-9a-fA-F]{6}$/),locked:z.boolean(),sourceIds:z.array(z.string().max(128)).max(10).default([]),layout:layoutSchema.optional(),accent:z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),font:z.enum(['sans','serif']).optional(),footer:z.string().max(60).optional(),brand:oneLine(40,'The brand name').optional(),spec:oneLine(80,'The spec line').optional(),button:oneLine(32,'The button label').optional(),...slideStyleFields}).strict();
+export const slideSchema=z.object({layers:layersSchema.optional(),id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),type:z.enum(['image','video']),heading:z.string().max(160),body:z.string().max(800),visualPrompt:z.string().max(3000),assetId:id.optional(),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),textColor:z.string().regex(/^#[0-9a-fA-F]{6}$/),locked:z.boolean(),sourceIds:z.array(z.string().max(128)).max(10).default([]),layout:layoutSchema.optional(),accent:z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),font:z.enum(['sans','serif']).optional(),footer:z.string().max(60).optional(),brand:oneLine(40,'The brand name').optional(),spec:oneLine(80,'The spec line').optional(),button:oneLine(32,'The button label').optional(),...slideStyleFields}).strict();
 export const slidesSchema=z.array(slideSchema).min(2).max(10).refine(slides=>new Set(slides.map(s=>s.id)).size===slides.length,'Slide IDs must be unique.');
 export type Slide=z.infer<typeof slideSchema>;
 export type StudioVersion={style?:{id:string;revision:number;name:string};revision:number;slides:Slide[];updatedAt:string;updatedBy:string};

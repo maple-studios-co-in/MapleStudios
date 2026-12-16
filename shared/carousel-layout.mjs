@@ -1,3 +1,4 @@
+import { composeLayers } from "./carousel-layers.mjs";
 /** Portable geometry and conservative copy validation used before completion and by canvas. */
 const box = (x, y, width, height, size = 0) => ({ x, y, width, height, size });
 const WIDTH = 1080, HEIGHT = 1350;
@@ -467,6 +468,8 @@ const discs = [{ y: 1190, r: 290 }, { y: 70, r: 230 }, { y: 1230, r: 330 }, { y:
  * (the slide's font at its heaviest, for large names and figures) or "ui" (the header and footer).
  */
 export function composeSlide(slide, index, total, hasMedia, measure, deck) {
+  const positioned = composeLayers(slide,index,total,hasMedia,measure);
+  if (positioned) return positioned;
   if (!hasMedia || !ownBehind(slide)) return compose(slide, index, total, hasMedia, measure, deck);
   // The fit check measures the boxed picture's layout, which can hold more text than the layout with the picture behind it.
   // Copy that only the boxed one holds is drawn there, so a slide the check accepts is never refused here.

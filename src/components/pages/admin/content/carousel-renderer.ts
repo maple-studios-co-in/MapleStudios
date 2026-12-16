@@ -1,7 +1,9 @@
+import type { Composition as LayerComposition } from "../../../../../shared/carousel-layers.mjs";
 import { layoutGeometry, slideBrand, slideFooter, checkCarouselFit, contrastRatio, composeSlide, headingText, layoutIds, type Layout, type DrawOp, type PathCommand, type SlideMeasure, type TextFamily } from "../../../../../shared/carousel-layout.mjs";
 /** One canvas renderer for previews, downloads and channel attachments. */
 export type CarouselLayout = Layout;
 export type CarouselSlide = {
+  layers?: LayerComposition;
   id: string; type: "image" | "video"; heading: string; body: string;
   visualPrompt: string; assetId?: string; background: string; textColor: string;
   locked: boolean; sourceIds: string[]; layout?: CarouselLayout;
@@ -168,7 +170,7 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
   if (readable && !readable.valid) throw new Error(`${readable.issues.join(" ")} Shorten the copy before exporting.`);
   let effectiveLayout = readable?.layout ?? slide.layout;
   // The original six layouts keep their own drawing code below; everything newer is drawn from the shared list.
-  const studio = !!effectiveLayout && (layoutIds.indexOf(effectiveLayout) > 5 || slide.surface === "rich"), serif = slide.font === "serif";
+  const studio = !!slide.layers || !!effectiveLayout && (layoutIds.indexOf(effectiveLayout) > 5 || slide.surface === "rich"), serif = slide.font === "serif";
   if (studio) await loadStudioFonts();
   const measure: SlideMeasure = {
     wrap(text, width, size, weight, kind) { ctx.font = studioFont(weight, size, kind, serif); return wrapText(ctx, text, width); },
@@ -178,7 +180,7 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
   try { composed = composeSlide({ ...slide, layout: effectiveLayout }, index, total, !!slide.assetId, measure, deck?.slides); }
   catch (e) {
     // Real metrics can be tighter than the conservative check. The editorial layout is the free fallback, unless it would drop a spec line or button.
-    if (slide.spec || slide.button) throw e;
+    if (slide.layers || slide.spec || slide.button) throw e;
     effectiveLayout = "editorial";
     // A rich slide keeps the look of its deck there too.
     if (slide.surface === "rich") try { composed = composeSlide({ ...slide, layout: effectiveLayout }, index, total, !!slide.assetId, measure, deck?.slides); } catch { /* drawn as the original layout */ }

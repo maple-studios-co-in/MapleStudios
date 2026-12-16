@@ -238,7 +238,7 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
       try { composed = composeSlide({ ...slide, layout }, index, slides.length, hasMedia, measure, slides); }
       catch (error) {
         // Real metrics can be tighter than the conservative check. The editorial layout is the free fallback, unless it would drop a spec line or button.
-        if (slide.spec || slide.button) throw error;
+        if (slide.layers || slide.spec || slide.button) throw error;
         layout = "editorial";
         if (slide.surface === "rich") try { composed = composeSlide({ ...slide, layout }, index, slides.length, hasMedia, measure, slides); } catch { /* drawn as the original layout */ }
       }

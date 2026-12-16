@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { LayerPanel } from "./LayerPanel";
 import { CharacterPicker } from "./CharacterPicker";
 import type { EditField } from "./canvas-geometry";
 import { crumbs, partNames, sharedValue, slideParts, stepOut, type Selection } from "./editor-shell";
@@ -358,10 +359,11 @@ export function ContextPanel({ s, selection, onSelection: select, slide, report,
     body = (
       <Group title="Colours and type">
         <fieldset disabled={!editable} className="min-w-0 space-y-3">
+          <LayerPanel key={slide.id} slide={slide} change={s.change} />
           {colours((key) => (key === "accent" ? slide.accent ?? "#B75B77" : slide[key]), (key, value) => s.change({ [key]: value }, key), !!slide.layout, "slide")}
           <FieldNotes report={report} field="colors" />
           {typeStyle(slide.font ?? "sans", (value) => s.change({ font: value }), "slide")}
-          {!!slide.layout && finish(slide.surface, (value) => s.change({ surface: value }), slide, (value) => s.change(value), "slide")}
+          {!!slide.layout && !slide.layers && finish(slide.surface, (value) => s.change({ surface: value }), slide, (value) => s.change(value), "slide")}
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="outline" onClick={() => s.change({ background: slide.textColor, textColor: slide.background })}><ArrowLeftRight className="size-4" aria-hidden="true" />Swap background and text</Button>
             <Button type="button" size="sm" variant="outline" onClick={() => open("style")}>Use a style</Button>

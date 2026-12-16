@@ -1,3 +1,5 @@
+import { designSchema } from "./carousel-layer-schema.js";
+import { canLayer, startComposition } from "../../../../shared/carousel-layers.mjs";
 import { z } from "zod";
 import { AppError } from "../../lib/AppError.js";
 import { layoutSchema, type Slide } from "./studio.js";
@@ -9,7 +11,6 @@ import {
   type portableStyle,
 } from "./studio-carousel.js";
 import {
-  guideBeats,
   evidenceBank,
   editorialIssue,
   pictureIssue,
@@ -24,7 +25,15 @@ import { layoutChoices, setTone, tones } from "./carousel-critic.js";
 const id = z.string().min(1).max(128),
   line = z.string().trim().min(1).max(200);
 const checker = z.object({ approved: z.array(id).max(32), decision: line }).strict();
-const director = z.object({ angle: line, closing: line, decision: line }).strict();
+const director = z
+  .object({
+    concepts: z.array(z.string().trim().min(3).max(55)).length(3),
+    selected: z.number().int().min(1).max(3),
+    angle: line,
+    closing: line,
+    decision: line,
+  })
+  .strict();
 const writer = z
   .object({
     takeaway: line,
@@ -45,6 +54,8 @@ const writer = z
   .strict();
 const audit = z
   .object({
+    onBrief: z.boolean(),
+    direction: line,
     checks: z
       .array(z.object({ id, status: z.enum(["supported", "no-claim", "unsupported"]), reason: line }).strict())
       .max(10),
@@ -52,6 +63,7 @@ const audit = z
   .strict();
 const art = z
   .object({
+    scene: z.string().trim().min(1).max(210),
     decision: line,
     pictures: z.array(z.object({ id, visualPrompt: z.string().trim().min(15).max(700) }).strict()).max(10),
   })
@@ -59,7 +71,7 @@ const art = z
 const designer = z
   .object({
     decision: line,
-    slides: z.array(z.object({ id, layout: layoutSchema, tone: tones }).strict()).max(10),
+    slides: z.array(z.object({ id, layout: layoutSchema, tone: tones, design: designSchema }).strict()).max(10),
   })
   .strict();
 export const roles = [
@@ -110,11 +122,12 @@ export function carouselTeam(input: Input) {
     .map((s) => ({ id: s.id, role: s.role, picture: !!s.illustrated }));
   const approach = treatments[direction];
   const editorial = { brand, goal, approach, sequence, context: input.writing };
+  const script = input.writing.script;
   const limits: Record<Role, number> = {
     "Fact checker": bytes(facts) + bytes(goal) + 2500,
     "Editorial director": bytes(editorial) + bytes(facts) + 4000,
     Copywriter: bytes(editorial) + bytes(facts) + 8500,
-    "Evidence review": bytes(facts) + 16000,
+    "Evidence review": bytes(facts) + bytes(script) + 18000,
     "Art director": bytes(style) + 22000,
     Designer: 26000 + bytes(style.tokens) + bytes(structure.layouts),
     "Design critic": 12000,
@@ -151,10 +164,20 @@ export function carouselTeam(input: Input) {
           if (Buffer.byteLength(teamSystem + "\n" + prompt) > limits[role])
             throw AppError.badRequest(role + " input exceeded its confirmed limit.");
           const parsed = schema.safeParse(await send(role, prompt));
-          if (!parsed.success)
-            throw AppError.badRequest(role + " returned an invalid response. Review the output limit.");
-          feedback = await check(parsed.data);
-          if (!feedback) return parsed.data;
+          if (!parsed.success) {
+            const first = parsed.error.issues[0]!;
+            if (first.code !== "too_big" && role !== "Designer")
+              throw AppError.badRequest(role + " returned an invalid response.");
+            feedback =
+              "Invalid response at " +
+              first.path.join(".").slice(0, 80) +
+              " (" +
+              first.code +
+              "). Check required fields, types and length limits.";
+          } else {
+            feedback = await check(parsed.data);
+            if (!feedback) return parsed.data;
+          }
           if (!attempt) revisions.push(role + " · " + feedback);
         }
         throw AppError.conflict(role + " still needs review. " + feedback);
@@ -176,13 +199,15 @@ export function carouselTeam(input: Input) {
       const proof = bank.map((x) => x.text).join(" ");
       const plan = await ask(
         "Editorial director",
-        "Write a specific angle about the reader’s problem. Never copy design instructions or promise a perfect result. Resolve conflicts between the saved outline and the approved evidence in favour of the evidence. Set a single useful angle for this channel, one on-platform closing action and a decision explaining the sequence. Return angle, closing, decision as strings. No outside assets or promises. No generic marketing language.",
+        "Pitch three genuinely different concepts for the SAME saved post. The script is the brief. The campaign goal is background. The evidence bank limits factual claims, never the story order. Preserve the promised action, cut unrelated facts even when interesting. Return concepts (three short alternative hooks, each under 50 characters), selected (1-based integer), angle (develop only that hook), closing (one practical action from the script), decision (why this route wins). Use a concrete reader tension and a visual reveal. No unsupported claims, promises or generic slogans.",
         { ...editorial, bank },
         director,
         (r) =>
+          (new Set(r.concepts.map((c) => c.toLowerCase())).size !== 3 ? "Pitch three different hooks." : "") ||
           editorialIssue(r.angle + " " + r.closing) ||
           (unsupportedNumber(r.angle + " " + r.closing, proof) ? "Use only supported figures." : ""),
       );
+      const concept = { hook: plan.concepts[plan.selected - 1]!, angle: plan.angle, closing: plan.closing };
       const choices = (rows: z.infer<typeof writer>["slides"]) =>
         rows.map((row) => {
           const index = slots.findIndex((s) => s.id === row.id),
@@ -202,14 +227,14 @@ export function carouselTeam(input: Input) {
       const { voiceRules, brand: identity, skills, editorialRules, protectedCopy } = input.writing;
       const instructions =
         direction === "field-guide"
-          ? "For a field guide, follow the focus and purpose attached to EACH slide. Cite its focus ID. Use the focus sentence or a faithful short paraphrase in the instruction body. Keep exact numbers and qualifiers like can and may. Write natural, complete sentences. Use the question to introduce the problem, then actions in order. Open with a short question naming the subject. Use the precise timing or quantities in the source. Show one consequence and the next step. Write short imperative headings for the actions. Do not use generic titles, hype, or promise perfection."
+          ? "For a field guide, open on a concrete problem the audience recognises. Show the action, explain why, close with a useful payoff. Do not force a question, number or every fact into the story. Never refer to the guide or source."
           : "";
       // A feedback pass must not introduce changes to slides the evidence
       // reviewer already accepted. Audit the combined deck before art starts.
       const accepted = new Map<string, z.infer<typeof writer>["slides"][number]>();
       const copy = await ask(
         "Copywriter",
-        "Write final carousel copy for the reader in their language. Respect the director and approved facts over script errors. Only one idea per slide. Name the subject in the opening question. Use a different short, specific heading on every card. On picture slides use a complete heading under 32 characters and leave body empty. On other slides keep body under 95 characters. The last slide must include one self-contained action in its body. No references to external content, production notes, claims without evidence, or invented details. Return takeaway and decision strings and slides in sequence order, each with id, heading, body, facts (array of supporting bank IDs). " +
+        "Write final carousel copy for the reader in their language. Stay faithful to the chosen concept and script. Use only relevant bank facts as evidence, in story order. Make the first slide deliver the premise. Keep each slide distinct. Use headlines a person would say. Use a different short, specific heading on every card. On picture slides use a complete heading under 32 characters and leave body empty. On other slides aim for 18 to 85 characters of body. If the last slide is a picture the final action still needs a short body. The last slide must include one self-contained action in its body. No references to external content, production notes, claims without evidence, or invented details. Return takeaway and decision strings and slides in sequence order, each with id, heading, body, facts (array of supporting bank IDs). " +
           instructions,
         {
           brand,
@@ -219,9 +244,10 @@ export function carouselTeam(input: Input) {
           skills,
           editorialRules,
           protectedCopy,
-          plan,
+          concept,
+          script,
           bank,
-          sequence: direction === "field-guide" ? guideBeats(bank, sequence) : sequence,
+          sequence,
         },
         writer,
         async (r) => {
@@ -259,9 +285,7 @@ export function carouselTeam(input: Input) {
                 )
             )
               return (
-                "Slide " +
-                (position + 1) +
-                " repeats an earlier point. Give each step a distinct heading and purpose."
+                "Slide " + (position + 1) + " repeats an earlier point. Give each step a distinct heading and purpose."
               );
             if (!all[n]!.allowed.length)
               return (
@@ -278,11 +302,16 @@ export function carouselTeam(input: Input) {
                 bank,
                 r.slides.map(({ id, heading, body }) => ({ id, text: [heading, body].filter(Boolean).join(" ") })),
                 limits["Evidence review"],
+                { script, concept },
               ),
             ),
           );
           if (!review.success || !sameIds(review.data.checks, ids))
             throw AppError.conflict("The evidence review was incomplete.");
+          if (!review.data.onBrief) {
+            accepted.clear();
+            return "Restore the approved post from the first slide. " + review.data.direction;
+          }
           // An exact approved sentence with a heading taken from its opening
           // words is mechanically verifiable, even if the reviewer misreads it.
           return review.data.checks
@@ -303,12 +332,13 @@ export function carouselTeam(input: Input) {
       const layoutOptions = choices(copy.slides);
       const directionPlan = await ask(
         "Art director",
-        "Return a decision string and pictures in pictureIds order. Each entry has id and visualPrompt. Write a distinct standalone scene per photo as two natural sentences, no filenames, lists or delimiters. Name the exact product or equipment from the goal in each shot. Show it in use, with a consistent setting. Name the physical subject, action, lighting, setting, angle and free space. Vary wide, detail and outcome views. Follow the approved treatment. If photographic use realistic camera scenes. Include any supplied recurring character by name. No captions, lettering, logos, real people or existing characters. No pictures means an empty list.",
+        "Direct one coherent shoot for the chosen concept. Return scene (under 200 characters defining a repeatable location, distinctive prop materials, light direction and palette shared by all shots), a decision string and pictures in pictureIds order. Keep physical scale, wear, reflections, cast shadows and perspective credible. Avoid catalogue symmetry and decorative filler. Each entry has id and visualPrompt. Write a distinct standalone scene per photo as two natural sentences, no filenames, lists or delimiters. Name the exact product or equipment from the goal in each shot. Show it in use, with a consistent setting. Name the physical subject, action, lighting, setting, angle and free space. Vary wide, detail and outcome views. Follow the approved treatment. If photographic use realistic camera scenes. Include any supplied recurring character by name. No captions, lettering, logos, real people or existing characters. No pictures means an empty list.",
         {
           brand,
           goal,
           approach,
           treatment,
+          concept,
           character: input.character,
           style,
           copy: copy.slides.map(({ heading, body, id }) => ({ id, heading, body })),
@@ -322,11 +352,12 @@ export function carouselTeam(input: Input) {
       );
       const layouts = await ask(
         "Designer",
-        "Return a decision string and slides in choices order with id, layout from allowed, tone (base, reverse or accent). Follow the approved concept. Alternate light and dark, vary photo framing and type hierarchy. No editing the words.",
+        "Return decision and slides in choices order. Each slide requires id, layout from allowed, tone (base, reverse or accent), design. Act as an editorial graphic designer on a 1080x1350 portrait. Design is {heading:{x,y,width,size},body:{x,y,width,size},align,shade,strokes}. Each frame uses INTEGER percentages x,y from top left and width (24 to 92, x+width <= 98); size in pixels (heading 80-180, body 40-66). Supply both frames even when blank. Reserve the top 12% for folios. Headline first, body below, with enough space for all lines. Use tight headlines, asymmetric scale, intentional negative space. Align is left, center or right. For photos pick a layout that matches the planned free space, shade left, right, top or bottom behind type, keep the subject clear. For plain cards shade none. Strokes is an array of up to 12 open polylines of 2-24 [x,y] integer percent points each, e.g. [[[6,56],[25,54],[31,56]]]. Draw an original simple line diagram on a text card in free space between heading and body if it helps explain a step. No text or numbers in strokes. Otherwise use []. Never cover words. Follow the chosen concept and vary rhythm. No editing the words.",
         {
           approach,
           style: style.tokens,
           copy: copy.slides,
+          concept,
           direction: directionPlan.pictures,
           choices: layoutOptions,
           layouts: structure.layouts,
@@ -338,10 +369,21 @@ export function carouselTeam(input: Input) {
             r.slides.some((s, i) => !layoutOptions[i]!.allowed.some((l) => l === s.layout))
           )
             return "Use only allowed layouts and exact IDs in order.";
+          for (const [i, s] of r.slides.entries()) {
+            const { heading, body } = s.design;
+            if (copy.slides[i]!.body && body.y < heading.y + 14)
+              return "Leave enough height for the heading before the body. Keep at least 14 percentage points between their tops.";
+          }
           return "";
         },
       );
-      const planned = slots.map((s) => setTone(s, layouts.slides.find((l) => l.id === s.id)?.tone));
+      const planned = slots.map((s) => {
+        const choice = layouts.slides.find((l) => l.id === s.id);
+        if (!choice || protectedSlide(s)) return s;
+        const slide = setTone(s, choice.tone);
+        if (!canLayer({ ...slide, layout: choice.layout })) return slide;
+        return { ...slide, layers: { ...startComposition(s), ...choice.design } };
+      });
       // Correct runs of the same colour without introducing any new brand colours.
       for (let i = 1; i < planned.length; i++)
         if (
@@ -365,16 +407,19 @@ export function carouselTeam(input: Input) {
               body: row.body,
               sourceIds: [...new Set(bank.filter((f) => row.facts.includes(f.id)).map((f) => f.source))],
               layout: layouts.slides.find((l) => l.id === s.id)!.layout,
-              visualPrompt: directionPlan.pictures.find((p) => p.id === s.id)?.visualPrompt ?? "",
+              visualPrompt: pictureIds.includes(s.id)
+                ? directionPlan.scene + " " + directionPlan.pictures.find((p) => p.id === s.id)!.visualPrompt
+                : "",
             };
           }),
           notes: {
             takeaway: copy.takeaway,
             decisions: [
               "Fact checker · " + checked.decision,
-              "Editorial director · " + plan.decision,
+              "Concept " + plan.selected + " of 3 · " + concept.hook + " — " + plan.decision.slice(0, 148),
+              "Alternatives · " + plan.concepts.filter((_, i) => i !== plan.selected - 1).join(" / "),
               "Copywriter · " + copy.decision,
-              "Art director · " + directionPlan.decision,
+              "Shoot · " + directionPlan.scene,
               "Designer · " + layouts.decision,
             ],
           },
@@ -383,10 +428,10 @@ export function carouselTeam(input: Input) {
     },
   };
 }
-function auditPrompt(bank: unknown, slides: unknown, limit: number) {
+function auditPrompt(bank: unknown, slides: unknown, limit: number, brief: object) {
   const prompt =
-    "Evidence review. Check only text for factual errors using the supplied facts as a whole. Brief headlines without a claim are fine. No need for citations or further details. Only flag false or unsupported visible claims. Equivalent quantities using different time units are valid. A time within the stated range is valid. Ignore reused citations. Return checks for every slide in order with id, status and a short reason. Use supported for claims matching the facts, no-claim for questions, opinions or ordinary calls to save, unsupported only for genuinely false or unsubstantiated claims.\nINPUT_DATA\n" +
-    JSON.stringify({ bank, slides });
+    "Evidence review. First check the whole story against the chosen script: does the opening lead into the promised action, without getting sidetracked by other facts? Return onBrief (boolean), direction (short explanation or actionable rewrite guidance), and checks. Separately check factual errors using the supplied facts as a whole. Brief headlines without a claim are fine. No need for citations or further details. Only flag false or unsupported visible claims. Equivalent quantities using different time units are valid. A time within the stated range is valid. Ignore reused citations. Return checks for every slide in order with id, status and a short reason. Use supported for claims matching the facts, no-claim for questions, opinions or ordinary calls to save, unsupported only for genuinely false or unsubstantiated claims.\nINPUT_DATA\n" +
+    JSON.stringify({ brief, bank, slides });
   if (Buffer.byteLength(teamSystem + "\n" + prompt) > limit)
     throw AppError.badRequest("Evidence review exceeds its confirmed limit.");
   return prompt;

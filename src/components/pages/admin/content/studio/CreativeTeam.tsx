@@ -18,10 +18,10 @@ export function CreativeTeam({ slides, pictures, job }: { slides: number; pictur
   const channel = job?.options?.agentChannel;
   const tasks = [
     "Checks claims against your sources.",
-    "Sets the angle and closing action.",
+    "Pitches three hooks and selects one for your script.",
     `Writes and checks ${slides} slides.`,
     pictures ? `Plans ${pictures} ${pictures === 1 ? "picture" : "pictures"}.` : "Sets a type-only direction.",
-    "Chooses layouts and colours.",
+    "Places text, photos and line drawings.",
     "Reviews a rendered preview and adjusts the design.",
   ];
   const active = job?.state === "running";
@@ -32,7 +32,7 @@ export function CreativeTeam({ slides, pictures, job }: { slides: number; pictur
         {team.map(({ name, icon: Icon }, index) => {
           const current = active && (job?.progress?.stage === name || (name === "Copywriter" && job?.progress?.stage === "Evidence review"));
           const complete = job?.steps?.some(step => step.stage === name && step.state === "complete");
-          const note = job?.notes?.decisions.find(line => line.startsWith(name + " · "))?.slice(name.length + 3);
+          const note = job?.notes?.decisions.filter(line => line.startsWith(name+" · ") || (name==="Editorial director" && /^(Concept |Alternatives · )/.test(line)) || (name==="Art director" && line.startsWith("Shoot · "))).map(line=>line.startsWith(name+" · ")?line.slice(name.length+3):line).join(" ");
           return (
             <li key={name} aria-current={current ? "step" : undefined} className="flex items-start gap-2">
               <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--studio-select)]" />

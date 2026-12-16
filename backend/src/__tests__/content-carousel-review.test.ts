@@ -81,3 +81,23 @@ it("never lets a vision response change a protected page", async () => {
     /outside the approved layouts/,
   );
 });
+
+it("accepts a precise frame correction without changing the copy, picture layout or stroke data",async()=>{
+ const {startComposition}=await import("../../../shared/carousel-layers.mjs");
+ const layers=startComposition(card);
+ const first={...card,layers};
+ const send=vi.fn().mockResolvedValueOnce({summary:"Move the heading.",changes:[{position:1,layout:card.layout,tone:"base",reason:"Move it up",adjust:{heading:{...layers.heading,y:15}}}]}).mockResolvedValueOnce({summary:"Clear",changes:[]});
+ const review=await critique([first,second],new Map(),"bold-type",send);
+ expect(review.approved).toBe(true);
+ expect(review.slides[0]).toEqual({...first,layers:{...layers,heading:{...layers.heading,y:15}}});
+ expect(first.layers.heading.y).toBe(18);
+});
+it("rejects invalid frame bounds and executable or oversized graphics",async()=>{
+ const {layersSchema}=await import("../modules/content/carousel-layer-schema.js");
+ const {startComposition}=await import("../../../shared/carousel-layers.mjs");
+ const good=startComposition(card);
+ expect(layersSchema.safeParse(good).success).toBe(true);
+ for(const change of [{heading:{...good.heading,x:65}},{photo:{...good.photo,zoom:99}},{strokes:["<svg/>"]},{strokes:[[[0,0],[1,101]]]},{strokes:Array(13).fill([[0,0],[1,1]])}]){
+   expect(layersSchema.safeParse({...good,...change}).success).toBe(false);
+ }
+});

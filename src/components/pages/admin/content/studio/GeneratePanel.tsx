@@ -229,6 +229,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                     </fieldset>
                     {generationOptions.imageCount > 0 && (
                       <div className="space-y-2">
+                        {source && generationOptions.imageCount>1 && <p className="text-xs leading-5 text-muted-foreground">For a consistent shoot, photo decks reuse the first generated photo when a reference slot is free. Choose high quality for a final review.</p>}
                         <ImageChoiceFields value={s.imageChoice} disabled={locked} onChange={s.setImageChoice} />
                         <p className="text-xs leading-5 text-muted-foreground">Larger and higher-quality illustrations cost more. The cost check shows the amount for each one and in total.</p>
                       </div>

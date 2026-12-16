@@ -325,7 +325,7 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
       <ExportPanel s={s} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} handoff={handoffNode} onCloseAutoFocus={restoreFocus} />
       {slide && (
         <LayoutChooser open={chooser} onOpenChange={setChooser} slide={slide} index={s.index} total={slides.length} options={layouts} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={around}
-          disabled={!s.mayEdit} fits={fitsLayout} accountId={account?.id} onChoose={(id) => s.change({ layout: (id || undefined) as Slide["layout"] })} onCloseAutoFocus={restoreFocus} />
+          disabled={!s.mayEdit} fits={fitsLayout} accountId={account?.id} onChoose={(id) => s.change({ layers:undefined, layout: (id || undefined) as Slide["layout"] })} onCloseAutoFocus={restoreFocus} />
       )}
       <Dialog open={overview} onOpenChange={setOverview}>
         <DialogContent style={look} onCloseAutoFocus={restoreFocus} className={cn("maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground sm:max-w-4xl", touchTargets)}>
