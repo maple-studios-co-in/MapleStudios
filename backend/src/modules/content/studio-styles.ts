@@ -1,3 +1,4 @@
+import { visualId, visualStyle, type Visual } from "./brand-visual.js";
 import {AdminUser} from "../auth/admin.model.js";
 import {marketingProject} from "./automation.js";
 import {contrastRatio} from "../../../../shared/carousel-layout.mjs";
@@ -138,14 +139,33 @@ async function current(id: string): Promise<StyleProfile | null> {
     );
   return plain(stored);
 }
+// Resolve a saved slide's actual direction on subsequent image edits.
+// Only revisions of the currently approved identity can match.
+async function brandStyle(projectId: string, choice?: Visual["preferred"] | number) {
+  const saved = await db()
+    .collection<{ _id: string; profile: { brand: {name: string}; planning?: {visual?: Visual} } }>("content_studio_settings")
+    .findOne({ _id: "creative:" + projectId }, { projection: { "profile.brand.name": 1, "profile.planning.visual": 1 } });
+  const visual = saved?.profile.planning?.visual;
+  if (!visual || !saved) return undefined;
+  const name = saved.profile.brand.name;
+  if (typeof choice === "number") {
+    for (const route of Object.keys(visual.routes) as Visual["preferred"][]) {
+      const style = visualStyle(projectId, name, visual, route);
+      if (style.revision === choice) return style;
+    }
+    throw AppError.conflict("The brand style changed. Generate a new draft before creating more pictures.");
+  }
+  return visualStyle(projectId, name, visual, choice);
+}
 export async function resolveStudioStyle(
   req: PolicyRequest,
   projectId: string,
   id = "maple-editorial",
   action = "run",
+  direction?: Visual["preferred"] | number,
 ): Promise<StyleProfile> {
   await assertPermission(req, "generation", action, { projectId });
-  const profile = await current(idSchema.parse(id));
+  const profile = id === visualId(projectId) ? await brandStyle(projectId, direction) : await current(idSchema.parse(id));
   if (!profile || !profile.active)
     throw AppError.conflict(
       "The selected style is missing or inactive. Choose an active style.",
@@ -166,6 +186,10 @@ export async function listStudioStyles(
     ).map((row) => row._id),
   ]);
   const result: StyleProfile[] = [];
+  if (forProject) {
+    const own = await brandStyle(projectId);
+    if (own) result.push(own);
+  }
   // Only a list asked for on behalf of a project is fitted to its brand. The settings screen edits the styles themselves.
   const brand = forProject ? await projectBrand(forProject) : null;
   for (const id of ids) {

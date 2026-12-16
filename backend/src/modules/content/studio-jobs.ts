@@ -10,6 +10,7 @@ import {readableReferences,loadReferenceImages,type AnyReference} from './studio
 import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
 import {layoutIds,isBleedLayout,fillsSlide,collageSources,checkCarouselFit} from '../../../../shared/carousel-layout.mjs';
 import {approvedSkillContext} from './copywriting.js';
+import {visualId} from './brand-visual.js';
 import {resolveStudioStyle} from './studio-styles.js';
 import {projectBrand} from './project-brand.js';
 import {claimStudioSeat,releaseStudioSeat} from './studio-admission.js';
@@ -53,11 +54,11 @@ async function context(req:PolicyRequest,projectId:string,itemId:string,kind:'st
  const generation=normalizeGeneration(config);
  const creative=await creativeGenerationContext(req,projectId);
  const imagePreferences={brand:creative.profile.brand.name,voice:creative.profile.brand.voice,imageTreatment:creative.profile.defaults.imageTreatment,guidance:creative.guidance};
- const selectedOptions=kind==='carousel'?carouselOptionsSchema.parse({...(options?.agentChannel?{agentChannel:options.agentChannel}:{}),...(options?.direction?{direction:options.direction}:{}),slideCount:options?.slideCount??creative.profile.defaults.slideCount,imageCount:options?.imageCount??creative.profile.defaults.imageCount,styleId:options?.styleId??creative.profile.defaults.styleId,imageSize:options?.imageSize??creative.profile.defaults.imageSize,imageQuality:options?.imageQuality??creative.profile.defaults.imageQuality,...(options?.characterId?{characterId:options.characterId}:{}),...(options?.skillIds?{skillIds:options.skillIds}:{}),...(options?.brief&&Object.values(options.brief).some(v=>v?.trim())?{brief:options.brief}:{})}):undefined;
+ const selectedOptions=kind==='carousel'?carouselOptionsSchema.parse({...(options?.agentChannel?{agentChannel:options.agentChannel}:{}),...(options?.direction?{direction:options.direction}:{}),slideCount:options?.slideCount??creative.profile.defaults.slideCount,imageCount:options?.imageCount??creative.profile.defaults.imageCount,styleId:options?.styleId??(creative.profile.planning?.visual?visualId(projectId):creative.profile.defaults.styleId),imageSize:options?.imageSize??creative.profile.defaults.imageSize,imageQuality:options?.imageQuality??creative.profile.defaults.imageQuality,...(options?.characterId?{characterId:options.characterId}:{}),...(options?.skillIds?{skillIds:options.skillIds}:{}),...(options?.brief&&Object.values(options.brief).some(v=>v?.trim())?{brief:options.brief}:{})}):undefined;
  const variant=selectedOptions?.agentChannel?item.variants.find(v=>v.channel===selectedOptions.agentChannel):undefined;
  if(options?.agentChannel&&(!variant?.script?.trim()||item.format!=='carousel'))throw AppError.badRequest('Save a script for the selected carousel channel first.');
  const script=variant?{channel:variant.channel,text:variant.script,revision:variant.revision}:undefined;
- const style=kind==='carousel'?await resolveStudioStyle(req,projectId,selectedOptions!.styleId):item.studio?.style?await resolveStudioStyle(req,projectId,item.studio.style.id):undefined;
+ const style=kind==='carousel'?await resolveStudioStyle(req,projectId,selectedOptions!.styleId,"run",selectedOptions!.direction):item.studio?.style?await resolveStudioStyle(req,projectId,item.studio.style.id,"run",item.studio.style.revision):undefined;
  // A run may name one approved character of this project. It is resolved, and refused, here: before anything is reserved or sent, and again at every recheck.
  const characterId=kind==='carousel'?selectedOptions!.characterId:kind==='image'?options?.characterId:undefined,character=characterId?await resolveRunCharacter(req,projectId,characterId):undefined;
  if(kind!=='carousel'&&style&&item.studio?.style?.revision!==style.revision)throw AppError.conflict('This deck uses an older style revision. Generate a complete new draft to adopt the updated style.');
@@ -120,6 +121,7 @@ INPUT_DATA\n${JSON.stringify(base)}`;
  const team=script?carouselTeam({
   direction:selectedOptions?.direction??'field-guide',goal:selectedOptions?.brief?.goal||planning?.goal||item.title,
   sources:[...evidence.flatMap(e=>(e as {sources:{id:string;excerpt:string}[]}).sources),...documentSources.filter(s=>s.purpose==='factual_evidence').flatMap(s=>s.sections.map(section=>({id:s.id+':'+section.id,excerpt:section.text})))],
+  brandDirection:style?.id===visualId(projectId)?style.markdown:undefined,
   writing:{script,planning:planning&&{offer:planning.offer,themes:planning.themes,example:planning.example,avoid:planning.avoid,goal:planning.goal},brand:creative.profile.brand,voiceRules:creative.guidance,project,resolvedBrief,skills:skillSet?.skills,editorialRules,brandReferences:brand,
     protectedCopy:slides.filter(s=>s.locked||s.type==='video').map(({id,heading,body})=>({id,heading,body}))},
   structure:structure!,style:base.style!,brand:creative.profile.brand.name,treatment:creative.profile.defaults.imageTreatment,character:character?.name,slots:slides,imageCount:selectedOptions!.imageCount

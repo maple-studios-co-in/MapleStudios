@@ -104,6 +104,7 @@ export const routeManifest:RoutePermission[] = [
 {"method": "GET", "path": "/api/v1/content/studio/creative/projects", "public": false, "authority": "permission", "permissions": ["generation.read"]},
 {"method": "GET", "path": "/api/v1/content/projects/:projectId/creative-settings", "public": false, "authority": "permission", "permissions": ["generation.read"]},
 {"method": "PUT", "path": "/api/v1/content/projects/:projectId/creative-settings", "public": false, "authority": "permission", "permissions": ["generation.update"]},
+{"method": "POST", "path": "/api/v1/content/projects/:projectId/creative-settings/analyse", "public": false, "authority": "permission", "permissions": ["generation.read", "generation.update", "generation.run"]},
 {"method": "POST", "path": "/api/v1/content/projects/:projectId/creative-settings/guidance", "public": false, "authority": "permission", "permissions": ["learning.propose"]},
 {"method": "POST", "path": "/api/v1/content/projects/:projectId/creative-settings/guidance/:ruleId/decision", "public": false, "authority": "permission", "permissions": ["learning.activate"]},
 {"method": "GET", "path": "/api/v1/content/projects/:projectId/creative-defaults", "public": false, "authority": "permission", "permissions": ["generation.read", "generation.run"]},

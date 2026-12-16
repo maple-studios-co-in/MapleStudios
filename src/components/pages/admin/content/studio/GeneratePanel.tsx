@@ -139,7 +139,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                       <summary className="cursor-pointer font-medium break-words">{source.script?.split("\n")[0]?.slice(0,95)} · View saved script</summary>
                       <p className="mt-2 whitespace-pre-wrap break-words text-muted-foreground">{source.script}</p>
                     </details>
-                    <DirectionPicker value={generationOptions.direction} disabled={locked} pictures={generationOptions.imageCount}
+                    <DirectionPicker identity={s.identity?.styleId===generationOptions.styleId?s.identity:undefined} value={generationOptions.direction} disabled={locked} pictures={generationOptions.imageCount}
                       sample={styleList.find(style => style.id === generationOptions.styleId)?.sample}
                       onChoose={direction => s.setGeneration({direction})} />
                     <details className="text-sm">

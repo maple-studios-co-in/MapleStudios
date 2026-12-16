@@ -99,6 +99,7 @@ type Input = {
   style: ReturnType<typeof portableStyle>;
   structure: ReturnType<typeof carouselStructure>;
   brand: string;
+  brandDirection?: string;
   treatment: string;
   character?: string;
   slots: Slide[];
@@ -120,16 +121,20 @@ export function carouselTeam(input: Input) {
   const sequence = structure.slots
     .filter((slot) => ids.includes(slot.id))
     .map((s) => ({ id: s.id, role: s.role, picture: !!s.illustrated }));
-  const approach = treatments[direction];
-  const editorial = { brand, goal, approach, sequence, context: input.writing };
+  const approach = input.brandDirection
+    ? treatments[direction] + " Approved visual treatment only, never evidence: " + input.brandDirection
+    : treatments[direction];
+  // A moodboard can suggest a different story. Keep its example actions out
+  // of the writing stages, where the selected post is the only brief.
+  const editorial = { brand, goal, approach: treatments[direction], sequence, context: input.writing };
   const script = input.writing.script;
   const limits: Record<Role, number> = {
-    "Fact checker": bytes(facts) + bytes(goal) + 2500,
+    "Fact checker": bytes(facts) + bytes(script) + 2500,
     "Editorial director": bytes(editorial) + bytes(facts) + 4000,
     Copywriter: bytes(editorial) + bytes(facts) + 8500,
     "Evidence review": bytes(facts) + bytes(script) + 18000,
-    "Art director": bytes(style) + 22000,
-    Designer: 26000 + bytes(style.tokens) + bytes(structure.layouts),
+    "Art director": bytes(style) + bytes(approach) + 22000,
+    Designer: 26000 + bytes(approach) + bytes(style.tokens) + bytes(structure.layouts),
     "Design critic": 12000,
   };
   // Each text stage can revise once. The visual stage has a separate allowance
@@ -166,7 +171,7 @@ export function carouselTeam(input: Input) {
           const parsed = schema.safeParse(await send(role, prompt));
           if (!parsed.success) {
             const first = parsed.error.issues[0]!;
-            if (first.code !== "too_big" && role !== "Designer")
+            if (first.code !== "too_big" && first.code !== "unrecognized_keys" && role !== "Designer")
               throw AppError.badRequest(role + " returned an invalid response.");
             feedback =
               "Invalid response at " +
@@ -184,8 +189,8 @@ export function carouselTeam(input: Input) {
       }
       const checked = await ask(
         "Fact checker",
-        "Review each sentence independently. Select ALL relevant facts including consequences, timing, the next step and cautions. Return an object with approved (array of exact fact IDs) and decision (what is supported or missing). Never add facts. With no evidence, approve none.",
-        { goal, facts },
+        "Review each sentence independently. Select all facts supporting the specific saved script, keeping its qualifiers, timing and cautions. Stop at the final action in this post. Exclude subsequent steps, even if they belong to the same topic. Return an object with approved (array of exact fact IDs) and decision (what is supported or missing). Never add facts. With no evidence, approve none.",
+        { script, facts },
         checker,
         (r) => {
           if (r.approved.some((f) => !facts.some((x) => x.id === f && sources.has(x.source))))
@@ -234,7 +239,7 @@ export function carouselTeam(input: Input) {
       const accepted = new Map<string, z.infer<typeof writer>["slides"][number]>();
       const copy = await ask(
         "Copywriter",
-        "Write final carousel copy for the reader in their language. Stay faithful to the chosen concept and script. Use only relevant bank facts as evidence, in story order. Make the first slide deliver the premise. Keep each slide distinct. Use headlines a person would say. Use a different short, specific heading on every card. On picture slides use a complete heading under 32 characters and leave body empty. On other slides aim for 18 to 85 characters of body. If the last slide is a picture the final action still needs a short body. The last slide must include one self-contained action in its body. No references to external content, production notes, claims without evidence, or invented details. Return takeaway and decision strings and slides in sequence order, each with id, heading, body, facts (array of supporting bank IDs). " +
+        "Write final carousel copy for the reader in their language. Use exactly three top-level keys: takeaway, decision, slides. Omit concept fields. Stay faithful to the chosen concept and script. Use only relevant bank facts as evidence, in story order. Make the first slide deliver the premise. Keep each slide distinct. Use headlines a person would say. Use a different short, specific heading on every card. On picture slides use a complete heading under 32 characters and leave body empty. On other slides aim for 18 to 85 characters of body. If the last slide is a picture the final action still needs a short body. The last slide must include one self-contained action in its body. No references to external content, production notes, claims without evidence, or invented details. Return takeaway and decision strings and slides in sequence order, each with id, heading, body, facts (array of supporting bank IDs). " +
           instructions,
         {
           brand,
@@ -332,7 +337,7 @@ export function carouselTeam(input: Input) {
       const layoutOptions = choices(copy.slides);
       const directionPlan = await ask(
         "Art director",
-        "Direct one coherent shoot for the chosen concept. Return scene (under 200 characters defining a repeatable location, distinctive prop materials, light direction and palette shared by all shots), a decision string and pictures in pictureIds order. Keep physical scale, wear, reflections, cast shadows and perspective credible. Avoid catalogue symmetry and decorative filler. Each entry has id and visualPrompt. Write a distinct standalone scene per photo as two natural sentences, no filenames, lists or delimiters. Name the exact product or equipment from the goal in each shot. Show it in use, with a consistent setting. Name the physical subject, action, lighting, setting, angle and free space. Vary wide, detail and outcome views. Follow the approved treatment. If photographic use realistic camera scenes. Include any supplied recurring character by name. No captions, lettering, logos, real people or existing characters. No pictures means an empty list.",
+        "Direct one coherent shoot for the chosen concept. Return scene (under 200 characters defining a repeatable location, distinctive prop materials, light direction and palette shared by all shots), a decision string and pictures in pictureIds order. Keep physical scale, wear, reflections, cast shadows and perspective credible. Avoid catalogue symmetry and decorative filler. Each entry has id and visualPrompt. Write a distinct standalone scene per photo as two natural sentences, no filenames, lists or delimiters. Name the exact product or equipment from the goal in each shot. Show it in use, with a consistent setting. Name the physical subject, action, lighting, setting, angle and free space. Vary wide, detail and outcome views. Use only the subjects and actions in this copy. Adapt visual examples to this story, even when they suggest a different subject or number of frames. Follow the approved treatment. If photographic use realistic camera scenes. Include any supplied recurring character by name. No captions, lettering, logos, real people or existing characters. No pictures means an empty list.",
         {
           brand,
           goal,

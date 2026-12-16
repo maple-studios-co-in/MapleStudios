@@ -9,8 +9,12 @@ import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { message } from "../business/api";
 import { contentApi } from "./api";
 
+import { BrandReferences } from "./BrandReferences";
+import { visualProblem, type Visual } from "./brand-identity";
+
 export type Evidence = { title: string; url: string; excerpt: string };
 export type Planning = {
+  visual?: Visual;
   accent?: string;
   offer: string;
   audience: string;
@@ -37,7 +41,7 @@ const empty: Planning = {
   sources: [],
   competitors: [],
 };
-const names = ["Audience", "Voice & themes", "Sources"];
+const names = ["Audience", "Voice", "Sources", "Look"];
 const label = "grid min-w-0 gap-1.5 text-sm font-medium";
 export function CampaignBrand({
   settings,
@@ -58,6 +62,8 @@ export function CampaignBrand({
     [brand, setBrand] = useState(settings.profile.brand);
   const [plan, setPlan] = useState(settings.profile.planning ?? empty);
   const [topics, setTopics] = useState(plan.themes.join(", "));
+  const [reviewing, setReviewing] = useState(false);
+  const last = (settings.generationAvailable && settings.capabilities["generation.run"]) || plan.visual ? 3 : 2;
   const [error, setError] = useState("");
   function field(
     key: "offer" | "goal" | "audience" | "example" | "avoid",
@@ -84,7 +90,7 @@ export function CampaignBrand({
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    if (busy) return;
+    if (busy || reviewing) return;
     setError("");
     if (
       step === 1 &&
@@ -96,7 +102,11 @@ export function CampaignBrand({
       setError("Choose one to six distinct themes of up to 70 characters each.");
       return;
     }
-    if (step < 2) {
+    if (step === last && visualProblem(plan.visual)) {
+      setError(visualProblem(plan.visual));
+      return;
+    }
+    if (step < last) {
       go(step + 1);
       return;
     }
@@ -116,7 +126,7 @@ export function CampaignBrand({
   return (
     <form onSubmit={submit} className="space-y-5">
       <div className="flex gap-1.5 pr-9">
-        {names.map((n, i) => (
+        {names.slice(0, last + 1).map((n, i) => (
           <div
             key={n}
             aria-current={step === i ? "step" : undefined}
@@ -131,7 +141,14 @@ export function CampaignBrand({
       </div>
       <div>
         <DialogTitle className="text-2xl tracking-tight">
-          {["Who are you speaking to?", "How should the brand sound?", "What can we draw from?"][step]}
+          {
+            [
+              "Who are you speaking to?",
+              "How should the brand sound?",
+              "What can we draw from?",
+              "What should it look like?",
+            ][step]
+          }
         </DialogTitle>
         <DialogDescription className="mt-1.5">
           {
@@ -139,6 +156,7 @@ export function CampaignBrand({
               "One brand per project. These answers guide the plan and future drafts.",
               "Writers use your voice. The strategist chooses from your themes.",
               "Optional. Paste the passages you want analysed. Links give credit and won’t be fetched.",
+              "Optional. Turn a few references into an editable style for the planner and new carousels.",
             ][step]
           }
         </DialogDescription>
@@ -221,20 +239,10 @@ export function CampaignBrand({
               />
               Accent colour for idea previews
             </label>
-            {field(
-              "example",
-              "A line that sounds like you (optional)",
-              "One small change for tomorrow’s cup.",
-              400,
-            )}
-            {field(
-              "avoid",
-              "Words, claims or topics to avoid (optional)",
-              "No health claims or pressure to buy",
-              400,
-            )}
+            {field("example", "A line that sounds like you (optional)", "One small change for tomorrow’s cup.", 400)}
+            {field("avoid", "Words, claims or topics to avoid (optional)", "No health claims or pressure to buy", 400)}
           </>
-        ) : (
+        ) : step === 2 ? (
           (["sources", "competitors"] as const).map((key) => {
             const edit = (rows: Evidence[]) => setPlan({ ...plan, [key]: rows });
             return (
@@ -304,12 +312,35 @@ export function CampaignBrand({
               </section>
             );
           })
+        ) : (
+          <BrandReferences
+            root={root}
+            revision={settings.revision}
+            visual={plan.visual}
+            canAnalyse={settings.generationAvailable && settings.capabilities["generation.run"]}
+            details={{
+              name: brand.name,
+              voice: brand.voice,
+              offer: plan.offer,
+              audience: plan.audience,
+              example: plan.example,
+              goal: plan.goal,
+              avoid: plan.avoid,
+            }}
+            setBusy={setBusy}
+            onReview={setReviewing}
+            onChange={(visual, voice) => {
+              setError("");
+              setPlan({ ...plan, visual, accent: visual?.accent ?? plan.accent });
+              if (voice) setBrand({ ...brand, voice });
+            }}
+          />
         )}
       </fieldset>
-      {step === 2 && (
+      {step === last && (
         <p className="text-xs text-muted-foreground">
-          Save only material you have permission to share with the project and its AI providers. Saving updates
-          future suggestions and clears the current proposal. Saved drafts stay in your planner.
+          Save only material you have permission to share with the project and its AI providers. Saving updates future
+          suggestions and clears the current proposal. Saved drafts stay in your planner.
         </p>
       )}
       {error && (
@@ -320,7 +351,7 @@ export function CampaignBrand({
       <div className="flex justify-between gap-2">
         <Button
           type="button"
-          disabled={busy}
+          disabled={busy || reviewing}
           variant="outline"
           onClick={() => {
             setError("");
@@ -330,8 +361,8 @@ export function CampaignBrand({
         >
           {step ? "Back" : "Cancel"}
         </Button>
-        <Button disabled={busy}>
-          {step === 2 ? (busy ? "Saving…" : "Save brand") : "Continue"}
+        <Button disabled={busy || reviewing}>
+          {step === last ? (busy ? "Working…" : "Save brand") : "Continue"}
           <ArrowRight />
         </Button>
       </div>

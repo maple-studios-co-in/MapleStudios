@@ -1,5 +1,6 @@
 "use client";
 
+import {initialStyle, type Identity} from "../brand-identity";
 import { patchPictures, type PictureScope } from "./picture-tools";
 import { collageInfo } from "./layout-module";
 import { fileStem, slideFile } from "./file-names";
@@ -106,6 +107,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   const [skillChoice, setSkillChoice] = useState<SkillChoice>({ automatic: true, selected: [] });
   /** The styles API's active entries, kept whole so the picker can read whatever each one carries. */
   const [styles, setStyles] = useState<unknown[]>([]);
+  const [identity,setIdentity]=useState<Identity>();
   const [stylesError, setStylesError] = useState("");
   const [defaultsLoading, setDefaultsLoading] = useState(true);
   const generationTouched = useRef(false);
@@ -199,16 +201,17 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     setDefaultsLoading(true);
     void Promise.all([
       contentApi<{ styles: unknown[] }>(`/studio/styles?projectId=${item.projectId}`),
-      contentApi<{ defaults: CarouselOptions }>(`/projects/${item.projectId}/creative-defaults`),
+      contentApi<{ defaults: CarouselOptions; identity?:Identity }>(`/projects/${item.projectId}/creative-defaults`),
     ]).then(([result, saved]) => {
       if (!live) return;
       const activeStyles = (Array.isArray(result.styles) ? result.styles : []).filter((style): style is { id: string; active: boolean } =>
         !!style && typeof style === "object" && typeof (style as { id?: unknown }).id === "string" && (style as { active?: unknown }).active === true);
+      setIdentity(saved.identity);
       setStyles(activeStyles);
       if (!generationTouched.current) {
         setGenerationOptions({
           slideCount: saved.defaults.slideCount, imageCount: clampIllustrations(saved.defaults.imageCount, saved.defaults.slideCount),
-          styleId: activeStyles.some((s) => s.id === startStyle.current) ? startStyle.current! : activeStyles.some((s) => s.id === saved.defaults.styleId) ? saved.defaults.styleId : activeStyles[0]?.id ?? "",
+          styleId: initialStyle(activeStyles, startStyle.current ?? undefined, saved.identity?.styleId, saved.defaults.styleId),
         });
         setAutoImages(!(saved.defaults.imageCount > 0));
         setImageChoiceState(defaultImageChoice(saved.defaults));
@@ -886,7 +889,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     change, changeSlide, changeAll, copyLookFrom, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
     pictureIds, pictureScope, picturePlan, clearPicturePlan, preparePictures, placePictures,
     dialog, setDialog, partKind, canGeneratePicture, generateStep, setGenerateStep, openGenerate, setLayouts, readyJob, runningJob, dismissResult, discardEdits, keepBoxed, boxedKept: !!studio && boxedKept.includes(studio.deck.deckId),
-    styles, stylesError, defaultsLoading, generationOptions, illustrationsAuto: autoImages, illustrationsNote: autoNote, setGeneration, setIllustrations, imageChoice, setImageChoice, imageEstimateCurrent, characters, characterId: chosenCharacter, setCharacter, briefDraft, setBriefDraft,
+    identity, styles, stylesError, defaultsLoading, generationOptions, illustrationsAuto: autoImages, illustrationsNote: autoNote, setGeneration, setIllustrations, imageChoice, setImageChoice, imageEstimateCurrent, characters, characterId: chosenCharacter, setCharacter, briefDraft, setBriefDraft,
     skillLibrary, skillChoice, setSkillChoice, activeSkills,
     estimate, estimateError, confirmRefusal, costCheckDue, resultStake: resultAtStake(jobs, studio?.deck.revision), illustrationRoom: room, estimateCurrent, requiredQuestion, getEstimate, queue, requestInProgress, hasRunningJob, hasReadyJob,
     jobs, jobsError, loadJobs, expandedResultId, setExpandedResultId, applyJob, cancelJob,

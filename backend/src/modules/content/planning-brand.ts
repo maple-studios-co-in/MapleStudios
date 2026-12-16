@@ -1,3 +1,4 @@
+import { approvedVisual } from "./brand-visual.js";
 import { z } from "zod";
 import { safeEvidenceUrl } from "./research.js";
 
@@ -14,6 +15,7 @@ const reference = z
 
 export const brandPlanning = z
   .object({
+    visual: approvedVisual.optional(),
     accent: z
       .string()
       .regex(/^#[0-9a-f]{6}$/i)
