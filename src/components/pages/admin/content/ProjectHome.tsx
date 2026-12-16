@@ -7,10 +7,10 @@ import { WeekPlanner } from "./WeekPlanner";
 import type { PlanSeed } from "./PlanPost";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { channels, statuses, type ItemSummary } from "./api";
+import { channels, dayKey, formatInstant, statuses, type ItemSummary } from "./api";
 import { formatOptions } from "./DeliveryControls";
 import { CreativeThumb, WorkList, type Row } from "./views";
-import { projectHome } from "./project-home";
+import { nextPlannedPost, projectHome } from "./project-home";
 
 const link = "inline-flex min-h-9 items-center gap-1 rounded-md text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring";
 const focus = "rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
@@ -29,12 +29,24 @@ export function ProjectHome({ focusDay,items, userId, person, onOpen, onPlan, di
     return () => window.clearInterval(timer);
   }, []);
   const { drafts, reviews } = projectHome(items, userId);
+  const upcoming = nextPlannedPost(items, now);
   const term = search.trim().toLowerCase();
   const matches = term ? items.filter(item => !item.archived && [item.title,item.format,item.campaign].some(v => v?.toLowerCase().includes(term)))
     .flatMap<Row>(item => item.variants.length ? item.variants.map(variant => ({item,variant})) : [{item}]) : [];
   const decks = drafts.filter(row => row.item.format === "carousel").slice(0,3);
   const others = drafts.filter(row => !decks.includes(row)).slice(0, decks.length ? 4 : 8);
   return <div className="space-y-7">
+    <section aria-label="Next planned post" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+      {upcoming ? <button type="button" disabled={disabled} className="flex min-w-0 flex-1 basis-60 items-center gap-3 rounded-lg text-left hover:bg-muted" onClick={()=>onOpen(upcoming)}>
+        <CreativeThumb row={upcoming} className="w-12 shrink-0"/>
+        <span className="min-w-0">
+          <span className="block text-xs text-muted-foreground">Next planned · {formatInstant(upcoming.variant.intendedAt!)} IST</span>
+          <strong className="block truncate text-sm">{title(upcoming)}</strong>
+          <span className="block text-xs text-muted-foreground">{channel(upcoming)} · {person(upcoming.item.ownerId)} · {statuses[upcoming.variant.status]}</span>
+        </span>
+      </button> : <p className="text-sm text-muted-foreground">No upcoming posts. Choose a date in the planner to get started.</p>}
+      <WorkspaceLink view="calendar" day={upcoming?dayKey(upcoming.variant.intendedAt!):undefined}>Open planner</WorkspaceLink>
+    </section>
     <WeekPlanner key={focusDay} focusDay={focusDay} items={items} onOpen={onOpen} disabled={disabled} now={now}
       onPlan={onPlan && ((day,channel)=>onPlan({ day,channel }))}/>
     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

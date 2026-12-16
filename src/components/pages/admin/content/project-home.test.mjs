@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadModule } from "./studio/load-module.mjs";
-const {contentView,contentPath,projectHome} = loadModule("./project-home.ts",import.meta.url);
+const {contentView,contentPath,projectHome,nextPlannedPost} = loadModule("./project-home.ts",import.meta.url);
 const {applyPlanTimes,weeklyRows,planWeek,calendarDate} = loadModule("./post-plan.ts",import.meta.url);
 const {dayKey,toInstant} = loadModule("./api.ts",import.meta.url);
 const variant = (channel,status="idea",intendedAt=null)=>({channel,status,intendedAt,revision:0});
@@ -105,4 +105,17 @@ test("closing a linked draft clears it, keeping the origin or a local Tasks retu
     assert.equal(closeDraftPath(base+"&returnTo="+encodeURIComponent(path)),"/admin/content?project=abc&view=review");
   }
   assert.equal(contentPath(base+"&returnTo="+encodeURIComponent(target),"saved"),"/admin/content?project=abc&view=saved");
+});
+
+test("Home resumes the next active channel, ignoring earlier publications, archived and untimed work",()=>{
+  const now=Date.parse("2027-01-01");
+  const next=variant("linkedin","approved","2027-01-05");
+  const items=[
+    draft(variant("instagram","published","2027-01-02"),variant("instagram","idea","2026-12-31")),
+    {...draft(variant("instagram","in_review","2027-01-03")),archived:true},
+    draft(variant("instagram")),
+  ];
+  assert.equal(nextPlannedPost(items,now),undefined);
+  items.push(draft(variant("instagram","in_review","2027-01-07"),next));
+  assert.equal(nextPlannedPost(items,now).variant,next);
 });

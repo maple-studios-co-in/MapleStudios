@@ -11,24 +11,30 @@ import { cn } from "@/lib/utils";
 import { channels, contentApi, dayKey, type Channel } from "./api";
 import { CampaignBrand, type Settings } from "./CampaignBrand";
 import { CampaignProposal, steps, type Campaign, type Proposal } from "./CampaignProposal";
-import {ProjectStrip} from "./MediaLibrary";
+import { nextMonth } from "./month-plan";
+import { workspaceTheme } from "./workspace-theme";
+import { ProjectStrip } from "./MediaLibrary";
 
 type Quote = { token: string; maximum?: number; model: string; stages: (keyof typeof steps)[] };
 type Page = "brand" | "brief" | "results";
 export function CampaignStudio({
   projectId,
   showMedia,
+  plannerDay,
   enabled,
   canCreate,
   onOpen,
+  onCalendar,
   onDraft,
   disabled,
 }: {
   projectId: string;
   showMedia?: boolean;
+  plannerDay?: string;
   enabled: boolean;
   canCreate: boolean;
   onOpen: (id: string) => void;
+  onCalendar: (date: string) => void;
   onDraft: (date: string) => void;
   disabled: boolean;
 }) {
@@ -45,6 +51,14 @@ export function CampaignStudio({
   const [goal, setGoal] = useState(""),
     [start, date] = useState(() => dayKey(new Date())),
     [count, size] = useState(3);
+  const today = dayKey(new Date());
+  const [monthly, setMonthly] = useState(false);
+  function changePeriod(month: boolean) {
+    setMonthly(month);
+    const first = (plannerDay ?? today).slice(0, 7) + "-01";
+    date(month ? (first >= today ? first : nextMonth(today)) : plannerDay && plannerDay >= today ? plannerDay : today);
+    size(month ? 12 : Math.max(3, platforms.length));
+  }
   const [platforms, pick] = useState<Channel[]>(["instagram"]),
     [web, search] = useState(false);
   const event = useRef(""),
@@ -81,9 +95,7 @@ export function CampaignStudio({
       timer: ReturnType<typeof setTimeout>;
     async function check() {
       try {
-        const response = await contentApi<{ plan: Proposal | null }>(
-          path + "?eventId=" + encodeURIComponent(eventId!),
-        );
+        const response = await contentApi<{ plan: Proposal | null }>(path + "?eventId=" + encodeURIComponent(eventId!));
         if (!live) return;
         if (!response.plan) {
           update(undefined);
@@ -116,7 +128,14 @@ export function CampaignStudio({
     wizard.current = target === "brief";
     show(target === "brief" && !ready ? "brand" : target);
   }
-  const campaign: Campaign = { goal: goal.trim() || profile?.planning?.goal || "", start, count, platforms, web };
+  const campaign: Campaign = {
+    ...(monthly ? { period: "month" as const } : {}),
+    goal: goal.trim() || profile?.planning?.goal || "",
+    start,
+    count,
+    platforms,
+    web,
+  };
   async function submit() {
     if (busy) return;
     setBusy(true);
@@ -144,99 +163,134 @@ export function CampaignStudio({
   }
   return (
     <div className="space-y-4">
-      <section
-        aria-label="Campaign planning"
-        className="grid min-w-0 gap-5 rounded-2xl bg-[#eaf2eb] p-4 text-[#142f27] sm:p-6 md:has-[.project-photos]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:p-7"
-      >
-        <div className="my-auto min-w-0 space-y-4 py-1 md:pr-3">
-          {profile && (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm font-medium">
-              {edit ? (
-                <button
-                  disabled={busy || working}
-                  className="inline-flex min-h-8 max-w-full wrap-anywhere items-center gap-1.5 rounded-md text-[#215547] hover:underline"
-                  onClick={() => open("brand")}
-                >
-                  <Palette size={16} />
-                  {ready ? profile.brand.name + " · Brand profile" : "Set up brand"}
-                  <ChevronRight size={14} />
-                </button>
-              ) : (
-                <span>{profile.brand.name}</span>
-              )}
-              {plan && (
-                <button
-                  className="inline-flex min-h-8 items-center gap-1 font-semibold underline underline-offset-4"
-                  onClick={() => open("results")}
-                >
-                  {working ? "View progress" : plan.state === "ready" ? "Review latest plan" : "Check last plan"}
-                </button>
-              )}
-            </div>
+      {plannerDay ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {plan && (
+            <Button variant="outline" disabled={busy} onClick={() => open("results")}>
+              {working ? "View progress" : plan.state === "ready" ? "Review plan" : "Last request"}
+            </Button>
           )}
-          <h2 className="text-[clamp(1.7rem,3vw,2.6rem)] leading-tight font-semibold tracking-[-.036em]">
-            {run ? "Plan a campaign" : canCreate ? "What will you make today?" : "Your week in content"}
-          </h2>
-          {run && (ready || edit) ? (
-            <form
-              className="flex max-w-2xl flex-wrap items-center gap-2 rounded-xl border border-[#cddfd4] bg-white p-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!busy && !disabled) open(working ? "results" : "brief");
+          {run && (ready || edit) && !working && (
+            <Button
+              variant="outline"
+              disabled={busy || disabled}
+              onClick={() => {
+                changePeriod(true);
+                open("brief");
               }}
             >
-              <Textarea
-                aria-label="Campaign goal"
-                rows={2}
-                className="min-h-12 min-w-0 flex-1 max-sm:basis-full resize-none border-transparent bg-transparent text-sm leading-5 shadow-none sm:py-1"
-                maxLength={240}
-                value={goal}
-                onChange={(e) => setGoal(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    e.currentTarget.form?.requestSubmit();
-                  }
-                }}
-                placeholder={profile?.planning?.goal || "What would you like your audience to do?"}
-              />
-              <Button className="h-11 rounded-lg bg-[#154f40] text-white hover:bg-[#123e34] max-sm:w-full" disabled={busy || disabled}>
-                <Sparkles />
-                {working ? "View progress" : ready ? "Build campaign plan" : "Set up & plan"}
-              </Button>
-            </form>
-          ) : (
-            <p className="max-w-md">
-              {run
-                ? "Ask a project manager to finish setting up the brand."
-                : canCreate
-                  ? "Use Create post for a draft, or pick a date in the planner."
-                  : "Open a post to check the draft and review status."}
-            </p>
-          )}
-          {run && ready && (
-            <p className="line-clamp-2 max-w-lg text-sm text-[#436359] wrap-anywhere">
-              {profile!.planning!.audience} · {profile!.planning!.themes.slice(0, 2).join(" / ")}
-            </p>
+              <Sparkles />
+              Plan month
+            </Button>
           )}
           {status && (
             <p role="alert" className="text-sm">
-              {status}{" "}
-              <button
-                className="underline"
-                onClick={() => {
-                  note("");
-                  fail("");
-                  reset((v) => v + 1);
-                }}
-              >
-                Refresh
-              </button>
+              {status}
             </p>
           )}
         </div>
-        {showMedia&&!disabled&&<ProjectStrip projectId={projectId} onOpen={onOpen}/>}
-      </section>
+      ) : (
+        <section
+          aria-label="Campaign planning"
+          className="grid min-w-0 gap-5 rounded-2xl bg-[#eaf2eb] p-4 text-[#142f27] sm:p-6 md:has-[.project-photos]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:p-7"
+        >
+          <div className="my-auto min-w-0 space-y-4 py-1 md:pr-3">
+            {profile && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm font-medium">
+                {edit ? (
+                  <button
+                    disabled={busy || working}
+                    className="inline-flex min-h-8 max-w-full wrap-anywhere items-center gap-1.5 rounded-md text-[#215547] hover:underline"
+                    onClick={() => open("brand")}
+                  >
+                    <Palette size={16} />
+                    {ready ? profile.brand.name + " · Brand profile" : "Set up brand"}
+                    <ChevronRight size={14} />
+                  </button>
+                ) : (
+                  <span>{profile.brand.name}</span>
+                )}
+                {plan && (
+                  <button
+                    className="inline-flex min-h-8 items-center gap-1 font-semibold underline underline-offset-4"
+                    onClick={() => open("results")}
+                  >
+                    {working ? "View progress" : plan.state === "ready" ? "Review latest plan" : "Check last plan"}
+                  </button>
+                )}
+              </div>
+            )}
+            <h2 className="text-[clamp(1.4rem,2.3vw,2rem)] leading-tight font-semibold tracking-[-.036em]">
+              {run
+                ? "What’s the goal for your next campaign?"
+                : canCreate
+                  ? "What will you make today?"
+                  : "Your week in content"}
+            </h2>
+            {run && (ready || edit) ? (
+              <form
+                className="flex max-w-2xl flex-wrap items-center gap-2 rounded-xl border border-[#cddfd4] bg-white p-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!busy && !disabled) open(working ? "results" : "brief");
+                }}
+              >
+                <Textarea
+                  aria-label="Campaign goal"
+                  rows={2}
+                  className="min-h-12 min-w-0 flex-1 max-sm:basis-full resize-none border-transparent bg-transparent text-sm leading-5 shadow-none sm:py-1"
+                  maxLength={240}
+                  value={goal}
+                  onChange={(e) => setGoal(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  placeholder={profile?.planning?.goal || "What would you like your audience to do?"}
+                />
+                <Button
+                  className="h-11 rounded-lg bg-[#154f40] text-white hover:bg-[#123e34] max-sm:w-full"
+                  disabled={busy || disabled}
+                >
+                  <Sparkles />
+                  {working ? "View progress" : ready ? "Plan campaign" : "Set up & plan"}
+                </Button>
+              </form>
+            ) : (
+              <p className="max-w-md">
+                {run
+                  ? "Ask a project manager to finish setting up the brand."
+                  : canCreate
+                    ? "Use Create post for a draft, or pick a date in the planner."
+                    : "Open a post to check the draft and review status."}
+              </p>
+            )}
+            {run && ready && (
+              <p className="line-clamp-2 max-w-lg text-sm text-[#436359] wrap-anywhere">
+                {profile!.planning!.audience} · {profile!.planning!.themes.slice(0, 2).join(" / ")}
+              </p>
+            )}
+            {status && (
+              <p role="alert" className="text-sm">
+                {status}{" "}
+                <button
+                  className="underline"
+                  onClick={() => {
+                    note("");
+                    fail("");
+                    reset((v) => v + 1);
+                  }}
+                >
+                  Refresh
+                </button>
+              </p>
+            )}
+          </div>
+          {showMedia && !disabled && <ProjectStrip projectId={projectId} onOpen={onOpen} />}
+        </section>
+      )}
       <Dialog
         open={!!page}
         onOpenChange={(v) => {
@@ -248,6 +302,7 @@ export function CampaignStudio({
       >
         <DialogContent
           ref={panel}
+          style={workspaceTheme}
           className={cn(
             "maple-studio max-h-[91dvh] overflow-y-auto rounded-2xl p-5 sm:p-7",
             page === "results" && plan?.result ? "sm:max-w-4xl" : "sm:max-w-xl",
@@ -272,7 +327,7 @@ export function CampaignStudio({
             <>
               <div className="pr-6">
                 <DialogTitle className="text-2xl tracking-tight">
-                  {quote ? "Review the request" : "Plan the next seven days"}
+                  {quote ? "Review the request" : monthly ? "Plan a month" : "Plan a week"}
                 </DialogTitle>
                 <DialogDescription className="mt-1 wrap-anywhere">
                   {profile.brand.name} · {profile.planning.audience}
@@ -285,8 +340,8 @@ export function CampaignStudio({
                     {count} suggestions from {start} IST · {platforms.map((p) => channels[p]).join(", ")}
                   </p>
                   <p>
-                    {profile.planning.sources.length} saved sources · {profile.planning.competitors.length}{" "}
-                    competitor examples · Web search {web ? "on" : "off"}
+                    {profile.planning.sources.length} saved sources · {profile.planning.competitors.length} competitor
+                    examples · Web search {web ? "on" : "off"}
                   </p>
                   <p className="rounded-lg bg-muted p-4">
                     {quote.stages.length} AI steps · {quote.model}
@@ -297,8 +352,8 @@ export function CampaignStudio({
                     Completed calls can incur charges even if a later step fails.
                   </p>
                   <p>
-                    Starting a plan replaces your previous suggestions. Saved drafts stay in the planner. Nothing
-                    will publish.
+                    Starting a plan replaces your previous suggestions. Saved drafts stay in the planner. Nothing will
+                    publish.
                   </p>
                   <div className="flex justify-between gap-2">
                     <Button
@@ -334,16 +389,30 @@ export function CampaignStudio({
                       onChange={(e) => setGoal(e.target.value)}
                     />
                   </label>
+                  <div className="flex rounded-xl bg-muted p-1" role="group" aria-label="Campaign duration">
+                    {[false, true].map((m) => (
+                      <Button
+                        className="flex-1"
+                        key={String(m)}
+                        type="button"
+                        aria-pressed={monthly === m}
+                        variant={monthly === m ? "outline" : "ghost"}
+                        onClick={() => changePeriod(m)}
+                      >
+                        {m ? "Calendar month" : "Seven days"}
+                      </Button>
+                    ))}
+                  </div>
                   <div className="grid grid-cols-2 gap-3">
                     <label className="grid min-w-0 gap-1 font-medium">
-                      Start date · IST
+                      {monthly ? "Month · IST" : "Start date · IST"}
                       <Input
-                        type="date"
-                        min={dayKey(new Date())}
-                        max="2099-12-25"
+                        type={monthly ? "month" : "date"}
+                        min={monthly ? (today.endsWith("-01") ? today : nextMonth(today)).slice(0, 7) : today}
+                        max={monthly ? "2099-12" : "2099-12-25"}
                         required
-                        value={start}
-                        onChange={(e) => date(e.target.value)}
+                        value={monthly ? start.slice(0, 7) : start}
+                        onChange={(e) => date(e.target.value + (monthly && e.target.value ? "-01" : ""))}
                       />
                     </label>
                     <label className="grid gap-1 font-medium">
@@ -353,7 +422,7 @@ export function CampaignStudio({
                         value={count}
                         onChange={(e) => size(+e.target.value)}
                       >
-                        {[1, 2, 3, 4, 5].map((n) => (
+                        {Array.from({ length: monthly ? 12 : 5 }, (_, i) => i + 1).map((n) => (
                           <option key={n} disabled={platforms.length > n}>
                             {n}
                           </option>
@@ -371,9 +440,7 @@ export function CampaignStudio({
                           aria-pressed={platforms.includes(p)}
                           className="min-h-10 rounded-lg border px-3 aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-primary"
                           onClick={() => {
-                            const next = platforms.includes(p)
-                              ? platforms.filter((v) => v !== p)
-                              : [...platforms, p];
+                            const next = platforms.includes(p) ? platforms.filter((v) => v !== p) : [...platforms, p];
                             pick(next);
                             size(Math.max(count, next.length));
                           }}
@@ -429,6 +496,10 @@ export function CampaignStudio({
               }}
               busy={busy}
               setBusy={setBusy}
+              onCalendar={() => {
+                show(undefined);
+                onCalendar(plan.campaign.start);
+              }}
               onDraft={onDraft}
             />
           )}

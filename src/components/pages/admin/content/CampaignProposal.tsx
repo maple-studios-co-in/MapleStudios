@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowUpRight, Check, ChevronRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,16 +10,24 @@ import { message } from "../business/api";
 import { channels, contentApi, type Channel } from "./api";
 import type { Evidence } from "./CampaignBrand";
 import { moveDate } from "./post-plan";
+import { addDrafts, monthDays } from "./month-plan";
 import { FormatArt } from "./StudioArtwork";
 
 export const steps = {
   web: "Searching public sources",
   research: "Checking evidence",
   competition: "Comparing examples",
-  strategy: "Planning the week",
+  strategy: "Balancing the calendar",
   concepts: "Writing post ideas",
 };
-export type Campaign = { goal: string; start: string; count: number; platforms: Channel[]; web: boolean };
+export type Campaign = {
+  period?: "month";
+  goal: string;
+  start: string;
+  count: number;
+  platforms: Channel[];
+  web: boolean;
+};
 type Finding = { source: number; point: string; quote: string };
 export type Proposal = {
   eventId: string;
@@ -60,6 +68,7 @@ export function CampaignProposal({
   onNew,
   busy,
   setBusy,
+  onCalendar,
   onDraft,
 }: {
   brand: string;
@@ -71,12 +80,16 @@ export function CampaignProposal({
   onNew: () => void;
   busy: boolean;
   setBusy: (b: boolean) => void;
+  onCalendar: () => void;
   onDraft: (date: string) => void;
 }) {
   const { campaign, result, saved, evidence = [] } = plan;
   const [index, choose] = useState(0),
     [error, setError] = useState("");
   const [edits, edit] = useState<Record<number, { title: string; hook: string; day: number; time: string }>>({});
+  const detail = useRef<HTMLElement>(null);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [progress, report] = useState("");
   if (!result) return null;
   const { research, competition, strategy, concepts } = result;
   const idea = concepts.ideas[index],
@@ -98,28 +111,38 @@ export function CampaignProposal({
           {s.title}
           <ArrowUpRight size={13} />
         </a>
-        <span className="ml-2 text-xs text-muted-foreground">
-          {s.kind === "web" ? "Web result" : "Saved excerpt"}
-        </span>
+        <span className="ml-2 text-xs text-muted-foreground">{s.kind === "web" ? "Web result" : "Saved excerpt"}</span>
         <blockquote className="mt-1 border-l-2 pl-3 text-muted-foreground">{quote}</blockquote>
       </div>
     );
   };
-  async function add() {
-    if (busy) return;
+  const days = campaign.period ? monthDays(campaign.start) : 7;
+  const available = concepts.ideas.map((_, i) => i).filter((i) => !saved[i]);
+  const selected = picked.filter((i) => !saved[i]);
+  async function add(indices: number[]) {
+    if (busy || !indices.length) return;
     setBusy(true);
     setError("");
+    report("");
+    let firstDate = "",
+      total = 0;
     try {
-      const { id } = await contentApi<{ id: string }>(
-        root + "/campaign-plans/" + plan.eventId + "/drafts",
-        "POST",
-        { index, ...values },
+      await addDrafts(
+        plan,
+        edits,
+        indices,
+        (post) => contentApi<{ id: string }>(root + "/campaign-plans/" + plan.eventId + "/drafts", "POST", post),
+        (next, i) => {
+          onChange(next);
+          firstDate ||= moveDate(campaign.start, edits[i]?.day ?? strategy.slots[i].day);
+          report(++total + " of " + indices.length + " added to the planner.");
+        },
       );
-      onChange({ ...plan, saved: saved.map((s, i) => (i === index ? id : s)) });
-      onDraft(moveDate(campaign.start, values.day));
+      setPicked((old) => old.filter((i) => !indices.includes(i)));
     } catch (e) {
       setError(message(e));
     } finally {
+      if (firstDate) onDraft(firstDate);
       setBusy(false);
     }
   }
@@ -128,7 +151,7 @@ export function CampaignProposal({
       <div className="pr-6">
         <DialogTitle className="text-2xl tracking-tight">{strategy.direction}</DialogTitle>
         <DialogDescription className="mt-2">
-          {campaign.goal} · {day(campaign.start)} – {day(moveDate(campaign.start, 6))}
+          {campaign.goal} · {day(campaign.start)} – {day(moveDate(campaign.start, days - 1))}
         </DialogDescription>
       </div>
       <details className="rounded-xl border bg-muted/25 px-4 py-3 text-sm">
@@ -169,46 +192,101 @@ export function CampaignProposal({
           </div>
         </div>
       </details>
+      <div className="flex flex-wrap items-center gap-3 rounded-xl bg-accent p-3 text-sm">
+        <span className="mr-auto">
+          {saved.filter(Boolean).length} of {saved.length} in planner · Drafts only
+        </span>
+        {saved.some(Boolean) && (
+          <Button size="sm" variant="outline" disabled={busy} onClick={onCalendar}>
+            View calendar
+          </Button>
+        )}
+        {available.length > 0 && (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => setPicked(selected.length === available.length ? [] : available)}
+            >
+              {selected.length === available.length
+                ? "Clear selection"
+                : available.length === saved.length
+                  ? "Select all"
+                  : "Select remaining"}
+            </Button>
+            <Button size="sm" disabled={busy || !selected.length} onClick={() => void add(selected)}>
+              Add selected ({selected.length})
+            </Button>
+          </>
+        )}
+      </div>
+      {progress && (
+        <p role="status" className="text-sm text-primary">
+          {progress}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
       <div className="grid min-w-0 items-start gap-5 md:grid-cols-[minmax(220px,0.85fr)_minmax(0,1.45fr)]">
         <div className="grid min-w-0 gap-2">
-          {concepts.ideas.map((post, i) => {
-            const s = strategy.slots[i];
-            return (
-              <button
-                type="button"
-                key={i}
-                disabled={busy}
-                aria-pressed={index === i}
-                onClick={() => {
-                  choose(i);
-                  setError("");
-                }}
-                className={cn(
-                  "flex min-w-0 items-center gap-2 rounded-xl border p-3 text-left focus-visible:outline-2",
-                  index === i ? "border-primary bg-accent/40" : "hover:bg-muted",
-                )}
-              >
-                <span className="w-11 shrink-0">
-                  <FormatArt format={s.format} />
-                </span>
-                <span className="min-w-0 grow">
-                  <span className="block text-xs text-muted-foreground">
-                    {day(moveDate(campaign.start, edits[i]?.day ?? s.day))} · {channels[s.channel]}
-                  </span>
-                  <span className="mt-1 block text-sm font-semibold wrap-anywhere">
-                    {edits[i]?.title || post.title}
-                  </span>
-                  {saved[i] && (
-                    <span className="mt-1 flex items-center gap-1 text-xs font-medium text-emerald-800">
-                      <Check size={13} />
-                      In planner
+          <div className="grid max-h-[38vh] min-w-0 gap-2 overflow-y-auto pr-1 md:max-h-[53vh]">
+            {concepts.ideas.map((post, i) => {
+              const s = strategy.slots[i];
+              return (
+                <div key={i} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-primary"
+                    aria-label={"Include " + (edits[i]?.title ?? post.title)}
+                    disabled={busy || !!saved[i]}
+                    checked={!!saved[i] || selected.includes(i)}
+                    onChange={(e) => setPicked(e.target.checked ? [...selected, i] : selected.filter((v) => v !== i))}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={index === i}
+                    onClick={() => {
+                      choose(i);
+                      if (window.matchMedia("(max-width: 767px)").matches)
+                        requestAnimationFrame(() => {
+                          detail.current?.focus({ preventScroll: true });
+                          detail.current?.scrollIntoView({ block: "start" });
+                        });
+                      setError("");
+                    }}
+                    className={cn(
+                      "flex min-w-0 flex-1 items-center gap-2 rounded-xl border p-3 text-left focus-visible:outline-2",
+                      index === i ? "border-primary bg-accent/40" : "hover:bg-muted",
+                    )}
+                  >
+                    <span className="w-11 shrink-0">
+                      <FormatArt format={s.format} />
                     </span>
-                  )}
-                </span>
-                <ChevronRight className="size-4 shrink-0" />
-              </button>
-            );
-          })}
+                    <span className="min-w-0 grow">
+                      <span className="block text-xs text-muted-foreground">
+                        {day(moveDate(campaign.start, edits[i]?.day ?? s.day))} · {channels[s.channel]}
+                      </span>
+                      <span className="mt-1 block text-sm font-semibold wrap-anywhere">
+                        {edits[i]?.title || post.title}
+                      </span>
+                      {saved[i] && (
+                        <span className="mt-1 flex items-center gap-1 text-xs font-medium text-emerald-800">
+                          <Check size={13} />
+                          In planner
+                        </span>
+                      )}
+                    </span>
+                    <ChevronRight className="size-4 shrink-0" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
           <div className="mt-3 hidden md:block">
             <p className={heading}>Title preview</p>
             <div className="relative mt-2 flex aspect-[1.43] flex-col justify-between overflow-hidden rounded-xl bg-[#fff5e7] p-4 text-[#2d2126]">
@@ -230,7 +308,7 @@ export function CampaignProposal({
             </div>
           </div>
         </div>
-        <section className="min-w-0 space-y-4 text-sm wrap-anywhere">
+        <section ref={detail} tabIndex={-1} className="min-w-0 space-y-4 text-sm wrap-anywhere">
           <p className="font-medium text-primary">
             {channels[slot.channel]} · {slot.format} · {slot.theme}
           </p>
@@ -280,11 +358,7 @@ export function CampaignProposal({
           ) : (
             <p className="text-muted-foreground">Creative suggestion. Verify any factual claims before review.</p>
           )}
-          {error && (
-            <p role="alert" className="text-destructive">
-              {error}
-            </p>
-          )}
+
           {saved[index] ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-emerald-50 p-3">
               <p role="status" className="text-emerald-900">
@@ -304,7 +378,7 @@ export function CampaignProposal({
                   onChange={(e) => patch({ day: Number(e.target.value) })}
                   disabled={busy}
                 >
-                  {Array.from({ length: 7 }, (_, i) => (
+                  {Array.from({ length: days }, (_, i) => (
                     <option value={i} key={i}>
                       {day(moveDate(campaign.start, i))}
                     </option>
@@ -325,7 +399,7 @@ export function CampaignProposal({
               <Button
                 className="h-10"
                 disabled={busy || !values.time || !values.title.trim() || !values.hook.trim()}
-                onClick={() => void add()}
+                onClick={() => void add([index])}
               >
                 <Plus />
                 Add to planner
@@ -343,7 +417,7 @@ export function CampaignProposal({
           {plan.costMicros != null ? " · Generation $" + (plan.costMicros / 1e6).toFixed(3) : ""}
         </span>
         <Button variant="ghost" size="sm" disabled={busy} onClick={onNew}>
-          Plan another week
+          New campaign
         </Button>
       </div>
     </div>

@@ -11,6 +11,8 @@ import type { StudioController } from "./useCarouselStudio";
 /** What the item view tells the editor about the item around it, so the top bar can lead everywhere the item's own tabs did. */
 export type EditorFrame = {
   title: string;
+  planLabel?: string;
+  onPlan?: () => void;
   /** The item's steps, in order, each with what the item view says about it ("Needs approval", "3 attached assets"). The editor is the Design step. */
   stages: readonly { id: string; label: string; fact?: string }[];
   /** True while the item is busy or out of date: its steps and platform cannot be changed then, and the controls say so by being greyed. */
@@ -94,7 +96,7 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
         </p>
       </div>
 
-      <nav aria-label="Steps of this item" className="shrink-0 max-md:hidden">
+      <nav aria-label="Steps of this item" className="shrink-0 max-xl:hidden">
         <ol className="flex items-center gap-1 max-xl:hidden">
           {frame.stages.map((stage) => (
             <li key={stage.id}>
@@ -105,11 +107,6 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
             </li>
           ))}
         </ol>
-        <div className="xl:hidden">
-          <Menu align="center" label="Steps of this item" trigger={<button type="button" className={quiet} aria-label="Step: Design. Open another step">Design<ChevronDown className="text-muted-foreground" aria-hidden="true" /></button>}>
-            {frame.stages.map((stage) => <MenuChoice key={stage.id} chosen={stage.id === "design"} disabled={frame.disabled && stage.id !== "design"} hint={stage.fact} onSelect={() => { if (stage.id !== "design") frame.onStage(stage.id); }}>{stage.label}</MenuChoice>)}
-          </Menu>
-        </div>
       </nav>
 
       <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-1 max-md:flex-none">

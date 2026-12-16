@@ -82,3 +82,10 @@ export function productionBreakdown(items:ItemSummary[]){
  }
  return counts;
 }
+
+export function nextPlannedPost(items: ItemSummary[], now: number) {
+  return items.flatMap(item => item.archived ? [] : item.variants
+    .filter(variant => variant.status !== "published" && variant.intendedAt && Date.parse(variant.intendedAt) >= now)
+    .map(variant => ({ item, variant })))
+    .sort((a, b) => time(a.variant.intendedAt) - time(b.variant.intendedAt))[0];
+}

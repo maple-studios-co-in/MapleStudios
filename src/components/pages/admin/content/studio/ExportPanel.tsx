@@ -34,7 +34,7 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** One place for everything that leaves the studio: image files, the Figma round trip, design tools and channel attachment. */
-export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAutoFocus }: { s: StudioController; canUpload: boolean; uploadsEnabled: boolean; handoff?: HTMLElement | null; onCloseAutoFocus?: (event: Event) => void }) {
+export function ExportPanel({ onReview, s, canUpload, uploadsEnabled, handoff, onCloseAutoFocus }: { onReview?: () => void; s: StudioController; canUpload: boolean; uploadsEnabled: boolean; handoff?: HTMLElement | null; onCloseAutoFocus?: (event: Event) => void }) {
   const field = useId();
   const theme = useEditorTheme();
   const content = useRef<HTMLDivElement>(null);
@@ -46,22 +46,24 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
   };
   const { studio, slide, slides, clean, busy, pending, channel, attachedAssets } = s;
   if (!studio) return null;
+  const attached = s.dialog === "attached";
+  const review = attached || s.dialog === "review";
   const mayExport = studio.capabilities.export;
   const existing = s.item.variants.find((v) => v.channel === channel)?.assets ?? [];
   const added = slides.filter((entry) => entry.type !== "video" || !existing.some((asset) => asset.id === entry.assetId)).length;
   const over = existing.length + added - 10;
   return (
-    <Dialog open={s.dialog === "export"} onOpenChange={(open) => s.setDialog(open ? "export" : null)}>
+    <Dialog open={review || s.dialog === "export"} onOpenChange={(open) => {if(!open && busy!=="attach"){s.setAttachConfirm(false);s.setDialog(null);}}}>
       <DialogContent ref={content} style={surface(theme)} className={`maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground rounded-2xl sm:max-w-2xl ${touchTargets}`} onCloseAutoFocus={onCloseAutoFocus} onPointerDownOutside={keepOpen} onInteractOutside={keepOpen} onFocusOutside={keepOpen}>
         <DialogHeader className="border-b p-4 pr-12 text-left sm:p-5 sm:pr-12">
-          <DialogTitle className="flex items-center gap-2"><Download className="size-5 text-[var(--studio-select)]" aria-hidden="true" />{mayExport ? "Download slides" : "Design tools"}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><Download className="size-5 text-[var(--studio-select)]" aria-hidden="true" />{attached ? "Slides attached" : review ? "Prepare for review" : mayExport ? "Download slides" : "Design tools"}</DialogTitle>
           <DialogDescription>{slides.length} slides · 1080 × 1350 px{slides.some((entry) => entry.type === "video") && " · Videos download as still images."}</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
           <StudioAlerts s={s} />
-          {!clean && <p className="text-sm text-muted-foreground">{studio.deck.slides.length ? "Save your edits before exporting or attaching slides." : "Save the carousel before exporting or attaching slides."}</p>}
+          {!attached && !clean && <p className="text-sm text-muted-foreground">{studio.deck.slides.length ? "Save your edits before exporting or attaching slides." : "Save the carousel before exporting or attaching slides."}</p>}
           {!mayExport && <p className="text-sm text-muted-foreground">Your role cannot download this carousel.</p>}
-          {mayExport && (
+          {!review && mayExport && (
             <section aria-label="Download images" className="space-y-4 rounded-xl border bg-card p-4">
               <div className="flex items-center justify-between gap-3">
                 <Label htmlFor={`${field}-format`}>Image format</Label>
@@ -85,28 +87,33 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
             </section>
           )}
           {/* Attaching is the way on to review, so it comes before the hand-offs to other tools, not under them. */}
-          {mayExport && s.canApply && canUpload && uploadsEnabled && (
-            <Block title="Prepare for review">
+          {attached && <div className="flex justify-end">
+            <Button disabled={!!busy} onClick={()=>{s.setDialog(null);onReview?.();}}>Continue to review</Button>
+          </div>}
+          {!attached && mayExport && s.canApply && canUpload && uploadsEnabled && (
+            <Block title={review ? channels[channel] : "Prepare for review"}>
+              {existing.length>0 && <p className="text-sm font-medium">{existing.length} files already attached. Adding these slides appends another {added} files.</p>}
+              {review && existing.length>0 && !attachedAssets && <Button size="sm" disabled={!!busy} onClick={()=>{s.setDialog(null);s.setAttachConfirm(false);onReview?.();}}>Review attached files</Button>}
               <p className="text-xs leading-5 text-muted-foreground">Add JPEGs to the channel, then open Review to submit. Existing attachments stay.{slides.some((entry) => entry.type === "video") && " Videos keep their original sound and picture without slide text."}</p>
-              <div className="flex flex-wrap gap-2">
+              {!review && <div className="flex flex-wrap gap-2">
                 <select aria-label="Channel for rendered slides" className={cn(selectClass, "max-w-48")} disabled={!!busy || !!attachedAssets} value={channel} onChange={(event) => { s.setChannel(event.target.value as Channel); s.setAttachConfirm(false); }}>
                   {Object.entries(channels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
-                <Button size="sm" variant="outline" disabled={!clean || !!busy || !!pending || over > 0} onClick={() => s.setAttachConfirm(true)}><Upload className="size-4" aria-hidden="true" />Prepare slides</Button>
-              </div>
+                <Button size="sm" variant="outline" hidden={s.attachConfirm} disabled={!clean || !!busy || !!pending || over > 0} onClick={() => s.setAttachConfirm(true)}><Upload className="size-4" aria-hidden="true" />Prepare slides</Button>
+              </div>}
               {over > 0 && <p role="status" className="text-sm text-destructive">{channels[channel]} already has {existing.length} attachments. Remove {over} to stay within the limit of 10, or choose another channel.</p>}
               {s.attachConfirm && over <= 0 && (
                 <div className="space-y-3 rounded-lg bg-accent p-3">
                   <p className="text-sm text-accent-foreground">Add {added} files to {channels[channel]}? This uploads rendered images and returns an approved channel to production.</p>
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" disabled={!!busy || !clean} onClick={s.attachSlides}>{busy === "attach" ? "Preparing assets…" : attachedAssets ? "Retry attaching uploaded assets" : "Add to channel"}</Button>
-                    <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => s.setAttachConfirm(false)}>Cancel</Button>
+                    <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => {s.setAttachConfirm(false);if(review)s.setDialog(null);}}>Cancel</Button>
                   </div>
                 </div>
               )}
             </Block>
           )}
-          <details className="space-y-3 rounded-xl border p-4">
+          {!review && <details className="space-y-3 rounded-xl border p-4">
             <summary className="cursor-pointer rounded text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">Design tools and handoff</summary>
             <Block title="Figma handoff">
               <p className="text-xs leading-5 text-muted-foreground">Import the exported JSON with the Maple Content plugin, then return its JSON here. Text, colours, supported layout settings and slide order sync; media is retained. Imported slides are protected from AI edits.</p>
@@ -129,7 +136,7 @@ export function ExportPanel({ s, canUpload, uploadsEnabled, handoff, onCloseAuto
             </Block>
             {/* The handoff panel is a titled card of its own, so it sits here as a peer of the blocks around it rather than inside one. */}
             {handoff && <HostedNode node={handoff} className="min-w-0" />}
-          </details>
+          </details>}
         </div>
       </DialogContent>
     </Dialog>

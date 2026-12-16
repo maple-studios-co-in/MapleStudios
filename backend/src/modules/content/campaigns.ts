@@ -15,6 +15,8 @@ import { claimStudioSeat, releaseStudioSeat } from "./studio-admission.js";
 import { prepareStudioCall, releaseUnsentStudioCall, settleStudioCall } from "./studio-budget.js";
 import {
   campaignInput,
+  planDays,
+  monthLimit,
   checkOutput,
   instant,
   promptFor,
@@ -79,7 +81,7 @@ async function context(req: PolicyRequest, projectId: string, campaign: Campaign
   if (!config?.enabled)
     throw AppError.conflict("Generation is off for this project. Ask a project manager to enable it.");
   const g = normalizeGeneration(config),
-    maxOutputTokens = Math.min(3600, g.maxOutputTokens);
+    maxOutputTokens = Math.min(campaign.period ? 6000 : 3600, g.maxOutputTokens);
   if (campaign.web && g.research.mode !== "web")
     throw AppError.conflict("Web research is disabled in project settings.");
   const model = preflight(config.provider, "", { model: g.topicModel, effort: g.effort, maxOutputTokens });
@@ -126,7 +128,7 @@ async function brief(req: PolicyRequest, projectId: string, c: Context): Promise
     .limit(20)
     .toArray();
   const from = instant(c.campaign.start, { day: 0, time: "00:00" }),
-    to = instant(c.campaign.start, { day: 7, time: "00:00" });
+    to = instant(c.campaign.start, { day: planDays(c.campaign), time: "00:00" });
   const scheduled = await items()
     .find(
       { ...filter, variants: { $elemMatch: { intendedAt: { $gte: from, $lt: to } } } },
@@ -135,7 +137,7 @@ async function brief(req: PolicyRequest, projectId: string, c: Context): Promise
     .limit(101)
     .toArray();
   if (scheduled.length > 100)
-    throw AppError.conflict("This week is too busy for automatic suggestions. Pick another week.");
+    throw AppError.conflict("Too many posts in this period. Try a shorter plan.");
   const occupied = scheduled.flatMap((i) =>
     i.variants.flatMap((v) =>
       v.intendedAt && v.intendedAt >= from && v.intendedAt < to
@@ -350,7 +352,7 @@ export async function readPlan(req: PolicyRequest, projectId: string, eventId?: 
 }
 const accept = timing
   .extend({
-    index: z.number().int().min(0).max(4),
+    index: z.number().int().min(0).max(monthLimit - 1),
     title: z.string().trim().min(1).max(120),
     hook: z.string().trim().min(1).max(240),
   })
@@ -364,6 +366,8 @@ export async function acceptIdea(req: PolicyRequest, projectId: string, eventId:
       slot = row?.result?.strategy?.slots[index];
     if (!row || row.state !== "ready" || !idea || !slot)
       throw AppError.conflict("This idea is unavailable. Check the active brand.");
+    if (selection.day >= planDays(row.campaign))
+      throw AppError.badRequest("Choose a day within the campaign.");
     const _id = itemId(row, index),
       scope = await visible(req, projectId);
     if (await items().findOne({ ...scope, _id })) return { id: _id.toHexString() };

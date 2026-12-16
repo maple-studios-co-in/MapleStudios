@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { canAccess } from "@/lib/admin/permissions";
 import { cn } from "@/lib/utils";
 import { useAdmin } from "../AdminShell";
+import { channels, type Channel } from "./api";
 import { deckStatus } from "./carousel-draft";
 import { WorkspaceTools } from "./studio/WorkspaceTools";
 import { ContextPanel } from "./studio/ContextPanel";
@@ -259,6 +260,27 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
   return (
     <section ref={root} tabIndex={-1} aria-label="Carousel editor" style={look} className={cn("flex h-full min-h-0 min-w-0 flex-col bg-background text-foreground outline-none", touchTargets)}>
       <TopBar s={s} frame={frame} status={deck.label} theme={theme} onHelp={() => setHelp(true)} onPreview={() => setPreview(s.index)} />
+      <nav aria-label="Creative stages" className="grid shrink-0 grid-cols-5 border-b p-1 xl:hidden">
+        {frame.stages.map(step => <button type="button" key={step.id} aria-current={step.id==="design"?"step":undefined}
+          title={step.fact} disabled={frame.disabled} onClick={()=>{if(step.id!=="design")frame.onStage(step.id);}}
+          className={cn("min-h-9 rounded-lg text-xs font-medium hover:bg-muted", step.id==="design" && "bg-accent text-accent-foreground")}>{step.label}</button>)}
+      </nav>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-card px-3 py-1 text-xs">
+        <button type="button" disabled={frame.disabled} onClick={frame.onPlan} className="min-w-0 text-left text-[11px] font-medium underline-offset-4 hover:underline sm:text-xs" title={frame.planLabel}>
+          {channels[frame.platform?.value as Channel]} · {frame.planLabel}
+        </button>
+        {s.canApply && studio.capabilities.export && props.canUpload && props.uploadsEnabled && slide ?
+          <Button size="sm" type="button" disabled={!!s.busy || !!s.pending || frame.disabled} onClick={()=>{
+            if (s.attachedAssets && s.channel!==frame.platform?.value) {
+              s.setDialog("export");
+              return;
+            }
+            if (frame.platform) s.setChannel(frame.platform.value as Channel);
+            s.setAttachConfirm(true);
+            s.setDialog("review");
+          }}>Prepare for review</Button> :
+          <Button size="sm" type="button" variant="outline" disabled={frame.disabled} onClick={frame.onReview}>Open review</Button>}
+      </div>
       {/* Stays mounted behind a dialog, so focus returns to the button here that opened it. */}
       <div className="shrink-0 space-y-2 px-3 py-2 empty:hidden max-md:max-h-[38dvh] max-md:overflow-y-auto">
         {!dialog && <StudioAlerts s={s} show="others" />}
@@ -324,7 +346,7 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
       )}
       <WorkspaceTools s={s} inspect={pickSlide} onCloseAutoFocus={restoreFocus}/>
       <GeneratePanel s={s} styleList={styleList} layouts={layouts} onCloseAutoFocus={restoreFocus} />
-      <ExportPanel s={s} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} handoff={handoffNode} onCloseAutoFocus={restoreFocus} />
+      <ExportPanel onReview={frame.onReview} s={s} canUpload={props.canUpload} uploadsEnabled={props.uploadsEnabled} handoff={handoffNode} onCloseAutoFocus={restoreFocus} />
       {slide && (
         <LayoutChooser open={chooser} onOpenChange={setChooser} slide={slide} index={s.index} total={slides.length} options={layouts} asset={s.assetFor(slide)} loadMedia={s.loadMedia} previewAllowed={studio.capabilities.export} deck={around}
           disabled={!s.mayEdit} fits={fitsLayout} accountId={account?.id} onChoose={(id) => s.change({ layers:undefined, layout: (id || undefined) as Slide["layout"] })} onCloseAutoFocus={restoreFocus} />

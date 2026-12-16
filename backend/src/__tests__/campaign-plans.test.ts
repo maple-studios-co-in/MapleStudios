@@ -252,3 +252,34 @@ it("rejects duplicate sources, dangerous links and invalid formats before saving
   await expect(estimatePlan(req, pid, { ...campaign, start: "2027-02-29" })).rejects.toThrow();
   expect(generate).not.toHaveBeenCalled();
 });
+
+it("spans a calendar month and keeps approval of the last slot idempotent", async () => {
+  const month = {...campaign,period:"month",start:"2027-01-01",count:12};
+  const slots = Array.from({length:12},(_,i)=>({...answers[2]!.slots![i%2],day:Math.round(i*30/11)}));
+  outputs[2]={...answers[2],slots};
+  outputs[3]={ideas:slots.map((_,i)=>({...answers[3]!.ideas![0],title:"Brew lesson "+i}))};
+  const {token}=await estimatePlan(req,pid,month);
+  await startPlan(req,pid,{campaign:month,token,eventId},dispatch);
+  await job;
+  expect((await readPlan(req,pid)).plan?.saved).toEqual(Array(12).fill(null));
+  expect(await items().countDocuments()).toBe(0);
+  const choice={index:11,title:"Final lesson",hook:"How was the brew?",day:30,time:"23:55"};
+  const draft=await acceptIdea(req,pid,eventId,choice);
+  expect(await acceptIdea(req,pid,eventId,choice)).toEqual(draft);
+  expect((await items().findOne({}))?.variants[0]?.intendedAt).toBe("2027-01-31T18:25:00.000Z");
+  await expect(acceptIdea(req,pid,eventId,{...choice,index:9})).rejects.toThrow(/another post/i);
+  expect(await items().countDocuments()).toBe(1);
+});
+
+it("keeps weekly bounds and prevents moving February drafts into March", async () => {
+  await expect(estimatePlan(req,pid,{...campaign,count:6})).rejects.toThrow();
+  await expect(estimatePlan(req,pid,{...campaign,period:"month"})).rejects.toThrow();
+  const month={...campaign,period:"month",start:"2027-02-01"};
+  await expect(estimatePlan(req,pid,{...month,count:13})).rejects.toThrow();
+  const {token}=await estimatePlan(req,pid,month);
+  await startPlan(req,pid,{campaign:month,token,eventId},dispatch);
+  await job;
+  const choice={index:0,title:"Last cup",hook:"Try this",day:28,time:"08:00"};
+  await expect(acceptIdea(req,pid,eventId,choice)).rejects.toThrow(/within the campaign/);
+  await expect(acceptIdea(req,pid,eventId,{...choice,day:27})).resolves.toHaveProperty("id");
+});

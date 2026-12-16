@@ -7,7 +7,7 @@ export function creativeStageFacts(item:Pick<Item,'brief'|'format'>|null, varian
     script:variant?.script?.trim()?'Script saved':'Add script',
     design:count?`${count} attached asset${count===1?'':'s'}`:item?.format==='text'?'Text creative':'No review assets',
     review:variant?.status==='in_review'?'Awaiting approval':variant?.status==='changes_requested'?'Changes requested':['approved','published'].includes(variant?.status??'')?'Approved':'Not submitted',
-    publish:variant?.status==='published'?'Published':publications?`${publications} past publication${publications===1?'':'s'}`:variant?.status==='approved'?'Ready to schedule':'Needs approval',
+    publish:variant?.status==='published'?'Published':publications?`${publications} past publication${publications===1?'':'s'}`:variant?.status==='approved'?'Approved':'Needs approval',
   };
 }
 export function productionStageCounts(items:Pick<ItemSummary,'archived'|'variants'>[]){

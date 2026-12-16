@@ -24,7 +24,7 @@ import { marketingProjectId } from "./types";
 
 /** Which screen of the Generate dialog is open: the whole carousel, the copy or one illustration, or the results. */
 export type GenerateStep = "make" | "cost" | "part" | "results";
-export type StudioDialog = null | "generate" | "export" | "checks" | "media" | "direction";
+export type StudioDialog = null | "generate" | "export" | "review" | "attached" | "checks" | "media" | "direction";
 
 const sameSlides = (a: Slide[], b: Slide[]) => JSON.stringify(a) === JSON.stringify(b);
 const makeSlide = (heading = "", brand?: Studio["brand"]): Slide => ({
@@ -661,8 +661,9 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     });
     setAttachedAssets(null);
     setAttachConfirm(false);
-    setNotice(`Slides appended to ${channels[channel]}. Open the channel to review and submit.`);
+    setNotice(`Slides appended to ${channels[channel]}. Check the attachments before submitting.`);
     await callbacks.current.onSaved(channel);
+    if (dialog === "review") setDialog(current => current === "review" ? "attached" : current);
   }
   function attachSlides() {
     void run("attach", attach);

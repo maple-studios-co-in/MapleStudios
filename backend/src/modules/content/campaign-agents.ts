@@ -9,6 +9,12 @@ export const dateInput = z
   .string()
   .regex(/^20\d\d-\d\d-\d\d$/)
   .refine((s) => Number.isFinite(Date.parse(s)) && new Date(s).toISOString().startsWith(s));
+export const monthLimit = 12;
+export function planDays(c: { start: string; period?: "month" }) {
+  if (c.period !== "month") return 7;
+  const start = new Date(c.start);
+  return new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
+}
 export const campaignInput = z
   .object({
     goal: short,
@@ -18,14 +24,17 @@ export const campaignInput = z
       .min(1)
       .max(4)
       .refine((v) => new Set(v).size === v.length),
-    count: z.number().int().min(1).max(5),
+    period: z.literal("month").optional(),
+    count: z.number().int().min(1).max(monthLimit),
     web: z.boolean(),
   })
   .strict()
+  .refine((v) => v.period === "month" ? v.start.endsWith("-01") : v.count <= 5,
+    "Start a monthly plan on the first day or choose up to five posts for a week.")
   .refine((v) => v.platforms.length <= v.count, "Include at least one post per platform.");
 export type Campaign = z.infer<typeof campaignInput>;
 export const timing = z.object({
-  day: z.number().int().min(0).max(6),
+  day: z.number().int().min(0).max(30),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
 });
 export const dayFor = (start: string, day: number) =>
@@ -62,7 +71,7 @@ const strategy = z
           .strict(),
       )
       .min(1)
-      .max(5),
+      .max(monthLimit),
   })
   .strict();
 const concepts = z
@@ -81,7 +90,7 @@ const concepts = z
           .strict(),
       )
       .min(1)
-      .max(5),
+      .max(monthLimit),
   })
   .strict();
 export const schemas = { research, competition, strategy, concepts };
@@ -104,7 +113,7 @@ const tasks = {
   competition:
     "Analyse only the specified competitor samples. Cite their exact excerpt and describe an observable choice of hook, format or explanation per example. Do not claim reach, success or conversion. Propose a distinct approach as a hypothesis. Return observations (each with numeric source index, exact quote and pattern string) and one opportunity string.",
   strategy:
-    "As marketing strategist sequence exactly count posts across the next seven days. Use every requested platform and only the supplied themes. Avoid occupied slots, recent repeats and overlapping topics. Day is a zero-based offset from start, time in IST. Use image or text on X, image, carousel or text on LinkedIn, no text alone on Instagram. Explain how each post advances the goal. Return direction and slots (each with day, time in HH:MM, channel, theme, purpose and format). Format must be carousel, reel, image, story or text. Direction is a single short sentence of at most 15 words. Each purpose is at most 15 words. Leave individual post details in the slots. Do not recap them in direction.",
+    "As marketing strategist sequence exactly count posts across the requested number of calendar days. Spread them from the beginning to the end of the period in chronological order. Vary the formats and give each week a distinct purpose. Use every requested platform and only the supplied themes. Avoid occupied slots, recent repeats and overlapping topics. Day is a zero-based offset from start, time in IST. Use image or text on X, image, carousel or text on LinkedIn, no text alone on Instagram. Explain how each post advances the goal. Return direction and slots (each with day, time in HH:MM, channel, theme, purpose and format). Format must be carousel, reel, image, story or text. Direction is a single short sentence of at most 15 words. Each purpose is at most 15 words. Leave individual post details in the slots. Do not recap them in direction.",
   concepts:
     "Develop one concrete post per strategy slot in order. Each must make sense to a first-time reader. Use the saved voice, avoid exclusions, answer one real question and make the audience benefit explicit. Use only research findings for factual claims. If none, offer a question or opinion and no factual claim. Never copy the comparison examples. Return ideas with title, hook, why, outline (two to five short reader-facing beats), cta and findings (zero-based indices in research.findings). Name the subject in the hook. Give each post one useful action the reader can take here. No links, references to other media, external calls to action or invented advice.",
 };
@@ -124,6 +133,7 @@ export function promptFor(stage: Agent, b: Brief, work: Work) {
       ? { visualTreatment: visual.routes[visual.preferred] }
       : {}),
     campaign: b.campaign,
+    calendarDays: planDays(b.campaign),
     work,
     evidence,
     ...(stage === "strategy" || stage === "concepts" ? { recent: b.recent, occupied: b.occupied } : {}),
@@ -133,7 +143,9 @@ export function promptFor(stage: Agent, b: Brief, work: Work) {
     ("visualTreatment" in input
       ? "Use visualTreatment to shape how an idea unfolds. Never use it as evidence or include production directions in reader-facing copy. "
       : "") +
-    tasks[stage];
+    tasks[stage] +
+    (stage === "strategy" ? " Day must be between 0 and " + (planDays(b.campaign) - 1) + "." : "") +
+    (stage === "concepts" && b.campaign.period ? " Limit each idea to 85 words, with two or three short beats." : "");
   return { systemInstructions, prompt: JSON.stringify(input) };
 }
 function check(condition: boolean): asserts condition {
@@ -163,6 +175,7 @@ export function checkOutput(stage: Agent, output: unknown, b: Brief, work: Work)
       used = new Set(b.occupied);
     check(slots.length === c.count && c.platforms.every((ch) => slots.some((s) => s.channel === ch)));
     for (const slot of slots) {
+      check(slot.day < planDays(c));
       const key = slot.channel + " " + dayFor(c.start, slot.day) + " " + slot.time;
       check(!used.has(key) && c.platforms.includes(slot.channel) && b.planning.themes.includes(slot.theme));
       check(

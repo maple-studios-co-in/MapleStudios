@@ -108,6 +108,28 @@ function AssetPreviewBody({ asset, projectId }: { asset: Asset; projectId: strin
   );
 }
 
+function PostPreview({assets,caption,projectId,channel}:{assets: Asset[];caption:string;projectId:string;channel:Channel}) {
+  const {download}=useContext(ItemPermissions);
+  const [index,select]=useState(0);
+  const files=download ? assets.filter(file=>file.mime!=="application/pdf") : [];
+  const active=files[index]??files[0];
+  return <section aria-label="Post preview" className="grid min-w-0 gap-4 rounded-xl border bg-card p-4 sm:grid-cols-[auto_minmax(0,1fr)]">
+    {active && <div className="w-full space-y-2 sm:w-52">
+      <AssetPreviewBody key={active.id} projectId={projectId} asset={active}/>
+      {files.length>1 && <div className="flex items-center justify-between text-xs">
+        <Button size="icon-sm" variant="outline" type="button" aria-label="Previous attachment" disabled={index===0} onClick={()=>select(index-1)}>←</Button>
+        <span aria-live="polite">{index+1} of {files.length}</span>
+        <Button size="icon-sm" variant="outline" type="button" aria-label="Next attachment" disabled={index===files.length-1} onClick={()=>select(index+1)}>→</Button>
+      </div>}
+    </div>}
+    <div className={active?"min-w-0":"sm:col-span-2"}>
+      <h4 className="mb-2 text-sm font-semibold">{channels[channel]} · Saved post</h4>
+      <p className="wrap-anywhere whitespace-pre-wrap text-sm">{caption||"No caption saved."}</p>
+      {assets.length!==files.length && <p className="mt-3 text-xs text-muted-foreground">{assets.length-files.length} attachments without a preview</p>}
+    </div>
+  </section>;
+}
+
 function AssetDownload({ asset, projectId }: { asset: Asset; projectId: string }) {
   const request = useRef<AbortController | null>(null);
   const [pending, setPending] = useState(false);
@@ -452,6 +474,10 @@ function VariantPanel({
         <h3 className="text-base font-medium">{channels[channel]}</h3>
         <StatusBadge row={{ item, variant }} />
       </div>
+      {variant && (section==="review"||section==="publish") && <>
+        <PostPreview key={variant.revision} assets={variant.snapshot?.assets??variant.assets} caption={variant.snapshot?.caption??variant.caption} projectId={projectId} channel={channel}/>
+        {section==="publish" && !["approved","published"].includes(variant.status) && <p className="rounded-lg bg-accent p-3 text-sm">Submit this version in Review and get approval before publishing.</p>}
+      </>}
       {variant&&<div hidden={section!=='script'}><DeliveryControls key={`${channel}:${item.format}:${item.ownerId}`} item={item} channel={channel} people={people} disabled={hasUnsaved} onDelivery={onDelivery} onHandoff={onHandoff}/></div>}
       <form onSubmit={save} onChange={(event) => {
         if (!(event.target instanceof HTMLInputElement && event.target.type === "file")) setDirty(true);
@@ -464,9 +490,9 @@ function VariantPanel({
           <Textarea id={`${field}-channel-caption`} className="min-h-28" name="caption" maxLength={6000} readOnly={!canEdit} defaultValue={variant?.caption} />
         </Field>
         </div>{variant&&<ScriptAssistant projectId={projectId} itemId={item.id} title={item.title} revision={item.revision} variantRevision={variant.revision} channel={channel} currentScript={script} canEdit={canEdit&&!item.archived} onApply={value=>{setScript(value);setDirty(true);}} onPending={reportAssistant}/>}</div></details></div>
-        <div hidden={section!=="script" && section!=="publish"}><div className="grid gap-4 sm:grid-cols-2">
+        <div hidden={section!=="script"}><div className="grid gap-4 sm:grid-cols-2">
           <Field id={`${field}-channel-intended`} label="Planned publishing time (IST)">
-            <Input id={`${field}-channel-intended`} name="intendedAt" type="datetime-local" readOnly={!canEdit} defaultValue={localInput(variant?.intendedAt)} />
+            <Input id={`${field}-channel-intended`} name="intendedAt" data-plan-time={channel} type="datetime-local" className="scroll-mt-56" readOnly={!canEdit} defaultValue={localInput(variant?.intendedAt)} />
           </Field>
           <Choice label="Working status" value={state} disabled={!canEdit} options={[
             ...(isEditableStatus ? [] : [{ value: state, label: statuses[state], disabled: true }]),
@@ -478,8 +504,9 @@ function VariantPanel({
         </Field>
         <p className="text-xs text-muted-foreground">A planned time does not queue a social post. Automatic publishing requires a connected destination account.</p>
         <ExternalLink href={variant?.sourceUrl ?? ""}>Open saved source reference</ExternalLink></div>
-        <div className="space-y-2" hidden={section!=="design" && section!=="review"}>
-          <h4 className="text-sm font-medium">Review assets</h4>
+        <div hidden={section!=="design" && section!=="review"}>
+          <details className="space-y-2 rounded-lg border p-3" open={section==="design" || !assets.length || dirty}>
+          <summary className="cursor-pointer text-sm font-medium">{canEdit?"Manage":"View"} attachments ({assets.length})</summary>
           <AssetList assets={assets} projectId={projectId} names={assetNames} onRemove={canEdit ? (id) => {
             setAssets((current) => current.filter((asset) => asset.id !== id));
             setDirty(true);
@@ -515,8 +542,9 @@ function VariantPanel({
             </>
           )}
           {canEdit && !uploadsEnabled && <p className="text-sm text-muted-foreground">Private uploads are currently unavailable. You can save an HTTPS source reference.</p>}
+          </details>
         </div>
-        {canEdit && (
+        {canEdit && (dirty || !variant || assistantPending || section==="script") && (
           <div className="space-y-2">
             {dirty && variant && ["in_review", "approved", "published"].includes(variant.status) &&
               <p className="text-sm text-muted-foreground">{variant.status === "published" ? "These edits start a new working version and preserve publication history." : "Saving changes returns this channel to production unless you select a different working status."}</p>}
@@ -527,7 +555,7 @@ function VariantPanel({
         )}
       </form>
       {section==="review"&&!dirty&&canSubmit&&readiness?.ready===false&&<div role="status" className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-50/50 p-3 text-sm dark:bg-amber-950/20"><p className="font-medium">Before you submit</p><ul className="list-disc space-y-1 pl-4">{readiness.issues.map(issue=><li key={issue}>{issue}</li>)}</ul></div>}
-      {section==="review"&&variant&&!variant.snapshot&&<section className="space-y-3 rounded-xl border bg-card p-4" aria-label="Saved copy for review"><h4 className="text-sm font-medium">Saved copy</h4><p className="whitespace-pre-wrap text-sm">{variant.script||'No script saved.'}</p>{variant.caption&&<p className="whitespace-pre-wrap border-t pt-3 text-sm text-muted-foreground">{variant.caption}</p>}</section>}
+      {section==="review"&&variant&&!variant.snapshot&&<details className="space-y-3 rounded-lg border p-3" aria-label="Saved copy for review"><summary className="cursor-pointer text-sm font-medium">Script and slide copy</summary><p className="whitespace-pre-wrap text-sm">{variant.script||'No script saved.'}</p></details>}
       {section==="review" && variant?.snapshot && (
         <details className="rounded-md border p-3" open={variant.status === "in_review" ? true : undefined}>
           <summary className="cursor-pointer text-sm font-medium">Review snapshot · version {variant.snapshot.version}</summary>
@@ -709,14 +737,24 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
     return new Promise(resolve=>{const task:ActiveUpload={path,file,resume:{eventId:crypto.randomUUID()},resolve,running:false,cancelRequested:false,cancelling:false};activeUpload.current=task;void runUpload(task);});
   }
 
+  const stageScroller = useRef<HTMLDivElement>(null);
   function navigateStage(next:CreativeStage, channel=selectedChannel){
     if(!allowCreativeTransition(working,losesCreativeDraft({kind:'platform',from:selectedChannel,to:channel},dirtySections),message=>window.confirm(message),'Switch platforms and discard your unsaved carousel edits or design link? Saved drafts are kept.'))return;
+    if(stageScroller.current) stageScroller.current.scrollTop=0;
     setStage(next);setSelectedChannel(channel);
     const nextTab=next==='brief'?'brief':next==='design'&&item?.format==='carousel'?'studio':channel;
     setTab(nextTab);if(nextTab==='studio')setStudioOpened(true);
   }
+  const planned = item?.variants.find(v=>v.channel===selectedChannel)?.intendedAt;
+  const planLabel = (planned ? formatInstant(planned)+" IST" : "No planned time")+" · "+personName(item?.ownerId??null);
+  function openPlan() {
+    if(working||stale)return;
+    navigateStage("script");
+    requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('[data-state="active"] input[data-plan-time="'+selectedChannel+'"]')?.focus());
+  }
   const currentStage = creativeStages.find(entry => entry.id === stage)!;
-  const nextStage = creativeStages[creativeStages.findIndex(entry => entry.id === stage) + 1];
+  const allowedToPublish = item?.variants.some(v=>v.channel===selectedChannel && ["approved","published"].includes(v.status));
+  const nextStage = stage==="review" && !allowedToPublish ? undefined : creativeStages[creativeStages.findIndex(entry => entry.id === stage) + 1];
   const briefKey = item ? JSON.stringify([item.briefRevision, item.deadline, item.ownerId, item.contributorIds]) : "new";
   // The carousel designer is the editor, and the editor takes the whole window: the sheet covers it and
   // everything else of the item steps aside. Its top bar leads back to every other step.
@@ -743,7 +781,7 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
           <SheetDescription>{project.title}{item ? ` · Brief revision ${item.briefRevision}` : initial ? "" : " · Define the brief and channels"}</SheetDescription>
         </SheetHeader>
         {/* In the editor this frame carries the editor's own surface, so anything the item says above it (a failed upload, a stale item) reads as part of it. */}
-        <div style={immersive ? surface(editorTheme) : undefined} className={immersive ? "flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground [&>:not(fieldset)]:mx-3 [&>:not(fieldset)]:mt-2" : "min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6"} aria-busy={working}>
+        <div ref={stageScroller} style={immersive ? surface(editorTheme) : undefined} className={immersive ? "flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground [&>:not(fieldset)]:mx-3 [&>:not(fieldset)]:mt-2" : "min-h-0 flex-1 space-y-4 overflow-y-auto scroll-pt-48 p-4 sm:p-6"} aria-busy={working}>
           {failure && <ErrorMessage>{failure}</ErrorMessage>}
           {hasUnsaved&&tab!=='studio'&&<p role="status" className="text-xs text-amber-700 dark:text-amber-300">Unsaved changes · Save each edited section before handing off.</p>}
           {stale && <Button variant="outline" disabled={working} onClick={() => void mutate(() => contentApi(path), "Latest item loaded.", { reload: true })}>Reload item and discard local changes</Button>}
@@ -776,12 +814,18 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
                 onSubmit={(fields) => void mutate(() => contentApi(path, "POST", fields), "Content item created.")} />
             ) : (
               <Tabs value={tab} className={immersive ? "min-h-0 flex-1 gap-0" : "gap-4"}>
-                <fieldset className="min-w-0 space-y-3" hidden={immersive} disabled={working || stale}>
-                  <div className="flex flex-wrap items-end gap-3">
-                    <Choice label="Platform" className="w-40" value={selectedChannel} onChange={channel=>navigateStage(stage,channel as Channel)} options={channelKeys.filter(channel=>canEdit||item.variants.some(v=>v.channel===channel)).map(channel=>option(channel,channels[channel]))}/>
-                    <div className="min-w-0 flex-1 basis-80"><CreativeFlow compact value={tab==='activity'?null:stage} facts={creativeStageFacts(item,item.variants.find(v=>v.channel===selectedChannel))} onChange={next=>navigateStage(next)}/></div>
-                    <Button type="button" variant={tab==='activity'?'secondary':'ghost'} size="sm" aria-pressed={tab==='activity'} onClick={()=>setTab(tab==='activity'?(stage==='brief'?'brief':stage==='design'&&item.format==='carousel'?'studio':selectedChannel):'activity')}><History className="size-4" aria-hidden="true"/>Activity & history</Button>
+                <fieldset className="sticky top-0 z-10 min-w-0 space-y-1 border-b bg-background py-1" hidden={immersive} disabled={working || stale}>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <Choice label="Platform" className="w-36" value={selectedChannel} onChange={channel=>navigateStage(stage,channel as Channel)} options={channelKeys.filter(channel=>canEdit||item.variants.some(v=>v.channel===channel)).map(channel=>option(channel,channels[channel]))}/>
+                    <div className="min-w-0 flex-1 basis-[540px] max-lg:order-last"><CreativeFlow compact value={tab==='activity'?null:stage} facts={creativeStageFacts(item,item.variants.find(v=>v.channel===selectedChannel))} onChange={next=>navigateStage(next)}/></div>
+                    <Button type="button" className="max-lg:ml-auto" aria-label="Activity and history" variant={tab==='activity'?'secondary':'ghost'} size="sm" aria-pressed={tab==='activity'} onClick={()=>setTab(tab==='activity'?(stage==='brief'?'brief':stage==='design'&&item.format==='carousel'?'studio':selectedChannel):'activity')}><History className="size-4" aria-hidden="true"/><span className="max-lg:hidden">Activity & history</span></Button>
                   </div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium">{planLabel}</span>
+                    <Button type="button" size="sm" variant="outline" onClick={openPlan}>{canEdit?"Edit plan":"View plan"}</Button>
+                  </div>
+                </fieldset>
+                <fieldset className="min-w-0 empty:hidden" hidden={immersive} disabled={working || stale}>
                   {tab !== 'activity' && tab !== 'studio' && <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
                     {tab !== 'studio' && <div className="min-w-0"><h3 className="text-lg font-semibold">{currentStage.label}</h3><p className="mt-1 text-sm text-muted-foreground">{currentStage.description}</p></div>}
                     {designMethod}
@@ -839,7 +883,7 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
                   return (
                     <TabsContent key={channel} value={channel} forceMount className="data-[state=inactive]:hidden">
                       <VariantPanel
-                        section={stage}
+                        section={tab===channel?stage:"brief"}
                         key={`${reloadKey}:${savedChannels[channel] ?? 0}`}
                         item={item}
                         projectId={project.id}
@@ -877,7 +921,7 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
                 <div hidden={stage!=='design'||tab==='activity'||tab==='studio'}>{tab!=='studio'&&<HostedNode node={handoffNode}/>}</div>
                 <TabsContent value="studio" forceMount className={`data-[state=inactive]:hidden ${immersive ? "min-h-0 flex-1" : ""}`}>
                   {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} escapeRef={studioEscape} handoffNode={handoffNode} start={studioStart} onStartUsed={startUsed}
-                    frame={{ title: item.title, disabled: working || stale,
+                    frame={{ title: item.title, planLabel, onPlan: openPlan, disabled: working || stale,
                       stages: creativeStages.map(entry => ({ id: entry.id, label: entry.label, fact: creativeStageFacts(item, item.variants.find(v => v.channel === selectedChannel))[entry.id] })),
                       onStage: (next) => leaveEditor(() => navigateStage(next as CreativeStage)), onActivity: () => leaveEditor(() => setTab('activity')), onUploads: () => leaveEditor(() => setTab(selectedChannel)), backLabel, onBack: closeItem, onReview: () => leaveEditor(() => navigateStage("review")),
                       platform: { value: selectedChannel, options: channelKeys.filter(channel => canEdit || item.variants.some(v => v.channel === channel)).map(channel => ({ value: channel, label: channels[channel] })), onChange: (channel) => navigateStage(stage, channel as Channel) } }}

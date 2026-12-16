@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
+import {contentPath} from "./project-home";
 import {CampaignStudio} from "./CampaignStudio";
 import {VisualLibrary} from "./VisualLibrary";
 import { Columns3, LayoutGrid, List, Plus, RefreshCw, Search, SlidersHorizontal, Sparkles, UserRound } from "lucide-react";
@@ -24,6 +25,7 @@ import ProjectPublishing from "./ProjectPublishing";
 import { Choice, option, statusOptions, channelOptions, WorkBoard, WorkCalendar, WorkList, type Row } from "./views";
 
 import { formatOptions } from "./DeliveryControls";
+import {calendarDate} from "./post-plan";
 import { PlanPost, type PlanSeed } from "./PlanPost";
 import {MediaLibrary} from "./MediaLibrary";
 import {ContentInsights} from "./ContentInsights";
@@ -114,6 +116,14 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
   const [reviewStatus, setReviewStatus] = useState("in_review");
   const params = useSearchParams();
   const router = useRouter();
+  const [calendarDay,setCalendarDay]=useState(()=>calendarDate(params.get("day"),dayKey(new Date())));
+  const calendar = workspaceView==="calendar";
+  function selectDay(day:string){
+    setCalendarDay(day);
+    const url=new URL(window.location.href);
+    url.searchParams.set("day",day);
+    window.history.replaceState(null,"",url);
+  }
   const [channel, setChannel] = useState(() => {
     const platform = params.get("platform");
     return workspaceView === "calendar" && platform && Object.hasOwn(channels,platform) ? platform : "all";
@@ -205,6 +215,14 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
     })
     .sort(compareRows);
 
+  function clearCalendarFilters() {
+    setStatus("active"); setSearch(""); setMine(false); setFormat("all");
+    setChannel("all"); setAssignee("all"); setStart(""); setEnd("");
+    const url = new URL(window.location.href);
+    url.searchParams.delete("platform");
+    window.history.replaceState(null, "", url);
+  }
+
   const hasFilters = !!(flowFilter || search || format !== "all" || mine || channel !== "all" || assignee !== "all" || status !== "active" || start || end);
 
   const activeVariants = items.filter(i => !i.archived).flatMap(i => i.variants);
@@ -236,7 +254,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
       <RefreshCw aria-hidden className={loading ? "animate-spin motion-reduce:animate-none" : ""}/>
     </Button>}
     {project.capabilities.createContent && <CreateContent disabled={loading || !!error} ideas={ideas && workspaceView!=="saved"}
-      onPlan={canPlan ? format=>setPlan({day:dayKey(new Date()),format,channel:format==="text"?"linkedin":undefined}) : undefined}
+      onPlan={canPlan ? format=>setPlan({day:calendar?calendarDay:dayKey(new Date()),format,channel:format==="text"?"linkedin":undefined}) : undefined}
       onCreate={create}/>}
   </div>;
   const save = (item: Parameters<typeof summarizeItem>[0]) => {
@@ -251,7 +269,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
         This draft is unavailable in this project.
         <Button variant="outline" onClick={()=>router.replace(closePath)}>{fromTasks?"Return to Tasks":"Dismiss"}</Button>
       </div>}
-      {plan && <PlanPost seed={plan} projectId={projectId} ownerId={ownerId} onSave={save} onPlanned={(item,day)=>{setPlanned({id:item.id,day});focus(day);}} onAccessLost={onAccessLost} onRefresh={refresh} onClose={()=>setPlan(undefined)}/>}
+      {plan && <PlanPost seed={plan} projectId={projectId} ownerId={ownerId} onSave={save} onPlanned={(item,day)=>{setPlanned({id:item.id,day});focus(day);if(calendar)selectDay(day);}} onAccessLost={onAccessLost} onRefresh={refresh} onClose={()=>setPlan(undefined)}/>}
       {planned && plannedItem && <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
         <span className="mr-auto min-w-0 wrap-anywhere">Planned “{plannedItem.title}” for {new Date(planned.day).toLocaleDateString("en-GB",{day:"numeric",month:"short",timeZone:"UTC"})} · {plannedItem.variants.length} {plannedItem.variants.length===1?"platform":"platforms"}</span>
         <Button variant="outline" size="sm" disabled={loading || !!error} onClick={()=>open({item:plannedItem,variant:plannedItem.variants[0]})}>Open draft</Button>
@@ -259,7 +277,11 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
       </div>}
       {home ? <>
         {error && <p role="alert" className="text-sm text-destructive">{error} Showing last loaded results.</p>}
-        <CampaignStudio showMedia={canAccess(account,"content","download")} enabled={canAccess(account,"generation","read")} projectId={projectId}
+        <CampaignStudio onCalendar={day=>{
+            const query=new URLSearchParams(params.toString());
+            query.set("day",day);query.delete("platform");
+            router.push(contentPath(query.toString(),"calendar"));
+          }} showMedia={canAccess(account,"content","download")} enabled={canAccess(account,"generation","read")} projectId={projectId}
           canCreate={!!project.capabilities.createContent} disabled={loading||!!error} onOpen={id=>void openItem(id)} onDraft={day=>{focus(day);refresh();}}/>
         <ProjectHome focusDay={focusDay} items={items} userId={account.id} person={person} onOpen={open} disabled={loading || !!error} ideas={ideas}
           onPlan={canPlan ? setPlan : undefined} />
@@ -273,11 +295,15 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
         {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
         <ProjectPublishing projectId={projectId} rows={items.flatMap(item => item.variants.map(variant => ({ item, variant })))} person={person} onOpen={open} onAccessLost={onAccessLost} onRefresh={refresh} refreshing={loading} revision={items.map(item => `${item.id}:${item.revision}`).join(",")} />
       </> : <>
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">{workspaceView==="review"?"Review queue":workspaceView==="calendar"?"Content calendar":"All content"}</h2><p className="mt-1 text-sm text-muted-foreground">{workspaceView==="review"?`${pending} waiting for review`:workspaceView==="calendar"?"Planned times in IST. Confirm actual schedules in Publishing.":`${items.filter(i=>!i.archived).length} active creatives`}</p></div>
-          <div className="flex shrink-0 gap-2"><Button variant="outline" size="icon" aria-label="Refresh planner" disabled={loading} onClick={refresh}><RefreshCw className={loading?"size-4 animate-spin motion-reduce:animate-none":"size-4"} aria-hidden="true"/></Button>{!actionSlot&&newContent}</div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {calendar?<div className="flex items-center gap-2"><Button variant={hasFilters?"secondary":"outline"} aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(!filtersOpen)}><SlidersHorizontal/>Filters{hasFilters?" applied":""}</Button>
+          {hasFilters&&<Button size="sm" variant="ghost" onClick={clearCalendarFilters}>Clear</Button>}</div>:
+          <div className="min-w-0"><h2 className="text-xl font-semibold tracking-tight">{workspaceView==="review"?"Review queue":"All content"}</h2><p className="mt-1 text-sm text-muted-foreground">{workspaceView==="review"?`${pending} waiting for review`:`${items.filter(i=>!i.archived).length} active creatives`}</p></div>}
+          <div className="flex flex-wrap items-center gap-2">
+          {calendar&&<CampaignStudio onCalendar={day=>{clearCalendarFilters();selectDay(day);}} plannerDay={calendarDay} enabled={canAccess(account,"generation","read")} projectId={projectId} canCreate={!!project.capabilities.createContent} disabled={loading||!!error} onOpen={id=>void openItem(id)} onDraft={day=>{selectDay(day);refresh();}}/>}
+          <Button variant="outline" size="icon" aria-label="Refresh planner" disabled={loading} onClick={refresh}><RefreshCw className={loading?"size-4 animate-spin motion-reduce:animate-none":"size-4"} aria-hidden="true"/></Button>{!actionSlot&&newContent}</div>
         </div>
-        <div className="flex flex-wrap items-end gap-3">
+        {(!calendar||filtersOpen)&&<><div className="flex flex-wrap items-end gap-3">
           <div className="relative min-w-48 flex-1 max-sm:basis-full"><Search className="absolute bottom-2.5 left-3 size-4 text-muted-foreground" aria-hidden="true"/><Input aria-label="Search creatives" className="pl-9" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search title or campaign"/></div>
           {workspaceView==="production" && <Choice label="Stage" value={flowFilter ?? "all"} className="w-40 max-sm:grow"
             options={[option("all","All stages"),option("brief","Needs a platform"),option("design","Drafts"),option("review","In review"),option("publish","Approved")]}
@@ -295,16 +321,16 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
             </Button>)}
         </div> :<div className="flex flex-wrap items-center justify-between gap-3">
           {workspaceView==="production"&&<div className="studio-segments flex gap-1 rounded-lg p-1"><Button size="sm" variant={view==="grid"?"secondary":"ghost"} aria-pressed={view==="grid"} onClick={()=>setView("grid")}><LayoutGrid className="size-4"/>Grid</Button><Button size="sm" variant={view==="board"?"secondary":"ghost"} aria-pressed={view==="board"} onClick={()=>setView("board")}><Columns3 className="size-4"/>Board</Button><Button size="sm" variant={view==="list"?"secondary":"ghost"} aria-pressed={view==="list"} onClick={()=>setView("list")}><List className="size-4"/>List</Button></div>}
-          <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" aria-expanded={filtersOpen} aria-controls="content-more-filters" onClick={()=>setFiltersOpen(open=>!open)}><SlidersHorizontal className="size-3.5" aria-hidden="true"/>{filtersOpen?"Hide filters":"More filters"}{status!=="active"||assignee!=="all"||start||end?" · Applied":""}</Button>
+          {!calendar&&<Button type="button" variant="ghost" size="sm" className="text-muted-foreground" aria-expanded={filtersOpen} aria-controls="content-more-filters" onClick={()=>setFiltersOpen(open=>!open)}><SlidersHorizontal className="size-3.5" aria-hidden="true"/>{filtersOpen?"Hide filters":"More filters"}{status!=="active"||assignee!=="all"||start||end?" · Applied":""}</Button>}
           {filtersOpen&&<div id="content-more-filters" className="flex basis-full flex-wrap items-end gap-3 rounded-lg border p-3"><Choice label="Assigned to" value={assignee} onChange={setAssignee} className="w-48 max-sm:grow" options={[option("all","Everyone"),option("unassigned","Unassigned"),...people.map(p=>option(p.id,person(p.id)))]}/><Choice label="Status" value={status} onChange={value=>{setFlowFilter(null);setStatus(value);}} options={[option("active","All active statuses"),...statusOptions,option("archived","Archived")]}/><div className="space-y-2"><Label htmlFor="content-range-start">Planned from (IST)</Label><Input type="date" id="content-range-start" value={start} max={end||undefined} onChange={e=>setStart(e.target.value)}/></div><div className="space-y-2"><Label htmlFor="content-range-end">Planned through (IST)</Label><Input type="date" id="content-range-end" value={end} min={start||undefined} onChange={e=>setEnd(e.target.value)}/></div><Button variant="ghost" onClick={()=>{setFlowFilter(null);setStatus("active");setAssignee("all");setStart("");setEnd("");}}>Reset filters</Button></div>}
-        </div>}
+        </div>}</>}
         {error&&<p role="alert" className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">{error} Showing last loaded results.</p>}
         {!rows.length && workspaceView !== "calendar" ? <div className="space-y-2 rounded-xl border border-dashed px-5 py-8">
           <h3 className="font-medium">{!items.length ? project.capabilities.createContent ? 'Start your first creative' : 'No creatives yet' : workspaceView === 'review' ? 'No creatives in this review view' : 'No creatives match this view'}</h3>
           <p className="text-sm text-muted-foreground">{!items.length ? project.capabilities.createContent ? 'Save a brief, then write, design and send it for review.' : 'Creatives will appear here when your team adds them.' : hasFilters ? 'Clear the filters or choose another stage to see more work.' : workspaceView === 'review' ? 'Choose another review status above to see more work.' : 'Your team’s active creatives will appear here.'}</p>
           {!!items.length && hasFilters && <Button variant="outline" size="sm" onClick={()=>{setFlowFilter(null);setSearch("");setFormat("all");setMine(false);setChannel("all");setAssignee("all");setStatus("active");setStart("");setEnd("");}}>Clear filters</Button>}
           {!items.length && project.capabilities.createContent && <div className="flex flex-wrap gap-2"><Button size="sm" disabled={loading||!!error} onClick={()=>setQuickOpen(true)}><Sparkles className="size-4" aria-hidden="true"/>Make a carousel</Button><Button size="sm" variant="outline" disabled={loading||!!error} onClick={()=>open(null)}><Plus className="size-4" aria-hidden="true"/>New content</Button></div>}
-        </div> : workspaceView==="calendar"?<WorkCalendar initialDay={params.get("day")} onPlan={canPlan && !loading && !error ? day=>setPlan({day,channel:channel==="all"?undefined:channel as Channel}) : undefined} rows={rows} onOpen={open} person={person}/>:workspaceView==="review"?<WorkList rows={rows} onOpen={open} person={person}/>:view==="grid"?<VisualLibrary rows={rows} onOpen={open}/>:view==="board"?<WorkBoard rows={rows} onOpen={open} person={person}/>:<WorkList rows={rows} onOpen={open} person={person}/>}
+        </div> : workspaceView==="calendar"?<WorkCalendar day={calendarDay} setDay={selectDay} onPlan={canPlan && !loading && !error ? day=>setPlan({day,channel:channel==="all"?undefined:channel as Channel}) : undefined} rows={rows} onOpen={open} person={person}/>:workspaceView==="review"?<WorkList rows={rows} onOpen={open} person={person}/>:view==="grid"?<VisualLibrary rows={rows} onOpen={open}/>:view==="board"?<WorkBoard rows={rows} onOpen={open} person={person}/>:<WorkList rows={rows} onOpen={open} person={person}/>}
       </>}
       {project.capabilities.createContent && <CarouselQuickStart open={quickOpen} onOpenChange={setQuickOpen} projectId={projectId} account={account} onOther={() => { setQuickOpen(false); open(null); }}
         ownerId={ownerId}
