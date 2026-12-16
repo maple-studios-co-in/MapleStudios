@@ -8,7 +8,7 @@ import {
 
 import { HOMEPAGE_DEFAULT, SITE_COPY_DEFAULT } from "./seed";
 import { readAll, readDoc } from "./store";
-import type { Homepage, Portfolio, Service, SiteCopy, Testimonial } from "./types";
+import type { Career, Homepage, Portfolio, Service, SiteCopy, Testimonial } from "./types";
 import { safeHref } from "./url";
 
 /**
@@ -223,6 +223,21 @@ export async function getWorkProjects(): Promise<WorkProject[]> {
       image: p.thumbnailUrl || p.coverUrl,
       artKey: p.artKey || p.slug,
     }));
+}
+
+/* ————— careers ————— */
+
+/** Published roles, newest first. A failed read shows none: there is no
+    shipped list to fall back on, and a stale vacancy is worse than no list. */
+export async function getOpenRoles(): Promise<Career[]> {
+  const rows = (await safe<Career>(() => readAll<Career>("careers"))) ?? [];
+  return rows
+    .filter((r) => r.published === true && typeof r.slug === "string" && r.slug && r.role)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function getOpenRole(slug: string): Promise<Career | null> {
+  return (await getOpenRoles()).find((r) => r.slug === slug) ?? null;
 }
 
 /* ————— client stories ————— */

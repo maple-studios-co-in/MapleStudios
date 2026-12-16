@@ -7,7 +7,7 @@ import {
   WORK_PAGE,
 } from "@/lib/constants";
 
-import type { Category, Homepage, Portfolio, Service, Settings, SiteCopy, Testimonial } from "./types";
+import type { Career, Category, Homepage, Portfolio, Service, Settings, SiteCopy, Testimonial } from "./types";
 
 /**
  * First-run content, derived from the live site.
@@ -231,11 +231,46 @@ export const SETTINGS_DEFAULT: Settings = {
   invites: [],
 };
 
+/* ————— careers ————— */
+
+/** The first vacancy. Once anyone saves a role in the console, the console's own list takes over. */
+const CAREERS: Career[] = [
+  {
+    id: "ui-ux-designer-2026",
+    createdAt: "2026-12-16T00:00:00.000Z",
+    updatedAt: "2026-12-16T00:00:00.000Z",
+    role: "UI/UX Designer",
+    slug: "ui-ux-designer",
+    department: "Design",
+    location: "Kirti Nagar, New Delhi (on-site)",
+    type: "Full-time",
+    applyEmail: "contact@maplestudios.ai",
+    description:
+      "We design and build websites, AI products and brands. You will design screens that real customers use, for our clients and for our own products, and work beside the developers who build them.\n\nWorking hours are Monday to Saturday, 10 AM to 7 PM, with a one-hour break.",
+    responsibilities: [
+      "Turn a brief into user flows, wireframes and finished screens in Figma.",
+      "Design websites, dashboards and mobile layouts that are clear and easy to use.",
+      "Keep a shared set of components, type and colours consistent across a project.",
+      "Build clickable prototypes, and improve them using feedback from clients and users.",
+      "Hand designs over to developers, answer their questions and check the built result.",
+    ],
+    requirements: [
+      "A portfolio of interface work that shows how you reached the design, not only the final screens.",
+      "Strong Figma skills, including components, auto layout and prototypes.",
+      "A good eye for type, spacing and colour.",
+      "An understanding of responsive design and accessibility.",
+      "Clear communication, and comfort with giving and receiving feedback.",
+    ],
+    published: true,
+  },
+];
+
 /** Collections seeded from the live site; everything else starts empty. */
 export function seedFor(name: string): unknown[] {
   if (name === "services") return SERVICES;
   if (name === "categories") return CATEGORIES;
   if (name === "portfolio") return PORTFOLIO;
   if (name === "testimonials") return TESTIMONIALS;
+  if (name === "careers") return CAREERS;
   return [];
 }

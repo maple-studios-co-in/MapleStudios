@@ -16,12 +16,16 @@ export default function PrivacyPage() {
         <header>
           <p className="mb-3 text-sm text-[#6b6259]">Updated {LEGAL.privacyUpdated}</p>
           <h1 className="text-4xl font-semibold leading-tight">Platform privacy notice</h1>
-          <p className="mt-5">This notice covers Maple Studios Platform, including its project content workflow, connected social accounts, personal Canva and Figma connections and WhatsApp Business inbox. The platform is operated by {LEGAL.operator}, {LEGAL.noticeAddress}. Contact us at <a href={`mailto:${LEGAL.supportEmail}`} className="break-all underline">{LEGAL.supportEmail}</a>.</p>
+          <p className="mt-5">This notice covers Maple Studios Platform, including its project content workflow, connected social accounts, personal Canva and Figma connections, WhatsApp Business inbox and the job applications sent through our careers page. The platform is operated by {LEGAL.operator}, {LEGAL.noticeAddress}. Contact us at <a href={`mailto:${LEGAL.supportEmail}`} className="break-all underline">{LEGAL.supportEmail}</a>.</p>
         </header>
         <section className="space-y-3"><h2 className="text-2xl font-semibold">Information we use</h2>
           <p>When an authorized administrator connects a social account, the platform stores its account identifiers, display name, granted permissions, connection status and access credentials. It uses these to publish content selected and approved by authorized team members and to record publishing results.</p>
           <p>Project content includes briefs, captions, scripts, uploaded images or videos, assignments, comments and approval history. Connecting a social account does not make the project library publicly accessible. Selected approved assets are made available to the publishing provider when a publishing job runs.</p>
           <p>When you message our WhatsApp Business number, the inbox receives your WhatsApp identifier, message text or message type, timestamps and delivery information so an authorized operator can respond. This version does not download incoming WhatsApp media into the inbox.</p>
+        </section>
+        <section id="job-applications" className="space-y-3"><h2 className="text-2xl font-semibold">Job applications</h2>
+          <p>When you apply for a role on our careers page, we store the name, email, phone number, portfolio link and message you enter, the resume you attach, the role you applied for, and when you applied and agreed to this. We use them to consider you for that role and to contact you about it. Only people at Maple Studios who have been given access to job applications can see them, and they may add review notes.</p>
+          <p>Applications have no fixed automatic deletion period. Email us at any time to ask for your application and resume to be deleted.</p>
         </section>
         <section id="creative-connections" className="space-y-3"><h2 className="text-2xl font-semibold">Your Canva and Figma connections</h2>
           <p>You can connect your own Canva or Figma account to your individual Maple Studios account. Maple uses that authorization only for actions you request on content you are permitted to access. Connecting a provider does not give you access to additional Maple projects or give other Maple users your provider credentials.</p>

@@ -574,7 +574,7 @@ export function TeamSection() {
 
       {/* JOIN OUR TEAM (2124:248-250) — parked with the cluster */}
       <div className="mt-[max(40px,5.29vw)] flex justify-center">
-        <UnderlineLink label={ABOUT_PAGE.team.cta} href="/contact" width="241px" />
+        <UnderlineLink label={ABOUT_PAGE.team.cta} href="/careers" width="241px" />
       </div>
       </>
       )}
@@ -607,7 +607,7 @@ export function TeamSection() {
         </Reveal>
 
         <Reveal delay={0.36} className="mt-[clamp(28px,3.4vw,44px)] flex justify-center">
-          <UnderlineLink label={ABOUT_PAGE.team.cta} href="/contact#contact-form" width="241px" />
+          <UnderlineLink label={ABOUT_PAGE.team.cta} href="/careers" width="241px" />
         </Reveal>
       </div>
     </section>

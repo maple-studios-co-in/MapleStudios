@@ -230,6 +230,7 @@ export default function Navbar() {
                   { name: "About Studio", href: "/about" },
                   { name: "Our Work", href: "/work" },
                   { name: "Our Services", href: "/services" },
+                  { name: "Careers", href: "/careers" },
                   { name: "Contact", href: "/contact" },
                 ].map((item, i) => (
                   <motion.div

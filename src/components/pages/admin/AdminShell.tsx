@@ -86,6 +86,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: "/admin/press", label: "Press", icon: Newspaper },
       { href: "/admin/recommendations", label: "Recommendations", icon: Star },
       { href: "/admin/careers", label: "Careers", icon: UserPlus },
+      { href: "/admin/applications", label: "Job applications", icon: FileText },
     ],
   },
   {

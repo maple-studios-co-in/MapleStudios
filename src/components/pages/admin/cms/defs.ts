@@ -462,8 +462,9 @@ export const RECOMMENDATIONS: ScreenDef = {
 
 export const CAREERS: ScreenDef = {
   resource: "careers",
+  rowLink: { prefix: "/careers/", slugKey: "slug", publishedOnly: true },
   title: "Careers",
-  sub: "Open roles shown on the public site. Unpublished posts stay hidden from visitors.",
+  sub: "Open roles shown at /careers, each with its own application form. Unpublish a role to close it. People who apply appear in Job applications.",
   newLabel: "New role",
   empty: "No roles yet — click New role to add one.",
   titleKey: "role",
@@ -477,6 +478,7 @@ export const CAREERS: ScreenDef = {
   ],
   fields: [
     { name: "role", label: "Role", type: "text", required: true, placeholder: "Senior Brand Designer" },
+    { name: "slug", label: "Page address", type: "text", required: true, half: true, hint: "maplestudios.ai/careers/… Keep it the same once you have shared the link." },
     { name: "department", label: "Department", type: "text", half: true, placeholder: "Design" },
     { name: "location", label: "Location", type: "text", half: true, placeholder: "Remote" },
     {
@@ -488,22 +490,26 @@ export const CAREERS: ScreenDef = {
     },
     {
       name: "applyEmail",
-      label: "Apply email",
+      label: "Questions email",
+      hint: "Optional. Shown to visitors who have a question about the role.",
       type: "text",
       half: true,
       placeholder: "careers@maplestudios.ai",
     },
     { name: "description", label: "Description", type: "textarea", placeholder: "What the role is about…" },
+    { name: "responsibilities", label: "What they will do", type: "lines" },
     { name: "requirements", label: "Requirements", type: "lines" },
     { name: "published", label: "Published", type: "check" },
   ],
   defaults: {
     role: "",
+    slug: "",
     department: "",
     location: "",
     type: "Full-time",
     applyEmail: "",
     description: "",
+    responsibilities: [],
     requirements: [],
     published: true,
   },

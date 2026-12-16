@@ -9,12 +9,12 @@ const ownMember=[...grants('directory',['read']),...['employees','contracts','at
 const viewer=readProject.flatMap(r=>grants(r,['read'],'project'));
 const contributor=[...viewer,...grants('content',['update','upload','download','submit'],'own'),...grants('tasks',['update'],'own'),...grants('deliverables',['update'],'own')];
 const lead=[...viewer,...['tasks','milestones','deliverables'].flatMap(r=>grants(r,['create','update'],'project')),...['tasks','deliverables'].flatMap(r=>grants(r,['assign'],'project')),...grants('tasks',['review'],'project'),...grants('deliverables',['review'],'project'),...grants('content',['create','update','delete','archive','restore','assign','review','publish','upload','download','submit'],'project'),...grants('ideas',['create','update','delete','archive','restore','select'],'project'),...grants('references',catalog.references!.actions,'project'),...grants('learning',catalog.learning!.actions,'project'),...grants('generation',['read','run'],'project')];
-const deniedAdmin=new Set(['payroll','audit','cms.audit','site.settings','salesProposals']);
+const deniedAdmin=new Set(['applications','payroll','audit','cms.audit','site.settings','salesProposals']);
 const admin=Object.entries(catalog).filter(([r])=>!deniedAdmin.has(r)).flatMap(([r,c])=>grants(r,c.actions.filter(a=>!(r==='company'&&a!=='read')&&!(r==='documentTemplates'&&a!=='read'))));
 export const baselineRoles:Record<string,{name:string;grants:Grant[]}>= {
  'legacy-admin-v1':{name:'Legacy Admin',grants:admin},'legacy-member-v1':{name:'Legacy Member',grants:ownMember},
  'project-lead-v1':{name:'Content Manager',grants:lead},'project-contributor-v1':{name:'Editor',grants:contributor},'project-viewer-v1':{name:'Viewer',grants:viewer},
- 'designer-v1':{name:'Designer',grants:contributor},'hr-v1':{name:'HR',grants:['directory','employees','contracts','attendance','leave','offers'].flatMap(r=>grants(r,catalog[r]!.actions))},'finance-v1':{name:'Finance',grants:[...grants('directory',['read']),...grants('payroll',catalog.payroll!.actions),...grants('documents',catalog.documents!.actions),...grants('commercial',['read']),...grants('clients',['read']),...grants('company',['read']),...grants('documentTemplates',['read'])]},
+ 'designer-v1':{name:'Designer',grants:contributor},'hr-v1':{name:'HR',grants:['directory','employees','contracts','attendance','leave','offers','applications'].flatMap(r=>grants(r,catalog[r]!.actions))},'finance-v1':{name:'Finance',grants:[...grants('directory',['read']),...grants('payroll',catalog.payroll!.actions),...grants('documents',catalog.documents!.actions),...grants('commercial',['read']),...grants('clients',['read']),...grants('company',['read']),...grants('documentTemplates',['read'])]},
 };
 /** Explicit cutover only. Idempotent revisions preserve Owner edits and never reassign migrated accounts. */
 export async function migrateAccess({apply=false}:{apply?:boolean}={}) {

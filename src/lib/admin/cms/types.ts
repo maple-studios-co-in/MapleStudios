@@ -150,11 +150,14 @@ export type Recommendation = Base & {
 
 export type Career = Base & {
   role: string;
+  /** the page's address: /careers/<slug>. Roles saved before this field have none and are not shown. */
+  slug: string;
   department: string;
   location: string;
   type: "Full-time" | "Part-time" | "Contract" | "Internship" | "Freelance";
   applyEmail: string;
   description: string;
+  responsibilities?: string[];
   requirements: string[];
   published: boolean;
 };

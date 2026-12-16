@@ -70,7 +70,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (FIXED_SET.includes(resource) && "slug" in patch && patch.slug !== existing.slug)
     return NextResponse.json({ error: "The slug is fixed — the public routes depend on it." }, { status: 400 });
 
-  if (resource === "seo" || resource === "redirects") {
+  if (resource === "seo" || resource === "redirects" || resource === "careers") {
     const problem = problemWith(resource, { ...existing, ...patch, id }, await listRows<Row>(resource));
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   }

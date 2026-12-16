@@ -1,9 +1,11 @@
+import { isRoleSlug } from "@/lib/careers";
+
 import { normalisePath, safeHref } from "./url";
 
 type Row = Record<string, unknown>;
 
 /**
- * Server-side checks for the two collections the public site acts on. The
+ * Server-side checks for the collections the public site acts on. The
  * console checks these too, but the API is the boundary: an SEO entry is
  * served to every visitor and crawler, and a bad redirect can take a page off
  * the site. `others` is the collection as stored (the row itself included on
@@ -48,6 +50,13 @@ export function problemWith(resource: string, row: Row, others: Row[]): string |
         normalisePath(String(o.to ?? "")) === normalisePath(from)
     );
     if (loop) return `That would loop: ${normalisePath(to)} already redirects back to ${normalisePath(from)}.`;
+  }
+
+  if (resource === "careers") {
+    if (!str("role")) return "Role is required.";
+    if (!isRoleSlug(str("slug"))) return "Page address must be lowercase words joined by hyphens, such as ui-ux-designer.";
+    if (others.some((o) => o.id !== row.id && o.slug === str("slug")))
+      return `Another role already uses /careers/${str("slug")}. Choose a different page address.`;
   }
 
   return null;

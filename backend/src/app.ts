@@ -83,6 +83,8 @@ export function createApp(): Express {
       return next();
     if (req.method === "PUT" && /^\/api\/v1\/content\/projects\/[^/]+\/items\/[^/]+\/uploads\/[^/]+\/chunks\/[^/]+\/?$/i.test(req.path)) return next();
     if (req.method === "POST" && /^\/api\/v1\/content\/projects\/[^/]+\/(?:source-imports\/file|ideas\/[^/]+\/references)\/?$/i.test(req.path)) return next();
+    // Job applications carry a resume. Their own handler limits the rate first, then reads the body.
+    if (req.method === "POST" && /^\/api\/v1\/careers\/applications\/?$/i.test(req.path)) return next();
     parseBody(req, res, next);
   });
   app.use(sanitize);

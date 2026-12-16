@@ -1,6 +1,11 @@
 // Explicit route allowlist. Update inventory and authorization tests when adding endpoints.
 export type RoutePermission = {method:string;path:string;public:boolean;authority:string;permissions:string[];note?:string;conditional?:string};
 export const routeManifest:RoutePermission[] = [
+{method:"POST",path:"/api/v1/careers/applications",public:true,authority:"public",permissions:[],note:"Public job application with a PDF resume. Rate limited before the body is read; the website checks that the vacancy is open, and its general API proxy refuses this path."},
+{method:"GET",path:"/api/v1/admin/applications",public:false,authority:"permission",permissions:["applications.read"],note:"Applicants' personal data. Never returns a resume."},
+{method:"GET",path:"/api/v1/admin/applications/:id/resume",public:false,authority:"permission",permissions:["applications.download"],note:"Handler additionally requires applications.read."},
+{method:"PATCH",path:"/api/v1/admin/applications/:id",public:false,authority:"permission",permissions:["applications.update"],note:"Handler additionally requires applications.read."},
+{method:"DELETE",path:"/api/v1/admin/applications/:id",public:false,authority:"permission",permissions:["applications.delete"],note:"Permanent removal, for example when an applicant asks."},
 {method:"GET",path:"/api/v1/admin/leads/:id/enquiries",public:false,authority:"permission",permissions:["leads.read"],note:"Only explicitly linked enquiries under current lead read scope."},
 {method:"GET",path:"/api/v1/business/clients/:id/sales-handoffs",public:false,authority:"permission",permissions:["clients.read"],note:"Immutable completed handoffs; evidence and terms additionally require commercial.read."},
 {method:"GET",path:"/api/v1/admin/leads/:id/proposals",public:false,authority:"permission",permissions:["salesProposals.read"],note:"Handler additionally requires current lead read scope and proposal read permission."},

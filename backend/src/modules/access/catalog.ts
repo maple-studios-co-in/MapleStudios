@@ -23,6 +23,7 @@ export const catalog: Record<string,ReturnType<typeof resource>> = {
   leave: resource('Leave',['read','create','update','delete','approve'],['all','own']), offers: resource('Offers',['read','create','update','delete','approve','issue','revoke','download','upload'],['all','own']),
   payroll: resource('Payroll',['read','create','update','delete','approve','finalize','void'],['all','own']),
   inquiries: resource('Inquiries',['read','update','delete','archive','restore','reply','export']), bookings: resource('Bookings',['read','cancel']),
+  applications: resource('Job applications',['read','update','download','delete']),
   availability: resource('Availability',['read','create','update','delete']),
   salesProposals: resource('Sales proposals',['read','create','update','issue','accept','export'],['all','own']),
   leads: resource('Leads',['read','create','update','delete','import','export','consent','assign','convert'],['all','own']), segments: resource('Segments',['read','create','update','delete']),

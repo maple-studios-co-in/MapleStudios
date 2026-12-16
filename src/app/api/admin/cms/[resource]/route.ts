@@ -78,7 +78,7 @@ export async function POST(req: Request, { params }: Ctx) {
 
   const body = await readJson<Record<string, unknown>>(req);
 
-  if (resource === "seo" || resource === "redirects") {
+  if (resource === "seo" || resource === "redirects" || resource === "careers") {
     const problem = problemWith(resource, body, await listRows<Row>(resource));
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   }

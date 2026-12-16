@@ -12,6 +12,7 @@ import { teamRoutes } from "./modules/team/team.routes.js";
 import { Router } from "express";
 import { publicSlotRoutes, adminSlotRoutes } from "./modules/slots/slot.routes.js";
 import { publicInquiryRoutes, adminInquiryRoutes } from "./modules/inquiries/inquiry.routes.js";
+import { publicApplicationRoutes, adminApplicationRoutes } from "./modules/careers/application.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { summaryRoutes } from "./modules/summary/summary.routes.js";
 import { publicLeadRoutes, adminLeadRoutes } from "./modules/leads/lead.routes.js";
@@ -31,6 +32,7 @@ api.use("/admin/whatsapp", whatsappAdmin);
 // public
 api.use("/", publicSlotRoutes);
 api.use("/", publicInquiryRoutes);
+api.use("/", publicApplicationRoutes);
 api.use("/auth", authRoutes);
 api.use("/access", accessRoutes);
 api.use("/team/offers", offersRoutes);
@@ -44,6 +46,7 @@ api.use("/content", contentRoutes);
 // Every route is inventoried; handlers enforce current grants and record scope.
 api.use("/admin", adminSlotRoutes);
 api.use("/admin", adminInquiryRoutes);
+api.use("/admin", adminApplicationRoutes);
 api.use("/admin", summaryRoutes);
 
 // growth platform — docs/platform/phase-1-spec.md

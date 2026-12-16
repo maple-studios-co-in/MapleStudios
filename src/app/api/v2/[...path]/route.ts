@@ -75,6 +75,9 @@ async function proxy(req: Request, { params }: Context) {
   const { path } = await params;
   const normalizedPath = path.map((part) => part.toLowerCase());
   const [group, resource, , file] = normalizedPath;
+  // Job applications enter only through /api/careers/apply, which checks that the vacancy is open.
+  if (group === "careers") return NextResponse.json({ error: "Not found.", code: "NOT_FOUND" }, { status: 404, headers: noStore });
+  const resume = group === "admin" && resource === "applications" && path.length === 4 && file === "resume";
   const personal = group === "team" && resource === "self";
   const personalUpload = personal && path.length === 5 && normalizedPath[2] === "offers" && normalizedPath[4] === "signed" && req.method === "PUT";
   const offers = group === "team" && resource === "offers";
@@ -169,7 +172,7 @@ async function proxy(req: Request, { params }: Context) {
       ...noStore,
     });
     const forwardedHeaders = ["content-disposition"];
-    if (offerDocument || contentAsset) {
+    if (offerDocument || contentAsset || resume) {
       forwardedHeaders.push("x-content-type-options", "content-security-policy");
       if (!response.headers.has("content-encoding")) forwardedHeaders.push("content-length");
     }
