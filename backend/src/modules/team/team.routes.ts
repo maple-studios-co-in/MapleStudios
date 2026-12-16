@@ -6,6 +6,8 @@ import { z } from "zod";
 import { authenticate } from "../../middleware/auth.js";
 import { AppError } from "../../lib/AppError.js";
 import { Employee, Attendance, Leave, Payroll } from "./team.model.js";
+import { AccessAudit } from "../access/model.js";
+import { checkManager, inLoop } from "./reporting.js";
 const date = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -19,6 +21,7 @@ const employeeInput = z
     name: z.string().trim().min(1).max(120),
     email: z.string().trim().toLowerCase().email(),
     title: z.string().trim().max(160).default(""),
+    managerId: z.union([id, z.literal("")]).default(""),
     contractStart: z.union([date,z.literal("")]).default(""),
     contractStatus: z.enum(["draft", "signed"]).default("draft"),
     contractReference: z.string().trim().max(500).default(""),
@@ -71,15 +74,18 @@ teamRoutes.get("/employees", async (req,res)=>{
   const items=await Promise.all(employees.map(async e=>{
     const ctx={employeeId:String(e._id)};
     const attendanceAccess={create:await can(req,"attendance","create",ctx),update:await can(req,"attendance","update",ctx)};
-    if(!await can(req,"employees","read",ctx))return {id:String(e._id),name:e.name,email:e.email,title:e.title,attendanceAccess};
-    return {...await employeeWire(req,e),attendanceAccess};
-  }));res.json({items});
+    // Names, titles and reporting lines are the directory; contract, pay and leave details are not.
+    const line={managerId:e.managerId||"",left:e.status==="inactive"};
+    if(!await can(req,"employees","read",ctx))return {id:String(e._id),name:e.name,email:e.email,title:e.title,...line,attendanceAccess};
+    return {...await employeeWire(req,e),...line,attendanceAccess};
+  }));res.json({items,capabilities:{directory,setManager:await can(req,"employees","update")}});
 });
 teamRoutes.post("/employees", requirePermission("employees","create"), async (req, res) => {
   const input = employeeInput.parse(req.body);
   if(["contractStart","contractStatus","contractReference"].some(k=>k in req.body))await assertPermission(req,"contracts","update");
   if (input.contractStatus === "signed" && !input.contractStart)
     throw AppError.badRequest("Confirm the signed contract start date.");
+  if(input.managerId){await assertPermission(req,"employees","update");await checkManager(input.managerId);}
   res
     .status(201)
     .json({
@@ -97,12 +103,22 @@ teamRoutes.patch("/employees/:id", async (req, res) => {
   const merged={...previous.toObject(),...input};
   if (merged.contractStatus === "signed" && !merged.contractStart)
     throw AppError.badRequest("Confirm the signed contract start date.");
+  // A manager can review their people's tasks, so nobody sets their own: this needs the right to update every employee.
+  const employeeId=String(previous._id),managerChanged=input.managerId!==undefined&&input.managerId!==(previous.managerId||"");
+  if(managerChanged){await assertPermission(req,"employees","update");await checkManager(input.managerId!,employeeId);}
   const item = await Employee.findOneAndUpdate(
     {_id:previous._id,revision:previous.revision},
     { $set: { ...input, updatedBy: req.admin?.email },$inc:{revision:1} },
     { new: true },
   );
-  if (!item) throw AppError.notFound();
+  if (!item) throw managerChanged ? AppError.conflict("This employee changed. Refresh before saving.") : AppError.notFound();
+  if(managerChanged){
+    if(await inLoop(employeeId)){
+      await Employee.updateOne({_id:previous._id},{$set:{managerId:previous.managerId||""},$inc:{revision:1}});
+      throw AppError.conflict("Another reporting change was saved at the same time. Refresh and try again.");
+    }
+    await AccessAudit.create({actor:req.admin!.id,operation:"employees.manager",target:employeeId,before:{managerId:previous.managerId||""},after:{managerId:input.managerId},status:"applied"});
+  }
   res.json({ item:await employeeWire(req,item) });
 });
 async function myEmployee(email?: string) {

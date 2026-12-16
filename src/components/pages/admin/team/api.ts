@@ -42,6 +42,9 @@ export type Employee = {
   name: string;
   email: string;
   title: string;
+  managerId?: string;
+  /** No longer working here. Known to everyone who can see the directory, unlike the full status. */
+  left?: boolean;
   contractStart?: string;
   contractStatus?: string;
   contractReference?: string;

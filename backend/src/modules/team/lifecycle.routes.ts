@@ -21,6 +21,7 @@ for(const [resource,collectionName] of [['employees',Employee.collection.name],[
   if(action==='void'&&!input.reason)throw AppError.badRequest('Give the reason for voiding payroll.');
   if(resource==='leave'&&row.status!=='pending')throw AppError.conflict('Reviewed leave history cannot be deleted.');
   if(resource==='employees'&&action==='delete'&&(await AdminUser.exists({email:row.email})||await TeamOffer.exists({employeeId:id})||await Payroll.exists({employeeId:id})||await Attendance.exists({employeeId:id})||await Leave.exists({employeeId:id})))throw AppError.conflict('This employee has account or employment history. Deactivate instead.');
+  if(resource==='employees'&&action==='delete'&&await Employee.exists({managerId:id,deleted:{$ne:true}}))throw AppError.conflict('People report to this employee. Choose a new manager for them first.');
   const next={deleted:action==='delete',...(resource==='employees'?{status:action==='restore'?'onboarding':'inactive'}:{}),...(action==='void'?{status:'void'}:{})};
   const audit=await AccessAudit.create({actor:req.admin!.id,operation:resource+'.'+action,target:id,before:{revision:input.revision,status:row.status},after:{...next,reason:input.reason},status:'pending'});
   await assertPermission(req,resource,action,ctx);

@@ -9,6 +9,7 @@ import {downloadOffer,uploadSignedOffer} from './offers.service.js';
 import {MAX_SIGNED_PDF_BYTES} from './offers.pdf.js';
 import {Project,Deliverable} from '../business/business.model.js';
 import {Work,canReviewTask} from '../business/work.routes.js';
+import {directReportAccounts} from './reporting.js';
 import {projectMembershipFilter} from '../business/business.access.js';
 export const selfRoutes=Router();
 selfRoutes.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();},authenticate);
@@ -33,7 +34,9 @@ selfRoutes.get('/',async(req,res)=>{
  const projects=employee.status==='active'?await Project.find({$and:[projectMembershipFilter(req.admin!.id),await scopeFilter(req,"projects","read",{project:"_id"})],deleted:{$ne:true},status:{$ne:'archived'}}).select('title status'):[];
  const deliverables=await Deliverable.find({...await scopeFilter(req,"deliverables","read",{project:"projectId",owner:"assigneeId"}),projectId:{$in:projects.map(p=>p.id)},assigneeId:req.admin!.id}).select('title status dueDate projectId').sort({dueDate:1}).limit(200);
  const tasks=await Work.find({...await scopeFilter(req,"tasks","read",{project:"projectId",owner:"assigneeId"}),projectId:{$in:projects.map(p=>p.id)},deleted:{$ne:true},kind:'tasks',assigneeId:req.admin!.id}).sort({dueDate:1,createdAt:-1}).limit(200);
- const reviewRows=await Work.find({$and:[await scopeFilter(req,"tasks","read",{project:"projectId",owner:["assigneeId","reviewerId"]}),await scopeFilter(req,"tasks","review",{project:"projectId",owner:"reviewerId"})],projectId:{$in:projects.map(p=>p.id)},deleted:{$ne:true},archived:{$ne:true},kind:'tasks',reviewerId:req.admin!.id,assigneeId:{$ne:req.admin!.id},status:'in-review'}).sort({updatedAt:1}).limit(200);
+ // Work sent to this person, and work from the people who report straight to them when nobody else was chosen. Each row is checked again below.
+ const reports=await directReportAccounts(req.admin!.email);
+ const reviewRows=await Work.find({$and:[await scopeFilter(req,"tasks","read",{project:"projectId",owner:["assigneeId","reviewerId"]}),{$or:[{reviewerId:req.admin!.id},{assigneeId:{$in:reports},reviewerId:{$in:['',null]}}]}],projectId:{$in:projects.map(p=>p.id)},deleted:{$ne:true},archived:{$ne:true},kind:'tasks',assigneeId:{$ne:req.admin!.id},status:'in-review'}).sort({updatedAt:1}).limit(200);
  const reviews=(await Promise.all(reviewRows.map(async t=>await canReviewTask(req,t)?t:null))).filter(t=>t!==null);
  const projectChoices=await Promise.all(projects.map(async p=>({id:p.id,title:p.title,status:p.status,tasksCreate:!['archived','completed'].includes(p.status)&&await can(req,'tasks','create',{projectId:p.id})})));
  const taskWire=(t:InstanceType<typeof Work>)=>({id:t.id,title:t.title,status:t.status,dueDate:t.dueDate,projectId:t.projectId,priority:t.priority,reviewerId:t.reviewerId});

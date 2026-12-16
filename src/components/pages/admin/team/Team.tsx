@@ -5,6 +5,9 @@ import { employeeEditFields } from "@/lib/admin/employee-form";
 import { useCallback, useEffect, useState } from "react";
 import { useAdmin } from "../AdminShell";
 import { Btn, Card, Field, Input, Select, PageHead, Badge } from "../cms/ui";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import OrgChart from "./OrgChart";
+import { belowOf } from "./reporting-tree";
 import { teamRequest, type Employee, type Leave, type Attendance } from "./api";
 const today = () =>
   new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -12,6 +15,7 @@ const blank = {
   name: "",
   email: "",
   title: "",
+  managerId: "",
   contractStart: "",
   contractStatus: "draft",
   contractReference: "",
@@ -21,6 +25,8 @@ export default function Team() {
   const { account } = useAdmin();
 
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [directory, setDirectory] = useState({ directory: false, setManager: false });
+  const [view, setView] = useState("people");
   const [leave, setLeave] = useState<Leave[]>([]);
   const [attendance, setAttendance] = useState<Attendance[]>([]);
   const [period, setPeriod] = useState(today().slice(0, 7));
@@ -45,8 +51,9 @@ export default function Team() {
   });
   const load = useCallback(async () => {
     try {
-      const people = canAccess(account,"directory","read")||canAccess(account,"employees","read") ? await teamRequest<{ items: Employee[] }>("/team/employees") : {items:[]};
+      const people = canAccess(account,"directory","read")||canAccess(account,"employees","read") ? await teamRequest<{ items: Employee[]; capabilities: typeof directory }>("/team/employees") : {items:[],capabilities:{directory:false,setManager:false}};
       setEmployees(people.items);
+      setDirectory(people.capabilities);
       const [requests, days] = await Promise.all([
         canAccess(account,"leave","read")?teamRequest<{ items: Leave[] }>("/team/leave"):Promise.resolve({items:[]}),
         canAccess(account,"attendance","read")?teamRequest<{ items: Attendance[] }>(`/team/attendance?period=${period}`):Promise.resolve({items:[]}),
@@ -79,6 +86,12 @@ export default function Team() {
       setBusy(false);
     }
   }
+  const allowedFields = (fields: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(fields).filter(([key]) => key === "managerId" ? directory.setManager : canAccess(account,"contracts","update") || !key.startsWith("contract")));
+  const below = editing ? belowOf(editing, employees) : new Set<string>();
+  // A manager who has left stays listed on the records that still name them, so saving another field does not hide it.
+  const managerChoices = employees.filter((e) => e.id !== editing && !below.has(e.id) && (!e.left || e.id === draft.managerId));
+  const orphaned = employees.filter((e) => !e.left && employees.some((m) => m.id === e.managerId && m.left));
   const name = (id: string) =>
     employees.find((e) => e.id === id)?.name || "Employee";
   const own = employees.find((e) => e.email === account?.email);
@@ -131,9 +144,9 @@ export default function Team() {
                   await teamRequest(
                     `/team/employees/${editing}`,
                     "PATCH",
-                    Object.fromEntries(Object.entries(employeeEditFields(draft)).filter(([key])=>canAccess(account,"contracts","update")||!key.startsWith("contract"))),
+                    allowedFields(employeeEditFields(draft)),
                   );
-                } else await teamRequest("/team/employees", "POST",Object.fromEntries(Object.entries(draft).filter(([key])=>canAccess(account,"contracts","update")||!key.startsWith("contract"))));
+                } else await teamRequest("/team/employees", "POST",allowedFields(draft));
                 setShowForm(false);
               }, "Employee saved. Account access is managed separately in Settings.");
             }}
@@ -177,6 +190,12 @@ export default function Team() {
                 />
               </Field>
             ))}
+            {directory.setManager && <Field label="Reports to" hint="Their manager, and anyone above that manager, can review their tasks in projects they can open.">
+              <Select value={draft.managerId} onChange={(e) => setDraft({ ...draft, managerId: e.target.value })}>
+                <option value="">Nobody</option>
+                {managerChoices.map((e) => <option key={e.id} value={e.id}>{e.name}{e.title ? ` · ${e.title}` : ""}{e.left ? " (no longer here)" : ""}</option>)}
+              </Select>
+            </Field>}
             {canAccess(account,"contracts","update") && <Field label="Contract">
               <Select
                 value={draft.contractStatus}
@@ -209,7 +228,18 @@ export default function Team() {
           </form>
         </Card>
       ) : null}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {directory.setManager && orphaned.length ? (
+        <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          {orphaned.map((e) => e.name).join(", ")} {orphaned.length === 1 ? "reports" : "report"} to someone who is no longer here. Choose a new manager in their record.
+        </p>
+      ) : null}
+      {directory.directory && employees.length ? (
+        <Tabs value={view} onValueChange={setView} className="mb-4">
+          <TabsList aria-label="Team view"><TabsTrigger value="people">People</TabsTrigger><TabsTrigger value="chart">Organisation chart</TabsTrigger></TabsList>
+        </Tabs>
+      ) : null}
+      {view === "chart" && directory.directory ? <OrgChart employees={employees} me={own?.id} canEdit={directory.setManager} /> : null}
+      <div hidden={view === "chart"} className={view === "chart" ? "" : "grid gap-4 md:grid-cols-2 xl:grid-cols-3"}>
         {employees.map((e) => (
           <Card key={e.id}>
             <RecordLifecycle path={`/team/employees/${e.id}`} revision={e.revision} archived={e.status==="inactive"} capabilities={e.capabilities} reload={()=>void load()}/>
@@ -219,6 +249,7 @@ export default function Team() {
             </div>
             <p className="mt-1 text-sm">{e.title || "Job title not set"}</p>
             <p className="mt-2 break-all text-sm text-[#6b6259]">{e.email}</p>
+            {e.managerId ? <p className="mt-2 text-sm">Reports to {name(e.managerId)}</p> : null}
             {e.capabilities?.update ? (
               <>
                 <p className="mt-3 text-sm">

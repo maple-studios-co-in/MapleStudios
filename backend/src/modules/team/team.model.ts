@@ -21,6 +21,8 @@ const EmployeeSchema = new Schema(
     revision:{type:Number,default:0},deleted:{type:Boolean,default:false},
     email: { type: String, required: true, unique: true, lowercase: true },
     title: { type: String, default: "" },
+    /** The employee this person reports to; empty when nobody. See reporting.ts. */
+    managerId: { type: String, default: "" },
     // Access onboarding may precede confirmed employment terms.
     contractStart: { type: String, default: "" },
     contractStatus: {

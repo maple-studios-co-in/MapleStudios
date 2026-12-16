@@ -11,6 +11,7 @@ import {
 import { businessOptions, registered, Project } from "./business.model.js";
 import { AdminUser } from "../auth/admin.model.js";
 import { Employee } from "../team/team.model.js";
+import { managerEmails } from "../team/reporting.js";
 import { date, id, text, revision, reference } from "./business.schema.js";
 
 import { requireOnboarding } from "./onboarding.js";
@@ -95,9 +96,20 @@ export const Work = registered<InferSchemaType<typeof workSchema>>(
 );
 export const workRoutes = Router({ mergeParams: true });
 type ProjectDoc = Awaited<ReturnType<typeof projectFor>>;
+/**
+ * Someone above the assignee in the reporting lines may review that person's tasks without a review permission, but only
+ * in a project they can already open with its whole task list. The line adds the decision, never the access: a content
+ * manager without the project's tasks gains nothing here, and content itself is still approved in the content item.
+ */
+async function reviewsAsManager(req: PolicyRequest, task: {projectId:string; assigneeId?:string|null}) {
+  const ctx = {projectId:task.projectId};
+  return !!task.assigneeId && !!req.admin && await can(req,"projects","read",ctx) && await can(req,"tasks","read",ctx) &&
+    (await managerEmails(task.assigneeId)).includes(req.admin.email);
+}
 export async function canReviewTask(req: PolicyRequest, task: {projectId:string; assigneeId?:string|null; reviewerId?:string|null}) {
   if (task.assigneeId === req.admin?.id) return false;
   if (await can(req,"tasks","review",{projectId:task.projectId})) return true;
+  if (await reviewsAsManager(req,task)) return true;
   if (!task.reviewerId || task.reviewerId !== req.admin?.id || !await can(req,"tasks","review",{projectId:task.projectId,ownerId:task.reviewerId})) return false;
   const project = await Project.findById(task.projectId);
   return !!project && projectMemberships(project).some(m=>m.userId===req.admin!.id && m.role!=="viewer") && !!await Employee.exists({email:req.admin!.email,status:"active"});
@@ -106,7 +118,8 @@ async function canReadWork(req: PolicyRequest, kind: "tasks" | "milestones", row
   return await can(req, kind, "read", {projectId:row.projectId, ownerId:row.assigneeId || undefined}) ||
     (kind === "tasks" && !!row.reviewerId && await can(req, kind, "read", {projectId:row.projectId, ownerId:row.reviewerId}));
 }
-async function taskReviewers(p: ProjectDoc) {
+/** Teammates with review access, then the people above the assignee who can open this project's tasks. */
+async function taskReviewers(p: ProjectDoc, assigneeId?: string|null) {
   const ids = projectMemberships(p).filter(m=>m.role!=="viewer").map(m=>m.userId);
   const users = await AdminUser.find({_id:{$in:ids},active:{$ne:false},setupPending:{$ne:true}}).select("name email role");
   const eligible = await Promise.all(users.map(async u=>{
@@ -115,17 +128,27 @@ async function taskReviewers(p: ProjectDoc) {
     const ctx = {projectId:String(p._id),ownerId:u.id};
     return await can(req,"projects","read",ctx) && await can(req,"tasks","read",ctx) && await can(req,"tasks","review",ctx) ? {id:u.id,name:u.name} : null;
   }));
-  return eligible.filter((u):u is {id:string;name:string}=>u!==null);
+  const listed: {id:string;name:string;manager?:true}[] = eligible.filter(u=>u!==null);
+  const projectId = String(p._id);
+  for (const email of await managerEmails(assigneeId)) {
+    const known = await AdminUser.findOne({email,active:{$ne:false},setupPending:{$ne:true}}).select("name email role");
+    if (!known || known.id === assigneeId) continue;
+    const row = listed.find(u=>u.id===known.id);
+    if (row) row.manager = true;
+    else if (await reviewsAsManager({admin:{id:known.id,email:known.email,role:known.role}},{projectId,assigneeId})) listed.push({id:known.id,name:known.name,manager:true});
+  }
+  return listed;
 }
 async function checkReviewer(p: ProjectDoc, task: {assigneeId?:string|null;reviewerId?:string|null}) {
   if (!task.reviewerId) return;
   if (task.reviewerId === task.assigneeId) throw AppError.badRequest("Choose a reviewer other than the assignee.");
-  if (!(await taskReviewers(p)).some(u=>u.id===task.reviewerId)) throw AppError.badRequest("Choose an active project teammate with task review access.");
+  if (!(await taskReviewers(p,task.assigneeId)).some(u=>u.id===task.reviewerId)) throw AppError.badRequest("Choose an active project teammate with task review access, or someone the assignee reports to who can open this project.");
 }
 workRoutes.get("/projects/:id/task-reviewers", requireAnyPermission("tasks","read"), async(req,res)=>{
   requireOnboarding();
   const p = await projectFor(req,String(req.params.id));
-  res.json({items:await taskReviewers(p)});
+  const { assigneeId } = z.object({assigneeId:optionalId.default("")}).parse(req.query);
+  res.json({items:await taskReviewers(p,assigneeId)});
 });
 async function checkAssignment(
   p: ProjectDoc,

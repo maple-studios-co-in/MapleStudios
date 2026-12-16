@@ -762,9 +762,9 @@ export const routeManifest:RoutePermission[] = [
     "public": false,
     "authority": "permission",
     "permissions": [
-      "tasks.update", "tasks.review"
+      "tasks.update", "tasks.review", "tasks.read"
     ],
-    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
+    "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions. Reading alone never allows an edit: it admits a manager who may decide on work submitted by someone below them in the reporting lines."
   },
   {
     "method": "GET",

@@ -105,7 +105,7 @@ export default function TaskBoard({
     }),
     [original, setOriginal] = useState<Work>(),
     [milestoneOptions, setMilestoneOptions] = useState<Work[]>([]),
-    [reviewers, setReviewers] = useState<Person[]>([]);
+    [reviewers, setReviewers] = useState<(Person & {manager?:boolean})[]>([]);
   const initialTaskOpened = useRef("");
   const [confirmClose, setConfirmClose] = useState(false);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -173,6 +173,25 @@ export default function TaskBoard({
     if (dirty) setConfirmClose(true);
     else setDraft(undefined);
   }
+  const loadReviewers = useCallback(
+    async (assigneeId: string) =>
+      (await api<{items:(Person & {manager?:boolean})[]}>(path + "/task-reviewers" + (assigneeId ? "?assigneeId=" + assigneeId : ""))).items,
+    [path],
+  );
+  const latestAssignee = useRef("");
+  async function chooseAssignee(assigneeId: string) {
+    latestAssignee.current = assigneeId;
+    setDraft((d) => d && { ...d, assigneeId, reviewerId: assigneeId === d.reviewerId ? "" : d.reviewerId });
+    try {
+      const items = await loadReviewers(assigneeId);
+      // A later choice, or another task, may already be on screen; only the latest list may be applied.
+      if (latestAssignee.current !== assigneeId) return;
+      setReviewers(items);
+      setDraft((d) => d && d.assigneeId === assigneeId && d.reviewerId && !items.some((p) => p.id === d.reviewerId) ? { ...d, reviewerId: "" } : d);
+    } catch (e) {
+      setFormError(message(e));
+    }
+  }
   const open = useCallback(
     async (r: Work) => {
       if (busy) return;
@@ -183,19 +202,21 @@ export default function TaskBoard({
       setFormError("");
       setComment("");
       try {
-        const [detail, choices, reviewChoices] = await Promise.all([
+        const [detail, choices] = await Promise.all([
           r.id
             ? api<{ item: Work }>(path + "/" + r.kind + "/" + r.id)
             : Promise.resolve({ item: r }),
           r.kind === "tasks" && project.capabilities.milestonesRead
             ? all<Work>(path + "/milestones")
             : Promise.resolve(milestones),
-          r.kind === "tasks" ? api<{items:Person[]}>(path + "/task-reviewers") : Promise.resolve({items:[]}),
         ]);
         const initial = { ...detail.item, reviewerId: detail.item.reviewerId || "", ...(!r.id && r.kind === "tasks" && !project.capabilities.tasksAssign ? { assigneeId: userId || "" } : {}) };
+        // Who may review depends on who does the work: the people they report to are offered as well.
+        const reviewChoices = r.kind === "tasks" ? await loadReviewers(initial.assigneeId) : [];
         setOriginal(initial);
         setMilestoneOptions(choices);
-        setReviewers(reviewChoices.items);
+        latestAssignee.current = initial.assigneeId;
+        setReviewers(reviewChoices);
         setDraft(initial);
       } catch (e) {
         setError(message(e));
@@ -203,7 +224,7 @@ export default function TaskBoard({
         setBusy(false);
       }
     },
-    [busy, path, project.capabilities.milestonesRead, project.capabilities.tasksAssign, milestones, userId],
+    [busy, path, project.capabilities.milestonesRead, project.capabilities.tasksAssign, milestones, userId, loadReviewers],
   );
   useEffect(() => {
     if (
@@ -486,9 +507,7 @@ export default function TaskBoard({
                         )
                         .map((p) => ({ value: p.id, label: p.name })),
                     ]}
-                    onChange={(assigneeId) =>
-                      setDraft({ ...draft, assigneeId, reviewerId: assigneeId === draft.reviewerId ? "" : draft.reviewerId })
-                    }
+                    onChange={(assigneeId) => void chooseAssignee(assigneeId)}
                   />
                   <Choice
                     disabled={!editable}
@@ -530,7 +549,7 @@ export default function TaskBoard({
                       options={[
                         {value:"",label:"No reviewer selected"},
                         ...(draft.reviewerId && !reviewers.some(p=>p.id===draft.reviewerId) ? [{value:draft.reviewerId,label:(draft.reviewerName || "Previous reviewer") + " (unavailable)"}] : []),
-                        ...reviewers.filter(p=>p.id!==draft.assigneeId).map(p=>({value:p.id,label:p.name})),
+                        ...reviewers.filter(p=>p.id!==draft.assigneeId).map(p=>({value:p.id,label:p.manager?`${p.name} (manager)`:p.name})),
                       ]}
                       onChange={reviewerId=>setDraft({...draft,reviewerId})}
                     />
