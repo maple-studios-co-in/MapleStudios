@@ -76,12 +76,12 @@ export default function LeadDrawer({
       isNew ? "Lead created" : "Saved"
     );
 
-  const name = lead ? fullName(lead) || lead.email || "This lead" : "";
+  const person = lead ? fullName(lead) : "", name = lead ? lead.company || person || lead.email || "This lead" : "";
   return (
     <LeadPanel
       leadId={leadId}
       title={isNew ? "New lead" : lead ? name : "Lead"}
-      sub={lead ? `${lead.company ? `${lead.company}. ` : ""}Added ${fmtIst(lead.createdAt, false)}${lead.source ? ` from ${lead.source}` : ""}` : undefined}
+      sub={lead ? `${lead.company && person ? `${person}. ` : ""}Added ${fmtIst(lead.createdAt, false)}${lead.source ? ` from ${lead.source}` : ""}` : undefined}
       said={said}
       unsaved={dirty}
       first={isNew ? "lead-firstName" : undefined}

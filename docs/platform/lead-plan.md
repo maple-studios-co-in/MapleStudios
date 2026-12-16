@@ -1,0 +1,44 @@
+# Finding leads for Maple Studios
+
+Written 16 December 2026. Contact details never go in this repository; lead files live outside it and in the Leads screen.
+
+## Who each offer is for
+
+| Offer | Look for | Ready to sell? |
+|---|---|---|
+| Keeri | Furniture, lighting, mattress and furnishing makers outside Delhi; interior studios that quote by room. India only. Poor fit: marketplace sellers, cash on delivery, several warehouses | As a guided trial: its plan is ten businesses by 31 March 2027 |
+| Shoku | Cafés, bakeries and restaurant groups with 2 to 25 outlets, a PDF menu or orders only through delivery apps | Yes, as a small first project |
+| Custom system, AI automation | Manufacturers, distributors, logistics and event firms that run on forms, PDFs and email | Yes |
+| Website, Online store, Branding | Any of the above with a dated or broken site | Yes |
+| Marketing, AI ads, Video and content | Consumer brands, schools, clinics and stays whose content has stopped | Yes |
+| Dundies | Remote teams and agencies of 5 to 50 people, as its product notes say | Early users only |
+| Content Engine | Designers and agencies that post for clients | Early users only |
+
+## Where leads come from
+
+1. **People who already know Maple:** clients, suppliers and past enquiries. Best odds, so first.
+2. **Website enquiries**, already linked to leads from Audience, Enquiries.
+3. **Weekly research.** A business is found by search, then its own website must show a need and a business email or phone. Every contact is checked against that page by script. Yashaswi gets only those that pass.
+4. **Maple's own ads and posts**, once one offer has had replies. Needs a form that writes into Leads.
+5. **Paid sources**, only if 1 to 4 run dry: a trade portal's own enquiry service, or exhibitor lists.
+
+Not used: bought lists, LinkedIn or map scraping, personal numbers, bulk WhatsApp or SMS.
+
+## The week
+
+- **Monday:** new checked leads are imported, tagged with what they could use and given a first date, six a day.
+- **Daily:** work the Today list. One short email each, about the one thing seen on their site. Log every outcome.
+- **If no reply:** one follow-up after three working days and a last one a week later, then Lost with the reason.
+- **Friday:** look at replies and calls by offer. Do more of what gets replies, and drop what does not after about 30 tries.
+
+A lead who says no, or asks not to be contacted, is marked Unsubscribed the same day.
+
+## Next builds, in order
+
+1. A review list where researched leads wait for a yes before they become leads, filled through Maple's Claude connection.
+2. An enquiry form for ads that tags the offer by itself.
+3. Replies and calls counted by offer, on the Leads screen.
+
+## Import columns
+
+Contact, Last name, Email, Phone, Company, Website, Industry, City, Segment, Tags, Source, Follow up on (`YYYY-MM-DD`, 11 am India time), Follow up note, then `custom:` fields. Choose the owner on the import screen. A follow-up someone already planned is never replaced. Offers are ordinary tags, listed in `growth/offers.ts`.
