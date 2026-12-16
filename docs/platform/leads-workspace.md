@@ -1,6 +1,6 @@
 # Leads
 
-Built 16 December 2026 on `dev/tasks-leads`. Not released yet. No API, permission or stored data changed.
+Built and released 16 December 2026 (live revision `8b026b48`). The same release added products and services as tags and follow-up dates in imports: see `lead-plan.md`.
 
 - **Lists.** Today, Overdue, Upcoming, Waiting for client, Unassigned and All leads, with the same server rules as before. Cards are the default on phones and lines elsewhere, until the person chooses.
 - **When a list is empty** (`leadView.ts`): no leads at all, no match for the search and filters, and nothing due are different answers, each with a way on. Counts come from `GET /leads`, so they include only leads the person may see.

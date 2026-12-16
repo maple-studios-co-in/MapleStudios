@@ -14,7 +14,7 @@ Built and released 16 December 2026; see `releases/2026-12-16-careers-reporting-
 
 ## Required fields, linked content and addresses
 
-Built 16 December 2026 on `dev/tasks-leads`. Not released yet.
+Built and released 16 December 2026 (live revision `8b026b48`).
 
 - **New task** from Everyone asks for a project and a title, and says which is missing. Who does it and who reviews it appear once a project is chosen. On a change of project, people who are on both stay; anyone else is cleared, with a reason. The milestone is always cleared. Quick add in My work is unchanged.
 - **Linked content tasks** have one action, Open in Content, shown to people who can open Content. Content owns the title, status, assignee and reviewer: `syncProductionTask` writes the title too, so it is no longer editable here. The raw address Content puts in the link and description is hidden when it points at the same piece; nothing stored is changed.
