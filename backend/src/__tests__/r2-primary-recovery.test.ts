@@ -251,7 +251,7 @@ it("writes a schema9 metadata-only snapshot without reading R2 and rejects metad
     },
   });
   const manifest = JSON.parse(await readFile(path + ".manifest.json", "utf8"));
-  expect(manifest.schema).toBe(13);
+  expect(manifest.schema).toBe(14);
   expect(manifest.evidence.r2_media_references.count).toBe(1);
   expect(store.get).not.toHaveBeenCalled();
   await db()
@@ -314,7 +314,7 @@ it("retains schema1 and2 verification for databases without R2-primary media", a
   delete manifest.evidence.content_studio_style_versions;
   delete manifest.evidence.sales_proposals;delete manifest.evidence.client_sales_handoffs;
   for(const name of ['content_studio_characters','content_studio_character_versions','content_studio_character_sheets'])delete manifest.evidence[name];
-  for(const name of ['content_reel_stills','content_reel_still_runs','content_reel_clips','content_reel_clip_runs','content_reel_edits','content_reel_renders','content_reel_tracks','content_products'])delete manifest.evidence[name];
+  for(const name of ['content_reel_stills','content_reel_still_runs','content_reel_clips','content_reel_clip_runs','content_reel_edits','content_reel_renders','content_reel_tracks','content_products','content_reel_team_runs','content_reel_reviews'])delete manifest.evidence[name];
   manifest.schema = 2;
   expect(await verify(db(), manifest, db().databaseName)).toEqual({
     count: 0,
@@ -374,7 +374,7 @@ it('counts an archived render\'s video as stored and not charged, and still veri
  const path=join(directory,'archived.gz');
  await backup(db(),'mongodb://127.0.0.1:27017',path,{pauseMs:5000,dump:async(args:string[])=>{await writeFile(args.find(a=>a.startsWith('--archive='))!.slice(10),'fixture');}});
  const manifest=JSON.parse(await readFile(path+'.manifest.json','utf8'));
- expect(manifest.schema).toBe(13);expect(manifest.evidence.r2_media_references.count).toBe(1);expect(manifest.evidence.content_reel_renders.count).toBe(1);
+ expect(manifest.schema).toBe(14);expect(manifest.evidence.r2_media_references.count).toBe(1);expect(manifest.evidence.content_reel_renders.count).toBe(1);
  await expect(verify(db(),manifest,db().databaseName,undefined,remote)).resolves.toEqual({count:1,bytes:0,archived:{count:1,bytes:90}});
  // Either remote copy missing or damaged fails verification, exactly as for a video that is in use.
  objects.delete(asset.r2Recovery.key);

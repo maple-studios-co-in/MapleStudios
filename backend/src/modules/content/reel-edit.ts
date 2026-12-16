@@ -734,7 +734,7 @@ export async function assetInUse(projectId:string,itemId:string,assetId:string,o
  if(await found('content_reel_clip_runs',{$or:[{'entries.assetId':assetId},{productAssetIds:assetId}]}))return true;
  if(await found('content_reel_renders',{assetId,...(ownRenderId?{_id:{$ne:ownRenderId}}:{})}))return true;
  if(await found('content_reel_tracks',{_id:assetId}))return true;
- return !!await found('content_reel_edits',{$or:[{'sound.assetId':assetId},{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId}]});
+ return !!await found('content_reel_edits',{$or:[{'sound.assetId':assetId},{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId},{'captions.items.assetId':assetId},{'voice.assetId':assetId},{'effects.assetId':assetId}]});
 }
 /**
  * Archives one dropped render whose file is held in remote storage only. Callers hold the write gate.

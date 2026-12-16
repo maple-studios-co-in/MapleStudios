@@ -99,6 +99,8 @@ export default function ReelWorkspace({ onClose, ...props }: WorkspaceProps & { 
   useEffect(() => { if (!player.playing) return; const i = w.plan.spans.findLastIndex((s) => player.ms >= s.from); if (i >= 0 && i !== w.selected) w.setSelected(i); }, [player.playing, player.ms, w]);
   useEffect(() => { if (!w.dirty) return; const warn = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn); }, [w.dirty]);
   const keys = (e: React.KeyboardEvent) => {
+    // React also bubbles shortcuts from portalled children such as the media picker.
+    if (!e.currentTarget.contains(e.target as Node)) return;
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName) && !["checkbox", "radio", "range"].includes((e.target as HTMLInputElement).type);
     if (e.key === "Escape" && !w.confirm && !w.busy) { if (sheet) setSheet(false); else if (!typing) close(); return; }
     if (!editing || typing) return;

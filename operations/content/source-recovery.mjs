@@ -149,6 +149,7 @@ export async function reelClipReferenced(db,asset){
  return !!await db.collection('content_reel_clip_runs').findOne({...scope,$or:[{'entries.assetId':assetId},{productAssetIds:assetId}]},{projection:{_id:1}});
 }
 /** The saved edit of a reel (its cuts, overlays, joins and sound) and the renders of it into a finished MP4. */
+export const directorCollections = ['content_reel_team_runs', 'content_reel_reviews'];
 export const reelEditCollections=['content_reel_edits','content_reel_renders','content_reel_tracks'];
 /**
  * An edit belongs to an existing creative of the same project and names its sources by ID: only the shape of those names is
@@ -158,12 +159,27 @@ export const reelEditCollections=['content_reel_edits','content_reel_renders','c
 export async function verifyReelEdits(db){
  const edits=db.collection('content_reel_edits'),renders=db.collection('content_reel_renders'),tracks=db.collection('content_reel_tracks'),assets=db.collection('content_assets'),items=db.collection('content_items');
  const parent=async(projectId,itemId)=>validId(projectId)&&validId(itemId)&&!!await items.findOne({_id:new ObjectId(itemId),projectId},{projection:{_id:1}});
+ for (const name of directorCollections) {
+  const team = name === 'content_reel_team_runs';
+  const states = team ? ['queued','running','ready','failed','cancelled','uncertain'] : ['running','done','failed'];
+  for await (const row of db.collection(name).find()) {
+   if (typeof row._id !== 'string' || !row._id || !row.channel || !states.includes(row.state)
+       || !(await parent(row.projectId,row.itemId))
+       || (team ? !Array.isArray(row.asked) || !['local','company'].includes(row.brain?.id)
+                : row._id !== row.renderId || !Array.isArray(row.findings))) {
+    throw Error('Invalid reel director record in '+name);
+   }
+  }
+ }
  for await(const edit of edits.find()){
   if(typeof edit._id!=='string'||typeof edit.channel!=='string'||!edit.channel||edit._id!==edit.itemId+':'+edit.channel||!Number.isSafeInteger(edit.revision)||edit.revision<1||!Array.isArray(edit.cuts)||edit.cuts.length<1||edit.cuts.length>60)throw Error('Invalid reel edit identity');
   if(!await parent(edit.projectId,edit.itemId))throw Error('Missing parent creative for reel edit');
   for(const cut of edit.cuts){
    const source=cut?.source;
    if(!source||!(source.kind==='take'?validId(source.takeId):source.kind==='image'&&validId(source.assetId))||!Number.isSafeInteger(cut.inMs)||!Number.isSafeInteger(cut.outMs)||cut.outMs<=cut.inMs||(cut.overlay!==undefined&&!validId(cut.overlay?.assetId)))throw Error('Invalid reel edit cut');
+  }
+  for (const entries of [edit.captions === undefined ? [] : edit.captions?.items, edit.voice ?? [], edit.effects ?? []]) {
+   if (!Array.isArray(entries) || entries.some(entry => !validId(entry?.assetId))) throw Error('Invalid reel caption or audio reference');
   }
   if(!edit.sound||!(edit.sound.kind==='none'||(edit.sound.kind==='asset'&&validId(edit.sound.assetId))))throw Error('Invalid reel edit sound');
  }
@@ -190,7 +206,7 @@ export async function reelEditReferenced(db,asset){
  if(await db.collection('content_reel_renders').findOne({...scope,assetId},{projection:{_id:1}}))return true;
  // A sound track a person added, with their word that they may use it, is kept whether or not an edit uses it yet.
  if(await db.collection('content_reel_tracks').findOne({...scope,_id:assetId},{projection:{_id:1}}))return true;
- return !!await db.collection('content_reel_edits').findOne({...scope,$or:[{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId},{'sound.assetId':assetId}]},{projection:{_id:1}});
+ return !!await db.collection('content_reel_edits').findOne({...scope,$or:[{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId},{'sound.assetId':assetId},{'captions.items.assetId':assetId},{'voice.assetId':assetId},{'effects.assetId':assetId}]},{projection:{_id:1}});
 }
 /**
  * Whether a stored file is an archived render's video whose bytes are not counted in the quota, and nothing else is.
@@ -231,7 +247,7 @@ export async function archivedNamedByEdit(db,asset){
  const assetId=String(asset._id),scope={projectId:asset.projectId,itemId:asset.itemId};
  if(await db.collection('content_reel_renders').findOne({...scope,assetId,_id:{$ne:asset.archivedRender?.renderId}},{projection:{_id:1}}))return true;
  if(await db.collection('content_reel_tracks').findOne({...scope,_id:assetId},{projection:{_id:1}}))return true;
- return !!await db.collection('content_reel_edits').findOne({...scope,$or:[{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId},{'sound.assetId':assetId}]},{projection:{_id:1}});
+ return !!await db.collection('content_reel_edits').findOne({...scope,$or:[{'cuts.source.assetId':assetId},{'cuts.overlay.assetId':assetId},{'sound.assetId':assetId},{'captions.items.assetId':assetId},{'voice.assetId':assetId},{'effects.assetId':assetId}]},{projection:{_id:1}});
 }
 const MiB=1024*1024;
 /** The quota ticket of a render: made from the render's ID, so it can be found again and given back if the render's worker stops. */

@@ -49,7 +49,7 @@ async function snapshot(){
 it('authenticates the product library in a backup, and detects tampering and loss',async()=>{
  const {bytes}=await seed();
  const manifest=await snapshot();
- expect(manifest.schema).toBe(13);expect(manifest.evidence.content_products.count).toBe(1);
+ expect(manifest.schema).toBe(14);expect(manifest.evidence.content_products.count).toBe(1);
  // The product's files have no creative as their parent, and that is accepted because the product is theirs.
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:3,bytes});
  await database().collection('content_products').updateOne({},{$set:{name:'Another product'}});
@@ -88,7 +88,7 @@ it('never reclaims a file the library names, reclaims one taken out of it, and k
  await expect(inspect(database())).resolves.toMatchObject({count:5});
 });
 it('does not accept a product library under a manifest that cannot authenticate it',async()=>{
- const manifest=await snapshot();manifest.schema=11;for(const name of [...productCollections,'content_reel_edits','content_reel_renders','content_reel_tracks'])delete manifest.evidence[name];
+ const manifest=await snapshot();manifest.schema=11;for(const name of [...productCollections,'content_reel_edits','content_reel_renders','content_reel_tracks','content_reel_team_runs','content_reel_reviews'])delete manifest.evidence[name];
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});
  await database().collection('content_products').insertOne({_id:'untrusted' as never});
  await expect(verify(database(),manifest,database().databaseName)).rejects.toThrow(/Legacy backup does not authenticate product library records/);

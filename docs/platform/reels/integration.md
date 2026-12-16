@@ -1,12 +1,12 @@
 # Reel Studio: what it needs from the shared platform
 
-The local Content integration on 16 December 2026 includes the Reel workspace and director from f939cd5. The connector is separate. The director stays disabled by default while recovery checks are pending (OPS-1).
+The local Content integration on 16 December 2026 includes the Reel workspace and director from f939cd5. The connector is separate. The director stays disabled by default. The isolated recovery drill passed locally, with rollout review still pending.
 
 ## Needed before it can be switched on
 
 1. **Access manifest.** The 13 director routes and their policies are mounted together only when the director is enabled. With the flag off the routes return 404. Run the route tests in both configurations.
 2. **Environment.** `CONTENT_REEL_DIRECTOR_ENABLED` is read directly and defaults to off. Add it to the deployment list. The three `CONTENT_REEL_LOCAL_*` switches are for development only.
-3. **Backup and restore.** Two new collections, `content_reel_team_runs` and `content_reel_reviews`, are unknown to `operations/content`. On restore, open runs should be closed the way `content_reel_still_runs` are. New files named by edits (caption strips, voice lines) are in `content_reel_edits` under `captions.items.assetId`, `voice.assetId` and `effects.assetId`, and the recovery inventory should follow those too.
+3. **Backup and restore.** Schema 14 authenticates director runs and reviews. Offline reconciliation closes interrupted work, preserves uncertain company calls for reconciliation and clears connector pairings and grants. Saved captions, voice and effects count as media references. Use the [recovery runbook](../../../operations/content/README.md) with writers stopped before enabling these features on a restored system.
 
 ## Wanted from `80367fd`
 
@@ -30,3 +30,11 @@ The local Content integration on 16 December 2026 includes the Reel workspace an
 - `reel-edit.ts` accepts new optional fields. Edits saved before are read and rendered as they were.
 - `ReelEdit.tsx` refuses to save over an edit made in the workspace, because it would drop the captions and voice.
 - `reel.routes.ts` refuses to attach a video that contains stand-ins.
+
+## Local verification on 16 December 2026
+
+- The January 9 Blue Tokai sample used the planner item and variant APIs and a local Llama director. The Field Guide draft was saved, then loaded into a fresh isolated planner fixture for editing. The five original takes use existing coffee photographs and custom animation. They were imported through the library helper. The edit includes a newly composed music track and a native opening overlay. The renderer produced 540 frames at 30 fps, 1080 × 1920, with AAC audio. The final attachment used the explicit still-review override in a disposable test account. No campaign was scheduled.
+- Qwen inspected a frame from each of the five scenes. After a second edit the file checks measured 18 s, −14.2 LUFS and −1.4 dB peak, with no frozen or black segments. The local planner replayed the saved MP4 in Review. This exercise did not run a paid video provider.
+- With the director enabled, set `REEL_EDIT_REAL_TAKES` to a private folder containing short portrait MP4 inputs and run the Reel tests to include the whole-take duration test. The five sample takes passed. With the director disabled, the ordinary Content routes continue to work.
+- A real `mongodump` from an isolated test database was restored under a different namespace using `mongorestore`. After manifest verification and offline reconciliation, an interrupted company request was uncertain and the open review failed. Using the separate local connector implementation, the previous device and outstanding pairing were refused. A fresh pairing succeeded. This drill did not use a production archive.
+- In Design, open the picture picker. Escape should return focus to its trigger. Selecting a library photo should open framing controls. Closing before confirmation and switching scenes should leave the second scene untouched.

@@ -1,6 +1,6 @@
 import { verifyClientHandoffs } from './client-handoff-recovery.mjs';
 import { verifyProposalParents } from './proposal-recovery.mjs';
-import {studioCollections,studioStyleCollections,studioCharacterCollections,reelStillCollections,reelClipCollections,reelEditCollections,productCollections,workReservation,verifyProducts,productAssetParent,productAssetReferenced,reelTemplateReferenced,verifyStudioStyles,verifyStudioCharacters,verifyReelStills,verifyReelClips,verifyReelEdits,reelStillReferenced,reelClipReferenced,reelEditReferenced,archivedUncharged,verifyArchivingNotes,archivedNamedByEdit,sourceExtractionBytes,sourceAssetParent,characterAssetParent,characterAssetReferenced,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
+import {studioCollections,studioStyleCollections,studioCharacterCollections,reelStillCollections,reelClipCollections,directorCollections,reelEditCollections,productCollections,workReservation,verifyProducts,productAssetParent,productAssetReferenced,reelTemplateReferenced,verifyStudioStyles,verifyStudioCharacters,verifyReelStills,verifyReelClips,verifyReelEdits,reelStillReferenced,reelClipReferenced,reelEditReferenced,archivedUncharged,verifyArchivingNotes,archivedNamedByEdit,sourceExtractionBytes,sourceAssetParent,characterAssetParent,characterAssetReferenced,verifyStudioReferences,studioAssetReferenced} from './source-recovery.mjs';
 // Run with the repository's installed backend dependencies.
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -350,6 +350,7 @@ async function inventory(
   reelStillEvidence = true,
   reelClipEvidence = true,
   reelEditEvidence = true,
+  directorEvidence = true,
 ) {
   const evidence = {};
   for (const name of [
@@ -363,6 +364,7 @@ async function inventory(
     ...(characterEvidence ? studioCharacterCollections : []),
     ...(reelStillEvidence ? reelStillCollections : []),
     ...(reelClipEvidence ? reelClipCollections : []),
+    ...(directorEvidence ? directorCollections : []),
     ...(reelEditEvidence ? [...reelEditCollections, ...productCollections] : []),
     ...(publishingEvidence ? ["content_publishing_jobs", "content_publish_destinations"] : []),
     ...(uploadEvidence
@@ -408,7 +410,7 @@ export async function verify(
 ) {
   if (
     !manifest ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(manifest.schema) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(manifest.schema) ||
     !manifest.backupId ||
     !expectedSource ||
     manifest.sourceDatabase !== expectedSource
@@ -445,6 +447,9 @@ export async function verify(
   if(manifest.schema < 11)for(const name of reelClipCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate reel clip records");
   if(manifest.schema < 12)for(const name of reelEditCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate reel edit records");
   if(manifest.schema < 12)for(const name of productCollections)if(await db.collection(name).countDocuments())throw Error("Legacy backup does not authenticate product library records");
+  if (manifest.schema < 14) for (const name of directorCollections) {
+    if (await db.collection(name).findOne({}, {projection:{_id:1}})) throw Error("Legacy backup does not authenticate reel director records");
+  }
   // Schema 13 adds no collection. It is the first whose tooling knows that an archived render's video is stored and not counted.
   if(manifest.schema < 13 && ((await db.collection("content_assets").countDocuments({archivedRender:{$exists:true}})) || (await db.collection("content_reel_renders").countDocuments({archived:{$exists:true}})) || Object.keys((await db.collection("content_control").findOne({_id:"quota"}))?.archiving ?? {}).length))throw Error("Legacy backup does not authenticate archived renders");
   const result = await inspect(db, {
@@ -467,6 +472,7 @@ export async function verify(
         manifest.schema >= 10,
         manifest.schema >= 11,
         manifest.schema >= 12,
+        manifest.schema >= 14,
       ),
       manifest.evidence,
     )
@@ -562,7 +568,7 @@ export async function backup(
       archive = join(temp, "backup.gz");
     await writeFile(config, JSON.stringify({ uri }), { mode: 0o600 });
     const manifest = {
-      schema: 13,
+      schema: 14,
       backupId: token,
       sourceDatabase: db.databaseName,
       createdAt: new Date().toISOString(),
@@ -622,7 +628,13 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw Error("Choose an offline reconciliation limit between1 and100");
   // A reference sheet that was queued or running at the snapshot would otherwise be picked up again after a restore and spend with fresh holds.
-  const hasStudioRecovery=!!(await db.collection("content_studio_jobs").findOne({state:{$in:["queued","running","generated"]}}))||!!(await db.collection("content_studio_admission").findOne({}))||!!(await db.collection("content_studio_character_sheets").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_still_runs").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_clip_runs").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_renders").findOne({state:{$in:["queued","running"]}}));
+  const openWork = {state:{$in:["queued","running"]}};
+  const team = db.collection("content_reel_team_runs"), reviews = db.collection("content_reel_reviews");
+  // Pairings and credentials are transient. Never reopen access with a restored connection.
+  const credentials = ["content_connector_pairs","content_connector_connections"];
+  const invalidate = (await Promise.all(credentials.map(name => db.collection(name).findOne({}, {projection:{_id:1}})))).some(Boolean);
+  const hasStudioRecovery = invalidate || !!await team.findOne(openWork) || !!await reviews.findOne(openWork) ||
+    !!(await db.collection("content_studio_jobs").findOne({state:{$in:["queued","running","generated"]}}))||!!(await db.collection("content_studio_admission").findOne({}))||!!(await db.collection("content_studio_character_sheets").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_still_runs").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_clip_runs").findOne({state:{$in:["queued","running"]}}))||!!(await db.collection("content_reel_renders").findOne({state:{$in:["queued","running"]}}));
   if(hasStudioRecovery&&!options.offlineConfirmed)throw Error("Explicit offline confirmation is required before reconciling studio jobs. Stop every writer first.");
   if(hasStudioRecovery)await db.collection("content_control").updateOne({_id:"gate"},{$set:{pauseUntil:new Date('9999-12-31T00:00:00Z'),lastBackup:"in_progress"},$setOnInsert:{active:[]}},{upsert:true});
   const renders = db.collection("content_reel_renders"), archivedAssets = db.collection("content_assets");
@@ -739,6 +751,17 @@ export async function reconcileOffline(db, limit = 100, options = {}) {
     if(ObjectId.isValid(job.itemId))await db.collection("content_items").updateOne({_id:new ObjectId(job.itemId),publishingLock:{$exists:false}},{$set:{publishingLock:job._id}});
   }
   if(hasStudioRecovery){
+    if (invalidate) for (const name of credentials) await db.collection(name).deleteMany({});
+    const stoppedAt = new Date().toISOString();
+    for await (const run of team.find(openWork)) {
+      // Never replay a request. Preserve the original answers, receipts and any outstanding budget hold.
+      const pending = run.brain?.id !== "local" && run.asked.some(a => ["sent","uncertain"].includes(a?.state));
+      await team.updateOne({_id:run._id,state:run.state},{$set:{
+        state:pending?"uncertain":"failed",doing:"Stopped",finishedAt:stoppedAt,
+        error:pending?"Interrupted during restore. Check provider usage before retrying.":"Interrupted during restore. Start the step again."
+      }});
+    }
+    await reviews.updateMany(openWork,{$set:{state:"failed",finishedAt:stoppedAt,error:"Interrupted during restore. Start the review again."}});
     await db.collection("content_studio_jobs").updateMany({state:{$in:["queued","running","generated"]}},{$set:{state:"uncertain",finishedAt:new Date().toISOString(),error:"Restored or interrupted generation. Reconcile provider usage before creating a new request."}});
     await db.collection("content_studio_admission").deleteMany({});
     // Nothing more is sent for a restored or interrupted sheet, run of stills or run of clips. A request that was out has no

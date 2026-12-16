@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, Check, ExternalLink, ImagePlus, Loader2, Lock, LockOpen, Scissors, Sparkles, Upload, Wand2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {MediaLibrary} from "../MediaLibrary";
-import {Dialog,DialogContent,DialogTitle,DialogDescription} from "@/components/ui/dialog";
+import { Dialog } from "radix-ui";
 import { activeClipRun } from "../reel-clips";
 import { angles, blankDetail, confirmClaim, continuityLabels, movements, neededMs, numbers, patchDetail, patchScene, splitScene, toggleLock, transitions, type Change, type Continuity, type Finding, type Movement, type Transition } from "./model";
 import { centred, frame, type Framing } from "./draw";
@@ -80,11 +80,18 @@ function PictureTab({ w, index, off }: { w: Workspace; index: number; off: boole
           {!ready && <p>{w.dirty ? "Save your changes first." : "Approve the storyboard first, then add pictures."}</p>}
           <label className={cn(outline, "cursor-pointer justify-self-start text-xs focus-within:ring-2 focus-within:ring-ring", (!ready || off || !!w.busy) && "pointer-events-none opacity-40")}><Upload className="size-3.5" />Upload<input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp" multiple={missing.length > 1} disabled={!ready || off || !!w.busy} onChange={(e) => { const chosen = files(e.target.files); e.target.value = ""; if (chosen.length > 1) void w.usePictures(chosen, missing); else if (chosen.length) setPending(chosen[0]); }} /></label>
           {ready&&w.wire.capabilities.upload&&<>
-           <button type="button" className={outline} disabled={off||!!w.busy} onClick={()=>show(true)}>Choose from library</button>
-           <Dialog open={library} onOpenChange={value=>{request.current.serial++;show(value)}}>
-            <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-3xl">
-             <DialogTitle>Picture for scene {index+1}</DialogTitle>
-             <DialogDescription>Choose a project image, then adjust its crop before using it.</DialogDescription>
+           <Dialog.Root open={library} onOpenChange={value=>{request.current.serial++;show(value)}}>
+            <Dialog.Trigger asChild>
+              <button type="button" className={outline} disabled={off||!!w.busy}>Choose from library</button>
+            </Dialog.Trigger>
+            <Dialog.Portal>
+             <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/50" />
+             <Dialog.Content className="maple-workspace maple-studio fixed left-1/2 top-1/2 z-[91] grid max-h-[85dvh] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-xl border bg-background p-5 text-foreground shadow-lg">
+              <div className="flex items-center justify-between gap-3">
+                <Dialog.Title className="text-lg font-semibold">Picture for scene {index+1}</Dialog.Title>
+                <Dialog.Close className={quiet}>Close library</Dialog.Close>
+              </div>
+              <Dialog.Description className="text-sm text-muted-foreground">Choose a project image, then adjust its crop before using it.</Dialog.Description>
              <MediaLibrary projectId={w.projectId} onUse={async file=>{
                const key=++request.current.serial;
                try{
@@ -94,8 +101,9 @@ function PictureTab({ w, index, off }: { w: Workspace; index: number; off: boole
                }catch{if(key===request.current.serial)w.setError("Choose a project image you can open.")}
                finally{if(key===request.current.serial)show(false)}
              }}/>
-            </DialogContent>
-           </Dialog>
+             </Dialog.Content>
+            </Dialog.Portal>
+           </Dialog.Root>
           </>}
           {missing.length > 1 && ready && <p>Choose several at once to fill scenes {numbers(w.plan.missing)} in order.</p>}
         </div>

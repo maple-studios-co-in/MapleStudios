@@ -49,7 +49,7 @@ it('authenticates the stills and their runs in a backup, and detects tampering a
  const {bytes}=await seed();
  await expect(inspect(database())).resolves.toEqual({count:3,bytes});
  const manifest=await snapshot();
- expect(manifest.schema).toBe(13);expect(manifest.evidence.content_reel_stills.count).toBe(3);expect(manifest.evidence.content_reel_still_runs.count).toBe(1);
+ expect(manifest.schema).toBe(14);expect(manifest.evidence.content_reel_stills.count).toBe(3);expect(manifest.evidence.content_reel_still_runs.count).toBe(1);
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:3,bytes});
  // A still pointed at another scene, or a run whose cost was changed, is a different inventory.
  await database().collection('content_reel_stills').updateOne({kind:'still',sceneId:'scene-2'},{$set:{sceneId:'scene-9'}});
@@ -132,7 +132,7 @@ it('verifies a backup taken while room is held for a still whose request was sen
  await expect(inspect(database())).rejects.toThrow(/Quota reservation lacks the still, clip or render it is held for/);
 });
 it('does not accept still records under a manifest that cannot authenticate them',async()=>{
- const manifest=await snapshot();manifest.schema=9;for(const name of [...reelStillCollections,'content_reel_clips','content_reel_clip_runs','content_reel_edits','content_reel_renders','content_reel_tracks','content_products'])delete manifest.evidence[name];
+ const manifest=await snapshot();manifest.schema=9;for(const name of [...reelStillCollections,'content_reel_clips','content_reel_clip_runs','content_reel_edits','content_reel_renders','content_reel_tracks','content_products','content_reel_team_runs','content_reel_reviews'])delete manifest.evidence[name];
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});
  for(const name of reelStillCollections){
   await database().collection(name).insertOne({_id:'untrusted' as never});

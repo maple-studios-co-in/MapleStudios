@@ -53,7 +53,7 @@ async function snapshot(){
 it('authenticates the edit and its renders in a backup, and detects tampering and loss',async()=>{
  const {bytes}=await seed();
  const manifest=await snapshot();
- expect(manifest.schema).toBe(13);expect(manifest.evidence.content_reel_edits.count).toBe(1);expect(manifest.evidence.content_reel_renders.count).toBe(1);expect(manifest.evidence.content_reel_tracks.count).toBe(1);
+ expect(manifest.schema).toBe(14);expect(manifest.evidence.content_reel_edits.count).toBe(1);expect(manifest.evidence.content_reel_renders.count).toBe(1);expect(manifest.evidence.content_reel_tracks.count).toBe(1);
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:4,bytes});
  await database().collection('content_reel_edits').updateOne({},{$set:{'cuts.0.outMs':2500}});
  await expect(verify(database(),manifest,database().databaseName)).rejects.toThrow(/inventory/);
@@ -131,11 +131,60 @@ it('backs up and verifies while a render is running, with the room set aside for
  await expect(inspect(database())).rejects.toThrow(/Quota reservation lacks/);
 });
 it('does not accept edit records under a manifest that cannot authenticate them',async()=>{
- const manifest=await snapshot();manifest.schema=11;for(const name of [...reelEditCollections,'content_products'])delete manifest.evidence[name];
+ const manifest=await snapshot();manifest.schema=11;for(const name of [...reelEditCollections,'content_products','content_reel_team_runs','content_reel_reviews'])delete manifest.evidence[name];
  await expect(verify(database(),manifest,database().databaseName)).resolves.toEqual({count:0,bytes:0});
  for(const name of reelEditCollections){
   await database().collection(name).insertOne({_id:'untrusted' as never});
   await expect(verify(database(),manifest,database().databaseName),name).rejects.toThrow(/Legacy backup does not authenticate reel edit records/);
   await database().collection(name).deleteMany({});
  }
+});
+
+it('authenticates director runs and reviews and closes interrupted work without replay',async()=>{
+ const db=database(),team=db.collection('content_reel_team_runs'),reviews=db.collection('content_reel_reviews');
+ const base={projectId,itemId,channel,actor:owner};
+ const manifest13=await snapshot();
+ manifest13.schema=13;
+ delete manifest13.evidence.content_reel_team_runs;
+ delete manifest13.evidence.content_reel_reviews;
+ await verify(db,manifest13,db.databaseName);
+ await team.insertMany(['queued','running','running','ready'].map((state,i)=>({
+  ...base,_id:('run'+i) as never,state,brain:{id:i===1?'company':'local'},asked:i?[{state:i===3?'answered':'sent'}]:[]
+ })));
+ await reviews.insertMany(['running','done'].map((state,i)=>({
+  ...base,_id:('render'+i) as never,renderId:'render'+i,state,findings:[]
+ })));
+ await expect(verify(db,manifest13,db.databaseName)).rejects.toThrow(/Legacy.*director/);
+ const manifest=await snapshot();
+ await verify(db,manifest,db.databaseName);
+ for(const collection of [team,reviews]){
+  const record=(await collection.findOne({}))!;
+  await collection.updateOne({_id:record._id},{$set:{actor:'changed'}});
+  await expect(verify(db,manifest,db.databaseName)).rejects.toThrow(/inventory/);
+  await collection.updateOne({_id:record._id},{$set:{actor:owner}});
+ }
+ await expect(reconcileOffline(db)).rejects.toThrow(/offline/i);
+ await reconcileOffline(db,100,{offlineConfirmed:true});
+ expect((await team.find().sort({_id:1}).toArray()).map(r=>r.state)).toEqual(['failed','uncertain','failed','ready']);
+ expect((await reviews.find().sort({_id:1}).toArray()).map(r=>r.state)).toEqual(['failed','done']);
+ const closed=await team.find().toArray();
+ await reconcileOffline(db,100,{offlineConfirmed:true});
+ expect(await team.find().toArray()).toEqual(closed);
+});
+it('requires offline confirmation before revoking restored connector grants and pending pairings',async()=>{
+ const db=database(),names=['content_connector_pairs','content_connector_connections'];
+ for(const name of names)await db.collection(name).insertOne({device:'fixture'});
+ await expect(reconcileOffline(db)).rejects.toThrow(/offline/i);
+ for(const name of names)expect(await db.collection(name).countDocuments()).toBe(1);
+ await reconcileOffline(db,100,{offlineConfirmed:true});
+ for(const name of names)expect(await db.collection(name).countDocuments()).toBe(0);
+});
+it('preserves caption strips, narration and effects referenced only by an edit',async()=>{
+ const caption=await file('image/png',7),voice=await file('audio/mp4',8),effect=await file('audio/mp4',9);
+ await database().collection('content_reel_edits').insertOne({
+  ...edit([{id:'c',source:{kind:'take',takeId},inMs:0,outMs:4000}]),
+  captions:{items:[{assetId:caption.id}]},voice:[{assetId:voice.id}],effects:[{assetId:effect.id}]
+ });
+ expect((await reconcileOffline(database())).removed).toBe(0);
+ expect(await database().collection('content_assets').countDocuments()).toBe(3);
 });
