@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { briefFieldValue, briefSourceLabel, editableBrief, guidanceSummary, skillSummary } from "../carousel-brief";
 import { channels, type Channel } from "../api";
-import { costDisplay } from "./cost-display";
+import { confirmation, costDisplay } from "./cost-display";
 import { PictureStudio } from "./PictureStudio";
 import { AssistedCreation, PartConfirm } from "./AssistedCreation";
 import { CharacterPicker } from "./CharacterPicker";
@@ -98,7 +98,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
       <DialogContent style={surface(theme)} className={cn("maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 overflow-hidden bg-background p-0 text-foreground rounded-2xl sm:max-w-2xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader className="border-b p-4 text-left sm:p-5 sm:pr-12">
           <DialogTitle className="flex items-center gap-2 pr-8"><Sparkles className="size-5 text-[var(--studio-select)]" aria-hidden="true" />{screen === "generate" ? "Review your carousel" : screen === "part" ? (s.partKind === "image" ? `Generate picture for slide ${s.index + 1}` : "Rewrite carousel text") : "Results and versions"}</DialogTitle>
-          <DialogDescription>{screen === "results" ? "Generated results and saved versions for this carousel." : "Concepts and slides have separate cost confirmations."}</DialogDescription>
+          <DialogDescription>{screen === "results" ? "Generated results and saved versions for this carousel." : "Check what will be made, then generate. You can edit everything afterwards."}</DialogDescription>
           {s.canGenerate && screen !== "part" && (
             <div className="studio-segments mt-2 inline-flex max-w-full flex-wrap gap-1 self-start rounded-lg p-1 max-sm:[&_button]:px-1.5 max-sm:[&_button]:text-xs" role="group" aria-label="Carousel or results">
               {tabs.map((tab) => (
@@ -123,7 +123,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                   </div>}
                 </div>
                 {price && <p className="mt-4 border-t pt-3 text-sm text-muted-foreground">You pay only for what’s used. The rest returns to the project budget.</p>}
-                {carousel && carousel.reservationMicros === undefined && <p role="status" className="mt-3 text-sm">Your role cannot see costs. Ask an owner to check this request.</p>}
+                {confirmation(carousel).note && <p role="status" className="mt-3 text-sm text-muted-foreground">{confirmation(carousel).note}</p>}
               </div>
               {(!!scripts.length || !!generationOptions.agentChannel) && (
                 <div className="space-y-3">
@@ -326,9 +326,9 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
               {/* Re-check is pinned to the left at a fixed width and the confirmation to the right, whatever either says, so a second click meant for one can never land on the other. */}
               {saveFirst
                 ? <Button className="w-48 max-sm:w-full" disabled={!!busy} onClick={s.save}>{busy === "save" ? "Saving…" : "Save and check the cost"}</Button>
-                : <Button variant="outline" className="w-36 max-sm:flex-1" disabled={cannotCheck} onClick={() => void s.getEstimate("carousel")}>{checking ? "Checking…" : carousel ? "Recheck cost" : "Check cost"}</Button>}
+                : <Button variant="outline" className="w-36 max-sm:flex-1" disabled={cannotCheck} onClick={() => void s.getEstimate("carousel")}>{checking ? "Checking…" : carousel ? (price ? "Recheck cost" : "Check again") : "Check cost"}</Button>}
               <Button variant="ghost" disabled={s.preparing || busy === "generation"} onClick={() => s.setDialog(null)}>Not now</Button>
-              <Button className="ml-auto max-sm:w-full" disabled={s.preparing || !!generationOptions.agentChannel && !generationOptions.direction || !carousel || !s.estimateCurrent || !!busy || !generationClean || hasRunningJob || carousel.reservationMicros === undefined || !carousel.contextToken || carousel.ready === false || !!s.requiredQuestion} onClick={confirm}>
+              <Button className="ml-auto max-sm:w-full" disabled={s.preparing || !!generationOptions.agentChannel && !generationOptions.direction || !carousel || !s.estimateCurrent || !!busy || !generationClean || hasRunningJob || !carousel.contextToken || carousel.ready === false || !!s.requiredQuestion} onClick={confirm}>
                 <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : `Generate${price ? ` · up to ${price.ceiling}` : ""}`}
               </Button>
             </div>

@@ -534,7 +534,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   async function queue() {
     if(preparing)return;
     if (!pending && estimate?.kind === "carousel" && (!estimateCurrent || (currentRequest.agentChannel && !currentRequest.direction))) return;
-    if (!pending && estimate && (estimate.reservationMicros === undefined || estimate.revision !== studio?.deck.revision)) return;
+    if (!pending && estimate && estimate.revision !== studio?.deck.revision) return;
     if (!pending && generateStep === "part" && estimate?.kind !== partKind) return;
     if ((!estimate && !pending)
       || (!pending && !imageEstimateCurrent)
@@ -661,7 +661,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     });
     setAttachedAssets(null);
     setAttachConfirm(false);
-    setNotice(`Slides appended to ${channels[channel]}. Check the attachments before submitting.`);
+    setNotice(`Your slides are saved on the ${channels[channel]} draft. Next, check the post and send it for review.`);
     await callbacks.current.onSaved(channel);
     if (dialog === "review") setDialog(current => current === "review" ? "attached" : current);
   }

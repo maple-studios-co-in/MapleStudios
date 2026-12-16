@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ChevronRight, LoaderCircle, Palette, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +29,7 @@ export function CampaignStudio({
   onCalendar,
   onDraft,
   disabled,
+  create,
 }: {
   projectId: string;
   showMedia?: boolean;
@@ -40,6 +41,8 @@ export function CampaignStudio({
   onCalendar: (date: string) => void;
   onDraft: (date: string) => void;
   disabled: boolean;
+  /** Where someone who cannot plan a campaign starts instead. */
+  create?: ReactNode;
 }) {
   const root = "/projects/" + projectId,
     path = root + "/campaign-plans";
@@ -72,6 +75,8 @@ export function CampaignStudio({
   const edit = settings?.capabilities["generation.update"];
   const profile = settings?.profile,
     ready = !!profile?.planning && !!profile.brand.voice.trim();
+  // Planning a campaign needs the brand set up. Without it, only someone who can set it up is asked for a goal.
+  const plans = run && (ready || !!edit);
   const eventId = plan?.eventId;
   const working = plan?.state === "working";
   useEffect(() => {
@@ -227,13 +232,13 @@ export function CampaignStudio({
               </div>
             )}
             <h2 className="text-[clamp(1.4rem,2.3vw,2rem)] leading-tight font-semibold tracking-[-.036em]">
-              {run
+              {plans
                 ? "What’s the goal for your next campaign?"
                 : canCreate
                   ? "What will you make today?"
                   : "Your week in content"}
             </h2>
-            {run && (ready || edit) ? (
+            {plans ? (
               <form
                 className="flex max-w-2xl flex-wrap items-center gap-2 rounded-xl border border-[#cddfd4] bg-white p-2"
                 onSubmit={(e) => {
@@ -265,13 +270,15 @@ export function CampaignStudio({
                 </Button>
               </form>
             ) : (
-              <p className="max-w-md">
-                {run
-                  ? "Ask a project manager to finish setting up the brand."
-                  : canCreate
-                    ? "Use Create post for a draft, or pick a date in the planner."
+              <>
+                <p className="max-w-md">
+                  {canCreate
+                    ? "Start a carousel, reel or story, or pick a date in the planner."
                     : "Open a post to check the draft and review status."}
-              </p>
+                </p>
+                {/* Shown once it is known that the goal box is not coming, so it never flashes past an owner. */}
+                {canCreate && (settings || !enabled || status) && create}
+              </>
             )}
             {run && ready && (
               <p className="line-clamp-2 max-w-lg text-sm text-[#436359] wrap-anywhere">

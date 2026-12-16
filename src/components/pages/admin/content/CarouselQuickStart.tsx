@@ -43,6 +43,7 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
   // this only chooses the words and whether a style is asked for, so no control is shown that cannot be used.
   const role = canAccess(account, "generation", "run");
   const mayGenerate = role && projectId === marketingProjectId;
+  const seesCosts = canAccess(account, "generation", "costs");
   useEffect(() => {
     if (!open || !mayGenerate) return;
     let live = true;
@@ -75,7 +76,7 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
       setBusy(false);
     }
   }
-  const submitLabel = busy ? "Creating…" : mayGenerate ? "Check cost" : "Create carousel";
+  const submitLabel = busy ? "Creating…" : mayGenerate ? (seesCosts ? "Check cost" : "Continue") : "Create carousel";
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
       <DialogContent style={surface(theme)} className={`maple-studio flex max-h-[94dvh] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-2xl ${touchTargets}`}>
@@ -102,7 +103,7 @@ export default function CarouselQuickStart({ open, onOpenChange, projectId, acco
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs leading-5 text-muted-foreground">
-                {mayGenerate && <p>Next, review the cost. You’ll confirm before spending.</p>}
+                {mayGenerate && <p>{seesCosts ? "Next, review the cost. You’ll confirm before spending." : "Next, check what will be made. Nothing is generated until you confirm."}</p>}
                 {onOther && <button type="button" disabled={busy} onClick={onOther} className="rounded text-[var(--studio-select)] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">Create another format</button>}
               </div>
               <Button type="submit" disabled={busy} className="ml-auto max-sm:w-full">{submitLabel}<ArrowRight aria-hidden="true" /></Button>

@@ -19,21 +19,22 @@ const owner='100000000000000000000001';
 const req:PolicyRequest={admin:{id:owner,email:'owner@test.com',role:'owner',tokenVersion:0}};
 const base={slideCount:3,imageCount:0,styleId:'maple-editorial'};
 type Row={id:string;heading:string;body:string;visualPrompt:string;sourceIds:string[];layout:string};
-const writer=()=>vi.fn(async(_provider:unknown,prompt:string)=>{
+const writer=(caption?:unknown)=>vi.fn(async(_provider:unknown,prompt:string)=>{
  const data=JSON.parse(prompt.split('INPUT_DATA\n')[1]!);
  const rows:Row[]=data.slides.map((s:{id:string},i:number,all:unknown[])=>({id:s.id,heading:['Start with one hand-off','Write the steps down','Give it one owner'][i]!,body:i===all.length-1?'Send this to whoever owns the task.':'A concise supporting explanation.',visualPrompt:'',sourceIds:[],layout:i===0?'headline':i===all.length-1?'cta':'editorial'}));
- return {output:{slides:rows,notes:{takeaway:'A takeaway the generator chose for itself'}},model:'test',usage:{input_tokens:10,output_tokens:10},costMicros:100};
+ return {output:{slides:rows,notes:{takeaway:'A takeaway the generator chose for itself'},...(caption===undefined?{}:{caption})},model:'test',usage:{input_tokens:10,output_tokens:10},costMicros:100};
 });
 const newItem=async(input:Record<string,unknown>={})=>(await items().insertOne(createItem(marketingProject,{title:'Hand-offs that hold up',format:'carousel',channels:['instagram'],...input} as never,owner))).insertedId.toHexString();
 const stored=async(id:string)=>(await items().findOne({_id:new mongoose.mongo.ObjectId(id)})) as unknown as StudioItem;
 const estimate=(id:string,o:Record<string,unknown>=base)=>studioEstimate(req,marketingProject,id,'carousel',undefined,o as Partial<CarouselOptions>);
 /** Estimate, queue and generate. The result is not used until `use` is called. */
-async function generate(id:string,brief?:Record<string,string>){
+async function generate(id:string,brief?:Record<string,string>,caption?:unknown){
+ const send=writer(caption);
  const o={...base,...(brief?{brief}:{})},quote=await estimate(id,o);
  const job=await queueStudio(req,marketingProject,id,{revision:quote.revision,eventId:randomUUID(),kind:'carousel',options:o,contextToken:quote.contextToken});
- await processStudioJob(job._id,{generate:writer() as never,generateImage:vi.fn() as never});
+ await processStudioJob(job._id,{generate:send as never,generateImage:vi.fn() as never});
  const done=(await studioJobs().findOne({_id:job._id}))!;expect(done.state,done.error).toBe('generated');
- return {jobId:job._id,revision:quote.revision,use:()=>applyStudioJob(req,marketingProject,id,job._id,{revision:quote.revision})};
+ return {prompt:String(send.mock.calls[0]![1]),quality:done.quality!,jobId:job._id,revision:quote.revision,use:()=>applyStudioJob(req,marketingProject,id,job._id,{revision:quote.revision})};
 }
 beforeEach(async()=>{
  for(const c of await mongoose.connection.db!.collections())await c.deleteMany({});
@@ -125,5 +126,33 @@ describe('the audience and takeaway stated for a run are kept when its result is
   expect(keepStatedBrief(item,{audience:'Someone else',takeaway:'One owner'})).toEqual([]);expect(item.audience).toBe('Studio owners');
   const resolve=(request?:{takeaway:string})=>resolveCarouselBrief({title:'Hand-offs that hold up',brief:'',audience:'',channels:[],factualSources:0,saved:{takeaway:'One owner'},request}).fields.takeaway;
   expect(resolve()).toEqual({value:'One owner',source:'item'});expect(resolve({takeaway:'Typed now'})).toEqual({value:'Typed now',source:'request'});
+ });
+});
+
+describe('the caption written with the slides',()=>{
+ const caption='One owner per hand-off stops work being dropped.\n\nSend this to whoever owns the task.';
+ it('fills an empty caption when the result is used, and not before',async()=>{
+  const id=await newItem({channels:['instagram','x']}),run=await generate(id,undefined,caption+' '+'More context for the reader. '.repeat(9));
+  expect(run.prompt).toMatch(/Write caption as the text a reader sees under the post/);
+  expect((await stored(id)).variants.map(v=>v.caption)).toEqual(['','']);
+  await run.use();const item=await stored(id);
+  // X takes 280 characters, so a longer caption is left for a person to write rather than cut.
+  expect(item.variants.find(v=>v.channel==='instagram')!.caption).toContain('One owner per hand-off');expect(item.variants.find(v=>v.channel==='x')!.caption).toBe('');
+  expect(item.history.map(event=>event.action)).toContain('studio_caption_added');
+ });
+ it('never replaces a caption a person wrote, and does not ask for one',async()=>{
+  const id=await newItem();await items().updateOne({_id:new mongoose.mongo.ObjectId(id)},{$set:{'variants.0.caption':'Written by hand'}});
+  const run=await generate(id,undefined,caption);expect(run.prompt).not.toMatch(/Write caption as/);
+  await run.use();const item=await stored(id);expect(item.variants[0]!.caption).toBe('Written by hand');expect(item.history.map(event=>event.action)).not.toContain('studio_caption_added');
+ });
+ it('leaves out a caption with a figure nobody gave, says so, and keeps the deck',async()=>{
+  const id=await newItem(),run=await generate(id,undefined,'Hand-offs fail 40% of the time.');
+  expect(run.quality.warnings).toContain('The caption stated something no source or brief gives, so it was left out. Write one in Copy.');
+  await run.use();expect((await stored(id)).variants[0]!.caption).toBe('');
+  const given=await newItem({brief:'Our survey: hand-offs fail 40% of the time.'}),second=await generate(given,undefined,'Hand-offs fail 40% of the time.');
+  await second.use();expect((await stored(given)).variants[0]!.caption).toBe('Hand-offs fail 40% of the time.');
+ });
+ it('keeps a paid deck when the caption is missing or malformed',async()=>{
+  for(const bad of [undefined,null,{text:'no'},'']){const id=await newItem(),run=await generate(id,undefined,bad);await run.use();const item=await stored(id);expect(item.variants[0]!.caption).toBe('');expect(item.studio!.slides).toHaveLength(3);}
  });
 });

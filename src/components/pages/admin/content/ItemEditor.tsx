@@ -3,7 +3,7 @@
 import {ResultEntry,type Entry} from "./PostResults";
 import CreativeFlow, {creativeStages} from "./CreativeFlow";
 import { marketingProjectId } from "./studio/types";
-import {allowCreativeTransition, creativeStageFacts, initialCreativeStage, losesCreativeDraft, type CreativeStage} from "./creative-flow";
+import {allowCreativeTransition, creativeStageFacts, initialCreativeStage, losesCreativeDraft, reviewGaps, type CreativeStage} from "./creative-flow";
 import {protectContentNavigation} from "./content-navigation";
 import ReviewFeedback from "./ReviewFeedback";
 import ScriptAssistant from "./ScriptAssistant";
@@ -63,7 +63,7 @@ const channelKeys = Object.keys(channels) as Channel[];
 const actionLabels = { submit: "Submit for review", approve: "Approve", changes: "Request changes", publish: "Record publication" };
 const historyLabels: Record<string, string> = {
   studio_edit: "Edited carousel", studio_figma_import: "Imported Figma edits", studio_storyboard_approved: "Approved slide copy", studio_apply_storyboard: "Applied generated copy", studio_apply_image: "Applied generated image", studio_apply_carousel: "Applied generated carousel",
-  studio_canva_import: "Brought text back from Canva", studio_brief_saved: "Kept the audience and takeaway typed for the generated carousel", studio_restore: "Restored an earlier carousel version",
+  studio_canva_import: "Brought text back from Canva", studio_brief_saved: "Kept the audience and takeaway typed for the generated carousel", studio_caption_added: "Added the caption written with the generated carousel", studio_restore: "Restored an earlier carousel version",
   results:"Updated post results", reel_edit: "Edited reel storyboard", reel_record_edit: "Edited reel production record", reel_cues_import: "Imported reel sound cues", reel_stills_request: "Sent reel stills for review", reel_stills_approve: "Approved reel stills", reel_stills_return: "Returned reel stills", reel_final_attach: "Attached final reel MP4", reel_stills_override: "Attached final reel MP4 without approved stills",
   create: "Created item", edit: "Edited brief", edit_variant: "Edited channel", submit: "Submitted for review",
   approve: "Approved", changes: "Requested changes", publish: "Recorded publication", archive: "Archived item",
@@ -357,6 +357,9 @@ function BriefForm({ item, projectId, people, canEdit, canAssign, onSubmit, init
   );
 }
 
+/** The confirmation opens under the buttons, which are often the last thing on screen. */
+const reveal = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
+
 function ReviewActionForm({ actions, onAction, version, requiresReason }: {
   actions: ReviewAction[];
   onAction: (action: ReviewAction, data: object) => void;
@@ -378,7 +381,8 @@ function ReviewActionForm({ actions, onAction, version, requiresReason }: {
       {action && actions.includes(action) && (
         <form
           key={action}
-          className="space-y-3 rounded-md border bg-muted/30 p-3"
+          ref={reveal}
+          className="scroll-mb-6 space-y-3 rounded-md border bg-muted/30 p-3"
           onSubmit={(event) => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
@@ -387,7 +391,7 @@ function ReviewActionForm({ actions, onAction, version, requiresReason }: {
             onAction(action, { ...(reason ? { reason } : {}), ...(publishedUrl ? { publishedUrl } : {}) });
           }}
         >
-          <p className="text-sm">{action === "submit" ? "Send the saved brief, script, caption and attachments to review." : `Review snapshot version ${version}.`}</p>
+          <p className="text-sm">{action === "submit" ? "This sends the slides or files, the caption and the brief, as they are saved now, to a reviewer. Nothing is posted." : `This is about version ${version}, exactly as shown above.`}</p>
           {(action === "changes" || (action === "approve" && requiresReason)) && (
             <Field id={`${field}-review-reason`} label={action === "changes" ? "Requested changes" : "Reason for approving your own submission"}>
               <Textarea id={`${field}-review-reason`} name="reason" required maxLength={1000} />
@@ -399,7 +403,7 @@ function ReviewActionForm({ actions, onAction, version, requiresReason }: {
             </Field>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" size="sm">Confirm</Button>
+            <Button type="submit" size="sm">{{ submit: "Send for review", approve: "Approve this version", changes: "Send back with changes", publish: "Save publication" }[action]}</Button>
             <Button type="button" size="sm" variant="outline" onClick={() => setAction(null)}>Cancel</Button>
           </div>
         </form>
@@ -409,7 +413,7 @@ function ReviewActionForm({ actions, onAction, version, requiresReason }: {
 }
 
 function VariantPanel({
-  section, item, variant, channel, projectId, canEdit, canReview, currentUser, uploadsEnabled, remainingBytes, person, onSave, onAction, onUpload, people, onDelivery, onHandoff, onLog,
+  section, item, variant, channel, projectId, canEdit, canReview, currentUser, uploadsEnabled, remainingBytes, person, onSave, onAction, onUpload, people, onDelivery, onHandoff, onLog, onCopy,
 }: {
   section:CreativeStage; item: Item; variant?: Variant; channel: Channel; projectId: string; canEdit: boolean; canReview: boolean;
   currentUser: EditorProps["currentUser"]; uploadsEnabled: boolean; remainingBytes?:number; person: (id: string | null) => string;
@@ -420,6 +424,7 @@ function VariantPanel({
   onDelivery:(channel:Channel,format:string)=>void;
   onLog:(entry:Entry)=>void;
   onHandoff:(ownerId:string)=>void;
+  onCopy:()=>void;
 }) {
   const permissions=useContext(ItemPermissions);
   const field = useId();
@@ -436,6 +441,7 @@ function VariantPanel({
   const isEditableStatus = editableStatuses.some(({ value }) => value === state);
   const ownSubmission = variant?.snapshot?.submittedBy === currentUser.id;
   const actions: ReviewAction[] = [];
+  const gaps=variant?reviewGaps(item,variant.snapshot??variant):[];
   const readiness=item.reviewReadiness?.[channel];
   const canSubmit=permissions.submit && !item.archived && !["in_review", "approved", "published"].includes(variant?.status??"");
   if (variant && !dirty && !assistantPending && canSubmit && readiness?.ready!==false) actions.push("submit");
@@ -478,6 +484,11 @@ function VariantPanel({
       </div>
       {variant && (section==="review"||section==="publish") && <>
         <PostPreview key={variant.revision} assets={variant.snapshot?.assets??variant.assets} caption={variant.snapshot?.caption??variant.caption} projectId={projectId} channel={channel}/>
+        {section==="review" && !!gaps.length && <section aria-label="Worth adding first" className="space-y-2 rounded-xl border bg-accent p-4 text-sm text-accent-foreground">
+          <h4 className="font-semibold">{canSubmit?"Worth adding before you send it":"Missing from this post"}</h4>
+          <ul className="list-disc space-y-1 pl-5">{gaps.map(gap=><li key={gap.id}>{gap.text}</li>)}</ul>
+          {canEdit && canSubmit && <Button type="button" size="sm" variant="outline" onClick={onCopy}>Add in Copy</Button>}
+        </section>}
         {section==="publish" && !["approved","published"].includes(variant.status) && <p className="rounded-lg bg-accent p-3 text-sm">Submit this version in Review and get approval before publishing.</p>}
       </>}
       {variant&&<div hidden={section!=='script'}><DeliveryControls key={`${channel}:${item.format}:${item.ownerId}`} item={item} channel={channel} people={people} disabled={hasUnsaved} onDelivery={onDelivery} onHandoff={onHandoff}/></div>}
@@ -915,6 +926,7 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
                           submit: "Submitted for review.", approve: "Snapshot approved.", changes: "Changes requested.", publish: "Publication recorded.",
                         }[action])}
                         onUpload={upload}
+                        onCopy={()=>setStage('script')}
                       />
                       {channel === "instagram" && <div hidden={stage!=="publish"}><PublishingPanel item={item} onRefresh={() => void mutate(() => contentApi(path), "Publishing status refreshed.")} /></div>}
                     </TabsContent>

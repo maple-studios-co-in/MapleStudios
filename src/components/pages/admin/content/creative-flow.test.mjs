@@ -4,9 +4,9 @@ import {test} from 'node:test';
 import ts from 'typescript';
 const compiled=ts.transpileModule(readFileSync(new URL('./creative-flow.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
 const m={exports:{}};new Function('module','exports',compiled)(m,m.exports);
-const {creativeStageFacts,productionStageCounts,matchesProductionStage,initialCreativeStage,losesCreativeDraft,allowCreativeTransition}=m.exports;
+const {creativeStageFacts,productionStageCounts,matchesProductionStage,initialCreativeStage,losesCreativeDraft,allowCreativeTransition,reviewGaps}=m.exports;
 test('unsaved brief cannot imply downstream completion',()=>{const facts=creativeStageFacts(null,undefined);assert.equal(facts.brief,'Save your brief');assert.equal(facts.review,'Not submitted');});
-test('stage facts follow the selected channel, not another approved channel',()=>{const i={brief:'Brief',format:'carousel'};assert.equal(creativeStageFacts(i,{script:'',assets:[],status:'idea',publications:[]}).script,'Add script');assert.equal(creativeStageFacts(i,{script:'Copy',assets:[],status:'approved',publications:[]}).review,'Approved');});
+test('stage facts follow the selected channel, not another approved channel',()=>{const i={brief:'Brief',format:'carousel'};assert.equal(creativeStageFacts(i,{script:'',caption:'',assets:[],status:'idea',publications:[]}).script,'Add caption');assert.equal(creativeStageFacts(i,{script:'Copy',assets:[],status:'approved',publications:[]}).review,'Approved');});
 test('assets do not imply approval; published history does not imply current publication',()=>{const f=creativeStageFacts({brief:'Brief',format:'reel'},{script:'',caption:'caption',assets:[{id:'x'}],status:'changes_requested',publications:[{}]});assert.equal(f.design,'1 attached asset');assert.equal(f.review,'Changes requested');assert.equal(f.publish,'1 past publication');});
 test('production map counts saved statuses and excludes archived items',()=>{const items=[{archived:false,variants:[]},{archived:false,variants:[{status:'in_production'},{status:'in_review'},{status:'approved'},{status:'published'}]},{archived:true,variants:[{status:'in_review'}]}];assert.deepEqual(productionStageCounts(items),{brief:1,production:1,review:1,approved:1,published:1});});
 
@@ -19,9 +19,9 @@ test('opening a saved channel routes review and delivery work to their actual st
   for (const status of ['approved','published']) assert.equal(initialCreativeStage(status), 'publish');
 });
 
-test('caption-only drafts still require Script even with assets or a text format',()=>{
+test('a caption alone does not finish a reel or a text post, which need their script',()=>{
   const draft={script:'  ',caption:'Saved caption',assets:[{id:'asset'}],status:'ready',publications:[]};
-  for(const format of ['reel','carousel','text']){
+  for(const format of ['reel','text']){
     assert.equal(initialCreativeStage(draft.status,draft,format),'script');
     assert.equal(creativeStageFacts({brief:'Direction',format},draft).script,'Add script');
   }
@@ -65,4 +65,22 @@ test('saved copy opens design, while attached assets or a text creative open rev
   assert.equal(initialCreativeStage('ready',draft,'text'),'review');
   assert.equal(initialCreativeStage('ready',{...draft,script:'  '},'carousel'),'script');
   assert.equal(initialCreativeStage('changes_requested',draft,'carousel'),'review');
+});
+
+test('says what a reviewer would ask for, and nothing when it is there',()=>{
+  const draft={caption:'',script:'',sourceUrl:''};
+  assert.deepEqual(reviewGaps({brief:'Refusals fell to 0% on four models.'},draft).map(gap=>gap.id),['caption','source']);
+  assert.deepEqual(reviewGaps({brief:'Three questions to ask in 2026.'},{...draft,caption:'Ask these first.'}),[]);
+  assert.deepEqual(reviewGaps({brief:'Costs fell 30%.'},{caption:'What changed.',script:'',sourceUrl:'https://example.com/study'}),[]);
+  assert.deepEqual(reviewGaps({brief:''},{caption:'We saved \u20b920 lakh.',script:'',sourceUrl:''}).map(gap=>gap.id),['source']);
+});
+
+test('a carousel is measured by its caption, not by a script it does not need',()=>{
+  const draft={script:'',caption:'',assets:[],status:'idea',publications:[]};
+  assert.equal(creativeStageFacts({brief:'x',format:'carousel'},draft).script,'Add caption');
+  assert.equal(creativeStageFacts({brief:'x',format:'carousel'},{...draft,caption:'Hello'}).script,'Caption saved');
+  assert.equal(creativeStageFacts({brief:'x',format:'reel'},{...draft,caption:'Hello'}).script,'Add script');
+  assert.equal(initialCreativeStage('idea',{...draft,assets:[{}]},'carousel'),'review');
+  assert.equal(initialCreativeStage('idea',draft,'carousel'),'script');
+  assert.equal(initialCreativeStage('idea',{...draft,assets:[{}]},'reel'),'script');
 });

@@ -249,13 +249,14 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
     if(format==="carousel")setQuickOpen(true);
     else open(null,format);
   }
+  const createPost = project.capabilities.createContent && <CreateContent disabled={loading || !!error} ideas={ideas && workspaceView!=="saved"}
+    onPlan={canPlan ? format=>setPlan({day:calendar?calendarDay:dayKey(new Date()),format,channel:format==="text"?"linkedin":undefined}) : undefined}
+    onCreate={create}/>;
   const newContent = <div className="flex items-center gap-2">
     {home && <Button variant="ghost" size="icon" aria-label="Refresh project" title="Refresh project" disabled={loading} onClick={refresh}>
       <RefreshCw aria-hidden className={loading ? "animate-spin motion-reduce:animate-none" : ""}/>
     </Button>}
-    {project.capabilities.createContent && <CreateContent disabled={loading || !!error} ideas={ideas && workspaceView!=="saved"}
-      onPlan={canPlan ? format=>setPlan({day:calendar?calendarDay:dayKey(new Date()),format,channel:format==="text"?"linkedin":undefined}) : undefined}
-      onCreate={create}/>}
+    {createPost}
   </div>;
   const save = (item: Parameters<typeof summarizeItem>[0]) => {
     const summary = summarizeItem(item);
@@ -281,7 +282,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
             const query=new URLSearchParams(params.toString());
             query.set("day",day);query.delete("platform");
             router.push(contentPath(query.toString(),"calendar"));
-          }} showMedia={canAccess(account,"content","download")} enabled={canAccess(account,"generation","read")} projectId={projectId}
+          }} create={createPost} showMedia={canAccess(account,"content","download")} enabled={canAccess(account,"generation","read")} projectId={projectId}
           canCreate={!!project.capabilities.createContent} disabled={loading||!!error} onOpen={id=>void openItem(id)} onDraft={day=>{focus(day);refresh();}}/>
         <ProjectHome focusDay={focusDay} items={items} userId={account.id} person={person} onOpen={open} disabled={loading || !!error} ideas={ideas}
           onPlan={canPlan ? setPlan : undefined} />

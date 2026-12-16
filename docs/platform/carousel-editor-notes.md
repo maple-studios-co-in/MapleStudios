@@ -66,7 +66,7 @@ keyboard button in the toolbar lists them.
 see only step 3, as they saw only the Results tab before.
 
 Every message the old studio showed is still shown, word for word: the save-first notices, the role
-that cannot see costs, the required question that blocks generation, the "you changed what the
+that cannot see costs (since 16 December 2026 it may confirm within the project's limits, without seeing an amount), the required question that blocks generation, the "you changed what the
 generator will work from" notice, the unconfirmed-request retry, stale-result and uncertain-outcome
 notes, cancellation, and the 10-slide restore refusal. Because a dialog covers the workspace, errors
 and notices are repeated inside whichever dialog is open.

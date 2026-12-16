@@ -4,7 +4,7 @@ export function creativeStageFacts(item:Pick<Item,'brief'|'format'>|null, varian
   const count=variant?.assets.length??0, publications=variant?.publications.length??0;
   return {
     brief:item?(item.brief.trim()?'Brief saved':'Add direction'):'Save your brief',
-    script:variant?.script?.trim()?'Script saved':'Add script',
+    script:variant?.script?.trim()?'Script saved':item?.format==='carousel'?(variant?.caption.trim()?'Caption saved':'Add caption'):'Add script',
     design:count?`${count} attached asset${count===1?'':'s'}`:item?.format==='text'?'Text creative':'No review assets',
     review:variant?.status==='in_review'?'Awaiting approval':variant?.status==='changes_requested'?'Changes requested':['approved','published'].includes(variant?.status??'')?'Approved':'Not submitted',
     publish:variant?.status==='published'?'Published':publications?`${publications} past publication${publications===1?'':'s'}`:variant?.status==='approved'?'Approved':'Needs approval',
@@ -30,8 +30,18 @@ export function initialCreativeStage(status?: Variant['status'], draft?: Pick<Va
   if (status === 'in_review' || status === 'changes_requested') return 'review';
   if (status === 'approved' || status === 'published') return 'publish';
   if (!status) return 'brief';
-  if (!draft?.script?.trim()) return 'script';
+  // A carousel's words are on its slides, so a missing script is not unfinished work once it has a caption or its slides.
+  if (!draft?.script?.trim() && !(format === 'carousel' && (draft?.caption.trim() || draft?.assets.length))) return 'script';
   return draft.assets.length || format === 'text' ? 'review' : 'design';
+}
+
+const statedFigure=/\d+(?:[.,]\d+)?\s?%|[$₹€£]\s?\d|\b\d+(?:\.\d+)?\s?(?:million|billion|crore|lakh)\b/i;
+/** What a reviewer would have to ask for, said before a post is sent and again while it is reviewed. None of it blocks the post. */
+export function reviewGaps(item:Pick<Item,'brief'>, variant:Pick<Variant,'caption'|'script'|'sourceUrl'>):{id:'caption'|'source';text:string}[]{
+  const gaps:{id:'caption'|'source';text:string}[]=[];
+  if(!variant.caption.trim())gaps.push({id:'caption',text:'There is no caption yet.'});
+  if(!variant.sourceUrl.trim()&&statedFigure.test([item.brief,variant.script??'',variant.caption].join('\n')))gaps.push({id:'source',text:'This post uses figures but has no source link, so nobody can check them.'});
+  return gaps;
 }
 
 export const discardCreativeEdits = 'Discard your unsaved edits? Saved drafts and uploaded files will be retained.';

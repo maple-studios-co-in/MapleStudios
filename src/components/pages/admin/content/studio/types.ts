@@ -31,6 +31,8 @@ export type Job = {
   resultStyle?: { id: string; revision: number; name: string };
   quality?: { checks: string[]; warnings: string[]; repairs?: string[] };
   notes?: CarouselNotes; brief?: ResolvedBrief; skills?: SkillUse[];
+  /** The text for under the post, written with the slides. Using the result fills an empty caption and never replaces one. */
+  caption?: string;
   /** The character the run used, where the server records one. */
   character?: EstimateCharacter;
 };

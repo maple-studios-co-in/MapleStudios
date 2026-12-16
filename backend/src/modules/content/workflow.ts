@@ -184,6 +184,8 @@ export function editShared(item: Item, patch: Partial<z.infer<typeof shared>>) {
       v.revision++;
     }
 }
+/** The longest caption each platform takes, in characters. */
+export const captionRoom = (on: string) => (on === "x" ? 280 : 2200);
 export function editVariant(
   v: Variant,
   patch: Partial<Omit<Working, "channel">> & {

@@ -19,7 +19,8 @@ export function titleFromTopic(topic: string): string {
   if (link) return link;
   const firstLine = topic.split(/\r?\n/).map((line) => line.replace(/\s+/g, " ").trim()).find(Boolean) ?? text;
   const sentence = firstLine.match(/^.{12,}?[.!?](?=\s|$)/)?.[0] ?? firstLine;
-  const clean = sentence.replace(/[.!?:;,\s]+$/, "");
+  // A question stays a question: without its mark, "Can it be edited out" reads as a fragment.
+  const clean = sentence.replace(/[.!:;,\s]+$/, "").replace(/[.!?:;,\s]*\?$/, "?");
   // Nothing but punctuation is not a title; the item still needs one to be created.
   if (!/[\p{L}\p{N}]/u.test(clean)) return "Untitled carousel";
   if (clean.length <= titleLimit) return clean;

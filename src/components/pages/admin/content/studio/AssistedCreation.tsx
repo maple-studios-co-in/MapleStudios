@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { LockKeyhole, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { characterEstimateLine } from "./character-options";
-import { costDisplay } from "./cost-display";
+import { confirmation, costDisplay } from "./cost-display";
 import { imageEstimateLines } from "./image-options";
 import { SlideCanvas } from "./SlideCanvas";
 import type { StudioController } from "./useCarouselStudio";
@@ -74,7 +74,7 @@ export function PartConfirm({ s, onClose, confirmOtherDrafts }: { s: StudioContr
       {!allowed && <p className="text-sm">{picture ? "Choose an unprotected slide that can take a picture." : "Unprotect at least one slide to rewrite its text."}</p>}
       {running && <p role="status" className="text-sm">A request is running. Follow it in Results.</p>}
       {!clean && <p role="status" className="text-sm">Save the current deck to check the cost. Saving won’t start generation.</p>}
-      {part && !price && <p className="text-sm">Your role cannot see costs. Ask an owner to check this request.</p>}
+      {confirmation(part).note && <p className="text-sm text-muted-foreground">{confirmation(part).note}</p>}
       {price && clean && (
         <details>
           <summary className="cursor-pointer rounded text-sm focus-visible:outline-2 focus-visible:outline-ring">Maximum cost <strong>{price.ceiling}</strong> · Cost breakdown</summary>
@@ -90,7 +90,7 @@ export function PartConfirm({ s, onClose, confirmOtherDrafts }: { s: StudioContr
         <Button variant="ghost" disabled={busy === "generation"} onClick={onClose ?? (() => s.setDialog(null))}>Back to editor</Button>
         {!clean && s.canSave ? <Button onClick={s.save}>Save and check cost</Button>
           : !part ? <Button variant="outline" disabled={!ready || check} onClick={() => void s.getEstimate(partKind)}>{busy === "estimate" || check ? "Checking cost…" : "Check cost"}</Button>
-          : <Button className="max-sm:w-full" disabled={!ready || !price} onClick={() => { if (Date.now() - arrived.current >= 700 && (!confirmOtherDrafts || window.confirm("Discard other unapplied picture instructions and start generation?"))) void s.queue(); }}>
+          : <Button className="max-sm:w-full" disabled={!ready || !confirmation(part).allowed} onClick={() => { if (Date.now() - arrived.current >= 700 && (!confirmOtherDrafts || window.confirm("Discard other unapplied picture instructions and start generation?"))) void s.queue(); }}>
             <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : picture ? target : "Rewrite text"}{price && ` · up to ${price.ceiling}`}
           </Button>}
       </div>

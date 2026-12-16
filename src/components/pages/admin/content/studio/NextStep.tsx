@@ -96,8 +96,8 @@ export function NextStep({ s, starter, boxed, noAi, onWrite, onTextOnImage }: {
   if (starter) {
     return s.canGenerate ? (
       <Bar tone="accent">
-        <p className="min-w-0 flex-1 text-sm max-sm:basis-full"><span className="font-medium">Start your draft.</span> <span className="text-muted-foreground">Check the cost of generating slides or write your own.</span></p>
-        <Button type="button" size="sm" onClick={() => s.openGenerate("make")}><Sparkles className="size-4" aria-hidden="true" />Check cost</Button>
+        <p className="min-w-0 flex-1 text-sm max-sm:basis-full"><span className="font-medium">Start your draft.</span> <span className="text-muted-foreground">Let AI write the slides from your topic, or write them yourself.</span></p>
+        <Button type="button" size="sm" onClick={() => s.openGenerate("make")}><Sparkles className="size-4" aria-hidden="true" />Draft with AI</Button>
         <Button type="button" size="sm" variant="outline" disabled={!s.mayEdit} onClick={onWrite}><PenLine className="size-4" aria-hidden="true" />Write it myself</Button>
       </Bar>
     ) : (

@@ -11,6 +11,8 @@ test("the title is the first sentence or line of what was typed, cut at a word",
   assert.ok(long.length <= 91 && long.endsWith("…") && !long.includes("  "), long);
   assert.ok("How small direct to consumer stores can stop losing orders at the last step of checkout without redesigning".startsWith(long.slice(0, -1)));
   assert.equal(titleFromTopic("Pricing"), "Pricing");
+  assert.equal(titleFromTopic("Can an AI\u2019s \u201cno\u201d be edited out?\nMicrosoft Research says so."), "Can an AI\u2019s \u201cno\u201d be edited out?");
+  assert.equal(titleFromTopic("Is this the end of passwords?! Not yet."), "Is this the end of passwords?");
   assert.equal(titleFromTopic("   "), "Untitled carousel");
   // Punctuation alone is not a title, and an empty one would be refused when the item is created.
   for (const topic of ["...", "???", " . ", "—"]) assert.equal(titleFromTopic(topic), "Untitled carousel", topic);

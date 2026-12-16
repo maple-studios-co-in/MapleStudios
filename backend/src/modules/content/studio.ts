@@ -7,7 +7,7 @@ import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
 import {Project} from '../business/business.model.js';
 import {assets,items,withWrite} from './storage.js';
 import {holdForAttach} from './assets.js';
-import {id,revision,editVariant,type Item} from './workflow.js';
+import {id,revision,editVariant,captionRoom,type Item} from './workflow.js';
 import {invalidateContentJobs} from './publishing.js';
 import {invalidateItemExamples} from './learning.js';
 import {withEditorialMutation} from './references.js';
@@ -48,7 +48,7 @@ export async function studioWire(req:PolicyRequest,item:StudioItem){const ctx=ac
  * What the requester told the generator for a run whose result is being used: the audience and the takeaway they stated for it.
  * Saved with the result so the next run does not ask for them again. See `keepStatedBrief`.
  */
-export type StatedBrief={audience?:string;takeaway?:string};
+export type StatedBrief={audience?:string;takeaway?:string;/** Written with the slides. It fills a platform's empty caption and never replaces one. */caption?:string};
 /**
  * Keeps a used run's stated audience and takeaway on the item, and returns which were kept.
  * The audience goes into the item's own brief only when that field is empty: what a person wrote there is never replaced.
@@ -76,11 +76,13 @@ export async function saveDeck(req:PolicyRequest,projectId:string,itemId:string,
  if(videos.length&&!await holdForAttach(projectId,itemId,videos))throw AppError.notFound('Choose an asset uploaded to this creative.');
  for(const slide of parsed){if(!slide.assetId)continue;const asset=await assets().findOne({_id:new mongoose.mongo.ObjectId(slide.assetId),projectId,itemId,archivedRender:{$exists:false}});if(!asset)throw AppError.notFound('Choose an asset uploaded to this creative.');if(slide.type==='video'?asset.mime!=='video/mp4':!['image/jpeg','image/png','image/webp'].includes(asset.mime))throw AppError.badRequest('The slide type does not match its asset.');}
  // The review snapshot remains an immutable rendered delivery. Any deck change requires a fresh review.
- for(const v of item.variants)editVariant(v,{});
+ const caption=stated?.caption,captioned=caption?item.variants.filter(v=>!v.caption.trim()&&caption.length<=captionRoom(v.channel)):[];
+ for(const v of item.variants)editVariant(v,captioned.includes(v)?{caption}:{});
  const versions=[...(item.studio?.versions??[]),...(item.studio?.slides.length?[{revision:item.revision,slides:item.studio.slides,...(item.studio.style?{style:item.studio.style}:{}),updatedAt:item.studio.updatedAt,updatedBy:item.studio.updatedBy}]:[])].slice(-10);
  item.studio={...item.studio,versions,slides:parsed,updatedAt:new Date().toISOString(),updatedBy:req.admin!.id,storyboardApproved:false,...extra};
  item.history.push({action,actor:req.admin!.id,at:new Date().toISOString()});item.revision++;
  // Applying already reopens review and changes the revision, so keeping the stated brief here adds nothing to either. It gets its own line in the history.
+ if(captioned.length)item.history.push({action:'studio_caption_added',actor:req.admin!.id,at:new Date().toISOString()});
  if(keepStatedBrief(item,stated).length)item.history.push({action:'studio_brief_saved',actor:req.admin!.id,at:new Date().toISOString()});
  if(mongoose.mongo.BSON.calculateObjectSize(item)>15*1024*1024)throw AppError.conflict('History limit reached. Start a new creative.');
  await readStudio(req,projectId,itemId,'update');

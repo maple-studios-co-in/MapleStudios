@@ -52,11 +52,12 @@ export function ExportPanel({ onReview, s, canUpload, uploadsEnabled, handoff, o
   const existing = s.item.variants.find((v) => v.channel === channel)?.assets ?? [];
   const added = slides.filter((entry) => entry.type !== "video" || !existing.some((asset) => asset.id === entry.assetId)).length;
   const over = existing.length + added - 10;
+  const reopens = ["approved", "published"].includes(s.item.variants.find((v) => v.channel === channel)?.status ?? "");
   return (
     <Dialog open={review || s.dialog === "export"} onOpenChange={(open) => {if(!open && busy!=="attach"){s.setAttachConfirm(false);s.setDialog(null);}}}>
       <DialogContent ref={content} style={surface(theme)} className={`maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground rounded-2xl sm:max-w-2xl ${touchTargets}`} onCloseAutoFocus={onCloseAutoFocus} onPointerDownOutside={keepOpen} onInteractOutside={keepOpen} onFocusOutside={keepOpen}>
         <DialogHeader className="border-b p-4 pr-12 text-left sm:p-5 sm:pr-12">
-          <DialogTitle className="flex items-center gap-2"><Download className="size-5 text-[var(--studio-select)]" aria-hidden="true" />{attached ? "Slides attached" : review ? "Prepare for review" : mayExport ? "Download slides" : "Design tools"}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><Download className="size-5 text-[var(--studio-select)]" aria-hidden="true" />{attached ? "Slides ready for review" : review ? "Prepare for review" : mayExport ? "Download slides" : "Design tools"}</DialogTitle>
           <DialogDescription>{slides.length} slides · 1080 × 1350 px{slides.some((entry) => entry.type === "video") && " · Videos download as still images."}</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
@@ -92,9 +93,9 @@ export function ExportPanel({ onReview, s, canUpload, uploadsEnabled, handoff, o
           </div>}
           {!attached && mayExport && s.canApply && canUpload && uploadsEnabled && (
             <Block title={review ? channels[channel] : "Prepare for review"}>
-              {existing.length>0 && <p className="text-sm font-medium">{existing.length} files already attached. Adding these slides appends another {added} files.</p>}
+              {existing.length>0 && <p className="text-sm font-medium">This post already has {existing.length} files. These {added} slides are added after them.</p>}
               {review && existing.length>0 && !attachedAssets && <Button size="sm" disabled={!!busy} onClick={()=>{s.setDialog(null);s.setAttachConfirm(false);onReview?.();}}>Review attached files</Button>}
-              <p className="text-xs leading-5 text-muted-foreground">Add JPEGs to the channel, then open Review to submit. Existing attachments stay.{slides.some((entry) => entry.type === "video") && " Videos keep their original sound and picture without slide text."}</p>
+              <p className="text-xs leading-5 text-muted-foreground">The slides are saved as images on this draft, so the reviewer sees exactly what will be posted. Files already on the post stay.{slides.some((entry) => entry.type === "video") && " Videos keep their original sound and picture without slide text."}</p>
               {!review && <div className="flex flex-wrap gap-2">
                 <select aria-label="Channel for rendered slides" className={cn(selectClass, "max-w-48")} disabled={!!busy || !!attachedAssets} value={channel} onChange={(event) => { s.setChannel(event.target.value as Channel); s.setAttachConfirm(false); }}>
                   {Object.entries(channels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -104,9 +105,9 @@ export function ExportPanel({ onReview, s, canUpload, uploadsEnabled, handoff, o
               {over > 0 && <p role="status" className="text-sm text-destructive">{channels[channel]} already has {existing.length} attachments. Remove {over} to stay within the limit of 10, or choose another channel.</p>}
               {s.attachConfirm && over <= 0 && (
                 <div className="space-y-3 rounded-lg bg-accent p-3">
-                  <p className="text-sm text-accent-foreground">Add {added} files to {channels[channel]}? This uploads rendered images and returns an approved channel to production.</p>
+                  <p className="text-sm text-accent-foreground">Save these {added} slides for review? Nothing is posted to {channels[channel]}.{reopens && " This post was approved, so it will need approval again."}</p>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" disabled={!!busy || !clean} onClick={s.attachSlides}>{busy === "attach" ? "Preparing assets…" : attachedAssets ? "Retry attaching uploaded assets" : "Add to channel"}</Button>
+                    <Button size="sm" disabled={!!busy || !clean} onClick={s.attachSlides}>{busy === "attach" ? "Saving slides…" : attachedAssets ? "Try again" : "Save slides for review"}</Button>
                     <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => {s.setAttachConfirm(false);if(review)s.setDialog(null);}}>Cancel</Button>
                   </div>
                 </div>
