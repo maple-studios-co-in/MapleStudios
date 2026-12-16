@@ -50,7 +50,12 @@ Each needs the owner's go-ahead.
 
 ## Checks
 
-CHECKS
+- **Server tests**: 1,564 passed, 1 skipped, 1 failed. The failure is this Mac's: a test server can be given a port that another program already holds, and that program answers with an empty 404. It was reproduced on purpose, hits a different file each run, and the file passes alone.
+- **Interface tests**: 406 passed. Types, lint and both builds pass.
+- **Two independent reviews** of everything since the live version: nothing that blocks. The small faults they found are fixed or listed under Known limits.
+- **Rehearsal with made-up data**: posts of every format made by the live version, opened and changed by this one, then opened and changed by the live one again. No page broke.
+- **The address, built as for live and asked the way the secure server asks**: only the pages above answer, `maplestudios.ai` is unchanged, and each address refuses the other's requests. This found and fixed a fault that would have broken the landing page.
+- **By hand at the address**: a designer signed in, used every tab and uploaded 12 MB; an invite was asked for and read by an owner; phone width.
 
 ## Not verified
 
