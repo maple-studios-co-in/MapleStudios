@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
-import { Bookmark, Download, LayoutGrid, List, MoreHorizontal, Plus, Search, SlidersHorizontal, Upload, X } from "lucide-react";
+import { Bookmark, Download, LayoutGrid, List, MoreHorizontal, Plus, Search, SlidersHorizontal, Tags, Upload, X } from "lucide-react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { canAccess } from "@/lib/admin/permissions";
@@ -16,8 +16,9 @@ import ImportWizard from "./ImportWizard";
 import LeadDrawer from "./LeadDrawer";
 import LeadList from "./LeadList";
 import { plain, quiet, solid } from "./LeadPanel";
-import OfferPicker from "./OfferPicker";
-import { asOffer, offers, splitOffers } from "./offers";
+import OfferList from "./OfferList";
+import OfferPicker, { Offers, useOffers } from "./OfferPicker";
+import { asOffer, splitOffers, type Offer } from "./offers";
 import SegmentsManager from "./Segments";
 import { ErrorText, Pager, cap, useDebounced } from "./shared";
 import { EMPTY_FILTERS, filterParams, fromLeadFilter, toLeadFilter, type Filters } from "./leadFilter";
@@ -71,6 +72,8 @@ export default function Leads() {
 
   const list = useList<Lead>("/leads", params);
   const segments = useList<Segment>(canSegments ? "/segments" : null);
+  const offers = useList<Offer>("/leads/offers");
+  const canOffers = canAccess(account, "leads", "assign");
   const filtered = Object.keys(matching).length > 0;
   // Counted only when the list is empty. The server counts what this person may see, never the whole book.
   const none = !list.loading && !list.error && list.meta?.total === 0;
@@ -81,7 +84,7 @@ export default function Leads() {
   const [open, setOpen] = useState<string | "new" | null>(null);
   useEffect(() => { if (linkedLead && /^[a-f0-9]{24}$/i.test(linkedLead)) setOpen(linkedLead.toLowerCase()); }, [linkedLead]);
   const [importing, setImporting] = useState(false);
-  const [managing, setManaging] = useState(false);
+  const [managing, setManaging] = useState(false), [listing, setListing] = useState(false);
   const panelId = useId(), search = useRef<HTMLInputElement>(null), strip = useRef<HTMLDivElement>(null);
   // On a phone the queues scroll sideways; the one in use is never out of sight.
   useEffect(() => { strip.current?.querySelector("[aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "center" }); }, [queue]);
@@ -139,23 +142,24 @@ export default function Leads() {
     );
 
   const ownerName = ownerId ? (ownerId === account?.id ? "you" : assignees.items.find((a) => a.id === ownerId)?.name ?? "another account") : "";
-  const shown = chips(filters, ownerName, (s) => cap(s), asOffer);
+  const shown = chips(filters, ownerName, (s) => cap(s), (t) => asOffer(t, offers.items));
   const empty = whyEmpty({ queue, filtered, total: everything.meta?.total, matching: elsewhere.meta?.total });
   const stages = filters.stage.length > 1 ? "__several" : filters.stage[0] ?? "";
   const extras = [
     canImport && { label: "Import from a CSV file", icon: Upload, act: () => setImporting(true) },
     canExport && { label: "Export this list as CSV", icon: Download, act: exportCsv, off: busy === "export" || !list.items.length },
     canSegments && { label: `Saved segments${segments.items.length ? ` (${segments.items.length})` : ""}`, icon: Bookmark, act: () => setManaging(true) },
+    canOffers && { label: "Products and services", icon: Tags, act: () => setListing(true) },
   ].filter((x) => !!x);
 
   return (
-    <>
+    <Offers.Provider value={offers.items}>
       <div className="maple-workspace maple-studio text-foreground">
         <div className="flex items-center gap-2">
           <h1 id="leads-title" tabIndex={-1} className="mr-auto text-[26px] font-semibold tracking-[-0.02em] outline-none">Leads</h1>
           {extras.length ? (
             <DropdownMenu.Root>
-              <DropdownMenu.Trigger className={cn(tool, "px-2.5")} aria-label="Import, export and segments" title="Import, export and segments"><MoreHorizontal className="size-5" aria-hidden="true" /></DropdownMenu.Trigger>
+              <DropdownMenu.Trigger className={cn(tool, "px-2.5")} aria-label="More: import, export, segments and services" title="More"><MoreHorizontal className="size-5" aria-hidden="true" /></DropdownMenu.Trigger>
               <DropdownMenu.Portal><DropdownMenu.Content align="end" sideOffset={6} className="maple-workspace maple-studio z-40 min-w-60 rounded-xl border border-border bg-popover p-1 text-foreground shadow-[0_12px_32px_-8px_rgba(60,30,42,0.22)] outline-none">
                 {extras.map(({ label, icon: Icon, act, ...x }) => <DropdownMenu.Item key={label} disabled={"off" in x && x.off} onSelect={() => void act()} className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none data-[disabled]:cursor-default data-[highlighted]:bg-muted data-[disabled]:opacity-45"><Icon className="size-4 text-muted-foreground" aria-hidden="true" />{label}</DropdownMenu.Item>)}
               </DropdownMenu.Content></DropdownMenu.Portal>
@@ -180,7 +184,7 @@ export default function Leads() {
 
         {more ? (
           <section id={panelId} aria-label="Filters" className="mt-3 grid gap-3 rounded-xl bg-[#f8f5f7] p-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="sm:col-span-2 lg:col-span-3"><p className="mb-2 text-sm font-medium">Could use any of</p><OfferPicker tags={splitCsv(filters.tags)} onChange={(v) => change({ tags: v.join(", ") })} className="grid gap-x-8 gap-y-3 space-y-0 lg:grid-cols-[auto_1fr]" /></div>
+            <div className="sm:col-span-2 lg:col-span-3"><p className="mb-2 text-sm font-medium">Could use any of</p><OfferPicker tags={splitCsv(filters.tags)} onChange={(v) => change({ tags: v.join(", ") })} className="gap-x-8 lg:grid-cols-[auto_1fr_1fr]" /></div>
             <Box label="Stage"><select value={stages} onChange={(e) => { if (e.target.value !== "__several") change({ stage: e.target.value ? [e.target.value as LeadStage] : [] }); }} className={control}>{filters.stage.length > 1 ? <option value="__several">{filters.stage.length} stages</option> : null}<option value="">Any stage</option>{LEAD_STAGES.map((s) => <option key={s} value={s}>{cap(s)}</option>)}</select></Box>
             <Box label="Owner"><select value={ownerId} onChange={(e) => { setOwnerId(e.target.value); setSelected(new Set()); setPage(1); }} className={control}><option value="">Anyone</option>{account ? <option value={account.id}>You</option> : null}{assignees.items.filter((a) => a.id !== account?.id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Box>
             {segments.items.length ? <Box label="Use a saved segment"><select value="" onChange={(e) => { const s = segments.items.find((x) => x.id === e.target.value); if (s) applySegment(s); }} className={control}><option value="">Choose one</option>{segments.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Box> : null}
@@ -239,7 +243,7 @@ export default function Leads() {
           key={open}
           leadId={open}
           onClose={closeLead}
-          onChanged={() => void list.reload()}
+          onChanged={() => { void list.reload(); void offers.reload(); }}
           show={(text, bad) => show(open === "new" && queue && text === "Lead created" ? "Lead created. Find it in All leads." : text, bad)}
         />
       ) : null}
@@ -270,14 +274,22 @@ export default function Leads() {
         />
       ) : null}
 
+      {listing ? (
+        <OfferList
+          offers={offers.items}
+          onChanged={(renamed) => Promise.all([offers.reload(), ...(renamed ? [list.reload(), segments.reload()] : [])])}
+          onClose={() => setListing(false)}
+        />
+      ) : null}
+
       {toast}
-    </>
+    </Offers.Provider>
   );
 }
 
 /** Offers have their own buttons, so this holds only the tags people make up. A comma being typed must not vanish. */
 function OtherTags({ value, onChange }: { value: string; onChange: (tags: string) => void }) {
-  const { offers: on, others } = splitOffers(splitCsv(value));
+  const { offers: on, others } = splitOffers(splitCsv(value), useOffers());
   const [text, setText] = useState(others.join(", "));
   if (splitCsv(text).join() !== others.join()) setText(others.join(", "));
   return <input value={text} onChange={(e) => { setText(e.target.value); onChange([...on, ...splitCsv(e.target.value)].join(", ")); }} placeholder="Any of these, with commas" className={control} />;
@@ -312,7 +324,7 @@ function BulkBar({
   const [stage, setStage] = useState<string>("");
   const [owner, setOwner] = useState("");
   const [add, setAdd] = useState("");
-  const [remove, setRemove] = useState("");
+  const [remove, setRemove] = useState(""), offers = useOffers();
 
   return (
     <section aria-label="Change the selected leads" className={cn("mb-4 rounded-xl bg-accent px-4 py-3", plain)}>
@@ -354,7 +366,7 @@ function BulkBar({
               list="lead-offers"
             />
           </div>
-          <datalist id="lead-offers">{offers.flatMap((o) => o.items).map((name) => <option key={name} value={name} />)}</datalist>
+          <datalist id="lead-offers">{offers.filter((o) => o.active).map((o) => <option key={o.id} value={o.name} />)}</datalist>
           <Btn
             disabled={!splitCsv(add).length || busy || !canUpdate}
             onClick={() => {

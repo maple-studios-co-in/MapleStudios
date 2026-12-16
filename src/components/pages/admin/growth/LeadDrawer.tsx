@@ -11,7 +11,7 @@ import { useAction, useApi, useItem, useList } from "./api";
 import { ErrorText, Kv, cap, fmtIst, fullName, growthTone, isoToIstInput, istInputToIso } from "./shared";
 import { LEAD_STAGES, type Lead, type LeadAssignee, type LeadStage, type OutreachTarget } from "./types";
 import LeadPanel, { Ask, quiet, solid } from "./LeadPanel";
-import OfferPicker from "./OfferPicker";
+import OfferPicker, { useOffers } from "./OfferPicker";
 import { splitOffers } from "./offers";
 import ProposalPanel from "./ProposalPanel";
 import LinkedEnquiries from "./LinkedEnquiries";
@@ -250,12 +250,13 @@ function LeadForm({ lead, canSave, onSave, onDirty }: { lead: Lead | null; canSa
   const canAssign = canAccess(account, "leads", "assign");
   const assignees = useList<LeadAssignee>(canAssign ? "/leads/assignees" : null);
   const canConsent = canAccess(account, "leads", "consent");
+  const list = useOffers();
   const [d, setD] = useState<Draft>(() => toDraft(lead));
   const [start] = useState(() => JSON.stringify(d));
   const [problem, setProblem] = useState<Problem | null>(null);
   const filled = {
     fit: [d.serviceInterest, d.serviceFit, d.source, d.sourceUrl, d.verifiedAt].filter((v) => v.trim()).length,
-    business: [d.website, d.industry, d.city, d.segment, splitOffers(d.tags).others.join("")].filter((v) => v.trim()).length,
+    business: [d.website, d.industry, d.city, d.segment, splitOffers(d.tags, list).others.join("")].filter((v) => v.trim()).length,
     custom: d.custom.filter((c) => c.key.trim()).length,
   };
   // What is already known about a lead is shown. A new one starts with only the parts that matter first.
@@ -346,7 +347,7 @@ function LeadForm({ lead, canSave, onSave, onDirty }: { lead: Lead | null; canSa
               <Field label="Industry"><Input {...text("industry")} /></Field>
               <Field label="City"><Input {...text("city")} /></Field>
               <Field label="Segment"><Input {...text("segment")} /></Field>
-              <CsvField label="Other tags" value={splitOffers(d.tags).others} onChange={(v) => set("tags", [...splitOffers(d.tags).offers, ...v])} />
+              <CsvField label="Other tags" value={splitOffers(d.tags, list).others} onChange={(v) => set("tags", [...splitOffers(d.tags, list).offers, ...v])} />
             </div>
           ))}
           {part("custom", "Custom fields", (
