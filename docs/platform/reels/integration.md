@@ -38,3 +38,7 @@ The local Content integration on 16 December 2026 includes the Reel workspace an
 - With the director enabled, set `REEL_EDIT_REAL_TAKES` to a private folder containing short portrait MP4 inputs and run the Reel tests to include the whole-take duration test. The five sample takes passed. With the director disabled, the ordinary Content routes continue to work.
 - A real `mongodump` from an isolated test database was restored under a different namespace using `mongorestore`. After manifest verification and offline reconciliation, an interrupted company request was uncertain and the open review failed. Using the separate local connector implementation, the previous device and outstanding pairing were refused. A fresh pairing succeeded. This drill did not use a production archive.
 - In Design, open the picture picker. Escape should return focus to its trigger. Selecting a library photo should open framing controls. Closing before confirmation and switching scenes should leave the second scene untouched.
+
+## Claude's connection for makers (joined 16 December 2026)
+
+Off unless `CONTENT_REEL_CONNECTOR_ENABLED=true`, separately from the reel team. What it can and cannot do: `tools/maple-connector/README.md`. Its 20 endpoints are in `access/reel-connector-manifest.ts`; switched off, they answer 404. Six belong to a signed-in person or to connecting, and 14 ask for a connection key in their own handler. A final video passes `checkFinalVideo`, as everywhere else. A restore empties its two collections (schema 14).

@@ -10,6 +10,7 @@ import {contentApi} from '../content/api';
 import type {ConnectorStatus} from './CreativeConnectors';
 import {useCreativeDirty} from './creative-edit-context';
 import {VideoConnectionCard} from './VideoConnection';
+import {ClaudeConnectionCard} from './ClaudeConnection';
 
 export type FigmaConnectionStatus={revision:number;manage:boolean;configured:boolean;connected:boolean;reconnect?:boolean;redirectUri:string;scopes:string[];accountId?:string;clientId?:string};
 type PersonalStatus={configured:boolean;connected:boolean;manage:boolean;reconnect?:boolean};
@@ -38,7 +39,7 @@ function ConnectionCard({provider}:{provider:Provider}){
 
 export default function PersonalConnections(){return <div className="mx-auto max-w-5xl space-y-7">
  <header className="space-y-2"><div className="flex items-center gap-2 text-sm text-muted-foreground"><Link2 className="size-4"/>Your creative toolkit</div><h1 className="text-3xl font-semibold tracking-tight">My connections</h1><p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">Bring the tools you already use into your Maple workflow. Connect your own account, then use it on work you have access to.</p></header>
- <div className="grid gap-5 md:grid-cols-2"><ConnectionCard provider="canva"/><ConnectionCard provider="figma"/><VideoConnectionCard/></div>
+ <div className="grid gap-5 md:grid-cols-2"><ConnectionCard provider="canva"/><ConnectionCard provider="figma"/><VideoConnectionCard/><ClaudeConnectionCard/></div>
  <div className="grid gap-4 rounded-xl border bg-muted/30 p-5 text-sm sm:grid-cols-2"><div className="flex gap-3"><LockKeyhole className="mt-0.5 size-4 shrink-0 text-muted-foreground"/><div><p className="font-medium">Personal connection, project permissions</p><p className="mt-1 text-xs leading-relaxed text-muted-foreground">Other team members cannot use your connection. Connecting a tool does not add access to Maple projects or automatically share your private files.</p></div></div><div className="flex gap-3"><Check className="mt-0.5 size-4 shrink-0 text-muted-foreground"/><div><p className="font-medium">Choose what you share</p><p className="mt-1 text-xs leading-relaxed text-muted-foreground">Design links and exports you attach to a content item are visible according to that project’s permissions. Finished work follows the existing review process.</p></div></div></div>
  <p className="text-sm text-muted-foreground">Ready to create? <Link href="/admin/content" className="font-medium text-foreground underline underline-offset-4">Open Content</Link></p>
  </div>;}

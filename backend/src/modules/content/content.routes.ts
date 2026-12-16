@@ -6,6 +6,7 @@ import {creativeConnectorRoutes} from './creative-connectors.routes.js';
 import {uploadCanvaExport,releaseCanvaExport} from './creative-connectors.js';
 import {uploadFigmaFrames} from './personal-figma.js';
 import {reelRoutes} from './reel.routes.js';
+import {mountReelConnector} from './reel-connector.routes.js';
 import {videoRoutes} from './video.routes.js';
 import {productRoutes} from './product.routes.js';
 import { sourceImportRoutes } from "./source-import.routes.js";
@@ -57,6 +58,8 @@ import {uploadSessionRoutes} from "./chunk-upload.routes.js";
 import { syncProductionTask } from "./production.js";
 
 export const contentRoutes = Router();
+// Claude's connection brings its own key instead of a sign-in, so it stands before the sign-in check. It is off unless switched on.
+mountReelConnector(contentRoutes);
 contentRoutes.use(authenticate, noLegacy);
 contentRoutes.use((_req, _res, next) => {
   const enabled =

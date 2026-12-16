@@ -86,14 +86,30 @@ function csvRows(text:string){
  if(quoted)throw AppError.badRequest(`Cue sheet line ${start}: a quoted cell is not closed.`);
  endRow();return rows;
 }
+function studioCues(rows:{line:number;cells:string[]}[],titles:string[]):ReelCue[]{
+ if(!rows.length)throw AppError.badRequest('The cue sheet has no cues.');
+ if(rows.length>300)throw AppError.badRequest('A cue sheet holds up to 300 cues.');
+ const errors:string[]=[],cues=rows.flatMap((row):ReelCue[]=>{
+  const value=(column:typeof studioColumns[number])=>flat(row.cells[titles.indexOf(column)]??''),time=value('time_s'),at=Number(time),note=[value('scene'),value('file')].filter(Boolean).join(' · ').slice(0,240);
+  // A whoosh may begin just before the first frame. It is listed at the start.
+  if(!/^-?\d{1,3}(\.\d{1,6})?$/.test(time)||at<-0.5||at>180){if(errors.length<10)errors.push(`Line ${row.line}: time must be seconds from 0 to 180.`);return [];}
+  return [{timeMs:Math.max(0,Math.round(at*1000)),name:(value('event')||'Sound').slice(0,120),bus:'sfx',...(note?{note}:{})}];
+ });
+ if(errors.length)throw AppError.badRequest('Fix the cue sheet and import it again. '+errors.join(' '));
+ return sortCues(cues);
+}
 const cueColumns:Record<string,'time'|'name'|'bus'|'note'>={time:'time',seconds:'time','time (s)':'time',time_s:'time',cue:'name',name:'name','cue name':'name',bus:'bus',track:'bus',note:'note',notes:'note'};
-/** Reads a cue sheet: time in seconds, cue name, optional bus, optional note. A header row is optional. */
+// The studio's own sound sheet, as its mixing script writes it. Every row is a sound effect; the gain, pan and filter columns are for the mixer.
+const studioColumns=['time_s','scene','event','file'] as const;
+/** Reads a cue sheet: time in seconds, cue name, optional bus, optional note. A header row is optional. The studio's own sheet is read as it is. */
 export function parseCueCsv(input:string):ReelCue[]{
  const rows=csvRows(cueCsvSchema.parse(input).replace(/^\uFEFF/,''));
  if(!rows.length)throw AppError.badRequest('The cue sheet has no rows.');
  let order:('time'|'name'|'bus'|'note')[]=['time','name','bus','note'];
  if(!/^\s*\d/.test(rows[0]!.cells[0]??'')){
-  const header=rows.shift()!,named=header.cells.map(c=>{const column=flat(c).toLowerCase();return Object.hasOwn(cueColumns,column)?cueColumns[column]:undefined;});
+  const header=rows.shift()!,titles=header.cells.map(c=>flat(c).toLowerCase());
+  if(studioColumns.every(c=>titles.includes(c)))return studioCues(rows,titles);
+  const named=header.cells.map(c=>{const column=flat(c).toLowerCase();return Object.hasOwn(cueColumns,column)?cueColumns[column]:undefined;});
   if(named.some(c=>!c)||new Set(named).size!==named.length||!named.includes('time')||!named.includes('name'))throw AppError.badRequest('Cue sheet header: use the columns time, cue, bus and note. Time and cue are required.');
   order=named as typeof order;
  }
