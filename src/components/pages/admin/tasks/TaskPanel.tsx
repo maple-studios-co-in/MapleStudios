@@ -6,6 +6,7 @@ import { Popover } from "radix-ui";
 import { ArrowUp, Link2, MoreHorizontal, X } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, message, type List } from "../business/api";
+import { readNotices } from "../notifications/Bell";
 import { ago, conversation, type Entry } from "./activity";
 import { AssigneeField, DueField, PriorityField, Property, ReviewerField, StatusField, TextField, moveTask } from "./fields";
 import { Avatar, StatusGlyph } from "./glyphs";
@@ -31,6 +32,7 @@ export default function TaskPanel({ task, store, context, failed, me, names, mod
   }, [path]);
   // The revision moves with every saved change, so rights and wording follow at once.
   useEffect(() => { void load(); }, [load, task.revision]);
+  useEffect(() => { readNotices(`task:${task.id}`); }, [task.id]);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     panel.current?.focus({ preventScroll: true });

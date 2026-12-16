@@ -1,3 +1,4 @@
+import { contentNotices, contentState } from "../notify/content-notices.js";
 import {copywritingRoutes} from './copywriting.routes.js';
 import {creativeConnectorRoutes} from './creative-connectors.routes.js';
 import {uploadCanvaExport,releaseCanvaExport} from './creative-connectors.js';
@@ -142,6 +143,7 @@ async function change(
     if ((item as Item & {publishingLock?:string}).publishingLock) throw AppError.conflict("Instagram publishing is in progress or needs reconciliation. Resolve it before editing this item.");
     if (item.revision !== expected)
       throw AppError.conflict("Reload the latest item.");
+    const was=contentState(item);
     const examples=item.variants.filter(v=>["approved","published"].includes(v.status)&&v.snapshot).map(v=>({channel:v.channel,version:v.snapshot!.version}));
     // An apply lease must finish before its source example can be changed. Re-read
     // and re-authorize under the same cross-process lock before committing.
@@ -165,6 +167,7 @@ async function change(
       throw AppError.conflict("Reload the latest item.");
     await invalidateContentJobs(item);
     await syncProductionTask(item);
+    await contentNotices(req,was,item,item._id.toHexString(),typeof req.body?.reason==="string"?req.body.reason:undefined);
     return { item: await itemWire(req,item) };
   });
   if(invalidated)await invalidateItemExamples(result.item.projectId,result.item.id,editorialLocked);
@@ -227,6 +230,7 @@ contentRoutes.post(base, async (req, res) => {
     await assignments(project, input.ownerId, input.contributorIds);
     const item = createItem(projectId, input, actor(req));
     const { insertedId } = await items().insertOne(item);
+    await contentNotices(req,null,item,insertedId.toHexString());
     return itemWire(req,{ ...item, _id: insertedId });
   });
   res.status(201).json({ item });

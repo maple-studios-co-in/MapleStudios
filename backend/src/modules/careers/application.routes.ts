@@ -7,6 +7,7 @@ import { AppError } from "../../lib/AppError.js";
 import { authenticate } from "../../middleware/auth.js";
 import { AccessAudit } from "../access/model.js";
 import { can, requirePermission } from "../access/policy.js";
+import { notify, peopleWho } from "../notify/notify.js";
 import { APPLICATION_STATUSES, JobApplication, applicationWire } from "./application.model.js";
 
 export const MAX_RESUME_BYTES = 5 * 1024 * 1024;
@@ -67,6 +68,11 @@ publicApplicationRoutes.post(
       resume,
       resumeBytes: resume.length,
       resumeSha256: createHash("sha256").update(resume).digest("hex"),
+    });
+    // No name here: a notice outlives a deleted application, and the list is the place for the person's details.
+    await notify(await peopleWho("applications", "read").catch(() => []), null, {
+      kind: "application", area: "applications", about: `job:${input.jobId}`, href: "/admin/applications",
+      title: `New application for ${input.jobTitle}`, many: (n) => `${n} new applications for ${input.jobTitle}`,
     });
     res.status(201).json({ ok: true });
   },

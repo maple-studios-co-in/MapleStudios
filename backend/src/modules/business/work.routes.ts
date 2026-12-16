@@ -12,6 +12,7 @@ import { businessOptions, registered, Project } from "./business.model.js";
 import { AdminUser } from "../auth/admin.model.js";
 import { Employee } from "../team/team.model.js";
 import { managerEmails } from "../team/reporting.js";
+import { taskNotices } from "../notify/task-notices.js";
 import { date, id, text, revision, reference } from "./business.schema.js";
 
 import { requireOnboarding } from "./onboarding.js";
@@ -311,6 +312,7 @@ for (const kind of ["tasks", "milestones"] as const) {
           },
         ],
       });
+    if (kind === "tasks") await taskNotices(req,{title:p.title,memberships:projectMemberships(p)},null,item,undefined,()=>taskReviewers(p,item.assigneeId));
     res.status(201).json({ item: kind === "tasks" ? (await taskRows(req,[item]))[0] : item });
   });
   workRoutes.patch(path + "/:workId", async (req, res) => {
@@ -425,6 +427,7 @@ for (const kind of ["tasks", "milestones"] as const) {
       { new: true, runValidators: true },
     );
     if (!item) throw AppError.conflict("Work changed. Refresh before saving.");
+    if (kind === "tasks") await taskNotices(req,{title:p.title,memberships:projectMemberships(p)},row,item,comment,()=>taskReviewers(p,item.assigneeId));
     res.json({ item: kind === "tasks" ? (await taskRows(req,[item]))[0] : item });
   });
 }

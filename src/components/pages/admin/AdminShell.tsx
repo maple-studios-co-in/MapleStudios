@@ -40,6 +40,7 @@ import {
 import { sessionFetch } from "@/lib/admin/session-client";
 import { type StudioRole } from "@/lib/admin/access-policy";
 import LogoMark from "@/components/common/LogoMark";
+import Bell from "./notifications/Bell";
 
 /** Individual sessions are held in HttpOnly cookies; each API checks current access. */
 type AdminCtx = {
@@ -320,6 +321,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               </span>
             </div>
             <div className="flex items-center gap-2">
+              <Bell />
               <Link
                 href="/"
                 className="whitespace-nowrap rounded-md border border-border px-3 py-1.5 font-sans text-[12px] font-medium text-foreground transition-colors hover:bg-accent max-lg:inline-flex max-lg:min-h-10 max-lg:items-center"

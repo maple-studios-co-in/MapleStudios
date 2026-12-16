@@ -30,6 +30,8 @@ export interface IAdmin {
   resetIssuedById?: string;
   passwordResetAt?: Date;
   lastLoginAt?: Date;
+  /** False when this person has turned off emails about their own work. */
+  notificationEmail?: boolean;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -79,6 +81,7 @@ const AdminSchema = new Schema<IAdmin>(
     resetIssuedById: String,
     passwordResetAt: Date,
     lastLoginAt: { type: Date },
+    notificationEmail: { type: Boolean, default: true },
   },
   {
     timestamps: true,

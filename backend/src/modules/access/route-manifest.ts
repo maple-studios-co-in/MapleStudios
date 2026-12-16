@@ -1645,6 +1645,9 @@ export const routeManifest:RoutePermission[] = [
     ],
     "note": "Coarse admission only; handler checks persisted record scope and all body-dependent actions."
   },
+  {method:"GET",path:"/api/v1/team/notifications",public:false,authority:"session",permissions:[],note:"The signed-in person's own notices, limited to what they can still open."},
+  {method:"POST",path:"/api/v1/team/notifications/read",public:false,authority:"session",permissions:[],note:"Marks the signed-in person's own notices as read."},
+  {method:"PATCH",path:"/api/v1/team/notifications/settings",public:false,authority:"session",permissions:[],note:"The signed-in person's own email choice."},
   {method:"GET",path:"/api/v1/team/work",public:false,authority:"session",permissions:[],note:"The signed-in person's own tasks and the tasks waiting for their review; handler applies project membership, read scopes and review rights."},
   {
     "method": "GET",

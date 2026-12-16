@@ -1,3 +1,4 @@
+import {contentNotices,contentState} from '../notify/content-notices.js';
 import {creativeGenerationContext} from './creative-settings.js';
 import mongoose from "mongoose";
 import {randomUUID} from "node:crypto";
@@ -121,8 +122,10 @@ export async function materializeDraft(job:Job,contextLocked=false):Promise<void
   await items().updateOne({_id:itemId},{$setOnInsert:{...item,productionTaskId:job.taskId!,ideaId:idea._id}},{upsert:true});
   const persisted=await items().findOne({_id:itemId});
   if(!persisted)throw AppError.conflict("Production item disappeared.");
-  await Work.updateOne({_id:job.taskId},{$setOnInsert:{projectId:job.projectId,contentItemId:job.itemId,contentRevision:0,kind:"tasks",title:`${job.channel} ${job.format}: ${idea.title}`.slice(0,200),description:`Create the ${job.format}, upload final assets and submit the content version for review.\nhttps://maplestudios.ai/admin/content?project=${job.projectId}&item=${job.itemId}`,assigneeId:persisted.ownerId,status:"ready",reference:`https://maplestudios.ai/admin/content?project=${job.projectId}&item=${job.itemId}`,history:[{actor:job.actor,at:new Date(),action:"content_assigned",status:"ready"}]}},{upsert:true});
+  const made=await Work.updateOne({_id:job.taskId},{$setOnInsert:{projectId:job.projectId,contentItemId:job.itemId,contentRevision:0,kind:"tasks",title:`${job.channel} ${job.format}: ${idea.title}`.slice(0,200),description:`Create the ${job.format}, upload final assets and submit the content version for review.\nhttps://maplestudios.ai/admin/content?project=${job.projectId}&item=${job.itemId}`,assigneeId:persisted.ownerId,status:"ready",reference:`https://maplestudios.ai/admin/content?project=${job.projectId}&item=${job.itemId}`,history:[{actor:job.actor,at:new Date(),action:"content_assigned",status:"ready"}]}},{upsert:true});
   await syncProductionTask(persisted);
+  const giver=made.upsertedCount&&job.actor&&persisted.ownerId?await AdminUser.findById(job.actor).select("name email role"):null;
+  if(giver)await contentNotices({admin:{id:giver.id,email:giver.email,role:giver.role}},{...contentState(persisted),ownerId:null},persisted,itemId.toHexString());
   await jobs().updateOne({_id:job._id,state:"applying",applyToken:job.applyToken},{$set:{state:"complete",applied:true},$unset:{applyToken:"",error:""}});
 }
 export async function processJob(jobId:string,now=new Date(),deps:{generate:typeof generate;discoverSources:typeof discoverSources;researchWeb?:typeof researchWeb}={generate,discoverSources,researchWeb}) {
