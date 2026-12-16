@@ -33,6 +33,8 @@ async function reservePeriod(receipt:CallReceipt,period:string,limit:number,labe
 }
 
 /** Caller owns the persisted preparing phase. No provider may be invoked until this returns. */
+/** The day a paid call counts against. Every cap uses Indian time, so a day or a month never has two budgets. */
+export const budgetDay=(now=Date.now())=>new Date(now+330*60000).toISOString().slice(0,10);
 export async function prepareStudioCall(input:StudioCallInput):Promise<CallReceipt> {
   validate(input);
   let receipt:StudioReceipt={_id:receiptId(input.jobId),jobId:input.jobId,projectId:input.projectId,attempt:0,phase:'generation',model:input.model,month:input.month,day:input.day,reservedMicros:input.amount,state:'reserved',createdAt:new Date().toISOString(),studioBudget:true};

@@ -1,3 +1,4 @@
+import { assignments, creatorAsOwner } from "./assignments.js";
 import { contentNotices, contentState } from "../notify/content-notices.js";
 import {projectMedia,curateMedia,reuseMedia} from "./project-media.js";
 import {campaignRoutes} from "./campaigns.routes.js";
@@ -29,8 +30,6 @@ import { AppError } from "../../lib/AppError.js";
 import { AdminUser } from "../auth/admin.model.js";
 import {
   noLegacy,
-  projectMemberships,
-  validateAssignments,
 } from "../business/business.access.js";
 import { assets, items, withWrite } from "./storage.js";
 import {
@@ -117,26 +116,6 @@ type Context = Awaited<ReturnType<typeof read>>;
 async function writeAccess(ctx: Context, req: Request, action = "update") {
   await assertPermission(req,"content",action,{projectId:ctx.projectId,ownerId:ctx.item.contributorIds.includes(actor(req))?actor(req):ctx.item.ownerId||undefined});
   if (ctx.item.archived && !["restore","delete"].includes(action)) throw AppError.conflict("This item is archived.");
-}
-async function assignments(
-  project: Context["project"],
-  owner?: string | null,
-  contributors?: string[],
-) {
-  const ids = [...(owner ? [owner] : []), ...(contributors ?? [])];
-  if (!ids.length) return;
-  const members = new Set(
-    projectMemberships(project)
-      .filter((m) => m.role !== "viewer")
-      .map((m) => m.userId),
-  );
-  if (ids.some((i) => !members.has(i)))
-    throw AppError.badRequest("Choose project leads or contributors.");
-  await validateAssignments(ids);
-}
-/** Whoever makes a post owns it, unless an owner was named or left out on purpose. Someone who cannot hold work here leaves it unassigned. */
-async function creatorAsOwner(project: Context["project"], maker: string) {
-  return assignments(project, maker).then(() => maker, (error) => { if (error instanceof AppError) return null; throw error; });
 }
 async function change(
   req: Request,
@@ -362,8 +341,11 @@ contentRoutes.put(variant, async (req, res) => {
       for (const id of videos) await checkFinalVideo(item.projectId, item._id.toHexString(), id);
       if (videos.length && !(await holdForAttach(item.projectId, item._id.toHexString(), videos)))
         throw AppError.badRequest("Choose assets uploaded to this item.");
+      const before = v.assets.map((a) => a.id).join();
       editVariant(v, { ...patch, ...(ordered ? { assets: ordered } : {}) });
       event(item, req, "edit_variant", key);
+      // Review compares the slides with the files on the post. Saving a caption does not make the files new.
+      if (before && before === v.assets.map((a) => a.id).join()) item.history.at(-1)!.reason = "Same files";
     }),
   );
 });

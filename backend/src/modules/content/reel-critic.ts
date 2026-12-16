@@ -258,7 +258,8 @@ export async function fixReelEdit(req: PolicyRequest, projectId: string, itemId:
 export async function reelReviews(projectId: string, itemId: string, channel: Channel) {
   return (await reviews().find({ projectId, itemId, channel }).sort({ startedAt: -1 }).limit(3).toArray()).map(({ _id, actor: _a, projectId: _p, itemId: _i, channel: _c, ...r }) => r);
 }
+const restoreBlocked = async () => (await db().collection<{ _id: string; lastBackup?: string }>("content_control").findOne({ _id: "gate" }))?.lastBackup === "in_progress";
 registerTick("content-reel-reviews", async () => {
-  if (process.env.CONTENT_WORKSPACE_ENABLED !== "true") return;
+  if (process.env.CONTENT_WORKSPACE_ENABLED !== "true" || process.env.CONTENT_REEL_DIRECTOR_ENABLED !== "true" || (await restoreBlocked())) return;
   await reviews().updateMany({ state: "running", startedAt: { $lt: new Date(Date.now() - 15 * 60000).toISOString() } }, { $set: { state: "failed", error: "The review stopped before it finished. Start it again.", finishedAt: now() } });
 });

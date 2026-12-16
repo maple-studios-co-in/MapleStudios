@@ -927,7 +927,7 @@ function TopicDetail({
                   </p>
                 )}
               </div>
-              {["failed", "generated"].includes(j.state) && caps.retry && !inactive && (
+              {["failed", "generated"].includes(j.state) && caps.retry && caps.select && !inactive && (
                 <Button
                   size="sm"
                   disabled={busy}

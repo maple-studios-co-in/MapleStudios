@@ -455,8 +455,8 @@ function VariantPanel({
   const gaps=variant?reviewGaps(item,variant.snapshot??variant,canSubmit&&!!variant.assets.length&&slidesNewerThanPost(item.history,channel)):[];
   if (variant && !dirty && !assistantPending && canSubmit && readiness?.ready!==false) actions.push("submit");
   if (variant && !dirty && !assistantPending && canReview && variant.status === "in_review") {
-    if (!ownSubmission || currentUser.role === "owner") actions.push("approve");
-    actions.push("changes");
+    // The server refuses a decision on one's own submission, whichever it is. An owner may take both.
+    if (!ownSubmission || currentUser.role === "owner") actions.push("approve", "changes");
   }
   if (variant && !dirty && !assistantPending && permissions.publish && variant.status === "approved") actions.push("publish");
 
@@ -794,7 +794,7 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
   const immersive = tab === "studio" && !!item;
   const editorTheme = useEditorTheme();
   // Leaving the editor for another step hides the control that was just used. Focus goes to the step now shown in the item view, not to nowhere.
-  const leaveEditor = (go: () => void) => { go(); window.requestAnimationFrame(() => document.querySelector<HTMLElement>('nav[aria-label="Creative stages"] [aria-current="step"], nav[aria-label="Creative stages"] button')?.focus({ preventScroll: true })); };
+  const leaveEditor = (go: () => void) => { go(); window.requestAnimationFrame(() => document.querySelector<HTMLElement>('nav[aria-label="Steps of this post"] [aria-current="step"], nav[aria-label="Steps of this post"] button')?.focus({ preventScroll: true })); };
   const closeItem = () => { if (allowCreativeTransition(working&&!canLeaveUpload,hasUnsaved,message=>window.confirm(message))) onClose(); };
   // Carousel designer or finished uploads, in the row under the stages. From inside the editor the same
   // choice is in its title menu.

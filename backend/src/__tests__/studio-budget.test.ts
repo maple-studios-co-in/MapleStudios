@@ -2,7 +2,7 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import mongoose from 'mongoose';
 import { db } from '../modules/content/storage.js';
 import { calls } from '../modules/content/generation-budget.js';
-import { prepareStudioCall, releaseUnsentStudioCall, settleStudioCall } from '../modules/content/studio-budget.js';
+import { budgetDay, prepareStudioCall, releaseUnsentStudioCall, settleStudioCall } from '../modules/content/studio-budget.js';
 
 const input = (jobId='studio:test:one') => ({ jobId, projectId:'project', model:'test-model', month:'2026-12', day:'2026-12-03', amount:60, monthlyLimit:1000, dailyLimit:100 });
 const budgets = () => db().collection<{_id:string;reservedMicros:number;studioHolds?:Record<string,number>}>('content_ai_budget');
@@ -101,4 +101,8 @@ it('rejects changed reservation identities and invalid amounts before changing b
   await expect(prepareStudioCall({...input(),amount:70})).rejects.toThrow(/identity/i);
   await expect(prepareStudioCall({...input('bad'),amount:-1})).rejects.toThrow(/budget/i);
   expect(await balance('2026-12')).toBe(60); expect(await calls().countDocuments()).toBe(1);
+});
+it('counts a paid call against the Indian day, so a month never has two budgets',()=>{
+  expect(budgetDay(Date.parse('2026-12-31T18:29:00Z'))).toBe('2026-12-31');
+  expect(budgetDay(Date.parse('2026-12-31T18:31:00Z'))).toBe('2027-01-01');
 });

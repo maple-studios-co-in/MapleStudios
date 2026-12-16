@@ -53,7 +53,7 @@ export function ExportPanel({ onReview, s, canUpload, uploadsEnabled, handoff, o
   const existing = s.item.variants.find((v) => v.channel === channel)?.assets ?? [];
   const added = slides.filter((entry) => entry.type !== "video" || !existing.some((asset) => asset.id === entry.assetId)).length;
   const over = existing.length + added - 10;
-  const reopens = ["approved", "published"].includes(s.item.variants.find((v) => v.channel === channel)?.status ?? "");
+  const status = s.item.variants.find((v) => v.channel === channel)?.status ?? "", reopens = ["approved", "published"].includes(status);
   return (
     <Dialog open={review || s.dialog === "export"} onOpenChange={(open) => {if(!open && busy!=="attach"){s.setAttachConfirm(false);s.setDialog(null);}}}>
       <DialogContent ref={content} style={surface(theme)} className={`maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 bg-background p-0 text-foreground rounded-2xl sm:max-w-2xl ${touchTargets}`} onCloseAutoFocus={onCloseAutoFocus} onPointerDownOutside={keepOpen} onInteractOutside={keepOpen} onFocusOutside={keepOpen}>
@@ -105,7 +105,7 @@ export function ExportPanel({ onReview, s, canUpload, uploadsEnabled, handoff, o
               
               {s.attachConfirm && (
                 <div className="space-y-3 rounded-lg bg-accent p-3">
-                  <p className="text-sm text-accent-foreground">{existing.length ? `Replace what is on the post with these ${slides.length} slides? What was sent for review before stays in the history.` : `Save these ${added} slides for review?`} Nothing is posted to {channels[channel]}.{reopens && " This post was approved, so it will need approval again."}</p>
+                  <p className="text-sm text-accent-foreground">{existing.length ? `Replace what is on the post with these ${slides.length} slides? What was sent for review before stays in the history.` : `Save these ${added} slides for review?`} Nothing is posted to {channels[channel]}.{reopens && " This post was approved, so it will need approval again."}{status === "in_review" && " This post is waiting for review. It leaves the queue, and you send it again."}</p>
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" disabled={!!busy || !clean} onClick={() => s.attachSlides(existing.length > 0)}>{busy === "attach" ? "Saving slides…" : existing.length ? "Replace and save for review" : attachedAssets ? "Try again" : "Save slides for review"}</Button>
                     {existing.length > 0 && over <= 0 && added > 0 && <Button size="sm" variant="outline" disabled={!!busy || !clean} onClick={() => s.attachSlides(false)}>Add after them</Button>}
