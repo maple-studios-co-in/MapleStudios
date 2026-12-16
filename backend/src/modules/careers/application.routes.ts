@@ -71,7 +71,7 @@ publicApplicationRoutes.post(
     });
     // No name here: a notice outlives a deleted application, and the list is the place for the person's details.
     await notify(await peopleWho("applications", "read").catch(() => []), null, {
-      kind: "application", area: "applications", about: `job:${input.jobId}`, href: "/admin/applications",
+      kind: "application", area: "applications", about: `job:${input.jobId}`, href: "/admin/careers?view=applicants",
       title: `New application for ${input.jobTitle}`, many: (n) => `${n} new applications for ${input.jobTitle}`,
     });
     res.status(201).json({ ok: true });
@@ -89,10 +89,10 @@ const listQuery = z.object({
   status: z.enum(APPLICATION_STATUSES).or(z.literal("")).default(""),
   q: z.string().trim().max(120).default(""),
   page: z.coerce.number().int().min(1).max(100000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 adminApplicationRoutes.get("/applications", requirePermission("applications", "read"), async (req, res) => {
-  const { jobId, status, q, page } = listQuery.parse(req.query);
-  const limit = 25;
+  const { jobId, status, q, page, limit } = listQuery.parse(req.query);
   const text = q && { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
   const filter = {
     ...(jobId ? { jobId } : {}),

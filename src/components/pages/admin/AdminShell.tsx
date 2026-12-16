@@ -65,7 +65,7 @@ type NavItem = { href: string; label: string; icon: typeof Gauge; exact?: boolea
 /** Grouped rail. Enquiries has one entry point; the legacy inbox route remains available. */
 const NAV: { group: string; items: NavItem[] }[] = [
   {group:"Business",items:[{href:"/admin/clients",label:"Clients",icon:Handshake},{href:"/admin/projects",label:"Projects",icon:Briefcase},{href:"/admin/content",label:"Content",icon:CalendarClock},{href:"/admin/drafts",label:"Client drafts",icon:FileText},{href:"/admin/company",label:"Company & templates",icon:SettingsIcon}]},
-  {group:"Team",items:[{href:"/admin/my-workspace",label:"My workspace",icon:LayoutDashboard},{href:"/admin/connections",label:"My connections",icon:Link2},{href:"/admin/tasks",label:"Tasks",icon:ListTodo},{href:"/admin/team",label:"Team & attendance",icon:Users},{href:"/admin/offers",label:"Offers & onboarding",icon:FileText},{href:"/admin/payroll",label:"Payroll",icon:FileText}]},
+  {group:"Team",items:[{href:"/admin/my-workspace",label:"My workspace",icon:LayoutDashboard},{href:"/admin/connections",label:"My connections",icon:Link2},{href:"/admin/tasks",label:"Tasks",icon:ListTodo},{href:"/admin/team",label:"Team & attendance",icon:Users},{href:"/admin/careers",label:"Careers",icon:UserPlus},{href:"/admin/offers",label:"Offers & onboarding",icon:FileText},{href:"/admin/payroll",label:"Payroll",icon:FileText}]},
   {
     group: "Studio",
     items: [
@@ -86,8 +86,6 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: "/admin/testimonials", label: "Testimonials", icon: MessageCircle },
       { href: "/admin/press", label: "Press", icon: Newspaper },
       { href: "/admin/recommendations", label: "Recommendations", icon: Star },
-      { href: "/admin/careers", label: "Careers", icon: UserPlus },
-      { href: "/admin/applications", label: "Job applications", icon: FileText },
     ],
   },
   {
@@ -339,7 +337,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           </header>
 
           {/* A board is read from left to right, so task and project pages may use a wide screen. */}
-          <main className={`mx-auto px-5 pb-24 pt-7 sm:px-8 ${/^\/admin\/(tasks$|projects\/)/.test(pathname ?? "") ? "max-w-[1680px]" : "max-w-[1240px]"}`}>
+          <main className={`mx-auto px-5 pb-24 pt-7 sm:px-8 ${/^\/admin\/(tasks$|projects\/|careers$|applications$)/.test(pathname ?? "") ? "max-w-[1680px]" : "max-w-[1240px]"}`}>
             {error ? <p role="alert" className="mb-4 text-red-800">{error}</p> : null}
             {canVisitAdmin(account,pathname) ? children : <p role="alert">Your account does not have read permission for this area. Ask an Owner to update your assigned roles.</p>}
           </main>

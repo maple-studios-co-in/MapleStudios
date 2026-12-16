@@ -1,6 +1,5 @@
-import ResourceScreen from "@/components/pages/admin/cms/ResourceScreen";
-import { CAREERS } from "@/components/pages/admin/cms/defs";
+import CareersWorkspace from "@/components/pages/admin/careers/CareersWorkspace";
 
 export default function Page() {
-  return <ResourceScreen def={CAREERS} />;
+  return <CareersWorkspace />;
 }

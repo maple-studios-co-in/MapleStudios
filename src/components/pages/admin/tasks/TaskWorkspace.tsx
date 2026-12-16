@@ -23,7 +23,7 @@ function useRemembered(key: string, start: View): [View, (patch: Partial<View>) 
   return [value, (patch) => setValue((v) => { const next = { ...v, ...patch }; try { localStorage.setItem(key, JSON.stringify(next)); } catch {} return next; })];
 }
 export const typing = (e: KeyboardEvent) => e.metaKey || e.ctrlKey || e.altKey || !!(e.target as HTMLElement | null)?.closest?.("input,textarea,select,[contenteditable],[role=dialog],[role=listbox]");
-export function Notice({ store }: { store: TaskStore }) {
+export function Notice({ store }: { store: Pick<TaskStore, "notice" | "setNotice"> }) {
   return <div role="status" className="pointer-events-none fixed inset-x-0 top-4 z-[70] flex justify-center px-4">{store.notice ? <p className="pointer-events-auto flex max-w-lg items-center gap-3 rounded-xl bg-[#2b2327] px-4 py-3 text-sm leading-5 text-white shadow-[0_12px_32px_-8px_rgba(60,30,42,0.5)]">{store.notice}<button type="button" aria-label="Dismiss" className="-mr-1 rounded p-1 hover:bg-white/10" onClick={() => store.setNotice("")}><X className="size-4" aria-hidden="true" /></button></p> : null}</div>;
 }
 
