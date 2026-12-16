@@ -211,7 +211,7 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
     return (
       <section style={look} className="flex h-full min-h-0 flex-col bg-background text-foreground">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b px-2">
-          <Button type="button" size="sm" variant="ghost" onClick={frame.onBack}><ChevronLeft aria-hidden="true" />Back to Content</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={frame.onBack}><ChevronLeft aria-hidden="true" />{frame.backLabel ?? "Back to Content"}</Button>
           <p className="truncate text-[13px] font-medium">{frame.title}</p>
         </div>
         {s.error ? (

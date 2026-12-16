@@ -11,19 +11,10 @@ import { cn } from "@/lib/utils";
 import { channels, contentApi, dayKey, type Channel } from "./api";
 import { CampaignBrand, type Settings } from "./CampaignBrand";
 import { CampaignProposal, steps, type Campaign, type Proposal } from "./CampaignProposal";
-import { FormatArt } from "./StudioArtwork";
 import {ProjectStrip} from "./MediaLibrary";
-import type { QuickFormat } from "./CreateContent";
 
 type Quote = { token: string; maximum?: number; model: string; stages: (keyof typeof steps)[] };
 type Page = "brand" | "brief" | "results";
-const formats = [
-  ["carousel", "Carousel"],
-  ["reel", "Reel"],
-  ["image", "Image post"],
-  ["story", "Story"],
-  ["text", "Text post"],
-] as const;
 export function CampaignStudio({
   projectId,
   showMedia,
@@ -31,7 +22,6 @@ export function CampaignStudio({
   canCreate,
   onOpen,
   onDraft,
-  onCreate,
   disabled,
 }: {
   projectId: string;
@@ -40,7 +30,6 @@ export function CampaignStudio({
   canCreate: boolean;
   onOpen: (id: string) => void;
   onDraft: (date: string) => void;
-  onCreate: (format: QuickFormat) => void;
   disabled: boolean;
 }) {
   const root = "/projects/" + projectId,
@@ -186,7 +175,7 @@ export function CampaignStudio({
             </div>
           )}
           <h2 className="text-[clamp(1.7rem,3vw,2.6rem)] leading-tight font-semibold tracking-[-.036em]">
-            {run ? "Plan your next campaign" : canCreate ? "What will you make today?" : "Your week in content"}
+            {run ? "Plan a campaign" : canCreate ? "What will you make today?" : "Your week in content"}
           </h2>
           {run && (ready || edit) ? (
             <form
@@ -213,7 +202,7 @@ export function CampaignStudio({
               />
               <Button className="h-11 rounded-lg bg-[#154f40] text-white hover:bg-[#123e34] max-sm:w-full" disabled={busy || disabled}>
                 <Sparkles />
-                {working ? "View progress" : ready ? "Plan with AI" : "Set up & plan"}
+                {working ? "View progress" : ready ? "Build campaign plan" : "Set up & plan"}
               </Button>
             </form>
           ) : (
@@ -221,7 +210,7 @@ export function CampaignStudio({
               {run
                 ? "Ask a project manager to finish setting up the brand."
                 : canCreate
-                  ? "Choose a format to start a draft, or pick a date in the planner."
+                  ? "Use Create post for a draft, or pick a date in the planner."
                   : "Open a post to check the draft and review status."}
             </p>
           )}
@@ -248,25 +237,6 @@ export function CampaignStudio({
         </div>
         {showMedia&&!disabled&&<ProjectStrip projectId={projectId} onOpen={onOpen}/>}
       </section>
-      {canCreate && (
-        <div className="grid grid-cols-5 gap-1 border-b pb-4 sm:gap-3" aria-label="Start a draft">
-          {formats.map(([format, name]) => (
-            <button
-              key={format}
-              type="button"
-              disabled={disabled}
-              onClick={() => onCreate(format)}
-              className="group flex min-w-0 flex-col items-center gap-1 rounded-xl text-[11px] font-medium hover:bg-muted focus-visible:outline-2 sm:gap-2 sm:p-2 sm:text-sm md:flex-row"
-            >
-              <span className="w-12 max-w-full shrink-0 motion-safe:transition-transform motion-safe:group-hover:-rotate-6">
-                <FormatArt format={format} />
-              </span>
-              {name}
-              <ArrowRight aria-hidden className="ml-auto mr-2 hidden size-4 text-muted-foreground lg:block lg:opacity-0 group-hover:opacity-100" />
-            </button>
-          ))}
-        </div>
-      )}
       <Dialog
         open={!!page}
         onOpenChange={(v) => {

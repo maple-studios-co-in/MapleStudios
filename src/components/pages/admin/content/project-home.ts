@@ -1,13 +1,13 @@
 import type { ItemSummary } from "./api";
 import type { Row } from "./views";
 
-export type PlannerView = "home" | "media" | "analytics" | "topics" | "production" | "review" | "calendar" | "publishing";
+export type PlannerView = "home" | "media" | "analytics" | "topics" | "saved" | "production" | "review" | "calendar" | "publishing";
 export type ContentView = PlannerView | "channels";
 
 export function contentPath(params: string, view: ContentView) {
   const query = new URLSearchParams(params);
   query.set("view", view);
-  for (const key of ["item", "connected", "error"]) query.delete(key);
+  for (const key of ["item", "returnTo", "connected", "error"]) query.delete(key);
   if (view !== "calendar") { query.delete("day"); query.delete("platform"); }
   return "/admin/content?" + query;
 }
@@ -15,9 +15,25 @@ export function contentPath(params: string, view: ContentView) {
 export function contentView(requested: string | null, content: boolean, ideas: boolean, channels: boolean): ContentView | null {
   if (requested === "channels" && channels) return "channels";
   if (!content) return channels ? "channels" : null;
-  if (requested === "topics" && ideas) return requested;
+  if ((requested === "topics" || requested === "saved") && ideas) return requested;
   if (requested === "media" || requested === "analytics" || requested === "production" || requested === "review" || requested === "calendar" || requested === "publishing") return requested;
   return "home";
+}
+
+export const marketingProject = "6b0edcdd63642319d8242c9b";
+
+export function resolveProject(projects: { id: string }[], requested: string | null) {
+  return projects.find(p => p.id === requested)?.id ??
+    projects.find(p => p.id === marketingProject)?.id ?? projects[0]?.id ?? "";
+}
+
+export function closeDraftPath(params: string) {
+  const query = new URLSearchParams(params);
+  const back = query.get("returnTo");
+  if (query.has("item") && back && /^\/admin\/tasks(?:\?[^#\r\n]*)?$/.test(back)) return back;
+  query.delete("item");
+  query.delete("returnTo");
+  return "/admin/content" + (query.size ? "?" + query : "");
 }
 
 function time(value?: string | null) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import {CampaignStudio} from "./CampaignStudio";
 import {VisualLibrary} from "./VisualLibrary";
@@ -29,7 +29,7 @@ import {MediaLibrary} from "./MediaLibrary";
 import {ContentInsights} from "./ContentInsights";
 import { CreateContent, type QuickFormat } from "./CreateContent";
 import { ProjectHome } from "./ProjectHome";
-import type { PlannerView as WorkspaceView } from "./project-home";
+import { closeDraftPath, resolveProject, marketingProject, type PlannerView as WorkspaceView } from "./project-home";
 type ProjectData = { items: ItemSummary[]; people: Person[]; project: Project };
 type Account = NonNullable<ReturnType<typeof useAdmin>["account"]>;
 
@@ -43,14 +43,21 @@ export default function ContentPlanner({ workspaceView = "production", projectSl
   const { account } = useAdmin();
   const [config, setConfig] = useState<{ uploadsEnabled: boolean }>();
   const [projects, setProjects] = useState<Project[]>();
-  const [projectId, setProjectId] = useState("");
+  const requested = useSearchParams().get("project");
+  const projectId = resolveProject(projects ?? [], requested);
+  useEffect(() => {
+    if (!projectId || requested === projectId) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("project") !== requested) return;
+    url.searchParams.set("project", projectId);
+    window.history.replaceState(null, "", url);
+  }, [projectId, requested]);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
 
   const clearProjects = useCallback((error: unknown) => {
     setConfig(undefined);
     setProjects(undefined);
-    setProjectId("");
     setError(message(error));
   }, []);
 
@@ -62,14 +69,13 @@ export default function ContentPlanner({ workspaceView = "production", projectSl
         if (!active) return;
         setConfig(config);
         setProjects(projects);
-        setProjectId((current) => projects.some(({ id }) => id === current) ? current : projects.find(p => p.id === new URLSearchParams(window.location.search).get("project"))?.id ?? projects.find(p=>p.id==="6b0edcdd63642319d8242c9b")?.id ?? projects[0]?.id ?? "");
       })
       .catch((error) => { if (active) clearProjects(error); });
     return () => { active = false; };
   }, [clearProjects, reload]);
 
   return (
-    <div className="maple-workspace maple-studio min-w-0 space-y-5 text-foreground">
+    <div className="min-w-0 space-y-5 text-foreground">
       {error ? (
         <Card><CardContent className="space-y-3"><p role="alert" className="text-sm text-destructive">{error}</p><Button variant="outline" onClick={() => { setError(""); setReload((current) => current + 1); }}>Retry</Button></CardContent></Card>
       ) : !projects ? (
@@ -79,7 +85,7 @@ export default function ContentPlanner({ workspaceView = "production", projectSl
       ) : (
         <div className="space-y-5">
           {(() => {
-            const switcher = <Choice label="Project" labelHidden={!!projectSlot} value={projectId} className={projectSlot ? "w-full" : "max-w-sm"} onChange={id => { setProjectId(id); const url = new URL(window.location.href); url.searchParams.set("project", id); url.searchParams.delete("item"); window.history.replaceState(null, "", url); }}
+            const switcher = <Choice label="Project" labelHidden={!!projectSlot} value={projectId} className={projectSlot ? "w-full" : "max-w-sm"} onChange={id => { const url = new URL(window.location.href); url.searchParams.set("project", id); url.searchParams.delete("item"); url.searchParams.delete("returnTo"); if(id!==marketingProject && ["topics","saved"].includes(workspaceView)) url.searchParams.set("view","calendar"); window.history.replaceState(null, "", url); }}
               options={projects.map((project) => option(project.id, project.title))} />;
             return projectSlot ? createPortal(switcher, projectSlot) : switcher;
           })()}
@@ -107,6 +113,7 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
   const [mine, setMine] = useState(false);
   const [reviewStatus, setReviewStatus] = useState("in_review");
   const params = useSearchParams();
+  const router = useRouter();
   const [channel, setChannel] = useState(() => {
     const platform = params.get("platform");
     return workspaceView === "calendar" && platform && Object.hasOwn(channels,platform) ? platform : "all";
@@ -212,8 +219,11 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
     }catch(e){setError(message(e));}
   };
 
+  const closePath = closeDraftPath(params.toString());
+  const fromTasks = closePath.startsWith("/admin/tasks");
+  const unavailable = !loading && params.has("item") && !items.some(item=>item.id===params.get("item"));
   const home = workspaceView === "home";
-  const ideas = projectId === "6b0edcdd63642319d8242c9b" && canAccess(account,"ideas","read");
+  const ideas = projectId === marketingProject && canAccess(account,"ideas","read");
   const ownerId = project.capabilities.assignContent && project.memberships.some(m => m.userId === account.id && m.role !== "viewer") ? account.id : undefined;
   const canPlan = project.capabilities.createContent && project.capabilities.contribute;
   const plannedItem = items.find(i=>i.id===planned?.id && !i.archived);
@@ -225,8 +235,8 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
     {home && <Button variant="ghost" size="icon" aria-label="Refresh project" title="Refresh project" disabled={loading} onClick={refresh}>
       <RefreshCw aria-hidden className={loading ? "animate-spin motion-reduce:animate-none" : ""}/>
     </Button>}
-    {project.capabilities.createContent && <CreateContent disabled={loading || !!error} ideas={ideas}
-      onPlan={canPlan ? ()=>setPlan({day:dayKey(new Date())}) : undefined}
+    {project.capabilities.createContent && <CreateContent disabled={loading || !!error} ideas={ideas && workspaceView!=="saved"}
+      onPlan={canPlan ? format=>setPlan({day:dayKey(new Date()),format,channel:format==="text"?"linkedin":undefined}) : undefined}
       onCreate={create}/>}
   </div>;
   const save = (item: Parameters<typeof summarizeItem>[0]) => {
@@ -237,6 +247,10 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
   return (
     <div className="min-w-0 space-y-5 outline-none" ref={fallback} tabIndex={-1}>
       {actionSlot && createPortal(newContent, actionSlot)}
+      {unavailable && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+        This draft is unavailable in this project.
+        <Button variant="outline" onClick={()=>router.replace(closePath)}>{fromTasks?"Return to Tasks":"Dismiss"}</Button>
+      </div>}
       {plan && <PlanPost seed={plan} projectId={projectId} ownerId={ownerId} onSave={save} onPlanned={(item,day)=>{setPlanned({id:item.id,day});focus(day);}} onAccessLost={onAccessLost} onRefresh={refresh} onClose={()=>setPlan(undefined)}/>}
       {planned && plannedItem && <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
         <span className="mr-auto min-w-0 wrap-anywhere">Planned “{plannedItem.title}” for {new Date(planned.day).toLocaleDateString("en-GB",{day:"numeric",month:"short",timeZone:"UTC"})} · {plannedItem.variants.length} {plannedItem.variants.length===1?"platform":"platforms"}</span>
@@ -246,15 +260,15 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
       {home ? <>
         {error && <p role="alert" className="text-sm text-destructive">{error} Showing last loaded results.</p>}
         <CampaignStudio showMedia={canAccess(account,"content","download")} enabled={canAccess(account,"generation","read")} projectId={projectId}
-          canCreate={!!project.capabilities.createContent} disabled={loading||!!error} onOpen={id=>void openItem(id)} onDraft={day=>{focus(day);refresh();}} onCreate={create}/>
+          canCreate={!!project.capabilities.createContent} disabled={loading||!!error} onOpen={id=>void openItem(id)} onDraft={day=>{focus(day);refresh();}}/>
         <ProjectHome focusDay={focusDay} items={items} userId={account.id} person={person} onOpen={open} disabled={loading || !!error} ideas={ideas}
           onPlan={canPlan ? setPlan : undefined} />
       </> : workspaceView === "media" ? (
         <MediaLibrary key={projectId} projectId={projectId} items={items} onOpen={id=>void openItem(id)}
           canManage={canAccess(account,"content","update")} canUpload={uploadsEnabled&&canAccess(account,"content","upload")} disabled={loading||!!error}/>
-      ) : workspaceView === "analytics" ? <ContentInsights items={items} onOpen={open} person={person}/> : workspaceView === "topics" ? <>
+      ) : workspaceView === "analytics" ? <ContentInsights items={items} onOpen={open} person={person}/> : workspaceView === "topics" || workspaceView === "saved" ? <>
         {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-        {ideas ? <IdeaInbox project={project} people={people} onOpen={id=>void openItem(id)}/> : <p className="rounded-lg border border-dashed p-8 text-sm text-muted-foreground">The topic library is available for Maple Studios Marketing. Use Create to start a new draft.</p>}
+        {ideas ? <IdeaInbox discover={workspaceView==="topics"} project={project} people={people} onOpen={id=>void openItem(id)}/> : <p className="rounded-lg border border-dashed p-8 text-sm text-muted-foreground">Ideas are available for Maple Studios Marketing. Use Create post to start a draft here.</p>}
       </> : workspaceView === "publishing" ? <>
         {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
         <ProjectPublishing projectId={projectId} rows={items.flatMap(item => item.variants.map(variant => ({ item, variant })))} person={person} onOpen={open} onAccessLost={onAccessLost} onRefresh={refresh} refreshing={loading} revision={items.map(item => `${item.id}:${item.revision}`).join(",")} />
@@ -303,10 +317,17 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
           setActive({ item: summary, variant: summary.variants[0] });
         }} />}
       {active !== undefined && (
-        <ItemEditor project={project} people={people} currentUser={account} uploadsEnabled={uploadsEnabled} initial={active} initialFormat={initialFormat} start={opening}
+        <ItemEditor backLabel={fromTasks?"Back to Tasks":"Back to Content"} project={project} people={people} currentUser={account} uploadsEnabled={uploadsEnabled} initial={active} initialFormat={initialFormat} start={opening}
           onSave={save}
           onAccessLost={onAccessLost}
-          onClose={() => { setActive(undefined); setOpening(undefined); }}
+          onClose={() => {
+            setActive(undefined);
+            setOpening(undefined);
+            if (params.has("item")) {
+              if (fromTasks) router.replace(closePath);
+              else window.history.replaceState(null, "", closePath);
+            }
+          }}
           restoreFocus={() => (opener.current?.isConnected ? opener.current : fallback.current)?.focus()}
         />
       )}

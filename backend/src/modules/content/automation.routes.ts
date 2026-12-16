@@ -63,7 +63,7 @@ automationRoutes.put(base+"/automation",async(req,res)=>withWrite(async()=>{
   const {projectId,project}=await context(req,'generation','update',true);
   const existing=await settings().findOne({_id:projectId});
   const previousGeneration=normalizeGeneration(existing??{provider:'anthropic'});
-  const {revision:expected,...input}=settingsInput.extend({revision}).parse({...req.body,monthlyUsd:req.body.monthlyUsd??existing?.monthlyUsd??10,generation:{...(req.body.generation??existing?.generation??{}),perRunUsd:req.body.generation?.perRunUsd??previousGeneration.perRunUsd,dailyUsd:req.body.generation?.dailyUsd??previousGeneration.dailyUsd}});
+  const {revision:expected,...input}=settingsInput.extend({revision}).parse({...req.body,dailySuggestions:req.body.dailySuggestions??existing?.dailySuggestions??existing?.enabled??false,monthlyUsd:req.body.monthlyUsd??existing?.monthlyUsd??10,generation:{...(req.body.generation??existing?.generation??{}),perRunUsd:req.body.generation?.perRunUsd??previousGeneration.perRunUsd,dailyUsd:req.body.generation?.dailyUsd??previousGeneration.dailyUsd}});
   const changingCosts=input.monthlyUsd!==(existing?.monthlyUsd??10)||input.generation!.perRunUsd!==previousGeneration.perRunUsd||input.generation!.dailyUsd!==previousGeneration.dailyUsd;
   if(!projectMemberships(project).some(m=>m.userId===input.managerId&&m.role!=="viewer"))throw AppError.badRequest("Choose a project member as content manager.");
   const manager=await AdminUser.findOne({_id:input.managerId,$or:[{active:true},{setupPending:true}]});
@@ -87,7 +87,7 @@ automationRoutes.put(base+"/automation",async(req,res)=>withWrite(async()=>{
 }));
 automationRoutes.post(base+"/automation/run",async(req,res)=>withWrite(async()=>{
   const {projectId}=await context(req,'generation','run',true);z.object({}).strict().parse(req.body);
-  const config=await settings().findOne({_id:projectId});if(!config?.enabled)throw AppError.conflict("Enable daily generation first.");
+  const config=await settings().findOne({_id:projectId});if(!config?.enabled)throw AppError.conflict("Enable generation first.");
   // Same daily key as the scheduler; repeated clicks cannot create another paid run.
   await ensureDailyJob({...config,time:"00:00"},new Date(),req.admin!.id);res.status(202).json({queued:true});
 }));

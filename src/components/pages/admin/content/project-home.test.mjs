@@ -83,3 +83,26 @@ test("project views preserve scope and count channel stages separately from publ
  assert.deepEqual(map.get("instagram"),{draft:1,review:0,approved:1,published:0});
  assert.deepEqual(map.get("x"),{draft:0,review:0,approved:0,published:1});
 });
+
+test("default and explicit project resolve consistently for the planner", () => {
+  const {resolveProject,marketingProject}=loadModule("./project-home.ts",import.meta.url);
+  const projects=[{id:"other"},{id:marketingProject}];
+  assert.equal(resolveProject(projects,null),marketingProject);
+  assert.equal(resolveProject(projects,"other"),"other");
+  assert.equal(resolveProject(projects.slice(0,1),"unavailable"),"other");
+  assert.equal(resolveProject([],null),"");
+  assert.equal(contentView("saved",true,true,false),"saved");
+  assert.equal(contentView("saved",true,false,false),"home");
+});
+
+test("closing a linked draft clears it, keeping the origin or a local Tasks return path",()=>{
+  const {closeDraftPath}=loadModule("./project-home.ts",import.meta.url);
+  const base="project=abc&view=review&item=123";
+  assert.equal(closeDraftPath(base),"/admin/content?project=abc&view=review");
+  const target="/admin/tasks?task=42&filter=mine&view=list";
+  assert.equal(closeDraftPath(base+"&returnTo="+encodeURIComponent(target)),target);
+  for(const path of ["//example.test","https://example.test","/admin/tasks/../leads","/admin/tasks#test","javascript:alert(1)"]){
+    assert.equal(closeDraftPath(base+"&returnTo="+encodeURIComponent(path)),"/admin/content?project=abc&view=review");
+  }
+  assert.equal(contentPath(base+"&returnTo="+encodeURIComponent(target),"saved"),"/admin/content?project=abc&view=saved");
+});

@@ -23,6 +23,7 @@ export type EditorFrame = {
   platform?: { value: string; options: { value: string; label: string }[]; onChange: (value: string) => void };
   /** Closes the item, asking first where there is unsaved work. */
   onBack: () => void;
+  backLabel?: string;
   onReview?: () => void;
 };
 
@@ -59,7 +60,7 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
   return (
     <header className="flex h-14 shrink-0 items-center gap-1 border-b bg-background px-1 sm:h-16 sm:gap-3 sm:px-4">
       <div className="flex min-w-0 flex-1 basis-0 items-center gap-1">
-        <button type="button" className={icon} aria-label="Back to Content" title="Back to Content" onClick={frame.onBack}><ArrowLeft aria-hidden="true" /></button>
+        <button type="button" className={icon} aria-label={frame.backLabel ?? "Back to Content"} title={frame.backLabel ?? "Back to Content"} onClick={frame.onBack}><ArrowLeft aria-hidden="true" /></button>
         <span className="shrink-0 text-[13px] text-muted-foreground max-[1370px]:hidden">Content <span aria-hidden="true" className="px-1">/</span></span>
         <Menu label="This item" trigger={
           <button type="button" aria-label={`${frame.title}. Steps and more`} className="flex h-9 min-w-0 items-center gap-1 rounded-lg px-1.5 text-sm font-semibold outline-offset-1 hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] max-sm:h-10">

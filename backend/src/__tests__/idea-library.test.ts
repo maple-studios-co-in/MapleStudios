@@ -301,3 +301,42 @@ it("requires each lifecycle permission independently of topic read and edit", as
   expect((await call("patch",`/ideas/${idea._id}`,token).send({revision:1,title:"Allowed wording",angle:"Edited by topic editor",sourceUrls:[]})).status).toBe(200);
   expect((await ideas().findOne({_id:idea._id}))?.deleted).toBe(false);
 });
+
+it("separates Discover, Saved and existing jobs before paging and preserves sources on save", async () => {
+  const manual = await create();
+  const suggestions = Array.from({length:32}, (_,i) => ({
+    ...manual, _id:"suggestion-"+i, title:"Example "+i,
+    provenance:{provider:"example",model:"test",runId:"batch"},
+  }));
+  await ideas().insertMany(suggestions);
+  await jobs().insertOne({_id:"legacy",projectId,kind:"draft",ideaId:"suggestion-0",state:"failed",provider:"anthropic",createdAt:new Date().toISOString()});
+  const list = async (view:string) => (await call("get","/idea-library?view="+view)).body;
+  expect((await list("saved")).ideas.map((i:{_id:string})=>i._id)).toEqual([manual._id]);
+  expect((await list("discover&page=2")).meta).toMatchObject({total:31,page:2,pages:2});
+  expect((await list("production")).ideas[0]._id).toBe("suggestion-0");
+  const path="/ideas/suggestion-1";
+  expect((await call("patch",path).send({revision:1,save:true,title:"Overwrite"})).status).toBe(400);
+  const result=await call("patch",path).send({revision:1,save:true});
+  expect(result.body.idea).toMatchObject({revision:2,title:"Example 1",provenance:suggestions[1].provenance,sources:manual.sources});
+  expect((await call("patch",path).send({revision:1,save:true})).status).toBe(409);
+  expect((await call("patch","/ideas/suggestion-0").send({revision:1,save:true})).status).toBe(409);
+  expect((await list("saved")).meta.total).toBe(2);
+  expect((await list("discover")).meta).toMatchObject({total:30,pages:1});
+  expect((await list("active")).meta.total).toBe(33);
+  expect(await jobs().countDocuments({projectId})).toBe(1);
+});
+
+it("shows the effective daily schedule in Discover without exposing other settings", async () => {
+  const read = async () => (await call("get","/idea-library?view=discover")).body;
+  expect((await read()).dailyTime).toBeNull();
+  await settings().insertOne({
+    _id: projectId, enabled: true, revision: 1, time: "08:30", provider: "anthropic",
+    count: 3, managerId: "a".repeat(24), brief: "Private project instructions", monthlyUsd: 10,
+  });
+  const legacy = await read();
+  expect(legacy.dailyTime).toBe("08:30");
+  expect(JSON.stringify(legacy)).not.toContain("Private project instructions");
+  await settings().updateOne({_id:projectId},{$set:{dailySuggestions:false}});
+  expect((await read()).dailyTime).toBeNull();
+  expect((await call("get","/idea-library?view=saved")).body).not.toHaveProperty("dailyTime");
+});

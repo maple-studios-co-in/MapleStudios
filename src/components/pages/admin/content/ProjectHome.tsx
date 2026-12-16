@@ -43,7 +43,7 @@ export function ProjectHome({ focusDay,items, userId, person, onOpen, onPlan, di
         <Input type="search" className="h-10 rounded-lg pl-9" aria-label="Search active content" placeholder="Search your content" value={search} onChange={e=>setSearch(e.target.value)} />
       </div>
       <div className="flex flex-wrap items-center gap-4">
-        {ideas && <WorkspaceLink view="topics">Saved ideas</WorkspaceLink>}
+        {ideas && <WorkspaceLink view="saved">Saved ideas</WorkspaceLink>}
         <WorkspaceLink view="production">Open studio</WorkspaceLink>
       </div>
     </div>
@@ -83,7 +83,7 @@ export function ProjectHome({ focusDay,items, userId, person, onOpen, onPlan, di
           </li>)}
         </ul>}
         {!drafts.length && <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
-          {onPlan ? "Pick a date above to plan a post, or use Create to start without a date." : "No drafts are in progress for this project."}</p>}
+          {onPlan ? "Pick a date above to plan a post, or use Create post to start without a date." : "No drafts are in progress for this project."}</p>}
       </section>
       <aside className="min-w-0 lg:border-l lg:pl-6" aria-label="In review">
         <div className="flex flex-wrap items-center justify-between gap-2">

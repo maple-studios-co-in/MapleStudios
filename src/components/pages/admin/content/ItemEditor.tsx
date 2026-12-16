@@ -41,6 +41,7 @@ import {
 import { Choice, option, StatusBadge, type Row } from "./views";
 
 type EditorProps = {
+  backLabel?: string;
   project: Project;
   people: Person[];
   uploadsEnabled: boolean;
@@ -561,7 +562,7 @@ type ActiveUpload={path:string;file:File;resume:UploadResume;resolve:(asset:Asse
 type UploadView=UploadProgress & {name:string;state:'running'|'paused'|'failed'|'checking'|'cancelling'|'cancel_failed';error?:string};
 const uploadSize=(bytes:number)=>bytes>=1024**3?(bytes/1024**3).toFixed(1)+' GiB':(bytes/1024**2).toFixed(1)+' MiB';
 
-export default function ItemEditor({ project, people, uploadsEnabled, currentUser, initial, initialFormat, start, onSave, onClose, onAccessLost, restoreFocus }: EditorProps) {
+export default function ItemEditor({ backLabel, project, people, uploadsEnabled, currentUser, initial, initialFormat, start, onSave, onClose, onAccessLost, restoreFocus }: EditorProps) {
   const opening = useRef(start);
   // Handed to the studio once. After the studio has acted on it, a studio that is mounted again starts as usual.
   const [studioStart, setStudioStart] = useState(start);
@@ -878,7 +879,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                   {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} escapeRef={studioEscape} handoffNode={handoffNode} start={studioStart} onStartUsed={startUsed}
                     frame={{ title: item.title, disabled: working || stale,
                       stages: creativeStages.map(entry => ({ id: entry.id, label: entry.label, fact: creativeStageFacts(item, item.variants.find(v => v.channel === selectedChannel))[entry.id] })),
-                      onStage: (next) => leaveEditor(() => navigateStage(next as CreativeStage)), onActivity: () => leaveEditor(() => setTab('activity')), onUploads: () => leaveEditor(() => setTab(selectedChannel)), onBack: closeItem, onReview: () => leaveEditor(() => navigateStage("review")),
+                      onStage: (next) => leaveEditor(() => navigateStage(next as CreativeStage)), onActivity: () => leaveEditor(() => setTab('activity')), onUploads: () => leaveEditor(() => setTab(selectedChannel)), backLabel, onBack: closeItem, onReview: () => leaveEditor(() => navigateStage("review")),
                       platform: { value: selectedChannel, options: channelKeys.filter(channel => canEdit || item.variants.some(v => v.channel === channel)).map(channel => ({ value: channel, label: channels[channel] })), onChange: (channel) => navigateStage(stage, channel as Channel) } }}
                     item={item} projectId={project.id} active={tab === "studio"} canEdit={canEdit} canUpload={!!permissions.upload} uploadsEnabled={uploadsEnabled} otherDirty={Object.entries(dirtySections).some(([section, dirty]) => section !== "studio" && dirty)} reportDirty={reportDirty} onBusy={studioBusy} locked={stale || ownWorking || Object.entries(busySources).some(([source, busy]) => source !== "studio" && busy)} onUpload={upload} onSaved={async channel => { accept(await contentApi<{item:Item}>(path)); if (channel) setSavedChannels(current => ({...current, [channel]: (current[channel] ?? 0) + 1})); }} />}
                 </TabsContent>

@@ -6,7 +6,7 @@ import { assertPermission, can } from "../access/policy.js";
 import { Project } from "../business/business.model.js";
 import { AppError } from "../../lib/AppError.js";
 import { db, withWrite } from "./storage.js";
-import { jobs, assertScope, type Idea } from "./automation.js";
+import { jobs, settings, assertScope, type Idea } from "./automation.js";
 import { id, revision } from "./workflow.js";
 import { safeEvidenceUrl } from "./research.js";
 import { editorialState, withEditorialContextLock } from "./references.js";
@@ -36,6 +36,7 @@ type MutableIdea = Idea & {
   deleted?: boolean;
   updatedAt?: string;
   updatedBy?: string;
+  savedAt?: string;
   stateBeforeDismiss?: "new" | "selected";
 };
 const rows = () => db().collection<MutableIdea>("content_ideas");
@@ -96,7 +97,7 @@ ideaCrudRoutes.get(base + "/idea-library", async (req, res) => {
   const { page, view, q } = z
     .object({
       page: pageInput,
-      view: z.enum(["active", "dismissed", "archived", "deleted", "all"]).default("active"),
+      view: z.enum(["active", "discover", "saved", "production", "dismissed", "archived", "deleted", "all"]).default("active"),
       q: z.string().trim().max(200).default(""),
     })
     .strict()
@@ -104,7 +105,7 @@ ideaCrudRoutes.get(base + "/idea-library", async (req, res) => {
   const filter: mongoose.mongo.Filter<MutableIdea> = {
     projectId,
     ...(q ? { title: { $regex:q.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),$options:"i" } } : {}),
-    ...(view === "active"
+    ...(["active", "discover", "saved", "production"].includes(view)
       ? { archived: { $ne: true }, deleted: { $ne: true }, state: { $ne: "dismissed" } }
       : view === "dismissed"
         ? {state:"dismissed",archived:{$ne:true},deleted:{$ne:true}}
@@ -114,6 +115,24 @@ ideaCrudRoutes.get(base + "/idea-library", async (req, res) => {
           ? { deleted: true }
           : {}),
   };
+  // Some older jobs predate the selected state. Exclude their ideas before
+  // counting and paginating so a page of suggestions never includes a draft.
+  if (view === "discover" || view === "saved" || view === "production") {
+    const linked = (await jobs().distinct("ideaId", { projectId, ideaId: { $type: "string" } }))
+      .filter((id): id is string => typeof id === "string");
+    if (view === "production") {
+      filter.$or = [{ state: "selected" }, { _id: { $in: linked } }];
+    } else {
+      filter.state = "new";
+      filter._id = { $nin: linked };
+      if (view === "saved") {
+        filter.$or = [{ "provenance.provider": "manual" }, { savedAt: { $exists: true } }];
+      } else {
+        filter["provenance.provider"] = { $ne: "manual" };
+        filter.savedAt = { $exists: false };
+      }
+    }
+  }
   const [ideas, total, capabilities] = await Promise.all([
     rows()
       .find(filter)
@@ -129,6 +148,10 @@ ideaCrudRoutes.get(base + "/idea-library", async (req, res) => {
       ),
     ).then(Object.fromEntries),
   ]);
+  const showSchedule = view === "discover" && await can(req, "generation", "read", { projectId });
+  const config = showSchedule ? await settings().findOne({ _id: projectId }, {
+    projection: { enabled: 1, dailySuggestions: 1, time: 1 },
+  }) : null;
   const histories = await jobs()
     .find(
       { projectId, ideaId: { $in: ideas.map((idea) => idea._id) } },
@@ -146,6 +169,7 @@ ideaCrudRoutes.get(base + "/idea-library", async (req, res) => {
       ),
     })),
     deliveries: histories,
+    ...(showSchedule ? { dailyTime: config?.enabled && config.dailySuggestions !== false ? config.time : null } : {}),
     capabilities: {...capabilities,dismiss:capabilities.update,select:await can(req,"ideas","select",{projectId})&&await can(req,"generation","run",{projectId}),retry:await can(req,"generation","run",{projectId}),feedback:await can(req,"content","review",{projectId})},
     meta: { page, total, pages: Math.max(1, Math.ceil(total / pageSize)) },
   });
@@ -208,9 +232,10 @@ ideaCrudRoutes.patch(base + "/ideas/:ideaId", async (req, res) =>
   withWrite(async () => {
     const projectId = await scope(req, "update", true),
       ideaId = key(req);
-    const { revision: rev, ...value } = input
-      .extend({ revision })
-      .parse(req.body);
+    const { revision: rev, ...value } = z.union([
+      input.extend({ revision }),
+      z.object({ revision, save: z.literal(true) }).strict(),
+    ]).parse(req.body);
     const old = await rows().findOne({
       _id: ideaId,
       projectId,
@@ -240,9 +265,11 @@ ideaCrudRoutes.patch(base + "/ideas/:ideaId", async (req, res) =>
       },
       {
         $set: {
-          title: value.title,
-          angle: value.angle,
-          sources: sourceSnapshots(value.sourceUrls, now, old.sources),
+          ...("save" in value ? { savedAt: now } : {
+            title: value.title,
+            angle: value.angle,
+            sources: sourceSnapshots(value.sourceUrls, now, old.sources),
+          }),
           revision: rev + 1,
           updatedAt: now,
           updatedBy: req.admin!.id,
@@ -251,8 +278,8 @@ ideaCrudRoutes.patch(base + "/ideas/:ideaId", async (req, res) =>
       { returnDocument: "after" },
     );
     if (!updated) throw AppError.conflict("The topic changed. Refresh first.");
-    await record(old, req.admin!.id, "before_edit");
-    await record(updated, req.admin!.id, "edited");
+    if (!("save" in value)) await record(old, req.admin!.id, "before_edit");
+    await record(updated, req.admin!.id, "save" in value ? "saved" : "edited");
     res.json({ idea: updated });
   }),
 );

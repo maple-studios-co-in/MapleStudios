@@ -1,5 +1,7 @@
 "use client";
 
+import { workspaceTheme } from "./workspace-theme";
+
 import { useRef, useState, type FormEvent } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -8,12 +10,12 @@ import { channels, contentApi, isAccessDenied, itemCollection, toInstant, type I
 import { formatOptions, formatsFor } from "./DeliveryControls";
 import { applyPlanTimes } from "./post-plan";
 
-export type PlanSeed = { day: string; channel?: Channel };
+export type PlanSeed = { day: string; format?: string; channel?: Channel };
 export function PlanPost({ projectId, ownerId, seed, onSave, onPlanned, onClose, onAccessLost, onRefresh }: {
   projectId: string; ownerId?:string; seed:PlanSeed; onSave:(item:Item)=>void;
   onPlanned:(item:Item,day:string)=>void; onClose:()=>void; onAccessLost:(error:unknown)=>void; onRefresh:()=>void;
 }) {
-  const [format,setFormat] = useState("image");
+  const [format,setFormat] = useState(seed.format || "image");
   const [title,setTitle] = useState("");
   const [date,setDate] = useState(seed.day);
   const [times,setTimes] = useState<Partial<Record<Channel,string>>>({[seed.channel ?? "instagram"]:"10:00"});
@@ -51,15 +53,15 @@ export function PlanPost({ projectId, ownerId, seed, onSave, onPlanned, onClose,
     } catch(e) {
       if (isAccessDenied(e)) { onAccessLost(e); return; }
       setPartial(true);
-      setError(created ? "The draft was created, but some times could not be confirmed. Refresh and open the draft in Library to check each platform." :
-        "Couldn’t confirm the new draft. Check the library before trying again.");
+      setError(created ? "The draft was created, but some times could not be confirmed. Refresh and open the draft in Studio to check each platform." :
+        "Couldn’t confirm the new draft. Check Studio before trying again.");
     } finally { setBusy(false); submitting.current=false; }
   }
   return <Dialog open onOpenChange={open=>{if(!open)close();}}>
-    <DialogContent className="maple-studio max-h-[92dvh] overflow-auto rounded-2xl">
+    <DialogContent style={workspaceTheme} className="maple-studio max-h-[92dvh] overflow-auto rounded-2xl">
       <DialogHeader className="text-left">
         <DialogTitle>Plan a post</DialogTitle>
-        <DialogDescription>One draft with a separate time for each platform. Save a plan now. Review and publish later.</DialogDescription>
+        <DialogDescription>Choose a time for each platform. This saves a draft in Studio. It won’t assign a task or schedule publishing.</DialogDescription>
       </DialogHeader>
       <form className="space-y-4" onSubmit={submit}>
         <fieldset disabled={busy||partial} className="min-w-0 space-y-4">

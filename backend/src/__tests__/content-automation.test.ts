@@ -83,6 +83,12 @@ it('freezes model and editorial choices when a daily job is queued',async()=>{
  await Project.create({_id:marketingProject,title:'Marketing',status:'planned'});
  const {AdminUser}=await import('../modules/auth/admin.model.js');await AdminUser.create({_id:'b'.repeat(24),name:'Owner',email:'owner@example.test',role:'owner',active:true,passwordHash:'unused'});
  const config={_id:marketingProject,authorizedBy:'b'.repeat(24),enabled:true,provider:'anthropic' as const,time:'09:00',count:10,monthlyUsd:10,managerId:'a'.repeat(24),brief:'Current technology stories',revision:1,generation:{topicModel:'claude-opus-5-5',editorial:{tone:'Practical and precise'},research:{mode:'feeds'}}};
+ const paused = {...config,dailySuggestions:false};
+ const now=new Date('2026-12-02T04:00:00Z');
+ await ensureDailyJob(paused as never,now);
+ expect(await jobs().countDocuments({_id:marketingProject+":ideas:2026-12-02"})).toBe(0);
+ await ensureDailyJob(paused as never,now,config.authorizedBy);
+ expect(await jobs().countDocuments({_id:marketingProject+":ideas:2026-12-02"})).toBe(1);
  await ensureDailyJob(config as never,new Date('2026-12-01T04:00:00Z'));
  await settings().updateOne({_id:marketingProject},{$set:{...config,generation:{topicModel:'claude-haiku-5-5'}}},{upsert:true});
  const job=await jobs().findOne({_id:marketingProject+':ideas:2026-12-01'});
