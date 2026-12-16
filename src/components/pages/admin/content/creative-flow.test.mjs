@@ -4,10 +4,10 @@ import {test} from 'node:test';
 import ts from 'typescript';
 const compiled=ts.transpileModule(readFileSync(new URL('./creative-flow.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
 const m={exports:{}};new Function('module','exports',compiled)(m,m.exports);
-const {creativeStageFacts,productionStageCounts,matchesProductionStage,initialCreativeStage,losesCreativeDraft,allowCreativeTransition,reviewGaps}=m.exports;
+const {creativeStageFacts,productionStageCounts,matchesProductionStage,initialCreativeStage,losesCreativeDraft,allowCreativeTransition,reviewGaps,openChangeRequest,slidesNewerThanPost}=m.exports;
 test('unsaved brief cannot imply downstream completion',()=>{const facts=creativeStageFacts(null,undefined);assert.equal(facts.brief,'Save your brief');assert.equal(facts.review,'Not submitted');});
 test('stage facts follow the selected channel, not another approved channel',()=>{const i={brief:'Brief',format:'carousel'};assert.equal(creativeStageFacts(i,{script:'',caption:'',assets:[],status:'idea',publications:[]}).script,'Add caption');assert.equal(creativeStageFacts(i,{script:'Copy',assets:[],status:'approved',publications:[]}).review,'Approved');});
-test('assets do not imply approval; published history does not imply current publication',()=>{const f=creativeStageFacts({brief:'Brief',format:'reel'},{script:'',caption:'caption',assets:[{id:'x'}],status:'changes_requested',publications:[{}]});assert.equal(f.design,'1 attached asset');assert.equal(f.review,'Changes requested');assert.equal(f.publish,'1 past publication');});
+test('assets do not imply approval; published history does not imply current publication',()=>{const f=creativeStageFacts({brief:'Brief',format:'reel'},{script:'',caption:'caption',assets:[{id:'x'}],status:'changes_requested',publications:[{}]});assert.equal(f.design,'1 file attached');assert.equal(f.review,'Changes requested');assert.equal(f.publish,'1 past publication');});
 test('production map counts saved statuses and excludes archived items',()=>{const items=[{archived:false,variants:[]},{archived:false,variants:[{status:'in_production'},{status:'in_review'},{status:'approved'},{status:'published'}]},{archived:true,variants:[{status:'in_review'}]}];assert.deepEqual(productionStageCounts(items),{brief:1,production:1,review:1,approved:1,published:1});});
 
 test('Production stage filters do not hide Review or Calendar rows',()=>{const item={variants:[{status:'in_review'}]};assert.equal(matchesProductionStage('production','brief',item,item.variants[0]),false);assert.equal(matchesProductionStage('review','brief',item,item.variants[0]),true);assert.equal(matchesProductionStage('calendar','script',item,item.variants[0]),true);assert.equal(matchesProductionStage('production','publish',item,{status:'approved'}),true);assert.equal(matchesProductionStage('production','publish',item,{status:'published'}),false);});
@@ -83,4 +83,23 @@ test('a carousel is measured by its caption, not by a script it does not need',(
   assert.equal(initialCreativeStage('idea',{...draft,assets:[{}]},'carousel'),'review');
   assert.equal(initialCreativeStage('idea',draft,'carousel'),'script');
   assert.equal(initialCreativeStage('idea',{...draft,assets:[{}]},'reel'),'script');
+});
+
+test('a requested change stays in view until the post is sent again, and only on its own platform',()=>{
+  const ask={action:'changes',actor:'r',channel:'instagram',reason:' Shorten slide 2. ',at:'1'};
+  assert.deepEqual(openChangeRequest([ask],'instagram'),{reason:'Shorten slide 2.',actor:'r'});
+  assert.deepEqual(openChangeRequest([ask,{action:'studio_edit',actor:'d',at:'2'},{action:'edit_variant',actor:'d',channel:'instagram',at:'3'}],'instagram'),{reason:'Shorten slide 2.',actor:'r'});
+  assert.equal(openChangeRequest([ask,{action:'submit',actor:'d',channel:'instagram',at:'4'}],'instagram'),undefined);
+  assert.equal(openChangeRequest([ask],'linkedin'),undefined);
+  assert.equal(openChangeRequest([],'instagram'),undefined);
+});
+
+test('says when the images on a post are older than its slides',()=>{
+  const at='1',saved={action:'edit_variant',actor:'d',channel:'instagram',at},slides={action:'studio_edit',actor:'d',at};
+  assert.equal(slidesNewerThanPost([slides,saved],'instagram'),false);
+  assert.equal(slidesNewerThanPost([slides,saved,{action:'changes',actor:'r',channel:'instagram',at},slides],'instagram'),true);
+  assert.equal(slidesNewerThanPost([slides,saved,{action:'studio_apply_carousel',actor:'d',at}],'instagram'),true);
+  assert.equal(slidesNewerThanPost([slides,saved,{action:'studio_brief_saved',actor:'d',at}],'instagram'),false);
+  assert.equal(slidesNewerThanPost([],'instagram'),false);
+  assert.deepEqual(reviewGaps({brief:''},{caption:'Hello',script:'',sourceUrl:''},true).map(gap=>gap.id),['slides']);
 });

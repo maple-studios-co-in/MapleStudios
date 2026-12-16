@@ -89,15 +89,21 @@ async function proxy(req: Request, { params }: Context) {
   const uploadSession = content && resource === "projects" && normalizedPath[3] === "items" && normalizedPath[5] === "uploads";
   const contentChunk = uploadSession && path.length === 9 && normalizedPath[7] === "chunks" && req.method === "PUT";
   const contentComplete = uploadSession && path.length === 8 && normalizedPath[7] === "complete" && req.method === "POST";
+  // Claude's connection sends the same files by its own addresses: .../video/:upload/parts/:index/:sha256, .../video/:upload/complete and .../stills/:revision.
+  const connector = content && resource === "connector";
+  const connectorPart = connector && req.method === "PUT" && normalizedPath.at(-5) === "video" && normalizedPath.at(-3) === "parts";
+  const connectorComplete = connector && req.method === "POST" && normalizedPath.at(-3) === "video" && normalizedPath.at(-1) === "complete";
+  const connectorStill = connector && req.method === "POST" && normalizedPath.at(-2) === "stills";
   const sourceFile = content && resource === "projects" && path.length === 5 && normalizedPath[3] === "source-imports" && normalizedPath[4] === "file" && req.method === "POST";
   const sourceVisual = content && resource === "projects" && path.length === 6 && normalizedPath[3] === "ideas" && normalizedPath[5] === "references" && req.method === "POST";
   const sourceAsset = content && resource === "projects" && path.length === 6 && normalizedPath[3] === "source-imports" && normalizedPath[5] === "asset";
-  const streamedUpload = contentUpload || contentChunk || sourceFile || sourceVisual;
-  const maxContentBytes = sourceFile ? 10 * 1024 * 1024 : contentChunk ? 8 * 1024 * 1024 : 25 * 1024 * 1024;
-  const sizeError = sourceFile ? "The document exceeds 10 MiB." : contentChunk ? "The chunk exceeds 8 MiB." : "The asset exceeds 25 MiB.";
+  const chunk = contentChunk || connectorPart;
+  const streamedUpload = contentUpload || chunk || connectorStill || sourceFile || sourceVisual;
+  const maxContentBytes = sourceFile ? 10 * 1024 * 1024 : chunk ? 8 * 1024 * 1024 : 25 * 1024 * 1024;
+  const sizeError = sourceFile ? "The document exceeds 10 MiB." : chunk ? "The chunk exceeds 8 MiB." : "The asset exceeds 25 MiB.";
   const contentAsset = sourceAsset || (content && path.length === 5 && resource === "projects" && normalizedPath[3] === "assets");
   const copywriting = content && resource === "projects" && path.length === 6 && normalizedPath[3] === "items" && normalizedPath[5] === "copywriting" && req.method === "POST";
-  const timeoutMs = copywriting ? 210000 : contentAsset && ["GET", "HEAD"].includes(req.method) ? 600000 : streamedUpload || contentComplete ? 120000 : 30000;
+  const timeoutMs = copywriting ? 210000 : contentAsset && ["GET", "HEAD"].includes(req.method) ? 600000 : streamedUpload || contentComplete || connectorComplete ? 120000 : 30000;
   const errorHeaders = offers || personal || content ? noStore : undefined;
   const token = sessionToken(req.headers.get("cookie"));
   if (token && !sameOriginMutation(req))

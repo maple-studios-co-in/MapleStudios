@@ -10,6 +10,8 @@ import type { StudioController } from "./useCarouselStudio";
 
 /** What the item view tells the editor about the item around it, so the top bar can lead everywhere the item's own tabs did. */
 export type EditorFrame = {
+  /** What a reviewer asked for and nobody has sent back yet. */
+  change?: { by: string; reason: string };
   title: string;
   planLabel?: string;
   onPlan?: () => void;

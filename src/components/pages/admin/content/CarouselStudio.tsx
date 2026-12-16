@@ -284,6 +284,7 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
       {/* Stays mounted behind a dialog, so focus returns to the button here that opened it. */}
       <div className="shrink-0 space-y-2 px-3 py-2 empty:hidden max-md:max-h-[38dvh] max-md:overflow-y-auto">
         {!dialog && <StudioAlerts s={s} show="others" />}
+        {frame?.change && <section aria-label="Changes asked for" className="rounded-xl border border-primary/40 bg-accent/60 px-3 py-2 text-sm"><span className="font-medium">{frame.change.by} asked for changes.</span> <span className="wrap-anywhere whitespace-pre-wrap">{frame.change.reason}</span></section>}
         <NextStep s={s} starter={starter} boxed={boxed} noAi={noAi}
           onWrite={() => { const first = slides[0]; if (first) pickPart(first.id, "heading"); }} onTextOnImage={textOnImageAll} />
       </div>

@@ -3,7 +3,7 @@
 import {ResultEntry,type Entry} from "./PostResults";
 import CreativeFlow, {creativeStages} from "./CreativeFlow";
 import { marketingProjectId } from "./studio/types";
-import {allowCreativeTransition, creativeStageFacts, initialCreativeStage, losesCreativeDraft, reviewGaps, type CreativeStage} from "./creative-flow";
+import {allowCreativeTransition, creativeStageFacts, initialCreativeStage, losesCreativeDraft, openChangeRequest, reviewGaps, slidesNewerThanPost, type CreativeStage} from "./creative-flow";
 import {protectContentNavigation} from "./content-navigation";
 import ReviewFeedback from "./ReviewFeedback";
 import ScriptAssistant from "./ScriptAssistant";
@@ -60,7 +60,7 @@ type EditorProps = {
 const ItemPermissions = createContext<Record<string,boolean>>({});
 const ItemDirty = createContext<{report:(section:string,dirty:boolean)=>void;any:boolean}>({report:()=>{},any:false});
 const channelKeys = Object.keys(channels) as Channel[];
-const actionLabels = { submit: "Submit for review", approve: "Approve", changes: "Request changes", publish: "Record publication" };
+const actionLabels = { submit: "Submit for review", approve: "Approve", changes: "Request changes", publish: "Mark as already posted" };
 const historyLabels: Record<string, string> = {
   studio_edit: "Edited carousel", studio_figma_import: "Imported Figma edits", studio_storyboard_approved: "Approved slide copy", studio_apply_storyboard: "Applied generated copy", studio_apply_image: "Applied generated image", studio_apply_carousel: "Applied generated carousel",
   studio_canva_import: "Brought text back from Canva", studio_brief_saved: "Kept the audience and takeaway typed for the generated carousel", studio_caption_added: "Added the caption written with the generated carousel", studio_restore: "Restored an earlier carousel version",
@@ -357,6 +357,11 @@ function BriefForm({ item, projectId, people, canEdit, canAssign, onSubmit, init
   );
 }
 
+const changeLine = (item: Item, channel: string, person: (id: string | null) => string) => {
+  const change = openChangeRequest(item.history, channel);
+  return change && { by: person(change.actor), reason: change.reason };
+};
+
 /** The confirmation opens under the buttons, which are often the last thing on screen. */
 const reveal = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
 
@@ -413,7 +418,7 @@ function ReviewActionForm({ actions, onAction, version, requiresReason }: {
 }
 
 function VariantPanel({
-  section, item, variant, channel, projectId, canEdit, canReview, currentUser, uploadsEnabled, remainingBytes, person, onSave, onAction, onUpload, people, onDelivery, onHandoff, onLog, onCopy,
+  section, item, variant, channel, projectId, canEdit, canReview, currentUser, uploadsEnabled, remainingBytes, person, onSave, onAction, onUpload, people, onDelivery, onHandoff, onLog, onCopy, onDesign, onPublish,
 }: {
   section:CreativeStage; item: Item; variant?: Variant; channel: Channel; projectId: string; canEdit: boolean; canReview: boolean;
   currentUser: EditorProps["currentUser"]; uploadsEnabled: boolean; remainingBytes?:number; person: (id: string | null) => string;
@@ -425,6 +430,8 @@ function VariantPanel({
   onLog:(entry:Entry)=>void;
   onHandoff:(ownerId:string)=>void;
   onCopy:()=>void;
+  onDesign:()=>void;
+  onPublish:()=>void;
 }) {
   const permissions=useContext(ItemPermissions);
   const field = useId();
@@ -441,9 +448,10 @@ function VariantPanel({
   const isEditableStatus = editableStatuses.some(({ value }) => value === state);
   const ownSubmission = variant?.snapshot?.submittedBy === currentUser.id;
   const actions: ReviewAction[] = [];
-  const gaps=variant?reviewGaps(item,variant.snapshot??variant):[];
+  const change=openChangeRequest(item.history,channel);
   const readiness=item.reviewReadiness?.[channel];
   const canSubmit=permissions.submit && !item.archived && !["in_review", "approved", "published"].includes(variant?.status??"");
+  const gaps=variant?reviewGaps(item,variant.snapshot??variant,canSubmit&&!!variant.assets.length&&slidesNewerThanPost(item.history,channel)):[];
   if (variant && !dirty && !assistantPending && canSubmit && readiness?.ready!==false) actions.push("submit");
   if (variant && !dirty && !assistantPending && canReview && variant.status === "in_review") {
     if (!ownSubmission || currentUser.role === "owner") actions.push("approve");
@@ -482,15 +490,30 @@ function VariantPanel({
         <h3 className="text-base font-medium">{channels[channel]}</h3>
         <StatusBadge row={{ item, variant }} />
       </div>
+      {change && section!=="publish" && section!=="brief" && <section aria-label="Changes asked for" className="space-y-2 rounded-xl border border-primary/40 bg-accent p-4 text-sm text-accent-foreground">
+        <h4 className="font-semibold">{person(change.actor)} asked for changes</h4>
+        <p className="wrap-anywhere whitespace-pre-wrap">{change.reason}</p>
+        {section==="review" && canEdit && <div className="flex flex-wrap gap-2"><Button type="button" size="sm" onClick={onDesign}>{item.format==="carousel"?"Edit the slides":"Open design"}</Button><Button type="button" size="sm" variant="outline" onClick={onCopy}>Edit the caption</Button></div>}
+      </section>}
       {variant && (section==="review"||section==="publish") && <>
         <PostPreview key={variant.revision} assets={variant.snapshot?.assets??variant.assets} caption={variant.snapshot?.caption??variant.caption} projectId={projectId} channel={channel}/>
         {section==="review" && !!gaps.length && <section aria-label="Worth adding first" className="space-y-2 rounded-xl border bg-accent p-4 text-sm text-accent-foreground">
-          <h4 className="font-semibold">{canSubmit?"Worth adding before you send it":"Missing from this post"}</h4>
+          <h4 className="font-semibold">{canSubmit?"Check before you send it":"Missing from this post"}</h4>
           <ul className="list-disc space-y-1 pl-5">{gaps.map(gap=><li key={gap.id}>{gap.text}</li>)}</ul>
-          {canEdit && canSubmit && <Button type="button" size="sm" variant="outline" onClick={onCopy}>Add in Copy</Button>}
+          {canEdit && canSubmit && <div className="flex flex-wrap gap-2">{gaps.some(gap=>gap.id==="slides") && <Button type="button" size="sm" variant="outline" onClick={onDesign}>Go to the slides</Button>}{gaps.some(gap=>gap.id!=="slides") && <Button type="button" size="sm" variant="outline" onClick={onCopy}>Add in Copy</Button>}</div>}
         </section>}
         {section==="publish" && !["approved","published"].includes(variant.status) && <p className="rounded-lg bg-accent p-3 text-sm">Submit this version in Review and get approval before publishing.</p>}
       </>}
+      {section==="review" && variant?.status==="approved" && <section aria-label="Approved" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 text-sm">
+        <p><strong className="font-medium">Approved{variant.approvedBy?` by ${variant.approvedBy===currentUser.id?"you":person(variant.approvedBy)}`:""}.</strong> {permissions.publish?"Next, schedule it or mark it as posted.":"Someone who can publish will take it from here."}</p>
+        {permissions.publish && <Button type="button" size="sm" onClick={onPublish}>Go to Publish</Button>}
+      </section>}
+      {/* The decision sits under the post it is about, before files, the brief and other detail. */}
+      {section==="review"&&!dirty&&canSubmit&&readiness?.ready===false&&<div role="status" className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-50/50 p-3 text-sm dark:bg-amber-950/20"><p className="font-medium">Before you submit</p><ul className="list-disc space-y-1 pl-4">{readiness.issues.map(issue=><li key={issue}>{issue}</li>)}</ul></div>}
+      {section==="review" && ownSubmission && canReview && variant?.status === "in_review" && currentUser.role !== "owner" && (
+        <p className="text-sm text-muted-foreground">Ask another reviewer to approve your submission.</p>
+      )}
+      <div hidden={section!=="review"}><ReviewActionForm key={`review:${variant?.revision}`} actions={actions.filter(action=>action!=="publish")} onAction={(action, fields) => onAction(channel, action, fields)} version={variant?.snapshot?.version} requiresReason={ownSubmission} /></div>
       {variant&&<div hidden={section!=='script'}><DeliveryControls key={`${channel}:${item.format}:${item.ownerId}`} item={item} channel={channel} people={people} disabled={hasUnsaved} onDelivery={onDelivery} onHandoff={onHandoff}/></div>}
       <form onSubmit={save} onChange={(event) => {
         if (!(event.target instanceof HTMLInputElement && event.target.type === "file")) setDirty(true);
@@ -567,21 +590,16 @@ function VariantPanel({
           </div>
         )}
       </form>
-      {section==="review"&&!dirty&&canSubmit&&readiness?.ready===false&&<div role="status" className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-50/50 p-3 text-sm dark:bg-amber-950/20"><p className="font-medium">Before you submit</p><ul className="list-disc space-y-1 pl-4">{readiness.issues.map(issue=><li key={issue}>{issue}</li>)}</ul></div>}
       {section==="review"&&variant&&!variant.snapshot&&<details className="space-y-3 rounded-lg border p-3" aria-label="Saved copy for review"><summary className="cursor-pointer text-sm font-medium">Script and slide copy</summary><p className="whitespace-pre-wrap text-sm">{variant.script||'No script saved.'}</p></details>}
       {section==="review" && variant?.snapshot && (
-        <details className="rounded-md border p-3" open={variant.status === "in_review" ? true : undefined}>
-          <summary className="cursor-pointer text-sm font-medium">Review snapshot · version {variant.snapshot.version}</summary>
+        <details className="rounded-md border p-3">
+          <summary className="cursor-pointer text-sm font-medium">The brief and everything sent for review · version {variant.snapshot.version}</summary>
           <ReviewSnapshot snapshot={variant.snapshot} projectId={projectId} person={person} />
           {variant.approvedBy && <p className="mt-2 text-xs text-muted-foreground">Approved by {person(variant.approvedBy)}</p>}
         </details>
       )}
-      {section==="review" && ownSubmission && canReview && variant?.status === "in_review" && currentUser.role !== "owner" && (
-        <p className="text-sm text-muted-foreground">Ask another reviewer to approve your submission.</p>
-      )}
-      <div hidden={section!=="review"}><ReviewActionForm key={`review:${variant?.revision}`} actions={actions.filter(action=>action!=="publish")} onAction={(action, fields) => onAction(channel, action, fields)} version={variant?.snapshot?.version} requiresReason={ownSubmission} /></div>
       <div hidden={section!=="publish"}><ReviewActionForm key={`publish:${variant?.revision}`} actions={actions.filter(action=>action==="publish")} onAction={(action, fields) => onAction(channel, action, fields)} version={variant?.snapshot?.version} requiresReason={ownSubmission} /></div>
-      {canReview && variant && projectId==="6b0edcdd63642319d8242c9b" && <div hidden={section!=="review"}><ReviewFeedback item={item} variant={variant}/></div>}
+      {canReview && variant && ["changes_requested","approved","published"].includes(variant.status) && projectId==="6b0edcdd63642319d8242c9b" && <div hidden={section!=="review"}><ReviewFeedback item={item} variant={variant}/></div>}
       {section==="publish" && !!variant?.publications.length && (
         <section className="space-y-2" aria-label="Publication history">
           <h4 className="text-sm font-medium">Publication history</h4>
@@ -923,10 +941,12 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
                         },submit?"Submitted for review.":"Draft saved.",{savedChannel:channel})}
                         onLog={entry=>void mutate(()=>contentApi(path+"/results/"+channel,"PUT",{revision:item.revision,...entry}),"Post results saved.")}
                         onAction={(_, action, fields) => void mutate(() => contentApi(`${variantPath}/${action}`, "POST", { ...revisions, ...fields }), {
-                          submit: "Submitted for review.", approve: "Snapshot approved.", changes: "Changes requested.", publish: "Publication recorded.",
+                          submit: "Submitted for review.", approve: "Approved. It can be scheduled in Publish.", changes: "Changes requested.", publish: "Publication recorded.",
                         }[action])}
                         onUpload={upload}
                         onCopy={()=>setStage('script')}
+                        onDesign={()=>navigateStage('design')}
+                        onPublish={()=>navigateStage('publish')}
                       />
                       {channel === "instagram" && <div hidden={stage!=="publish"}><PublishingPanel item={item} onRefresh={() => void mutate(() => contentApi(path), "Publishing status refreshed.")} /></div>}
                     </TabsContent>
@@ -938,7 +958,7 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
                 <div hidden={stage!=='design'||tab==='activity'||tab==='studio'}>{tab!=='studio'&&<HostedNode node={handoffNode}/>}</div>
                 <TabsContent value="studio" forceMount className={`data-[state=inactive]:hidden ${immersive ? "min-h-0 flex-1" : ""}`}>
                   {studioOpened && <CarouselStudio key={`${item.id}:${reloadKey}`} escapeRef={studioEscape} handoffNode={handoffNode} start={studioStart} onStartUsed={startUsed}
-                    frame={{ title: item.title, planLabel, onPlan: openPlan, disabled: working || stale,
+                    frame={{ title: item.title, change: changeLine(item, selectedChannel, personName), planLabel, onPlan: openPlan, disabled: working || stale,
                       stages: creativeStages.map(entry => ({ id: entry.id, label: entry.label, fact: creativeStageFacts(item, item.variants.find(v => v.channel === selectedChannel))[entry.id] })),
                       onStage: (next) => leaveEditor(() => navigateStage(next as CreativeStage)), onActivity: () => leaveEditor(() => setTab('activity')), onUploads: () => leaveEditor(() => setTab(selectedChannel)), backLabel, onBack: closeItem, onReview: () => leaveEditor(() => navigateStage("review")),
                       platform: { value: selectedChannel, options: channelKeys.filter(channel => canEdit || item.variants.some(v => v.channel === channel)).map(channel => ({ value: channel, label: channels[channel] })), onChange: (channel) => navigateStage(stage, channel as Channel) } }}

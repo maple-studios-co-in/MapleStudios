@@ -18,9 +18,11 @@ const subheading = "text-lg font-semibold tracking-tight";
 const channel = (row: Row) => row.variant ? channels[row.variant.channel] : "No platform yet";
 const title = (row: Row) => row.item.title || "Untitled";
 
-export function ProjectHome({ focusDay,items, userId, person, onOpen, onPlan, disabled, ideas }: {
+export function ProjectHome({ focusDay,items, userId, person, onOpen, onPlan, disabled, ideas, decides }: {
   focusDay?:string;items: ItemSummary[]; userId: string; person: (id: string | null) => string;
   onOpen: (row: Row) => void; onPlan?: (seed: PlanSeed) => void; disabled: boolean; ideas: boolean;
+  /** This person can approve posts and is not already told above what is waiting. */
+  decides?: boolean;
 }) {
   const [search,setSearch] = useState("");
   const [now,setNow] = useState(() => Date.now());
@@ -44,7 +46,8 @@ export function ProjectHome({ focusDay,items, userId, person, onOpen, onPlan, di
           <strong className="block truncate text-sm">{title(upcoming)}</strong>
           <span className="block text-xs text-muted-foreground">{channel(upcoming)} · {person(upcoming.item.ownerId)} · {statuses[upcoming.variant.status]}</span>
         </span>
-      </button> : <p className="text-sm text-muted-foreground">No upcoming posts. Choose a date in the planner to get started.</p>}
+      </button> : decides && reviews.length ? <p className="text-sm"><strong className="font-medium">{reviews.length === 1 ? "1 post is waiting for your review." : `${reviews.length} posts are waiting for your review.`}</strong> <WorkspaceLink view="review">Review now</WorkspaceLink></p>
+        : <p className="text-sm text-muted-foreground">No upcoming posts. Choose a date in the planner to get started.</p>}
       <WorkspaceLink view="calendar" day={upcoming?dayKey(upcoming.variant.intendedAt!):undefined}>Open planner</WorkspaceLink>
     </section>
     <WeekPlanner key={focusDay} focusDay={focusDay} items={items} onOpen={onOpen} disabled={disabled} now={now}

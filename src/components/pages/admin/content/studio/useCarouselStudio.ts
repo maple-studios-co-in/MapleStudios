@@ -451,7 +451,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     const sent = slides;
     void run("save", async () => accept(
       await contentApi<Studio>(path, "PUT", { revision: studio.deck.revision, slides: sent, ...(restoredRevision !== null ? { restoreRevision: restoredRevision } : {}) }),
-      "Carousel saved. Channel review must use fresh rendered assets.", sent,
+      "Saved. When you are ready, Prepare for review puts these slides on the post.", sent,
     ));
   }
 
@@ -631,13 +631,14 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
       await accept(await contentApi<Studio>(`${path}/figma`, "POST", value), "Figma edits imported. Media retained and slides protected from AI edits.");
     });
   }
-  async function attach() {
+  /** `replace` takes the post's present files off it. What a reviewer was already sent keeps its own copy. */
+  async function attach(replace: boolean) {
     if (!studio || !clean) return;
     // Pin both revisions before rendering; never append to a channel that changed while images were being uploaded.
     const fresh = (await contentApi<{ item: Item }>(`/projects/${projectId}/items/${item.id}`)).item;
     if (fresh.revision !== studio.deck.revision) throw new Error("The item changed. Reload before attaching rendered slides.");
     const variant = fresh.variants.find((v) => v.channel === channel);
-    const existingIds = variant?.assets.map((asset) => asset.id) ?? [];
+    const existingIds = replace ? [] : variant?.assets.map((asset) => asset.id) ?? [];
     const additionalCount = slides.filter((value) => value.type !== "video" || !existingIds.includes(value.assetId ?? "")).length;
     if (existingIds.length + additionalCount > 10)
       throw new Error("A channel supports 10 assets. Remove unneeded channel attachments before appending this carousel.");
@@ -665,8 +666,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     await callbacks.current.onSaved(channel);
     if (dialog === "review") setDialog(current => current === "review" ? "attached" : current);
   }
-  function attachSlides() {
-    void run("attach", attach);
+  function attachSlides(replace = false) {
+    void run("attach", () => attach(replace));
   }
   function clearPicturePlan(originals: Slide[], anchor: string) {
     if (!picturePlan || !editable || busy) return;

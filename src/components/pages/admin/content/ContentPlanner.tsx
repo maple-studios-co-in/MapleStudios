@@ -282,9 +282,9 @@ function ProjectContent({ projectId, uploadsEnabled, account, onAccessLost, work
             const query=new URLSearchParams(params.toString());
             query.set("day",day);query.delete("platform");
             router.push(contentPath(query.toString(),"calendar"));
-          }} create={createPost} showMedia={canAccess(account,"content","download")} enabled={canAccess(account,"generation","read")} projectId={projectId}
+          }} create={createPost} review={canAccess(account,"content","review")?{count:pending,href:contentPath(params.toString(),"review")}:undefined} showMedia={canAccess(account,"content","download")} enabled={canAccess(account,"generation","read")} projectId={projectId}
           canCreate={!!project.capabilities.createContent} disabled={loading||!!error} onOpen={id=>void openItem(id)} onDraft={day=>{focus(day);refresh();}}/>
-        <ProjectHome focusDay={focusDay} items={items} userId={account.id} person={person} onOpen={open} disabled={loading || !!error} ideas={ideas}
+        <ProjectHome decides={project.capabilities.createContent && canAccess(account,"content","review")} focusDay={focusDay} items={items} userId={account.id} person={person} onOpen={open} disabled={loading || !!error} ideas={ideas}
           onPlan={canPlan ? setPlan : undefined} />
       </> : workspaceView === "media" ? (
         <MediaLibrary key={projectId} projectId={projectId} items={items} onOpen={id=>void openItem(id)}

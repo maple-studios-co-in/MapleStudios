@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ChevronRight, LoaderCircle, Palette, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,6 +31,7 @@ export function CampaignStudio({
   onDraft,
   disabled,
   create,
+  review,
 }: {
   projectId: string;
   showMedia?: boolean;
@@ -43,6 +45,8 @@ export function CampaignStudio({
   disabled: boolean;
   /** Where someone who cannot plan a campaign starts instead. */
   create?: ReactNode;
+  /** Posts this person can decide on, and where they are. */
+  review?: { count: number; href: string };
 }) {
   const root = "/projects/" + projectId,
     path = root + "/campaign-plans";
@@ -236,7 +240,9 @@ export function CampaignStudio({
                 ? "What’s the goal for your next campaign?"
                 : canCreate
                   ? "What will you make today?"
-                  : "Your week in content"}
+                  : review?.count
+                    ? review.count === 1 ? "1 post is waiting for your review" : `${review.count} posts are waiting for your review`
+                    : "Your week in content"}
             </h2>
             {plans ? (
               <form
@@ -274,8 +280,10 @@ export function CampaignStudio({
                 <p className="max-w-md">
                   {canCreate
                     ? "Start a carousel, reel or story, or pick a date in the planner."
+                    : review?.count ? "Check the slides and caption, then approve it or send it back with changes."
                     : "Open a post to check the draft and review status."}
                 </p>
+                {!canCreate && !!review?.count && <Button asChild className="h-10 rounded-lg"><Link href={review.href}>Review now</Link></Button>}
                 {/* Shown once it is known that the goal box is not coming, so it never flashes past an owner. */}
                 {canCreate && (settings || !enabled || status) && create}
               </>

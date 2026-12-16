@@ -5,7 +5,7 @@ export function creativeStageFacts(item:Pick<Item,'brief'|'format'>|null, varian
   return {
     brief:item?(item.brief.trim()?'Brief saved':'Add direction'):'Save your brief',
     script:variant?.script?.trim()?'Script saved':item?.format==='carousel'?(variant?.caption.trim()?'Caption saved':'Add caption'):'Add script',
-    design:count?`${count} attached asset${count===1?'':'s'}`:item?.format==='text'?'Text creative':'No review assets',
+    design:count?`${count} file${count===1?'':'s'} attached`:item?.format==='text'?'Text creative':'No files yet',
     review:variant?.status==='in_review'?'Awaiting approval':variant?.status==='changes_requested'?'Changes requested':['approved','published'].includes(variant?.status??'')?'Approved':'Not submitted',
     publish:variant?.status==='published'?'Published':publications?`${publications} past publication${publications===1?'':'s'}`:variant?.status==='approved'?'Approved':'Needs approval',
   };
@@ -35,10 +35,26 @@ export function initialCreativeStage(status?: Variant['status'], draft?: Pick<Va
   return draft.assets.length || format === 'text' ? 'review' : 'design';
 }
 
+/**
+ * The change a reviewer asked for that has not been answered yet: the last one on this platform with no submission or
+ * approval after it. It outlives the first edit, which moves the post back to production before the work is done.
+ */
+export function openChangeRequest(history:Pick<Item,'history'>['history'],channel:string){
+  const last=[...history].reverse().find(entry=>entry.channel===channel&&['submit','approve','changes','publish'].includes(entry.action));
+  return last?.action==='changes'&&last.reason?.trim()?{reason:last.reason.trim(),actor:last.actor}:undefined;
+}
+
+/** Whether the slides were changed after this platform's post was last saved, so the images on it show an older version. */
+export function slidesNewerThanPost(history:Pick<Item,'history'>['history'],channel:string){
+  const last=[...history].reverse().find(entry=>(entry.action==='edit_variant'&&entry.channel===channel)||/^studio_(?:edit|restore|apply_|figma_import|canva_import)/.test(entry.action));
+  return !!last&&last.action!=='edit_variant';
+}
+
 const statedFigure=/\d+(?:[.,]\d+)?\s?%|[$₹€£]\s?\d|\b\d+(?:\.\d+)?\s?(?:million|billion|crore|lakh)\b/i;
 /** What a reviewer would have to ask for, said before a post is sent and again while it is reviewed. None of it blocks the post. */
-export function reviewGaps(item:Pick<Item,'brief'>, variant:Pick<Variant,'caption'|'script'|'sourceUrl'>):{id:'caption'|'source';text:string}[]{
-  const gaps:{id:'caption'|'source';text:string}[]=[];
+export function reviewGaps(item:Pick<Item,'brief'>, variant:Pick<Variant,'caption'|'script'|'sourceUrl'>, staleSlides=false):{id:'slides'|'caption'|'source';text:string}[]{
+  const gaps:{id:'slides'|'caption'|'source';text:string}[]=[];
+  if(staleSlides)gaps.push({id:'slides',text:'The slides were changed after these images were made. Use Prepare for review in Design to put the new ones on the post.'});
   if(!variant.caption.trim())gaps.push({id:'caption',text:'There is no caption yet.'});
   if(!variant.sourceUrl.trim()&&statedFigure.test([item.brief,variant.script??'',variant.caption].join('\n')))gaps.push({id:'source',text:'This post uses figures but has no source link, so nobody can check them.'});
   return gaps;

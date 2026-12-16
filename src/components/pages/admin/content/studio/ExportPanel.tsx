@@ -93,21 +93,22 @@ export function ExportPanel({ onReview, s, canUpload, uploadsEnabled, handoff, o
           </div>}
           {!attached && mayExport && s.canApply && canUpload && uploadsEnabled && (
             <Block title={review ? channels[channel] : "Prepare for review"}>
-              {existing.length>0 && <p className="text-sm font-medium">This post already has {existing.length} files. These {added} slides are added after them.</p>}
-              {review && existing.length>0 && !attachedAssets && <Button size="sm" disabled={!!busy} onClick={()=>{s.setDialog(null);s.setAttachConfirm(false);onReview?.();}}>Review attached files</Button>}
-              <p className="text-xs leading-5 text-muted-foreground">The slides are saved as images on this draft, so the reviewer sees exactly what will be posted. Files already on the post stay.{slides.some((entry) => entry.type === "video") && " Videos keep their original sound and picture without slide text."}</p>
+              {existing.length>0 && <p className="text-sm font-medium">This post already has {existing.length} {existing.length===1?"file":"files"}.</p>}
+              <p className="text-xs leading-5 text-muted-foreground">The slides are saved as images on this draft, so the reviewer sees exactly what will be posted. {slides.some((entry) => entry.type === "video") && " Videos keep their original sound and picture without slide text."}</p>
               {!review && <div className="flex flex-wrap gap-2">
                 <select aria-label="Channel for rendered slides" className={cn(selectClass, "max-w-48")} disabled={!!busy || !!attachedAssets} value={channel} onChange={(event) => { s.setChannel(event.target.value as Channel); s.setAttachConfirm(false); }}>
                   {Object.entries(channels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
-                <Button size="sm" variant="outline" hidden={s.attachConfirm} disabled={!clean || !!busy || !!pending || over > 0} onClick={() => s.setAttachConfirm(true)}><Upload className="size-4" aria-hidden="true" />Prepare slides</Button>
+                <Button size="sm" variant="outline" hidden={s.attachConfirm} disabled={!clean || !!busy || !!pending} onClick={() => s.setAttachConfirm(true)}><Upload className="size-4" aria-hidden="true" />Prepare slides</Button>
               </div>}
-              {over > 0 && <p role="status" className="text-sm text-destructive">{channels[channel]} already has {existing.length} attachments. Remove {over} to stay within the limit of 10, or choose another channel.</p>}
-              {s.attachConfirm && over <= 0 && (
+              
+              {s.attachConfirm && (
                 <div className="space-y-3 rounded-lg bg-accent p-3">
-                  <p className="text-sm text-accent-foreground">Save these {added} slides for review? Nothing is posted to {channels[channel]}.{reopens && " This post was approved, so it will need approval again."}</p>
+                  <p className="text-sm text-accent-foreground">{existing.length ? `Replace what is on the post with these ${slides.length} slides? What was sent for review before stays in the history.` : `Save these ${added} slides for review?`} Nothing is posted to {channels[channel]}.{reopens && " This post was approved, so it will need approval again."}</p>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" disabled={!!busy || !clean} onClick={s.attachSlides}>{busy === "attach" ? "Saving slides…" : attachedAssets ? "Try again" : "Save slides for review"}</Button>
+                    <Button size="sm" disabled={!!busy || !clean} onClick={() => s.attachSlides(existing.length > 0)}>{busy === "attach" ? "Saving slides…" : existing.length ? "Replace and save for review" : attachedAssets ? "Try again" : "Save slides for review"}</Button>
+                    {existing.length > 0 && over <= 0 && added > 0 && <Button size="sm" variant="outline" disabled={!!busy || !clean} onClick={() => s.attachSlides(false)}>Add after them</Button>}
+                    {review && existing.length > 0 && !attachedAssets && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => { s.setDialog(null); s.setAttachConfirm(false); onReview?.(); }}>Keep the present files</Button>}
                     <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => {s.setAttachConfirm(false);if(review)s.setDialog(null);}}>Cancel</Button>
                   </div>
                 </div>
