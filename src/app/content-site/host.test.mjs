@@ -26,14 +26,24 @@ function check(path, method = "GET", domain = host) {
   return middleware(new NextRequest(url, { method, headers }));
 }
 
-test("only the content host rewrites its root and signup POST, without query parameters", async () => {
+test("the landing page and its form answer on the content host only", async () => {
   for (const domain of [host, "CONTENT.MAPLESTUDIOS.AI:443", host + "."]) {
-    for (const [path, method, destination] of [["/", "GET", "/content-site"], ["/", "HEAD", "/content-site"], ["/api/waitlist", "POST", "/content-site/join"]]) {
-      const result = await check(path + "?ignored=1", method, domain);
-      assert.equal(result.headers.get("x-middleware-rewrite"), "http://localhost:3006" + destination);
+    for (const [path, method] of [["/", "GET"], ["/", "HEAD"], ["/api/waitlist", "POST"]]) {
+      const result = await check(path, method, domain);
+      assert.equal(result.headers.get("x-middleware-next"), "1");
+      // Never from the middleware: behind nginx that makes Next call itself over TLS and fail.
+      assert.equal(result.headers.get("x-middleware-rewrite"), null);
     }
   }
   assert.deepEqual(redirects, []);
+  const { beforeFiles } = await loadModule("../../../next.config.ts", import.meta.url, require).default.rewrites();
+  assert.deepEqual(beforeFiles.map(({ source, destination }) => [source, destination]), [["/", "/content-site"], ["/api/waitlist", "/content-site/join"]]);
+  for (const { has } of beforeFiles) {
+    assert.equal(has[0].type, "host");
+    const only = new RegExp("^" + has[0].value + "$");
+    assert.ok(only.test(host));
+    for (const other of ["maplestudios.ai", "www.maplestudios.ai", "contentXmaplestudios.ai", "content.localhost"]) assert.ok(!only.test(other));
+  }
 });
 
 test("the product host refuses the rest of the console, its APIs, internal destinations and unrelated pages", async () => {

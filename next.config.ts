@@ -7,11 +7,16 @@ const API = process.env.GROWTH_API_ORIGIN ?? "http://127.0.0.1:4006";
 
 const nextConfig: NextConfig = {
   async rewrites() {
-    return [
+    // Maple Content's own address (src/lib/content-host.ts). src/middleware.ts decides what else answers there.
+    const has = [{ type: "host" as const, value: process.env.NODE_ENV === "development" ? "content\\.(?:maplestudios\\.ai|localhost)\\.?" : "content\\.maplestudios\\.ai\\.?" }];
+    return { beforeFiles: [
+      { source: "/", has, destination: "/content-site" },
+      { source: "/api/waitlist", has, destination: "/content-site/join" },
+    ], afterFiles: [
       { source: "/api/connect/:path*", destination: `${API}/api/v1/connect/:path*` },
       { source: "/unsubscribe/:token", destination: `${API}/api/v1/unsubscribe/:token` },
       { source: "/webhooks/resend", destination: `${API}/api/v1/webhooks/resend` },
-    ];
+    ], fallback: [] };
   },
 };
 

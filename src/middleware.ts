@@ -47,12 +47,9 @@ const workspaceRead = /^\/api\/v2\/(?:waitlist|business\/projects(?:\/[a-f\d]{24
 function productHost(req: NextRequest) {
   const path = req.nextUrl.pathname;
   const read = req.method === "GET" || req.method === "HEAD";
-  if ((read && path === "/") || (req.method === "POST" && path === "/api/waitlist")) {
-    const url = req.nextUrl.clone();
-    url.pathname = read ? "/content-site" : "/content-site/join";
-    url.search = "";
-    return NextResponse.rewrite(url);
-  }
+  // next.config.ts serves the landing page and its form here. A rewrite from this file fails behind nginx: Next takes the
+  // public https address for another server and calls itself over TLS.
+  if ((read && path === "/") || (req.method === "POST" && path === "/api/waitlist")) return NextResponse.next();
   if (read && /^\/admin(?:\/my-workspace)?\/?$/.test(path)) return NextResponse.redirect(new URL("/admin/content", publicOrigin(req)), 307);
   // An encoded slash, backslash or dot could name another address once the proxy decodes it.
   const plain = !/%(?:2e|2f|5c)/i.test(path);
@@ -81,13 +78,6 @@ export async function middleware(req: NextRequest) {
       { status: 403, headers: { "Cache-Control": "no-store" } },
     );
   }
-
-  // When Next binds to 127.0.0.1 it normalizes the rewrite origin to
-  // localhost and proxies the request back to itself with the original Host.
-  // Only accept those two destinations on that loopback hop.
-  if (/^localhost(?::\d+)?$/.test(host) && isContentHost(req.headers.get("x-forwarded-host")) &&
-    ((req.nextUrl.pathname === "/content-site" && ["GET", "HEAD"].includes(req.method)) ||
-     (req.nextUrl.pathname === "/content-site/join" && req.method === "POST"))) return NextResponse.next();
 
   // The rewrite destinations and samples have no public agency routes.
   if (/^\/content-site(?:\/|$)/i.test(req.nextUrl.pathname)) return new NextResponse(null, { status: 404 });
