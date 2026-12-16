@@ -170,6 +170,8 @@ export async function critique(
   direction: Direction,
   send: (prompt: string, image: Buffer) => Promise<unknown>,
   goal?: string,
+  /** Whether the money set aside covers a second look. Without one the first look's changes are kept and the person is told. */
+  again: () => Promise<boolean> = async () => true,
 ) {
   const slides = input.slice();
   const notes: string[] = [];
@@ -274,6 +276,15 @@ export async function critique(
         throw AppError.conflict("The requested revision did not pass the fit check.");
       slides[i] = next;
       notes.push("Slide " + (i + 1) + " · " + change.reason);
+    }
+    if (!(await again())) {
+      notes.push(summary);
+      return {
+        slides,
+        notes,
+        approved: false,
+        outstanding: [...concerns, "The last design changes were made but not looked at again. Check the preview."],
+      };
     }
   }
   throw AppError.conflict("Design review did not finish.");

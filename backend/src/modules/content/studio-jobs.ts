@@ -5,7 +5,7 @@ import {placeProduct,productCutout,stageProduct} from './carousel-product.js';
 import {inspectReference} from './studio-references.js';
 import {critique} from './carousel-critic.js';
 import {DECK_IMAGE_BUDGET_BYTES,type DeckImage} from './carousel-deck-pdf.js';
-import {carouselTeam,roles,teamSystem,type Send} from './carousel-team.js';
+import {answerLimit,carouselTeam,roles,teamSystem,type Role,type Send} from './carousel-team.js';
 import {loadMask,validateMask} from './studio-mask.js';
 import {planPictures,pictureSchema,type PictureRequest,type PictureStep} from './studio-pictures.js';
 import {creativeGenerationContext} from './creative-settings.js';
@@ -163,7 +163,9 @@ INPUT_DATA\n${JSON.stringify(base)}`;
   structure:structure!,style:base.style!,brand:creative.profile.brand.name,treatment:creative.profile.defaults.imageTreatment,character:character?.name,slots:slides,imageCount:selectedOptions!.imageCount
  }):undefined;
  const postDesign=!!selectedOptions?.finish&&productMode!=='place';
- const outputLimit=(stage:string)=>!selectedOptions?.finish?generation.maxOutputTokens:Math.min(generation.maxOutputTokens,stage==='Photo editor'?700:stage==='Visual designer'?4400:stage==='Designer'?3400:stage==='Design critic'?3400:2200);
+ // Only as long an answer as each role's work needs is asked and paid for. The Visual designer returns the same frames as the Designer.
+ const outputLimit=(stage:Role|VisionRole)=>stage==='Photo editor'?Math.min(generation.maxOutputTokens,700):answerLimit(stage==='Visual designer'?'Designer':stage,slides.length,generation.maxOutputTokens,generation.effort);
+ let stepHold:(stage:Role|VisionRole,tokens?:number)=>number=()=>0,repeatReserve=0,imagesReserve=0;
  let pictures:PictureStep[]=[];
  let reservation:number,model:string,repairReserve=0,imageLayout:Slide['layout']|undefined,imageBoxed:'copy'|'layout'|undefined;const repairTokens=Math.min(generation.maxOutputTokens,2048);
  if(kind==='image'){
@@ -199,20 +201,27 @@ INPUT_DATA\n${JSON.stringify(base)}`;
   prompt=carouselImagePrompt(composedFor,style,imagePreferences,{...imageRequest,...(slideContext?{context:slideContext}:{})});
   }
  }else{const measuredPrompt=team?teamSystem:kind==='carousel'?carouselSystemInstructions+'\n'+prompt:prompt;const m=preflight(config.provider,measuredPrompt,{model:generation.scriptModel,maxOutputTokens:generation.maxOutputTokens,effort:generation.effort});reservation=reservationMicros(m,Buffer.byteLength(measuredPrompt),generation.maxOutputTokens);model=m.id;
-  if(team)reservation=team.holds.reduce((total,h)=>total+h.attempts*reservationMicros(m,h.bytes,outputLimit(h.role)),0);
-  if(postDesign)reservation+=reservationMicros(m,visualLimit+8192,outputLimit('Visual designer'));
-  if(takes>1)reservation+=reservationMicros(m,selectionLimit+8192,outputLimit('Photo editor'));
+  if(team){
+   // Every role is set aside once, with one shared allowance for doing work again. The run itself asks before each repeat (see dispatch).
+   const bytes=new Map<string,number>([...team.holds.map(h=>[h.role,h.bytes] as const),['Visual designer',visualLimit+8192],['Photo editor',selectionLimit+8192]]);
+   stepHold=(stage,tokens=outputLimit(stage))=>reservationMicros(m,bytes.get(stage)!,tokens);
+   repeatReserve=team.repeatReserve(stepHold);
+   reservation=roles.reduce((total,role)=>total+stepHold(role),repeatReserve);
+   if(postDesign)reservation+=stepHold('Visual designer');
+   if(takes>1)reservation+=stepHold('Photo editor');
+  }
   // One repair pass is held inside the same reservation. It is sent only if the self-check finds something to fix.
   if(kind==='carousel'&&!team){repairReserve=reservationMicros(m,repairPromptLimit,repairTokens);reservation+=repairReserve;}
-  if(selectedOptions?.imageCount){await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict(noImageService);reservation+=(selectedOptions.imageCount+takes-1)*imageHold;
+  if(selectedOptions?.imageCount){await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict(noImageService);const beforeImages=reservation;reservation+=(selectedOptions.imageCount+takes-1)*imageHold;
    if(continuity){
     reservation+=(selectedOptions.imageCount-1)*(imageHoldMicros(imageOptions,sentReferences.length+1)-imageHold);
     for(const layout of promptCheckLayouts)carouselImagePrompt({...slides[0]!,layout,visualPrompt:largestVisualPrompt},style!,imagePreferences,{...imageRequest,continuity:true});
    }
+   imagesReserve=reservation-beforeImages;
    // Checked with the largest illustration direction the plan may return, in bytes, so the prompt cannot outgrow its limit after the writing call is paid.
    for(const layout of promptCheckLayouts)carouselImagePrompt({...slides[0]!,layout,visualPrompt:largestVisualPrompt},style!,imagePreferences,imageRequest);}}
  if(reservation>Math.round(generation.perRunUsd*1000000))throw AppError.conflict(overRunLimit);
- return {team,product,productMode,continuity,premium,postDesign,outputLimit,takes,item,config,generation,imagePreferences,pictures,prompt,reservation,model,style,plannedSlides:slides,options:selectedOptions,brief:resolvedBrief,skillUse,repairReserve,repairTokens,brand:{name:creative.profile.brand.name,voice:creative.profile.brand.voice},direction:[item.title,item.brief,planned?.script??'',...Object.values(selectedOptions?.brief??{})].join('\n'),statedCallToAction:resolvedBrief&&resolvedBrief.fields.callToAction.source!=='assumed'?resolvedBrief.fields.callToAction.value:'',guidance:{brandVoice:!!creative.profile.brand.voice.trim(),preferences:creative.guidance.length,references:brand.length,learnedRules:editorialRules.length,skillsReadable:skillSet?.canRead??false},imageModel:premium?("gpt-image-2.5-sunburst" as const):ic.imageModel,imageRevision:ic.revision,imageOptions,imageHold,imageRequest,imageLayout,imageBoxed,character,characterReferences:characterReferences.length,references:sentReferences,referencesSkipped:styleReferences.skipped,referencesDisplaced,hash:digest({actor:req.admin!.id,kind,slideId,base,model,...(picture?{picture,pictures}:{}),...(kind==='storyboard'?{}:{placing:3}),...(wantsImages?{image:{...imageOptions,references:sentReferences}}:{}),...(character?{character:{id:character.id,revision:character.revision}}:{})}),evidenceIds:new Set([...evidence.flatMap(e=>(e as {sources:{id:string}[]}).sources.map(s=>s.id)),...documentSources.filter(s=>s.purpose==='factual_evidence').flatMap(s=>s.sections.map(section=>s.id+':'+section.id))])};
+ return {team,product,productMode,continuity,premium,postDesign,outputLimit,stepHold,repeatReserve,imagesReserve,takes,item,config,generation,imagePreferences,pictures,prompt,reservation,model,style,plannedSlides:slides,options:selectedOptions,brief:resolvedBrief,skillUse,repairReserve,repairTokens,brand:{name:creative.profile.brand.name,voice:creative.profile.brand.voice},direction:[item.title,item.brief,planned?.script??'',...Object.values(selectedOptions?.brief??{})].join('\n'),statedCallToAction:resolvedBrief&&resolvedBrief.fields.callToAction.source!=='assumed'?resolvedBrief.fields.callToAction.value:'',guidance:{brandVoice:!!creative.profile.brand.voice.trim(),preferences:creative.guidance.length,references:brand.length,learnedRules:editorialRules.length,skillsReadable:skillSet?.canRead??false},imageModel:premium?("gpt-image-2.5-sunburst" as const):ic.imageModel,imageRevision:ic.revision,imageOptions,imageHold,imageRequest,imageLayout,imageBoxed,character,characterReferences:characterReferences.length,references:sentReferences,referencesSkipped:styleReferences.skipped,referencesDisplaced,hash:digest({actor:req.admin!.id,kind,slideId,base,model,...(picture?{picture,pictures}:{}),...(kind==='storyboard'?{}:{placing:3}),...(wantsImages?{image:{...imageOptions,references:sentReferences}}:{}),...(character?{character:{id:character.id,revision:character.revision}}:{})}),evidenceIds:new Set([...evidence.flatMap(e=>(e as {sources:{id:string}[]}).sources.map(s=>s.id)),...documentSources.filter(s=>s.purpose==='factual_evidence').flatMap(s=>s.sections.map(section=>s.id+':'+section.id))])};
 }
 export async function studioEstimate(req:PolicyRequest,projectId:string,itemId:string,kind:'storyboard'|'image'|'carousel',slideId?:string,options?:JobOptions){const c=await context(req,projectId,itemId,kind,slideId,options),costs=await can(req,'generation','costs',{projectId}),imageCount=kind==='image'?(c.pictures.length||1):kind==='carousel'?c.options!.imageCount:0;
  if(c.product&&c.productMode==="place")productCutout((await loadReferenceImages(req,[c.product],projectId))[0]!);
@@ -381,11 +390,28 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
   // Reference images are read as the requester before anything is sent, so an unreadable one stops the run with the hold released.
   const cutout=c.product&&c.productMode==="place"?productCutout((await loadReferenceImages(await actorRequest(job),[c.product],job.projectId))[0]!):undefined;
   const referenceImages=c.options!.imageCount&&c.references.length?await loadReferenceImages(await actorRequest(job),c.references,job.projectId):[];
-  const dispatch=async(stage:Parameters<Send>[0]|VisionRole,prompt:string,image?:Buffer)=>{
+  // What the steps not yet taken still need. Each is set aside once, so it can always be paid. Doing a step again is paid only from what is
+  // left over that: the shared allowance, and whatever earlier steps did not use. So a run can never pass the amount set aside for it.
+  let owed=c.reservation-c.repeatReserve;const taken=new Set<string>();
+  const covers=async(amount:number)=>((await studioJobs().findOne(activeFilter()))?.pipelineCostMicros??0)+owed+amount<=c.reservation;
+  const dispatch=async(stage:Role|VisionRole,prompt:string,image?:Buffer)=>{
    if(stage==='Design critic'&&Buffer.byteLength(teamSystem+'\n'+prompt)>12000)throw AppError.badRequest('Design review exceeds its confirmed limit.');
    if((stage==='Photo editor'||stage==='Visual designer')&&Buffer.byteLength(teamSystem+'\n'+prompt)>(stage==='Photo editor'?selectionLimit:visualLimit))throw AppError.badRequest('Photo review exceeds the confirmed size.');
    await studioJobs().updateOne(activeFilter(),{$set:{'progress.stage':stage,heartbeatAt:new Date().toISOString()}});
-   const response=await trackedCall(stage,c.model,()=>deps.generate(c.config.provider,prompt,{model:c.generation.scriptModel,maxOutputTokens:c.outputLimit(stage),effort:c.generation.effort,systemInstructions:teamSystem,...(image?{reviewImage:image}:{}),beforeSend:async()=>{await recheck();}}));
+   if(!taken.has(stage)){taken.add(stage);owed-=c.stepHold(stage);}
+   // New words are no use unread, so the writer starts again only if the review that follows can be paid too.
+   else if(!await covers(c.stepHold(stage)+(stage==='Copywriter'&&taken.has('Evidence review')?c.stepHold('Evidence review'):0)))
+    throw AppError.conflict(stage+' asked for another pass, and the money set aside for this run does not cover it. The run was stopped. Choose fewer pictures or slides, or try again.');
+   const ask=(limit:number)=>trackedCall(stage,c.model,()=>deps.generate(c.config.provider,prompt,{model:c.generation.scriptModel,maxOutputTokens:limit,effort:c.generation.effort,systemInstructions:teamSystem,...(image?{reviewImage:image}:{}),beforeSend:async()=>{await recheck();}}));
+   const limit=c.outputLimit(stage),most=c.generation.maxOutputTokens;
+   let response:Awaited<ReturnType<typeof ask>>;
+   try{response=await ask(limit);}
+   catch(error){
+    // An answer that ran out of room is asked for once more at the project's full length, when that can be paid.
+    const used=error instanceof ProviderResultError&&error.usage&&typeof error.usage==='object'&&'output_tokens'in error.usage?Number(error.usage.output_tokens):0;
+    if(!(used>=limit&&limit<most&&await covers(c.stepHold(stage,most))))throw error;
+    response=await ask(most);
+   }
    return response.output;
   };
   const text=c.team?await c.team.run(c.evidenceIds,dispatch):await trackedCall('storyboard',c.model,()=>deps.generate(c.config.provider,c.prompt,{model:c.generation.scriptModel,maxOutputTokens:c.generation.maxOutputTokens,effort:c.generation.effort,systemInstructions:carouselSystemInstructions,beforeSend:async()=>{await recheck();}}));
@@ -470,6 +496,7 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
    if(!persisted.modifiedCount)throw AppError.conflict('Generation cancelled after an illustration completed.');
   }
   await recheck();
+  owed-=c.imagesReserve;
   if(c.team&&'revisions' in text){
    if(c.postDesign){
      const revised=await directLayout(composed.slides,media,c.options!.brief?.goal||c.item.title,dispatch);
@@ -477,7 +504,7 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
      composed.notes?.decisions.push('Visual designer · '+revised.decision);
      composed.quality.warnings.push(...revised.warnings);
    }
-   const reviewed=await critique(composed.slides,media,c.options!.direction!, (prompt,image)=>dispatch('Design critic',prompt,image),c.options!.finish?c.options!.brief?.goal||c.item.title:undefined);
+   const reviewed=await critique(composed.slides,media,c.options!.direction!, (prompt,image)=>dispatch('Design critic',prompt,image),c.options!.finish?c.options!.brief?.goal||c.item.title:undefined,()=>covers(c.stepHold('Design critic')));
    composed.slides=reviewed.slides;
    composed.notes?.decisions.push('Design critic · '+reviewed.notes.at(-1));
    composed.quality.checks.push('Evidence review','Rendered design review');

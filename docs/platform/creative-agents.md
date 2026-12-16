@@ -54,3 +54,27 @@ Personal Figma references checked 3 December 2026:
 - https://developers.figma.com/docs/rest-api/oauth-apps/
 - https://developers.figma.com/docs/rest-api/changelog/#may-16-2025
 - https://developers.figma.com/docs/rest-api/file-endpoints/#get-file-metadata
+
+## What a creative team run sets aside
+
+Added 17 December 2026 (`carousel-team.ts`, `studio-jobs.ts`; tests in `carousel-reservation.test.ts`).
+
+Before, every role was held twice at the project's full answer length, so a six-slide deck held about $4 and used about $0.30, and one high-quality picture took it over a $5 run.
+
+- **Each role has an answer length that fits its work** and grows with the number of slides (`answerLimit`). They are at least twice the longest answers measured on real decks of 6 and 10 slides. An answer that still runs out is asked for once more at the project's full length, if that can be paid.
+- **Every role is held once, with one shared allowance for repeats**: the writer with its review, and one more step of the dearest other role.
+- **A repeat is sent only if it is covered** by the allowance and what earlier steps left unused. The writer starts again only if the review after it is covered too. If not, the run stops with a plain reason and only what was spent is charged. The critic's second look is skipped instead, and the result says so.
+
+A run still cannot pass the amount set aside for it. The per-run, daily and monthly limits are unchanged.
+
+Measured with real answers and stand-in pictures, at the standard settings and a $5 limit:
+
+| Deck | Set aside | Text used |
+|---|---|---|
+| 10 slides, no pictures | $1.91 (was $3.94) | $0.26 |
+| 6 slides, 4 high-quality portrait pictures | $4.86 | $0.21 |
+| 6 slides, 3 such pictures, designed around the photos | $4.62 | $0.31 |
+
+A project with long writing guides holds somewhat more.
+
+**Still open.** Three of seven measured runs with the new limits stopped because a script held a time or a count ("9:40 pm", "Ten checks"), which the writer's number rule treats as an unproven figure.
