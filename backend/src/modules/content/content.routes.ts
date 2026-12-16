@@ -134,6 +134,10 @@ async function assignments(
     throw AppError.badRequest("Choose project leads or contributors.");
   await validateAssignments(ids);
 }
+/** Whoever makes a post owns it, unless an owner was named or left out on purpose. Someone who cannot hold work here leaves it unassigned. */
+async function creatorAsOwner(project: Context["project"], maker: string) {
+  return assignments(project, maker).then(() => maker, (error) => { if (error instanceof AppError) return null; throw error; });
+}
 async function change(
   req: Request,
   expected: number,
@@ -238,7 +242,7 @@ contentRoutes.post(base, async (req, res) => {
     const input = createInput.parse(req.body);
     if(input.ownerId || input.contributorIds?.length) await assertPermission(req,"content","assign",{projectId});
     await assignments(project, input.ownerId, input.contributorIds);
-    const item = createItem(projectId, input, actor(req));
+    const item = createItem(projectId, { ...input, ownerId: input.ownerId === undefined ? await creatorAsOwner(project, actor(req)) : input.ownerId }, actor(req));
     const { insertedId } = await items().insertOne(item);
     await contentNotices(req,null,item,insertedId.toHexString());
     return itemWire(req,{ ...item, _id: insertedId });

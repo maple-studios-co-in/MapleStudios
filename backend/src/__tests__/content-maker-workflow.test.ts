@@ -84,3 +84,26 @@ it("rejects unsupported delivery combinations and preserves review history when 
   expect(changed.body.item.history.find((h:{action:string})=>h.action==="submit").snapshot.channel).toBe("instagram");
   expect((await call("post","/delivery").send({revision:0,fromChannel:"facebook",channel:"instagram",format:"reel"})).status).toBe(409);
 });
+
+it("makes the creator the owner of a new post, so a maker can edit what they start",async()=>{
+  const collection=base.slice(0,base.lastIndexOf("/"));
+  const role=await AccessRole.create({name:"Starts posts",grants:[{resource:"content",action:"create",scope:"project"}]});
+  await AdminUser.updateMany({},{$push:{accessRoles:{roleId:role.id,projectIds:null}}});
+  const start=(who:string,body:object)=>request(app).post(collection).auth(token(who),{type:"bearer"}).send({title:"New story",format:"carousel",channels:["instagram"],...body});
+  const mine=await start(maker,{});
+  expect(mine.status,JSON.stringify(mine.body)).toBe(201);
+  expect(mine.body.item.ownerId).toBe(maker);
+  // Their permission to edit covers only their own posts.
+  const edited=await request(app).patch(`${collection}/${mine.body.item.id}`).auth(token(maker),{type:"bearer"}).send({revision:0,brief:"What it is about"});
+  expect(edited.status,JSON.stringify(edited.body)).toBe(200);
+  expect((await request(app).patch(`${collection}/${mine.body.item.id}`).auth(token(next),{type:"bearer"}).send({revision:1,brief:"Not theirs"})).status).toBe(403);
+  // Left out on purpose, or made by someone who does not work on the project.
+  expect((await start(maker,{ownerId:null})).body.item.ownerId).toBeNull();
+  await AdminUser.create({_id:new mongoose.Types.ObjectId(),name:"Olive",email:"olive@example.test",role:"owner",passwordHash:"unused"});
+  const olive=String((await AdminUser.findOne({email:"olive@example.test"}))!._id);
+  const unheld=await request(app).post(collection).auth(signAccessToken({sub:olive,email:"olive@example.test",role:"owner",ver:0}),{type:"bearer"}).send({title:"From outside the project",format:"carousel"});
+  expect(unheld.status,JSON.stringify(unheld.body)).toBe(201);expect(unheld.body.item.ownerId).toBeNull();
+  expect((await start(outsider,{})).status).not.toBe(201);
+  // Naming someone else still takes the permission to assign.
+  expect((await start(maker,{ownerId:next})).status).toBe(403);
+});

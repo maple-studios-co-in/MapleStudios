@@ -77,7 +77,7 @@ export function ProjectHome({ focusDay,items, userId, person, onOpen, onPlan, di
           {decks.map(row => <li className="min-w-0" key={row.item.id}>
             <button type="button" className={cn(focus,"group block w-full space-y-2")} disabled={disabled} onClick={() => onOpen(row)}>
               <span className="relative block">
-                <CreativeThumb row={row} className="w-full rounded-xl bg-muted group-hover:border-ring"/>
+                <CreativeThumb named row={row} className="w-full rounded-xl bg-muted group-hover:border-ring"/>
                 <span className="absolute top-2 right-2 rounded-full bg-background p-1.5 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"><ArrowUpRight aria-hidden className="size-4"/></span>
               </span>
               <span className="line-clamp-2 text-sm leading-5 font-semibold wrap-anywhere group-hover:text-primary">{title(row)}</span>

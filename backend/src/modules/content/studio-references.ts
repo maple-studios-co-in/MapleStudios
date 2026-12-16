@@ -9,7 +9,7 @@ import {studioItems,accessContext} from './studio.js';
 import {generateImage,referenceImageBytes,referenceProblem,type ReferenceImage} from './studio-provider.js';
 import {ProviderResultError} from './automation-provider.js';
 import {assertScope,settings,marketingProject} from './automation.js';
-import {normalizeGeneration} from './generation-settings.js';
+import {normalizeGeneration,overRunLimit} from './generation-settings.js';
 import {prepareStudioCall,releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
 import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imagePromptLimit,referenceImageLimit,referenceImageBounds,type ImageOptions} from './studio-settings.js';
 /**
@@ -175,7 +175,7 @@ export async function generateReferencedImage(req:PolicyRequest,value:{projectId
  };
  return withWrite(async()=>{
   const c=await allowed(),options=imageOptionsSchema.parse({size:input.size,quality:input.quality}),hold=imageHoldMicros(options,c.references.length);
-  if(hold>Math.round(c.generation.perRunUsd*1000000))throw AppError.conflict('The conservative reservation exceeds the saved per-run cap.');
+  if(hold>Math.round(c.generation.perRunUsd*1000000))throw AppError.conflict(overRunLimit);
   const images=await loadReferenceImages(req,c.references,projectId);
   const jobId='studio:'+req.admin!.id+':reference:'+input.requestId,day=new Date(Date.now()+330*60000).toISOString().slice(0,10);
   const receipt=await prepareStudioCall({jobId,projectId,model:c.ic.imageModel,month:day.slice(0,7),day,amount:hold,monthlyLimit:Math.round(c.config.monthlyUsd*1000000),dailyLimit:Math.round(c.generation.dailyUsd*1000000)});

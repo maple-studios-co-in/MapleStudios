@@ -3,11 +3,27 @@ import { logger } from "../../lib/logger.js";
 import { Project } from "../business/business.model.js";
 import { projectMemberships } from "../business/business.access.js";
 import type { Item } from "../content/workflow.js";
+import { Notification } from "./notification.model.js";
 import { actorOf, notify, peopleWho, settle } from "./notify.js";
 
 export type ContentState = { ownerId: string | null; variants: { channel: string; status: string }[] };
 export const contentState = (item: Pick<Item, "ownerId" | "variants">): ContentState => ({ ownerId: item.ownerId, variants: item.variants.map((v) => ({ channel: v.channel, status: v.status })) });
 const names: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", linkedin: "LinkedIn", x: "X" };
+
+/**
+ * Work handed over in one go reads as one line. An unread handover on this project from the same person, at most ten minutes
+ * old, takes the new piece in and leads to the list instead of to one post. Returns whether it did.
+ */
+async function joinHandover(userId: string, actorId: string, who: string, projectId: string, about: string) {
+  if (userId === actorId) return false;
+  const now = new Date();
+  const held = await Notification.findOneAndUpdate(
+    { userId, actorId, projectId, kind: "assigned", area: "content", readAt: null, about: { $ne: about }, at: { $gte: new Date(now.getTime() - 10 * 60_000) } },
+    { $inc: { count: 1 }, $set: { at: now } }, { new: true, sort: { at: -1 } });
+  if (!held) return false;
+  await Notification.updateOne({ _id: held._id }, { $set: { about: `content-handover:${held._id}`, title: `${who} gave you ${held.count} posts`, body: "Content", href: `/admin/content?project=${projectId}&view=production` } });
+  return true;
+}
 
 /** Who hears about a content piece: its maker, and the people on the project who may review content. */
 export async function contentNotices(req: PolicyRequest, before: ContentState | null, item: Item, id: string, reason?: string) {
@@ -16,7 +32,7 @@ export async function contentNotices(req: PolicyRequest, before: ContentState | 
     const base = { area: "content" as const, projectId: item.projectId, about, href: `/admin/content?project=${item.projectId}&item=${id}` };
     if (item.ownerId && item.ownerId !== before?.ownerId) {
       if (before?.ownerId) await settle(about, ["assigned", "returned"], before.ownerId);
-      await notify([item.ownerId], actor, { ...base, kind: "assigned", title: `${who} gave you “${item.title}”`, body: "Content piece" });
+      if (!(await joinHandover(item.ownerId, actor.id, who, item.projectId, about))) await notify([item.ownerId], actor, { ...base, kind: "assigned", title: `${who} gave you “${item.title}”`, body: "Content piece" });
     }
     for (const v of item.variants) {
       const was = before?.variants.find((x) => x.channel === v.channel)?.status;

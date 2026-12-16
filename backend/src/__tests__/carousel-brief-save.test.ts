@@ -156,3 +156,15 @@ describe('the caption written with the slides',()=>{
   for(const bad of [undefined,null,{text:'no'},'']){const id=await newItem(),run=await generate(id,undefined,bad);await run.use();const item=await stored(id);expect(item.variants[0]!.caption).toBe('');expect(item.studio!.slides).toHaveLength(3);}
  });
 });
+
+describe('a quick draft of a planned post',()=>{
+ it('follows the copy already planned for it, and a post without any is asked as before',async()=>{
+  const id=await newItem(),before=await generate(id);expect(before.prompt).not.toMatch(/savedScript/);
+  const planned=await newItem();await items().updateOne({_id:new mongoose.mongo.ObjectId(planned)},{$set:{'variants.0.script':'Who is this for?\n\nGoal\n\nAudience cut costs 40%\n\nWrite one sentence for each.'}});
+  const run=await generate(planned,undefined,'Audience work cut costs 40%.');
+  expect(run.prompt).toMatch(/INPUT_DATA\.savedScript is the copy already planned/);
+  expect(JSON.parse(run.prompt.split('INPUT_DATA\n')[1]!).savedScript).toMatchObject({channel:'instagram',text:expect.stringContaining('Who is this for?')});
+  // A figure the planned copy gives is the person's own, as one in the brief is.
+  await run.use();expect((await stored(planned)).variants[0]!.caption).toBe('Audience work cut costs 40%.');
+ });
+});

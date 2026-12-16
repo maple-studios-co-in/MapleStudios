@@ -64,6 +64,12 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   // what the server refused, otherwise beside the button that asked.
   const refusal = s.estimateError?.kind === "carousel" ? s.estimateError.text : "";
   const roomRefused = isIllustrationRoomRefusal(refusal);
+  const overLimit = /more than the project allows for one AI run/.test(refusal);
+  const startFrom = (agentChannel: Channel | undefined) => {
+    s.setConcepts(undefined);
+    s.setGeneration({ finish: undefined, takes: undefined, pitchId: undefined, productId: undefined, productMode: undefined, direction: undefined, agentChannel });
+  };
+  const quickDraft = () => startFrom(undefined);
   const roomNote = illustrationRoomMessage(s.illustrationRoom, generationOptions.slideCount, generationOptions.imageCount)
     // Where the editor's own count sees no problem, the server's sentence is shown as it is: it knows things the editor does not, such as a cover that takes no illustration.
     ?? (roomRefused ? refusal : null);
@@ -130,8 +136,8 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Label htmlFor={field + "-team"}>Starting point</Label>
                     <select id={field + "-team"} className={cn(selectClass,"max-w-full")} disabled={locked} value={generationOptions.agentChannel ?? ""}
-                      onChange={event => {s.setConcepts(undefined);s.setGeneration({finish:undefined,takes:undefined,pitchId:undefined,productId:undefined,productMode:undefined,direction: undefined, agentChannel: (event.target.value || undefined) as Channel | undefined})}}>
-                      <option value="">Quick draft from brief</option>
+                      onChange={event => startFrom((event.target.value || undefined) as Channel | undefined)}>
+                      <option value="">{scripts.length ? "Quick draft from your script" : "Quick draft from brief"}</option>
                       {scripts.map(v => <option key={v.channel} value={v.channel}>Creative team · {channels[v.channel]} script</option>)}
                     </select>
                   </div>
@@ -320,8 +326,9 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
             {!generationClean && <p role="status" className="text-sm">{saveFirst ? "You have unsaved edits on your slides. Save them and the cost is checked straight away." : "This item has changes that are not saved yet (its brief or channel, or a newer version to reload). Close this, save or reload, then come back."}</p>}
             {hasRunningJob && <p className="text-sm text-muted-foreground">A request is already running. Wait for it to finish, or cancel it under Results.</p>}
             {s.confirmRefusal?.kind === "carousel" && <p role="alert" className="text-sm text-destructive">Nothing was started or set aside. {s.confirmRefusal.text} {carousel ? "The cost has been checked again; read it before you confirm." : "The cost is being checked again."}</p>}
-            {refusal && !roomRefused && <p role="alert" className="text-sm text-destructive">The cost could not be checked. {refusal}</p>}
-            {roomRefused && <p role="alert" className="text-sm text-destructive">The cost could not be checked because of the number of illustrations. See the note under “Generated illustrations”.</p>}
+            {refusal && !roomRefused && <p role="alert" className="text-sm text-destructive">{overLimit ? refusal : <>This could not be checked. {refusal}</>}</p>}
+            {overLimit && generationOptions.agentChannel && <Button size="sm" variant="outline" disabled={locked} onClick={quickDraft}>Make a quick draft instead</Button>}
+            {roomRefused && <p role="alert" className="text-sm text-destructive">This could not be checked because of the number of illustrations. See the note under “Generated illustrations”.</p>}
             <div className="flex flex-wrap items-center gap-2">
               {/* Re-check is pinned to the left at a fixed width and the confirmation to the right, whatever either says, so a second click meant for one can never land on the other. */}
               {saveFirst

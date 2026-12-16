@@ -164,7 +164,7 @@ test("an automatic count steps back to none only on a refusal that is about the 
     "This style opens on a collage cover, which is made from the other slides' pictures and takes no illustration of its own, so this deck has room for 0 new illustrations. Reduce the image count or remove an existing image.",
     "Enable the OpenAI image connector in Settings.", "Private media recovery must be ready first.",
   ]) assert.equal(illustrationsUnavailable(about), true, about);
-  for (const other of [undefined, "", "Enable content generation in Settings first.", "The conservative reservation exceeds the saved per-run cap.", "Forbidden", "Save or reload the latest deck first."]) assert.equal(illustrationsUnavailable(other), false, String(other));
+  for (const other of [undefined, "", "Enable content generation in Settings first.", "This could cost more than the project allows for one AI run. Choose fewer pictures or a quick draft, or ask the project’s owner to raise the limit.", "Forbidden", "Save or reload the latest deck first."]) assert.equal(illustrationsUnavailable(other), false, String(other));
 });
 
 test("the cost of one picture says where it will sit: on the slide with the text over it, or in a box when the copy is too long", () => {

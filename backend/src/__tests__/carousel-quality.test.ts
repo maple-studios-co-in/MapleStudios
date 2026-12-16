@@ -302,7 +302,7 @@ describe('self-check and repair inside the reservation',()=>{
  it('rejects the request before any spend when the repair allowance would break the per-run cap',async()=>{
   const e=await estimate();
   await settings().updateOne({_id:marketingProject},{$set:{'generation.perRunUsd':(e.reservationMicros!-e.repairReserveMicros!/2)/1e6}});
-  await expect(estimate()).rejects.toThrow(/per-run cap/);
+  await expect(estimate()).rejects.toThrow(/allows for one AI run/);
   expect(await db().collection('content_ai_calls').countDocuments()).toBe(0);
  });
 

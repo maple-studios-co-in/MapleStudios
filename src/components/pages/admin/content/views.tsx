@@ -66,9 +66,11 @@ const formatIcon = (format: string) => format === "reel" ? Film : format === "ca
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
 
 /** The first slide where the item has a carousel deck, otherwise a tile for its format. */
-export function CreativeThumb({ row, className }: { row: Row; className?: string }) {
+/** `named` writes the post's title where there is no picture yet, for places that show it large. */
+export function CreativeThumb({ row, className, named }: { row: Row; className?: string; named?: boolean }) {
   const Icon = formatIcon(row.item.format);
-  const tile = <Icon className="size-4 text-accent-foreground" aria-hidden="true" />;
+  const icon = <Icon className="size-4 text-accent-foreground" aria-hidden="true" />;
+  const tile = named ? <span aria-hidden="true" className="flex size-full flex-col justify-between gap-3 bg-accent p-4 text-left text-accent-foreground"><span className="line-clamp-5 text-base leading-snug font-semibold wrap-anywhere">{row.item.title}</span><span className="flex items-center gap-2 text-xs">{icon}Not designed yet</span></span> : icon;
   if (row.item.format !== "carousel") return <span className={cn("flex aspect-[4/5] shrink-0 items-center justify-center rounded-md bg-accent", className)}>{tile}</span>;
   return <DeckThumbnail projectId={row.item.projectId} itemId={row.item.id} revision={row.item.revision} fallback={tile} className={cn("bg-accent", className)} />;
 }

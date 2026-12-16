@@ -95,8 +95,8 @@ describe('image size and quality are a costed choice',()=>{
  });
  it('refuses a run whose hold breaks the per-run cap before anything is reserved or sent',async()=>{
   await settings().updateOne({_id:marketingProject},{$set:{'generation.perRunUsd':1.2}});
-  await expect(queue({...base,imageSize:'portrait',imageQuality:'high'})).rejects.toThrow(/per-run cap/);
-  await expect(estimate({...base,imageSize:'portrait',imageQuality:'high'})).rejects.toThrow(/per-run cap/);
+  await expect(queue({...base,imageSize:'portrait',imageQuality:'high'})).rejects.toThrow(/allows for one AI run/);
+  await expect(estimate({...base,imageSize:'portrait',imageQuality:'high'})).rejects.toThrow(/allows for one AI run/);
   expect(await calls()).toBe(0);
   // The same two images at today's default fit under the same cap.
   expect((await queue()).state).toBe('queued');
@@ -319,7 +319,7 @@ describe('the reference-image call other modules use is complete on its own',()=
  it('refuses at the per-run and daily caps with nothing sent',async()=>{
   const {ref}=await reference(),send=painter();
   await settings().updateOne({_id:marketingProject},{$set:{'generation.perRunUsd':0.5}});
-  await expect(ask({references:[ref],size:'portrait',quality:'high'},send)).rejects.toThrow(/per-run cap/);expect(await calls()).toBe(0);
+  await expect(ask({references:[ref],size:'portrait',quality:'high'},send)).rejects.toThrow(/allows for one AI run/);expect(await calls()).toBe(0);
   await settings().updateOne({_id:marketingProject},{$set:{'generation.perRunUsd':5,'generation.dailyUsd':0.3}});
   const requestId=randomUUID();
   await expect(ask({requestId,references:[ref]},send)).rejects.toThrow(/Daily generation budget reached/);

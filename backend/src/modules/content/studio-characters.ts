@@ -9,7 +9,7 @@ import {AdminUser} from '../auth/admin.model.js';
 import {assertPermission,can,type PolicyRequest} from '../access/policy.js';
 import {assertScope,settings} from './automation.js';
 import {ProviderResultError} from './automation-provider.js';
-import {normalizeGeneration} from './generation-settings.js';
+import {normalizeGeneration,overRunLimit} from './generation-settings.js';
 import {calls} from './generation-budget.js';
 import {releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
 import {db,withWrite,assets} from './storage.js';
@@ -234,7 +234,7 @@ async function sheetContext(req:PolicyRequest,projectId:string,characterId:strin
  // References already approved travel with each request, so a second round stays the same figure.
  const references=await assertReferences(req,profile.references.map(r=>reference(profile,r.assetId)),projectId) as CharacterReference[];
  const hold=imageHoldMicros(image,references.length),total=options.count*hold;
- if(total>Math.round(generation.perRunUsd*1000000))throw AppError.conflict('The conservative reservation exceeds the saved per-run cap.');
+ if(total>Math.round(generation.perRunUsd*1000000))throw AppError.conflict(overRunLimit);
  const prompts=Array.from({length:options.count},(_,i)=>characterSheetPrompt(profile,references.length,i));
  return {profile,options,image,references,hold,total,prompts,model:ic.imageModel,hash:digest({actor:req.admin!.id,projectId,characterId:profile.id,revision:profile.revision,count:options.count,image,references,model:ic.imageModel,imageRevision:ic.revision,settingsRevision:config.revision,prompts})};
 }

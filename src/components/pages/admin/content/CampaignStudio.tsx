@@ -359,19 +359,17 @@ export function CampaignStudio({
                   <p className="text-lg font-medium">{campaign.goal}</p>
                   {campaign.artDirection&&<p>{campaign.artDirection}</p>}
                   <p>
-                    {count} suggestions from {start} IST · {platforms.map((p) => channels[p]).join(", ")}
+                    {count} {count === 1 ? "idea" : "ideas"} {monthly ? "for " + new Date(start).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) : "for the week from " + new Date(start).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })} · {platforms.map((p) => channels[p]).join(", ")}
                   </p>
                   <p>
                     {profile.planning.sources.length} saved sources · {profile.planning.competitors.length} competitor
                     examples · Web search {web ? "on" : "off"}
                   </p>
                   <p className="rounded-lg bg-muted p-4">
-                    {quote.stages.length} AI steps · {quote.model}
-                    <br />
                     {quote.maximum != null
-                      ? "Maximum reservation $" + (Math.ceil(quote.maximum / 10000) / 100).toFixed(2)
-                      : "Uses the project’s generation budget."}{" "}
-                    Completed calls can incur charges even if a later step fails.
+                      ? "Costs at most $" + (Math.ceil(quote.maximum / 10000) / 100).toFixed(2) + ", usually less."
+                      : "This uses the project’s AI budget. Your project’s owner sets the limit."}{" "}
+                    If it stops halfway, the part already done is still charged.
                   </p>
                   <p>
                     Starting a plan replaces your previous suggestions. Saved drafts stay in the planner. Nothing will
@@ -502,7 +500,7 @@ export function CampaignStudio({
                     </p>
                   )}
                   <Button className="w-full" disabled={busy || !platforms.length || !goal.trim()}>
-                    {busy ? "Preparing…" : "Preview request & cost"}
+                    {busy ? "Preparing…" : "Check before planning"}
                     <ArrowRight />
                   </Button>
                 </form>

@@ -1,3 +1,4 @@
+import {overRunLimit} from '../modules/content/generation-settings.js';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {Readable,Writable} from 'node:stream';
@@ -320,9 +321,9 @@ describe('reference-sheet candidates go through the budget path',()=>{
  it('refuses a sheet over the per-run cap before anything is queued, and a candidate at the daily cap before it is sent',async()=>{
   const draft=await createCharacter(req,marketingProject,input());
   await settings().updateOne({_id:marketingProject},{$set:{'generation.perRunUsd':1}});
-  await expect(sheetEstimate(draft.id,{count:4})).rejects.toMatchObject({statusCode:409,message:'The conservative reservation exceeds the saved per-run cap.'});
+  await expect(sheetEstimate(draft.id,{count:4})).rejects.toMatchObject({statusCode:409,message:overRunLimit});
   expect((await sheetEstimate(draft.id,{count:3})).reservationMicros).toBe(900000);
-  await expect(sheetEstimate(draft.id,{count:2,imageSize:'portrait',imageQuality:'high'})).rejects.toThrow(/per-run cap/);
+  await expect(sheetEstimate(draft.id,{count:2,imageSize:'portrait',imageQuality:'high'})).rejects.toThrow(/allows for one AI run/);
   expect(await db().collection('content_studio_character_sheets').countDocuments()).toBe(0);
   // The daily cap is checked when each candidate takes its hold: the first is refused unsent and the sheet stops.
   const sheet=await queueSheet(draft,{count:2}),paint=painter();
@@ -487,7 +488,7 @@ describe('a run may name one approved character of its project',()=>{
   const second=await approved('Juno',2),plain=await estimate({...base,imageCount:4,imageSize:'portrait',imageQuality:'medium'});
   await settings().updateOne({_id:marketingProject},{$set:{'generation.perRunUsd':(plain.reservationMicros!+300000)/1000000}});
   expect((await estimate({...base,imageCount:4,imageSize:'portrait',imageQuality:'medium'})).reservationMicros).toBe(plain.reservationMicros);
-  await expect(estimate({...base,imageCount:4,imageSize:'portrait',imageQuality:'medium',characterId:second.character.id})).rejects.toMatchObject({statusCode:409,message:'The conservative reservation exceeds the saved per-run cap.'});
+  await expect(estimate({...base,imageCount:4,imageSize:'portrait',imageQuality:'medium',characterId:second.character.id})).rejects.toMatchObject({statusCode:409,message:overRunLimit});
   expect(await studioJobs().countDocuments()).toBe(1);
  });
  it('carries the character into one regenerated image, and leaves a run without one exactly as it was',async()=>{

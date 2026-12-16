@@ -16,3 +16,5 @@ export function editorialInstructions(settings:ReturnType<typeof normalizeGenera
  const e=settings.editorial;
  return `Audience: ${e.audience}\nLanguage: ${e.language}; locale: ${e.locale}\nTone: ${e.tone}\nPillars: ${e.pillars.join(', ')}\nExclude: ${e.exclusions.join(', ')}\nCTA: ${e.cta}\nHashtags: ${e.hashtags}\nReel: ${e.reelSeconds} seconds; carousel: ${e.carouselSlides} slides; story: ${e.storyFrames} frames; text post: ${e.postWords} words. Provide ${e.alternatives} hook alternatives. Never infer permission to approve or publish.`;
 }
+/** Said when a request could cost more than the project allows for one run. The editor offers a smaller run when it reads this. */
+export const overRunLimit='This could cost more than the project allows for one AI run. Choose fewer pictures or a quick draft, or ask the project’s owner to raise the limit.';

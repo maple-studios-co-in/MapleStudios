@@ -194,3 +194,14 @@ it("never lets a failed notice undo the work", async () => {
   const t = await create("lead", { title: "Still saved", assigneeId: id.maker });
   expect(t.id).toBeTruthy();
 });
+
+it("reads posts handed over in one go as one line, and a later one on its own", async () => {
+  const base = `/content/projects/${projectId}/items`, give = (title: string) => call("content", "post", base, { title, channels: ["instagram"], ownerId: id.writer }).expect(201);
+  await give("First"); await give("Second"); await give("Third");
+  expect(await unread("writer")).toEqual(["assigned: content gave you 3 posts"]);
+  expect((await bell("writer")).items[0].href).toBe(`/admin/content?project=${projectId}&view=production`);
+  // An older handover has been seen as its own piece of news and is left alone.
+  await Notification.updateMany({ userId: id.writer }, { $set: { at: new Date(Date.now() - 11 * 60_000) } });
+  await give("Fourth");
+  expect((await unread("writer")).sort()).toEqual(["assigned: content gave you 3 posts", "assigned: content gave you “Fourth”"]);
+});
