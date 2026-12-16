@@ -6,7 +6,7 @@ import { AdminUser } from "../auth/admin.model.js";
 import { JobApplication } from "../careers/application.model.js";
 import { Notification } from "./notification.model.js";
 import { visibleTo } from "./notification.routes.js";
-import { asPerson } from "./notify.js";
+import { asPerson, noticeEmailsOn } from "./notify.js";
 
 /** Long enough that someone already in Maple reads it there and gets no email at all. */
 export const EMAIL_AFTER_MS = 5 * 60_000;
@@ -46,6 +46,6 @@ let ready = false;
 registerTick("staff-notices", async (now) => {
   // Production does not build indexes when it starts, so the ones these lists rely on are made here, once.
   if (!ready) { await Notification.createIndexes(); await JobApplication.createIndexes(); ready = true; }
-  if (env.mailLive && env.MAIL_FROM_EMAIL) await sendNoticeEmails(now);
+  if (noticeEmailsOn()) await sendNoticeEmails(now);
   await Notification.deleteMany({ at: { $lt: new Date(now.getTime() - KEEP_DAYS * 86_400_000) } });
 });

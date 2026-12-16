@@ -1,11 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
-import { env } from "../../config/env.js";
 import { AppError } from "../../lib/AppError.js";
 import { authenticate } from "../../middleware/auth.js";
 import { can, canAny, type PolicyRequest } from "../access/policy.js";
 import { AdminUser } from "../auth/admin.model.js";
 import { Notification, type NotificationDoc } from "./notification.model.js";
+import { noticeEmailsOn } from "./notify.js";
 
 /** Only notices about things this person can still open. Losing a project takes its notices away with it. */
 export async function visibleTo(req: PolicyRequest, rows: NotificationDoc[]) {
@@ -24,8 +24,6 @@ notificationRoutes.use("/notifications", authenticate, (req, res, next) => {
   res.set("Cache-Control", "private, no-store");
   next(req.admin?.legacy ? AppError.forbidden("Use your individual account.") : undefined);
 });
-const mailReady = () => env.mailLive && !!env.MAIL_FROM_EMAIL;
-
 notificationRoutes.get("/notifications", async (req, res) => {
   const userId = req.admin!.id;
   const [unread, read, me] = await Promise.all([
@@ -37,7 +35,7 @@ notificationRoutes.get("/notifications", async (req, res) => {
   const items = open.sort((a, b) => b.at.getTime() - a.at.getTime()).map((n) => ({
     id: n.id as string, kind: n.kind, about: n.about, title: n.title, body: n.body, href: n.href, actor: n.actorId ? { id: n.actorId, name: n.actorName } : null, at: n.at, unread: !n.readAt,
   }));
-  res.json({ items, unread: items.filter((n) => n.unread).length, email: { available: mailReady(), on: me?.notificationEmail !== false } });
+  res.json({ items, unread: items.filter((n) => n.unread).length, email: { available: noticeEmailsOn(), on: me?.notificationEmail !== false } });
 });
 
 /** By id, by what they are about (opening a task reads its notices), or everything up to a moment, so nothing newer is missed. */
@@ -55,5 +53,5 @@ notificationRoutes.post("/notifications/read", async (req, res) => {
 notificationRoutes.patch("/notifications/settings", async (req, res) => {
   const { email } = z.object({ email: z.boolean() }).strict().parse(req.body);
   await AdminUser.updateOne({ _id: req.admin!.id }, { $set: { notificationEmail: email } });
-  res.json({ email: { available: mailReady(), on: email } });
+  res.json({ email: { available: noticeEmailsOn(), on: email } });
 });

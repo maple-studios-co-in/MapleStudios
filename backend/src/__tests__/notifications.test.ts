@@ -163,6 +163,12 @@ it("emails what is still unread after a while, once, and honours the person's ch
   await sendNoticeEmails(later());
   expect(sent).toEqual([]);
   Object.assign(env, { mailLive: true, MAIL_FROM_EMAIL: "hello@example.test" });
+  // A key on its own, added for something else, must not start these.
+  await create("lead", { title: "Key only", assigneeId: id.maker });
+  await sendNoticeEmails(later());
+  expect(sent).toEqual([]);
+  expect((await call("maker", "get", "/team/notifications")).body.email.available).toBe(false);
+  Object.assign(env, { STAFF_NOTICE_EMAILS: "true" });
   try {
     await Notification.deleteMany({});
     const t = await create("lead", { title: "Fix <b>this</b>", assigneeId: id.maker });
@@ -180,7 +186,7 @@ it("emails what is still unread after a while, once, and honours the person's ch
     await call("maker", "post", "/team/notifications/read", { until: new Date(Date.now() + 1000).toISOString() }).expect(200);
     await sendNoticeEmails(later());
     expect(sent.length).toBe(1);
-  } finally { Object.assign(env, { mailLive: false, MAIL_FROM_EMAIL: undefined }); }
+  } finally { Object.assign(env, { mailLive: false, MAIL_FROM_EMAIL: undefined, STAFF_NOTICE_EMAILS: "false" }); }
 });
 
 it("never lets a failed notice undo the work", async () => {

@@ -12,6 +12,9 @@ export type Notice = Pick<INotification, "kind" | "area" | "about" | "title" | "
 /** Worth an email if it is still unread a few minutes later. Comments and approvals wait in the bell. */
 const EMAILED: ReadonlySet<NoticeKind> = new Set(["assigned", "review", "returned", "blocked", "application"]);
 
+/** A working mail key is not enough: sending these to staff is switched on by itself. */
+export const noticeEmailsOn = () => env.mailLive && !!env.MAIL_FROM_EMAIL && env.STAFF_NOTICE_EMAILS === "true";
+
 /**
  * Tells people, never the one who did it. Saving the work always comes first: a notice that cannot be written is logged
  * and the work stands.
@@ -25,7 +28,7 @@ export async function notify(userIds: (string | null | undefined)[], actor: { id
     const now = new Date();
     for (const person of people) {
       const key = { userId: person.id as string, kind: notice.kind, about: notice.about, readAt: null };
-      const email = env.mailLive && EMAILED.has(notice.kind) && person.notificationEmail !== false ? "queued" : "none";
+      const email = noticeEmailsOn() && EMAILED.has(notice.kind) && person.notificationEmail !== false ? "queued" : "none";
       const set = { ...fields, projectId: notice.projectId ?? "", body: (notice.body ?? "").replace(/\s+/g, " ").slice(0, 240), title: notice.title.slice(0, 300), actorId: actor?.id ?? "", actorName: actor?.name ?? "", at: now, email };
       const held = await Notification.findOneAndUpdate(key, { $set: set, $inc: { count: 1 } }, { new: true });
       if (!held) await Notification.create({ ...set, userId: person.id, count: 1, readAt: null });

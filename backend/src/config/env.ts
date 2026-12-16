@@ -36,6 +36,8 @@ const EnvSchema = z.object({
   SCHEDULER_INTERVAL_MS: z.coerce.number().int().min(5_000).default(60_000),
   MAIL_FROM_NAME: z.string().default("Maple Studios"),
   MAIL_FROM_EMAIL: z.string().email().optional(),
+  /** Emails to staff about their own work. Off until it is chosen: a mail key alone must not start them. */
+  STAFF_NOTICE_EMAILS: z.enum(["true", "false"]).default("false"),
   /** A real key looks like re_…; anything else means dry-run. */
   RESEND_API_KEY: z.string().optional(),
   RESEND_WEBHOOK_SECRET: z.string().optional(),
