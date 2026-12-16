@@ -248,10 +248,10 @@ export function wordProblem(text: string): string {
   if (elsewhere.test(text)) return "Remove the mention of a link or other media. The action must be possible from this video alone.";
   return "";
 }
-/** What is wrong with a description of a picture, or nothing. */
-export function shotProblem(text: string): string {
+/** What is wrong with a description of a picture, or nothing. `wording` also asks for better phrasing, which is never a reason to lose the work. */
+export function shotProblem(text: string, wording = true): string {
   if (/\b(?:logo|caption|subtitle|headline|text overlay|lettering|split[- ]screen|collage|montage)\b/i.test(text)) return "Describe only what the camera sees, as one picture, with no text, logos or split screens.";
-  if (/\b(?:is|are) (?:visible|shown|seen|present|on screen)\b|\b(?:on[- ]screen|the viewer|the audience)\b/i.test(text)) return "Say what physically happens in front of the camera, not that something is visible.";
+  if (wording && /\b(?:is|are) (?:visible|shown|seen|present|on screen)\b|\b(?:on[- ]screen|the viewer|the audience)\b/i.test(text)) return "Say what physically happens in front of the camera, not that something is visible.";
   const person = realPersonPhrase(text);
   if (person) return `Remove “${person.slice(0, 60)}”. No real person or existing character may be named or described.`;
   return "";

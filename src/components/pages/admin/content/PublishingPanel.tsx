@@ -10,6 +10,7 @@ import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle,DialogTr
 import {contentApi,formatInstant,itemCollection,toInstant,type Item} from './api';
 import {selectClass} from './studio/types';
 import {message} from '../business/api';
+import {PlatformLogo} from './PlatformLogo';
 type Account={id:string;handle:string;displayName:string};
 type Job={canReschedule:boolean;id:string;accountId:string;version:number;scheduledAt:string;status:string;url?:string;externalId?:string;error?:string};
 type Publishing={enabled:boolean;account:Account|null;accounts:Account[];canBindDestination:boolean;jobs:Job[]};
@@ -23,7 +24,7 @@ export default function PublishingPanel({item,onRefresh}:{item:Item;onRefresh:()
  const current=data?.jobs.find(job=>job.version===v?.snapshot?.version);
  const mayPublish=item.capabilities?.publish&&!item.archived;
  return <section className="mt-6 space-y-3 rounded-lg border p-4" aria-label="Instagram publishing">
-  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">Instagram publishing</h3><Button size="sm" variant="ghost" disabled={busy} onClick={()=>{setRefresh(n=>n+1);onRefresh();}}>Refresh status</Button></div>
+  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium"><PlatformLogo channel="instagram"/> Publishing</h3><Button size="sm" variant="ghost" disabled={busy} onClick={()=>{setRefresh(n=>n+1);onRefresh();}}>Refresh status</Button></div>
   {item.publishingLock&&<p className="text-sm text-muted-foreground">Editing is paused while this publication is in progress or awaiting a checked outcome.</p>}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   {!data?<p className="text-sm text-muted-foreground">Loading publishing status…</p>:<>

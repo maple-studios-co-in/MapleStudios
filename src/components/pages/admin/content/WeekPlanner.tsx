@@ -8,6 +8,7 @@ import { channels, dayKey, statuses, type Channel, type ItemSummary } from "./ap
 import { moveDate, planWeek, weeklyRows, platformColors } from "./post-plan";
 import { WorkspaceLink } from "./WorkspaceLink";
 import type { Row } from "./views";
+import { PlatformLogo } from "./PlatformLogo";
 
 const range = new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
 const weekday = new Intl.DateTimeFormat("en-GB",{weekday:"short",timeZone:"UTC"});
@@ -68,7 +69,7 @@ export function WeekPlanner({ focusDay,items, onOpen, onPlan, disabled, now }: {
               const variant=row.variant!;
               return <button key={row.item.id+variant.channel} type="button" disabled={disabled} onClick={()=>onOpen(row)}
                 className={cn("block w-full rounded-md border-l-2 p-2 text-left text-slate-900 hover:brightness-95 focus-visible:outline-2 focus-visible:outline-ring",platformColors[variant.channel])}>
-                <span className="flex flex-wrap justify-between gap-x-1 text-[11px] leading-4 font-medium">{channels[variant.channel]}
+                <span className="flex flex-wrap justify-between gap-x-1 text-[11px] leading-4 font-medium"><PlatformLogo channel={variant.channel} className="size-3.5"/>
                   <time dateTime={variant.intendedAt!} className="font-normal tabular-nums">{time.format(new Date(variant.intendedAt!))}</time></span>
                 <span className="mt-0.5 line-clamp-2 text-[13px] leading-4 font-semibold wrap-anywhere">{row.item.title}</span>
                 <span className="mt-1 block text-xs text-slate-700">{statuses[variant.status]}</span>
@@ -77,7 +78,7 @@ export function WeekPlanner({ focusDay,items, onOpen, onPlan, disabled, now }: {
             {!entries.length && <span className="block py-2 text-xs leading-6 text-muted-foreground lg:hidden">No posts planned for {label}</span>}
             {entries.length>2 && <details className="text-xs"><summary className="cursor-pointer p-2 font-medium text-primary">+{entries.length-2} more</summary>
               {entries.slice(2).map(row => <button key={row.item.id+row.variant!.channel} disabled={disabled} className="block w-full p-2 text-left wrap-anywhere hover:bg-muted" onClick={()=>onOpen(row)}>
-                {time.format(new Date(row.variant!.intendedAt!))} · {channels[row.variant!.channel]} · {row.item.title}</button>)}
+                {time.format(new Date(row.variant!.intendedAt!))} · <PlatformLogo channel={row.variant!.channel}/> · {row.item.title}</button>)}
             </details>}
           </div>
           {onPlan && <Button aria-label={"Plan a post for "+label} size="icon" className="my-auto text-muted-foreground lg:hidden" variant="ghost" disabled={disabled}

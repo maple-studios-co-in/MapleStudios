@@ -4,6 +4,7 @@ import {Results,type ResultsProps} from "./PostResults";
 import { productionBreakdown } from "./project-home";
 import { channels, type Channel, type ItemSummary } from "./api";
 import { WorkList, type Row } from "./views";
+import { PlatformLogo } from "./PlatformLogo";
 const stages = [
   ["draft", "In progress", "#97b4ac"],
   ["review", "In review", "#bc761d"],
@@ -62,7 +63,7 @@ export function ContentInsights({
                   onClick={() => set(active === c ? undefined : c)}
                   className="grid w-full grid-cols-[6rem_1fr] items-center gap-3 px-2 py-4 text-left text-sm hover:bg-muted aria-pressed:bg-muted md:grid-cols-[7rem_1fr_24rem]"
                 >
-                  <span className="font-medium">{channels[c]}</span>
+                  <span className="font-medium"><PlatformLogo channel={c} className="size-5" /></span>
                   <span aria-hidden className="flex h-5 overflow-hidden rounded bg-muted">
                     {stages.map(([id, , color]) => (
                       <span key={id} style={{ width: (100 * row[id]) / max + "%", background: color }} />
@@ -80,7 +81,7 @@ export function ContentInsights({
             })}
           </div>
           <h3 className="font-semibold">
-            {active ? channels[active] : "All channels"} · {rows.length}
+            {active ? <PlatformLogo channel={active} /> : "All platforms"} · {rows.length}
           </h3>
           <WorkList rows={rows} onOpen={onOpen} person={person} />
         </>

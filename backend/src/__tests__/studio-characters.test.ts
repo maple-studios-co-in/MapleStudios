@@ -371,7 +371,7 @@ describe('reference-sheet candidates go through the budget path',()=>{
  it('refuses a retired character, a disabled project or connector, and closes a sheet whose worker stopped',async()=>{
   const draft=await createCharacter(req,marketingProject,input()),sheet=await queueSheet(draft);
   await db().collection('content_studio_settings').updateOne({_id:'company' as never},{$set:{imageEnabled:false}});
-  await expect(sheetEstimate(draft.id)).rejects.toMatchObject({statusCode:409,message:'Enable the OpenAI image connector in Settings.'});
+  await expect(sheetEstimate(draft.id)).rejects.toMatchObject({statusCode:409,message:expect.stringMatching(/AI pictures are not switched on/)});
   await db().collection('content_studio_settings').updateOne({_id:'company' as never},{$set:{imageEnabled:true}});
   await settings().updateOne({_id:marketingProject},{$set:{enabled:false}});
   await expect(sheetEstimate(draft.id)).rejects.toMatchObject({statusCode:409,message:'Enable content generation in Settings first.'});

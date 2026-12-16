@@ -1,8 +1,8 @@
 "use client";
 
 import { Camera, LayoutTemplate, PenLine, ScanEye, ClipboardCheck, Compass } from "lucide-react";
-import { channels } from "../api";
 import type { Job } from "./types";
+import { PlatformLogo } from "../PlatformLogo";
 
 const team = [
   { name: "Fact checker", icon: ClipboardCheck },
@@ -27,7 +27,7 @@ export function CreativeTeam({ slides, pictures, job }: { slides: number; pictur
   const active = job?.state === "running";
   return (
     <div className="space-y-2 rounded-xl bg-muted/60 p-3 text-sm">
-      {channel && <h5 className="font-semibold">{channels[channel]} · Creative team</h5>}
+      {channel && <h5 className="font-semibold"><PlatformLogo channel={channel} /> · Creative team</h5>}
       <ol className={job?.notes ? "space-y-3" : "grid gap-3 sm:grid-cols-3"}>
         {team.map(({ name, icon: Icon }, index) => {
           const current = active && (job?.progress?.stage === name || (name === "Copywriter" && job?.progress?.stage === "Evidence review"));

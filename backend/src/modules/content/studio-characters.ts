@@ -18,7 +18,7 @@ import {id,revision} from './workflow.js';
 import {generateImage} from './studio-provider.js';
 import {characterRule} from './studio-carousel.js';
 import {generateReferencedImage,assertReferences,inspectReference,type CharacterReference} from './studio-references.js';
-import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imageSizes,ownerSettings,referenceImageLimit,referenceImageBounds} from './studio-settings.js';
+import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imageSizes,ownerSettings,referenceImageLimit,referenceImageBounds,noImageService} from './studio-settings.js';
 /**
  * Reusable characters. A character is an invented figure a project can place in its slides so that it stays recognisable
  * across a deck: a name, a written description, and up to three approved reference images.
@@ -228,7 +228,7 @@ async function sheetContext(req:PolicyRequest,projectId:string,characterId:strin
  const problem=inventedProblem(profile.name,profile.description);if(problem)throw AppError.badRequest(problem);
  const config=await settings().findOne({_id:projectId});if(!config?.enabled)throw AppError.conflict('Enable content generation in Settings first.');
  const generation=normalizeGeneration(config),ic=await imageConfig();
- if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');
+ if(!ic.imageEnabled||!await imageKey())throw AppError.conflict(noImageService);
  if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');
  const image=imageOptionsSchema.parse({size:options.imageSize,quality:options.imageQuality});
  // References already approved travel with each request, so a second round stays the same figure.

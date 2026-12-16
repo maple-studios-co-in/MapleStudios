@@ -36,7 +36,7 @@ import {normalizeGeneration,overRunLimit} from './generation-settings.js';
 import {reservationMicros} from './model-catalog.js';
 import type {CallReceipt} from './generation-budget.js';
 import {prepareStudioCall,releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
-import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imageSizes,referenceImageLimit} from './studio-settings.js';
+import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imageSizes,referenceImageLimit,noImageService} from './studio-settings.js';
 import {references,editorialState} from './references.js';
 import {readStudio,saveDeck,slidesSchema,type Slide,type StatedBrief} from './studio.js';
 import {db,withWrite,assets} from './storage.js';
@@ -175,14 +175,14 @@ INPUT_DATA\n${JSON.stringify(base)}`;
     await readStudio(req,projectId,itemId,'download');
    }
    if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');
-   if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');
+   if(!ic.imageEnabled||!await imageKey())throw AppError.conflict(noImageService);
    pictures=await planPictures(req,{projectId,slides,picture,style,preferences:imagePreferences,item,imageOptions,character:imageRequest.character,characterRefs:characterReferences,styleRefs:styleReferences.usable});
    reservation=pictures.reduce((sum,step)=>sum+step.holdMicros,0);
    model=ic.imageModel;
   }else{
   const selected=slides.find(s=>s.id===slideId);if(!selected||selected.locked||selected.type!=='image')throw AppError.conflict('Choose an unlocked image slide.');
   // A collage cover with two or more pictures to draw on never shows an image of its own, so one is not sold for it. Refused here, before anything is reserved.
-  if(selected.layout==='collage'&&collageSources(slides,slides.indexOf(selected)).length>=2)throw AppError.conflict('This cover is made from the pictures on the other slides, so an image of its own would not be shown. Generate an image for another slide, or choose a different layout for this one first.');if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation=imageHold;model=ic.imageModel;
+  if(selected.layout==='collage'&&collageSources(slides,slides.indexOf(selected)).length>=2)throw AppError.conflict('This cover is made from the pictures on the other slides, so an image of its own would not be shown. Generate an image for another slide, or choose a different layout for this one first.');if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict(noImageService);reservation=imageHold;model=ic.imageModel;
   // A slide whose image fills it is composed for its panel whether or not the deck has a style.
   // A slide with no direction written gets its picture from the original context: the post's title, brief and audience and the slide's own words.
   const slideContext=selected.visualPrompt.trim()?undefined:{title:item.title.slice(0,200),brief:item.brief.slice(0,600),audience:(item.audience??'').slice(0,200),slide:slides.indexOf(selected)+1,of:slides.length,heading:selected.heading,body:selected.body};
@@ -204,7 +204,7 @@ INPUT_DATA\n${JSON.stringify(base)}`;
   if(takes>1)reservation+=reservationMicros(m,selectionLimit+8192,outputLimit('Photo editor'));
   // One repair pass is held inside the same reservation. It is sent only if the self-check finds something to fix.
   if(kind==='carousel'&&!team){repairReserve=reservationMicros(m,repairPromptLimit,repairTokens);reservation+=repairReserve;}
-  if(selectedOptions?.imageCount){await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');reservation+=(selectedOptions.imageCount+takes-1)*imageHold;
+  if(selectedOptions?.imageCount){await assertPermission(req,'content','upload',{projectId,ownerId:item.contributorIds.includes(req.admin!.id)?req.admin!.id:item.ownerId||undefined});if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');if(!ic.imageEnabled||!await imageKey())throw AppError.conflict(noImageService);reservation+=(selectedOptions.imageCount+takes-1)*imageHold;
    if(continuity){
     reservation+=(selectedOptions.imageCount-1)*(imageHoldMicros(imageOptions,sentReferences.length+1)-imageHold);
     for(const layout of promptCheckLayouts)carouselImagePrompt({...slides[0]!,layout,visualPrompt:largestVisualPrompt},style!,imagePreferences,{...imageRequest,continuity:true});

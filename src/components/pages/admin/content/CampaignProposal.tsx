@@ -7,11 +7,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { message } from "../business/api";
-import { channels, contentApi, type Channel } from "./api";
+import { contentApi, type Channel } from "./api";
 import type { Evidence } from "./CampaignBrand";
 import { moveDate } from "./post-plan";
 import { addDrafts, monthDays } from "./month-plan";
 import { FormatArt } from "./StudioArtwork";
+import { PlatformLogo } from "./PlatformLogo";
 
 export const steps = {
   web: "Searching public sources",
@@ -271,7 +272,7 @@ export function CampaignProposal({
                     </span>
                     <span className="min-w-0 grow">
                       <span className="block text-xs text-muted-foreground">
-                        {day(moveDate(campaign.start, edits[i]?.day ?? s.day))} · {channels[s.channel]}
+                        {day(moveDate(campaign.start, edits[i]?.day ?? s.day))} · <PlatformLogo channel={s.channel} />
                       </span>
                       <span className="mt-1 block text-sm font-semibold wrap-anywhere">
                         {edits[i]?.title || post.title}
@@ -312,7 +313,7 @@ export function CampaignProposal({
         </div>
         <section ref={detail} tabIndex={-1} className="min-w-0 space-y-4 text-sm wrap-anywhere">
           <p className="font-medium text-primary">
-            {channels[slot.channel]} · {slot.format} · {slot.theme}
+            <PlatformLogo channel={slot.channel} /> · {slot.format} · {slot.theme}
           </p>
           <div>
             <h3 className="font-semibold">Why this post?</h3>

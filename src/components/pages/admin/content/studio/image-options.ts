@@ -76,7 +76,7 @@ export function illustrationRoomMessage(room: IllustrationRoom, slideCount: numb
  * A refusal that is about the illustrations alone, where the same run without them would be accepted: no room for
  * them, the image connection switched off, or uploads not ready. An automatic count steps back to none on these.
  */
-export const illustrationsUnavailable = (message: string | undefined) => isIllustrationRoomRefusal(message) || (!!message && /image connector|media recovery must be ready/i.test(message));
+export const illustrationsUnavailable = (message: string | undefined) => isIllustrationRoomRefusal(message) || (!!message && /pictures are not switched on|media recovery must be ready/i.test(message));
 export const clampIllustrations = (imageCount: number, slideCount: number) => Math.max(0, Math.min(imageCount, slideCount, maxIllustrations));
 
 /** A change to the size or quality that keeps the other and ignores anything the route would refuse. */

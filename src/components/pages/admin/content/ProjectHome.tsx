@@ -7,15 +7,16 @@ import { WeekPlanner } from "./WeekPlanner";
 import type { PlanSeed } from "./PlanPost";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { channels, dayKey, formatInstant, statuses, type ItemSummary } from "./api";
+import { dayKey, formatInstant, statuses, type ItemSummary } from "./api";
 import { formatOptions } from "./DeliveryControls";
 import { CreativeThumb, WorkList, type Row } from "./views";
+import { PlatformLogo } from "./PlatformLogo";
 import { nextPlannedPost, projectHome } from "./project-home";
 
 const link = "inline-flex min-h-9 items-center gap-1 rounded-md text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring";
 const focus = "rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const subheading = "text-lg font-semibold tracking-tight";
-const channel = (row: Row) => row.variant ? channels[row.variant.channel] : "No platform yet";
+const channel = (row: Row) => row.variant ? <PlatformLogo channel={row.variant.channel} /> : "No platform yet";
 const title = (row: Row) => row.item.title || "Untitled";
 
 export function ProjectHome({ focusDay,items, userId, person, onOpen, onPlan, disabled, ideas, decides }: {

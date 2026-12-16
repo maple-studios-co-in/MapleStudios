@@ -313,7 +313,7 @@ describe('the reference-image call other modules use is complete on its own',()=
   await expect(ask({references:[{projectId:marketingProject,assetId:'c'.repeat(24)}]},send)).rejects.toMatchObject({statusCode:403});
   await expect(ask({references:[{...ref,url:'https://example.org/a.png'}]},send)).rejects.toThrow();await expect(ask({references:[ref,ref]},send)).rejects.toThrow(/once/);
   await settings().updateOne({_id:marketingProject},{$set:{enabled:false}});await expect(ask({references:[ref]},send)).rejects.toThrow(/Enable content generation/);await settings().updateOne({_id:marketingProject},{$set:{enabled:true}});
-  await db().collection('content_studio_settings').updateOne({_id:'company' as never},{$set:{imageEnabled:false}});await expect(ask({references:[ref]},send)).rejects.toThrow(/image connector/);
+  await db().collection('content_studio_settings').updateOne({_id:'company' as never},{$set:{imageEnabled:false}});await expect(ask({references:[ref]},send)).rejects.toThrow(/not switched on/);
   expect(send).not.toHaveBeenCalled();expect(await calls()).toBe(0);
  });
  it('refuses at the per-run and daily caps with nothing sent',async()=>{

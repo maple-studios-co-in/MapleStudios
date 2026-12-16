@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { canAccess } from "@/lib/admin/permissions";
 import { cn } from "@/lib/utils";
 import { useAdmin } from "../AdminShell";
-import { channels, type Channel } from "./api";
+import { type Channel } from "./api";
 import { deckStatus } from "./carousel-draft";
 import { WorkspaceTools } from "./studio/WorkspaceTools";
 import { ContextPanel } from "./studio/ContextPanel";
@@ -35,6 +35,8 @@ import { maxSlides, minSlides } from "./studio/slide-ops";
 import { boxesImage, layoutOptions, styleViews, textOnImageLayouts } from "./studio/picker-data";
 import { marketingProjectId, touchTargets, type Slide, type StudioProps } from "./studio/types";
 import { useCarouselStudio } from "./studio/useCarouselStudio";
+import { PlatformLogo } from "./PlatformLogo";
+import CreativeFlow from "./CreativeFlow";
 
 type Props = StudioProps & {
   /** The item around the editor: its title, its steps, its platform, and the way back. */
@@ -260,14 +262,12 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
   return (
     <section ref={root} tabIndex={-1} aria-label="Carousel editor" style={look} className={cn("flex h-full min-h-0 min-w-0 flex-col bg-background text-foreground outline-none", touchTargets)}>
       <TopBar s={s} frame={frame} status={deck.label} theme={theme} onHelp={() => setHelp(true)} onPreview={() => setPreview(s.index)} />
-      <nav aria-label="Creative stages" className="grid shrink-0 grid-cols-5 border-b p-1 xl:hidden">
-        {frame.stages.map(step => <button type="button" key={step.id} aria-current={step.id==="design"?"step":undefined}
-          title={step.fact} disabled={frame.disabled} onClick={()=>{if(step.id!=="design")frame.onStage(step.id);}}
-          className={cn("min-h-9 rounded-lg text-xs font-medium hover:bg-muted", step.id==="design" && "bg-accent text-accent-foreground")}>{step.label}</button>)}
-      </nav>
+      <div className="flex min-h-0 flex-1">
+      <CreativeFlow narrow value="design" facts={Object.fromEntries(frame.stages.map((step) => [step.id, step.fact]))} disabled={frame.disabled} onChange={(step) => { if (step !== "design") frame.onStage(step); }} className="w-14 shrink-0 overflow-y-auto border-r bg-card p-1 sm:w-[4.5rem] sm:p-1.5" />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-card px-3 py-1 text-xs">
         <button type="button" disabled={frame.disabled} onClick={frame.onPlan} className="min-w-0 text-left text-[11px] font-medium underline-offset-4 hover:underline sm:text-xs" title={frame.planLabel}>
-          {channels[frame.platform?.value as Channel]} · {frame.planLabel}
+          {frame.platform && <><PlatformLogo channel={frame.platform.value as Channel} /> · </>}{frame.planLabel}
         </button>
         {s.canApply && studio.capabilities.export && props.canUpload && props.uploadsEnabled && slide ?
           <Button size="sm" type="button" disabled={!!s.busy || !!s.pending || frame.disabled} onClick={()=>{
@@ -327,6 +327,8 @@ export default function CarouselStudio({ frame, escapeRef, handoffNode, ...props
       ) : (
         <div className="m-4 rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">No carousel has been created for this item.</div>
       )}
+      </div>
+      </div>
       {!wide && (
         <Sheet open={sheet} onOpenChange={setSheet}>
           <SheetContent side="bottom" showCloseButton={false} overlayClassName="bg-black/80" style={look} onCloseAutoFocus={restoreFocus} className={cn("maple-workspace maple-studio h-[clamp(min(20rem,85dvh),51dvh,85dvh)] gap-0 rounded-t-2xl border-t bg-background p-0 text-foreground", touchTargets)}>

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AppError } from "../../lib/AppError.js";
+import { logger } from "../../lib/logger.js";
 import type { Question } from "./reel-brain.js";
 import {
   angles, covered, directions, directionIds, misplacedFigure, movements, shotProblem, similarity, quantities, speechMs, transitions, unsupportedQuantity,
@@ -61,7 +62,9 @@ async function ask<T>(send: Send, role: Role, task: string, data: object, shape:
     if (!feedback) return answer;
   }
   if (answer === undefined) throw AppError.conflict(`The ${role.toLowerCase()} did not return a usable answer. Nothing was changed; run this step again.`);
-  throw AppError.conflict(`The ${role.toLowerCase()}'s work did not pass its checks. ${feedback}`);
+  // The feedback is written for the team. The person is told what they can do.
+  logger.warn({ role, feedback }, "reel team: an answer was not usable");
+  throw AppError.conflict(`The ${role.toLowerCase()}'s work could not be used this time. Nothing in the reel was changed. Start the step again, or choose another direction.`);
 }
 const brief = (i: TeamInput) => ({ brand: i.brand.name, voice: i.brand.voice, avoid: i.brand.avoid, never_use_these_words: forbidden(i), audience: i.audience, goal: i.goal, title: i.title, channel: i.channel, ...(i.preferences.length ? { team_preferences: i.preferences.slice(0, 6) } : {}) });
 const factsFor = (i: TeamInput) => i.facts.map(({ id, text }) => ({ id, text }));
@@ -201,8 +204,17 @@ export async function designContinuity(input: TeamInput, t: Treatment, script: S
     `Write the continuity sheet for this video: what must look the same in every shot. product: the exact object or equipment the video is about, its shape, size, material and colour. people: only what is seen of them, for example one pair of adult hands, or "no people". wardrobe: sleeves or clothing seen. setting: one place, with its surface and background. lighting: one light, its direction and time of day. grade: the colours and contrast. props: objects that stay in place. camera: lens and height kept through the film. exclude: what must never appear. Be specific and physical. No brand names, logos, text or real people. Pictures are ${input.treatment}.`,
     { ...brief(input), direction: directions[t.id].brief, concept: t.concept, script: script.scenes.map((s) => s.narration) },
     continuityAnswer,
-    (a) => alone([a.product, a.people, a.wardrobe, a.setting, a.lighting, a.grade, a.props, a.camera].join(". "))
-      || (similarity(a.product, input.goal + " " + input.title) === 0 ? `product: name the object the way the goal does (${input.goal}).` : ""), input.tries);
+    (a, last) => last ? "" : alone(looks.map((k) => a[k]).join(". "))
+      || (similarity(a.product, input.goal + " " + input.title) === 0 ? `product: name the object the way the goal does (${input.goal}).` : ""), input.tries).then(settled);
+}
+const looks = ["product", "people", "wardrobe", "setting", "lighting", "grade", "props", "camera"] as const;
+/**
+ * The last answer is settled by rule, as the other roles' are. A part that names a real person, a logo or lettering is taken
+ * out; a turn of phrase the team was asked to avoid stays, because the sheet is for the team and every shot is checked again.
+ */
+function settled(c: z.infer<typeof continuityAnswer>): Continuity {
+  const clean = (text: string) => (shotProblem(text, false) ? text.split(/(?<=[,.;])\s+/).filter((part) => !shotProblem(part, false)).join(" ").replace(/[,;]\s*$/, "") : text);
+  return { ...c, ...Object.fromEntries(looks.map((k) => [k, clean(c[k]) || (k === "wardrobe" || k === "props" ? "" : "as each scene describes it")])) } as Continuity;
 }
 
 /** The storyboard artist gives each scene one picture and one movement. Two scenes may not show the same thing. */

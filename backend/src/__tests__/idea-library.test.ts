@@ -340,3 +340,14 @@ it("shows the effective daily schedule in Discover without exposing other settin
   expect((await read()).dailyTime).toBeNull();
   expect((await call("get","/idea-library?view=saved")).body).not.toHaveProperty("dailyTime");
 });
+
+it("says why a draft stopped to whoever may try it again, and to nobody else",async()=>{
+  await ideas().insertOne({_id:"stopped",projectId,title:"A safe first task",angle:"Brief",sources:[],createdAt:new Date().toISOString(),managerId:"x",state:"selected",provenance:{provider:"manual",model:"manual",runId:"m"}} as never);
+  await jobs().insertOne({_id:"stopped-job",projectId,kind:"draft",ideaId:"stopped",channel:"instagram",format:"carousel",state:"failed",error:"The reason it stopped."} as never);
+  expect((await call("get","/idea-library?view=production")).body.deliveries[0].error).toBe("The reason it stopped.");
+  const role=await AccessRole.create({name:"Reads ideas",grants:[{resource:"ideas",action:"read",scope:"all"},{resource:"projects",action:"read",scope:"all"}]});
+  const reader=await AdminUser.create({name:"Reader",email:"reader@example.test",role:"member",passwordHash:"unused",accessVersion:1,accessRoles:[{roleId:role.id,projectIds:null}]});
+  await Project.updateOne({_id:projectId},{$set:{memberships:[{userId:reader.id,role:"contributor"}]}});
+  const seen=await request(app).get(base+"/idea-library?view=production").auth(signAccessToken({sub:reader.id,email:reader.email,role:"member",ver:0}),{type:"bearer"});
+  expect(seen.status,JSON.stringify(seen.body)).toBe(200);expect(seen.body.deliveries[0]).toMatchObject({state:"failed"});expect(seen.body.deliveries[0].error).toBeUndefined();
+});

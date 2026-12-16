@@ -155,9 +155,11 @@ ideaCrudRoutes.get(base + "/idea-library", async (req, res) => {
   const histories = await jobs()
     .find(
       { projectId, ideaId: { $in: ideas.map((idea) => idea._id) } },
-      { projection: { ideaId: 1, state: 1, channel:1,format:1,itemId:1 } },
+      { projection: { ideaId: 1, state: 1, channel:1,format:1,itemId:1,error:1 } },
     )
     .toArray();
+  // Why a draft stopped goes to the people who may try it again or read generation, as on the settings page.
+  const reasons = (await can(req, "generation", "run", { projectId })) || (await can(req, "generation", "read", { projectId }));
   res.json({
     ideas: ideas.map((idea) => ({
       ...idea,
@@ -168,7 +170,7 @@ ideaCrudRoutes.get(base + "/idea-library", async (req, res) => {
           ["queued", "running", "generated", "applying"].includes(job.state),
       ),
     })),
-    deliveries: histories,
+    deliveries: histories.map(({ error, ...job }) => (reasons && error && ["failed", "generated"].includes(job.state) ? { ...job, error } : job)),
     ...(showSchedule ? { dailyTime: config?.enabled && config.dailySuggestions !== false ? config.time : null } : {}),
     capabilities: {...capabilities,dismiss:capabilities.update,select:await can(req,"ideas","select",{projectId})&&await can(req,"generation","run",{projectId}),retry:await can(req,"generation","run",{projectId}),feedback:await can(req,"content","review",{projectId})},
     meta: { page, total, pages: Math.max(1, Math.ceil(total / pageSize)) },

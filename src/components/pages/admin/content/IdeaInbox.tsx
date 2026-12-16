@@ -39,12 +39,13 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type Person, type Project, message } from "../business/api";
-import { contentApi, formatInstant } from "./api";
+import { contentApi, formatInstant, type Channel } from "./api";
 import { selectClass, checkboxClass } from "./studio/types";
 import { Choice, option, channelOptions } from "./views";
 import { formatsFor } from "./DeliveryControls";
 import TopicImport from "./TopicImport";
 import TopicReferences from "./TopicReferences";
+import { PlatformLogo } from "./PlatformLogo";
 
 type Idea = {
   savedAt?: string;
@@ -87,7 +88,7 @@ const deliveryLabels: Record<string, string> = {
   generated: "Draft ready to finish",
   applying: "Creating task",
   complete: "Ready in Studio",
-  failed: "Needs attention",
+  failed: "Stopped before it was ready",
 };
 const sourceCount = (idea: Idea) =>
   new Set([
@@ -112,7 +113,9 @@ export default function IdeaInbox({
   people,
   onOpen,
   discover,
+  userId,
 }: {
+  userId: string;
   discover: boolean;
   project: Project;
   people: Person[];
@@ -575,7 +578,7 @@ export default function IdeaInbox({
                 : discover
                   ? "Suggestions appear here when your team runs idea generation."
                   : view === "saved"
-                    ? "Save a suggestion or add your own brief."
+                    ? "Save a suggestion or add your own brief. Ideas already sent for drafting are under Draft history."
                     : null}
             </p>
             {view === "saved" && !query && (
@@ -626,6 +629,7 @@ export default function IdeaInbox({
                 idea={active}
                 jobs={data!.deliveries.filter((j) => j.ideaId === active._id)}
                 members={members}
+                userId={userId}
                 caps={
                   discover && caps.update ? { ...caps, select: false } : caps
                 }
@@ -809,7 +813,10 @@ function TopicDetail({
   lifecycle,
   root,
   onReferencesUpdated,
+  userId,
 }: {
+  /** Whoever opens the idea is offered as its owner when they can hold work here. */
+  userId: string;
   idea: Idea;
   jobs: Job[];
   members: Person[];
@@ -829,7 +836,7 @@ function TopicDetail({
 }) {
   const [channel, setChannel] = useState("instagram"),
     [format, setFormat] = useState("reel"),
-    [maker, setMaker] = useState("");
+    [maker, setMaker] = useState(() => (members.some((p) => p.id === userId) ? userId : ""));
   const formatTouched = useRef(false);
   useEffect(() => {
     let live = true;
@@ -909,7 +916,7 @@ function TopicDetail({
             >
               <div className="text-sm">
                 <p className="capitalize">
-                  {j.channel} · {j.format}
+                  <PlatformLogo channel={j.channel as Channel} /> · {j.format}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {deliveryLabels[j.state] ?? "Needs attention"}
@@ -920,6 +927,22 @@ function TopicDetail({
                   </p>
                 )}
               </div>
+              {["failed", "generated"].includes(j.state) && caps.retry && !inactive && (
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    void action(
+                      `/automation/jobs/${encodeURIComponent(j._id)}/retry`,
+                      {},
+                      "POST",
+                      "Trying again. It will appear in Studio when it is ready.",
+                    )
+                  }
+                >
+                  Try again
+                </Button>
+              )}
               {j.state === "complete" && j.itemId && (
                 <Button
                   size="sm"
@@ -965,7 +988,7 @@ function TopicDetail({
               onChange={setMaker}
               options={[
                 option("none", "Choose a teammate"),
-                ...members.map((p) => option(p.id, p.name)),
+                ...members.map((p) => option(p.id, p.id === userId ? `${p.name} (you)` : p.name)),
               ]}
             />
             <Button

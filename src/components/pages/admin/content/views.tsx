@@ -11,22 +11,25 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { channels, dayKey, formatDate, formatInstant, statuses, type ItemSummary, type VariantSummary } from "./api";
+import { channels, dayKey, formatDate, formatInstant, statuses, type Channel, type ItemSummary, type VariantSummary } from "./api";
 import { platformColors } from "./post-plan";
 import { DeckThumbnail } from "./studio/DeckThumbnail";
+import { PlatformLogo } from "./PlatformLogo";
 
 export type Row = { item: ItemSummary; variant?: VariantSummary };
 type Props = { rows: Row[]; onOpen: (row: Row) => void; person: (id: string | null) => string };
 
-export const option = (value: string, label: string) => ({ value, label });
+export const option = (value: string, label: string): { value: string; label: string; platform?: Channel } => ({ value, label });
+/** A platform in a picker: its mark and name in the list, its mark alone once chosen. */
+export const platformOption = (channel: Channel) => ({ ...option(channel, channels[channel]), platform: channel });
 export const statusOptions = Object.entries(statuses).map(([key, label]) => option(key, label));
-export const channelOptions = Object.entries(channels).map(([key, label]) => option(key, label));
+export const channelOptions = (Object.keys(channels) as Channel[]).map(platformOption);
 
 export function Choice({ label, value, onChange, options, disabled, className, labelHidden }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  options: { value: string; label: string; disabled?: boolean }[];
+  options: { value: string; label: string; disabled?: boolean; platform?: Channel }[];
   disabled?: boolean;
   className?: string;
   /** Keeps the label for assistive technology where the surrounding heading already names the control. */
@@ -37,12 +40,12 @@ export function Choice({ label, value, onChange, options, disabled, className, l
     <div className={cn("min-w-0", !labelHidden && "space-y-2", className)}>
       <Label htmlFor={id} className={labelHidden ? "sr-only" : undefined}>{label}</Label>
       <Select value={value} onValueChange={onChange} disabled={disabled}>
-        <SelectTrigger id={id} className="w-full">
+        <SelectTrigger id={id} className="w-full [&_[data-platform-name]]:sr-only">
           <SelectValue placeholder={label} />
         </SelectTrigger>
         <SelectContent className="maple-studio" position="popper">
-          {options.map(({ value, label, disabled }) => (
-            <SelectItem key={value} value={value} disabled={disabled}>{label}</SelectItem>
+          {options.map(({ value, label, disabled, platform }) => (
+            <SelectItem key={value} value={value} disabled={disabled}>{platform ? <span className="flex items-center gap-2"><PlatformLogo channel={platform} decorative className="size-4" /><span data-platform-name="">{label}</span></span> : label}</SelectItem>
           ))}
         </SelectContent>
       </Select>
@@ -62,6 +65,7 @@ export function StatusBadge({ row }: { row: Row }) {
 const rowKey = ({ item, variant }: Row) => `${item.id}:${variant?.channel ?? ""}`;
 const scheduled = ({ variant }: Row) => variant?.intendedAt;
 const channelText = ({ variant }: Row) => variant ? channels[variant.channel] : "No channel";
+const channelMark = ({ variant }: Row) => variant ? <PlatformLogo channel={variant.channel} /> : "No platform yet";
 const formatIcon = (format: string) => format === "reel" ? Film : format === "carousel" ? Layers : format === "text" ? Type : ImageIcon;
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
 
@@ -96,7 +100,7 @@ export function WorkList({ rows, onOpen, person }: Props) {
               <CreativeThumb row={row} className="w-11" />
               <span className="min-w-0 flex-1 space-y-1">
                 <span className="wrap-anywhere line-clamp-2 block text-sm font-medium">{row.item.title}</span>
-                <span className="block text-xs text-muted-foreground">{channelText(row)} · {person(row.item.ownerId)}{scheduled(row) ? ` · ${formatDate(scheduled(row)!)}` : " · No date"}</span>
+                <span className="block text-xs text-muted-foreground">{channelMark(row)} · {person(row.item.ownerId)}{scheduled(row) ? ` · ${formatDate(scheduled(row)!)}` : " · No date"}</span>
                 <StatusBadge row={row} />
               </span>
             </button>
@@ -126,7 +130,7 @@ export function WorkList({ rows, onOpen, person }: Props) {
                   </span>
                 </button>
               </TableCell>
-              <TableCell>{channelText(row)}</TableCell>
+              <TableCell>{channelMark(row)}</TableCell>
               <TableCell><StatusBadge row={row} /></TableCell>
               <TableCell><Owner name={person(row.item.ownerId)} className="text-sm text-foreground" /></TableCell>
               <TableCell>{row.variant?.intendedAt ? <time dateTime={row.variant.intendedAt}>{formatDate(row.variant.intendedAt)}</time> : "No date"}</TableCell>
@@ -160,7 +164,7 @@ export function WorkBoard({ rows, onOpen, person }: Props) {
           <span className="line-clamp-3 w-full text-sm leading-5 font-semibold wrap-anywhere">{row.item.title}</span>
           <span className="flex w-full items-center gap-2.5">
             <CreativeThumb row={row} className="w-12" />
-            <span className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">{row.item.format ? <span className="capitalize">{row.item.format}</span> : "No format yet"} · {channelText(row)}</span>
+            <span className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">{row.item.format ? <span className="capitalize">{row.item.format}</span> : "No format yet"} · {channelMark(row)}</span>
           </span>
           <span className="flex w-full flex-wrap items-center justify-between gap-2 border-t pt-2">
             <StatusBadge row={row} />
@@ -277,7 +281,7 @@ export function WorkCalendar({ rows, onOpen, person, onPlan, day, setDay, ops }:
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
            <div role="group" aria-label="Planner tools" className="flex flex-wrap gap-1">
-           {([["dates","Posts"],["people","Workload"],["feed","Instagram grid"]] as const).map(([key,title])=><Button key={key} size="sm" variant={panel===key?"secondary":"ghost"} aria-pressed={panel===key} onClick={()=>view(key)}>{title}</Button>)}
+           {([["dates","Posts"],["people","Workload"],["feed","Grid"]] as const).map(([key,title])=><Button key={key} size="sm" variant={panel===key?"secondary":"ghost"} aria-pressed={panel===key} onClick={()=>view(key)}>{key==="feed"&&<PlatformLogo channel="instagram"/>}{title}</Button>)}
            </div>
            <p className="text-xs text-muted-foreground">{periodRows.length} posts · Times in IST. Use Publishing to schedule.</p>
           </div>
@@ -294,7 +298,7 @@ export function WorkCalendar({ rows, onOpen, person, onPlan, day, setDay, ops }:
                 <li className="flex items-center gap-1" key={rowKey(row)}><button onClick={()=>onOpen(row)} className="flex min-w-0 flex-1 flex-wrap items-center gap-3 rounded-md p-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
                   <time className="text-xs tabular-nums text-muted-foreground" dateTime={scheduled(row)!}>{timeLabel.format(new Date(scheduled(row)!))}</time>
                   <CreativeThumb row={row} className="w-9"/>
-                  <span className="min-w-24 flex-1 font-medium wrap-anywhere">{row.item.title}<span className="block text-xs font-normal text-muted-foreground">{channelText(row)} · {person(row.item.ownerId)}</span></span>
+                  <span className="min-w-24 flex-1 font-medium wrap-anywhere">{row.item.title}<span className="block text-xs font-normal text-muted-foreground">{channelMark(row)} · {person(row.item.ownerId)}</span></span>
                   <StatusBadge row={row}/>
                 </button>{moveButton(row)}</li>)}</ul>
             </div>)}
@@ -332,7 +336,7 @@ export function WorkCalendar({ rows, onOpen, person, onPlan, day, setDay, ops }:
                           onDragStart={e=>{if(!ops.canMove||!movable(row)){e.preventDefault();return;}drag.current=row;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain","Planned post");}}
                           onDragEnd={()=>{drag.current=null;highlight("")}} onClick={() => onOpen(row)} className={cn("block w-full cursor-pointer rounded-lg border-l-2 px-1.5 py-1.5 text-left text-xs leading-4 text-slate-900 hover:brightness-95 focus-visible:outline-2",platformColors[row.variant!.channel])} title={channelText(row)+" · "+row.item.title} aria-label={`${row.item.title}, ${channelText(row)}`}>
                           <span className="flex items-center justify-between gap-1 text-[10px] font-medium">
-                          <span className="truncate">{channelText(row)}</span><span>{timeLabel.format(new Date(scheduled(row)!))}</span></span>
+                          <span className="text-xs">{channelMark(row)}</span><span>{timeLabel.format(new Date(scheduled(row)!))}</span></span>
                           <span className="my-1 line-clamp-2 font-semibold wrap-anywhere">{row.item.title}</span>
                           <span className="block truncate text-[10px] capitalize">{row.item.format} · {statuses[row.variant!.status]}</span>
                         </button>
@@ -355,7 +359,7 @@ export function WorkCalendar({ rows, onOpen, person, onPlan, day, setDay, ops }:
                 {selected.map((row) => (
                   <li className="flex items-center" key={rowKey(row)}>
                     <button type="button" onClick={() => onOpen(row)} className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2">
-                      <span className="min-w-0 wrap-anywhere"><strong>{row.item.title}</strong> · {channelText(row)}</span>
+                      <span className="min-w-0 wrap-anywhere"><strong>{row.item.title}</strong> · {channelMark(row)}</span>
                       <StatusBadge row={row}/>
                       <time className="text-muted-foreground" dateTime={row.variant!.intendedAt!}>{formatInstant(row.variant!.intendedAt!)}</time>
                     </button>{moveButton(row)}

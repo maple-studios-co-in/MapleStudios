@@ -48,10 +48,10 @@ export function DirectionStep({ w, onKeep }: { w: Workspace; onKeep?: () => void
       <div className="mx-auto w-full max-w-5xl px-5 py-8 sm:py-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div><h2 className="text-2xl font-semibold tracking-tight">{reading ? "Read the storyboard" : proposals ? "Choose a direction" : "Start with a direction"}</h2>
-            <p className="mt-1.5 max-w-[60ch] text-sm leading-6 text-muted-foreground">{reading ? "Nothing is saved yet. Use it as it is and shape it in the editor, or go back and choose another direction." : proposals ? `${["", "One way", "Two ways", "Three ways"][proposals.list.length] ?? "Ways"} to film the same approved script. The previews use the real words and your brand’s colours; pictures come later.` : "The reel team reads your approved script and proposes three ways to film it. You choose one before anything is written or drawn."}</p></div>
+            <p className="mt-1.5 max-w-[60ch] text-sm leading-6 text-muted-foreground">{reading ? "Nothing is saved yet. Use it as it is and shape it in the editor, or go back and choose another direction." : proposals ? `${["", "One way", "Two ways", "Three ways"][proposals.list.length] ?? "Ways"} to film the same script. The previews use the real words and your brand’s colours; pictures come later.` : "The reel team reads your saved script and proposes three ways to film it. You choose one before anything is written or drawn."}</p></div>
           {onKeep && <button type="button" className={quiet} onClick={onKeep}>Keep the current storyboard</button>}
         </div>
-        {!team.hasScript && <p role="status" className="mt-6 rounded-xl border bg-muted p-4 text-sm">This channel has no saved script yet. Write and save it in the Script step, then come back.</p>}
+        {!team.hasScript && <p role="status" className="mt-6 rounded-xl border bg-muted p-4 text-sm">There is no saved script yet. Write and save one in Copy, then come back.</p>}
         {team.hasScript && !team.capabilities.run && <p role="status" className="mt-6 rounded-xl border bg-muted p-4 text-sm">{team.capabilities.reason}</p>}
         {failed && !run && <p role="alert" className="mt-6 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{failed.error}</p>}
         {run ? (
@@ -85,7 +85,7 @@ export function DirectionStep({ w, onKeep }: { w: Workspace; onKeep?: () => void
               {proposals && <button type="button" className={solid} disabled={blocked || !chosen} onClick={() => chosen && void w.ask({ kind: "draft", treatmentsRunId: proposals.runId, direction: chosen.id })}>{chosen ? `Write the ${team.directions.find((d) => d.id === chosen.id)!.name.toLowerCase()} storyboard` : "Choose one to continue"}<ArrowRight className="size-4" /></button>}
               <Choice label="Length" value={seconds} disabled={blocked} className="max-w-xs" options={["15", "20", "30", "45"].map((s) => ({ id: s, label: s + " sec" }))} onChange={setSeconds} />
               <button type="button" className={proposals ? outline : solid} disabled={blocked || !team.hasScript} onClick={() => void w.ask({ kind: "directions", seconds: Number(seconds) })}>{proposals ? <RefreshCw className="size-4" /> : <Sparkles className="size-4" />}{proposals ? "Three new directions" : "Show me three directions"}</button>
-              <p className="text-xs text-muted-foreground">{team.brain.paid ? "You see the most it can cost before anything is sent." : `Free: ${team.brain.label.toLowerCase()}.`}</p>
+              <p className="text-xs text-muted-foreground">{team.brain.paid ? "You confirm before anything is sent." : `Free: ${team.brain.label.toLowerCase()}.`}</p>
             </div>
           </>
         )}

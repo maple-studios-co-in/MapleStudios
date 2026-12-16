@@ -13,6 +13,7 @@ import { linkText, surface, useEditorTheme } from "./editor-theme";
 import { cn } from "@/lib/utils";
 import { selectClass, touchTargets } from "./types";
 import type { StudioController } from "./useCarouselStudio";
+import { PlatformLogo } from "../PlatformLogo";
 
 /**
  * Shows a DOM node owned elsewhere. The item view keeps one design-tool handoff panel alive across
@@ -29,8 +30,8 @@ export function HostedNode({ node, className }: { node: HTMLElement | null; clas
   return <div ref={host} className={className} />;
 }
 
-function Block({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="space-y-3 rounded-xl border bg-card p-4" aria-label={title}><h4 className="text-sm font-semibold">{title}</h4>{children}</section>;
+function Block({ title, channel, children }: { title: string; channel?: Channel; children: ReactNode }) {
+  return <section className="space-y-3 rounded-xl border bg-card p-4" aria-label={title}><h4 className="text-sm font-semibold">{channel ? <PlatformLogo channel={channel} className="size-5" /> : title}</h4>{children}</section>;
 }
 
 /** One place for everything that leaves the studio: image files, the Figma round trip, design tools and channel attachment. */
@@ -92,7 +93,7 @@ export function ExportPanel({ onReview, s, canUpload, uploadsEnabled, handoff, o
             <Button disabled={!!busy} onClick={()=>{s.setDialog(null);onReview?.();}}>Continue to review</Button>
           </div>}
           {!attached && mayExport && s.canApply && canUpload && uploadsEnabled && (
-            <Block title={review ? channels[channel] : "Prepare for review"}>
+            <Block title={review ? channels[channel] : "Prepare for review"} channel={review ? channel : undefined}>
               {existing.length>0 && <p className="text-sm font-medium">This post already has {existing.length} {existing.length===1?"file":"files"}.</p>}
               <p className="text-xs leading-5 text-muted-foreground">The slides are saved as images on this draft, so the reviewer sees exactly what will be posted. {slides.some((entry) => entry.type === "video") && " Videos keep their original sound and picture without slide text."}</p>
               {!review && <div className="flex flex-wrap gap-2">

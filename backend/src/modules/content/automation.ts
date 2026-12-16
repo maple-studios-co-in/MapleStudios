@@ -150,7 +150,10 @@ export async function processJob(jobId:string,now=new Date(),deps:{generate:type
     await jobs().updateOne(running,{$set:{creativeContext:creative}});
     const assertCreative=async()=>{const latest=await creativeGenerationContext(creativeReq,job.projectId);if(JSON.stringify(latest)!==JSON.stringify(creative))throw AppError.conflict('Creative settings or approved guidance changed. Start a fresh request.');};
     const options={model:job.kind==="ideas"?generation.topicModel:generation.scriptModel,effort:generation.effort,maxOutputTokens:generation.maxOutputTokens};
-    const planned=reservationMicros(resolveModel(job.provider,options.model),96000,options.maxOutputTokens)+(generation.research.mode==='web'?researchReservation(generation.research):0);
+    // An idea a person wrote, with no sources to recheck, is never researched on the web, so nothing is counted for it.
+    const written=job.kind==='draft'?job.ideaSnapshot??await ideas().findOne({_id:job.ideaId,projectId:job.projectId}):null;
+    const researches=generation.research.mode==='web'&&!(written?.provenance.provider==='manual'&&!written.sources.length);
+    const planned=reservationMicros(resolveModel(job.provider,options.model),96000,options.maxOutputTokens)+(researches?researchReservation(generation.research):0);
     const latestGeneration=normalizeGeneration(await currentJobSettings(job));
     await assertRunBudget(job.projectId,job._id,Math.round(Math.min(generation.perRunUsd,latestGeneration.perRunUsd)*1000000),planned);
     let prompt:string,sources:Source[]=[];

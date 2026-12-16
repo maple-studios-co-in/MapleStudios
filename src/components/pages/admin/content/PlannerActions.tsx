@@ -18,6 +18,7 @@ import {
 } from "./api";
 import { conflicting, feedRows, movable, workItems } from "./planner-tools";
 import { CreativeThumb, type Row } from "./views";
+import { PlatformLogo } from "./PlatformLogo";
 
 export type Ops = {
   people: Person[];
@@ -219,7 +220,7 @@ export function Workload({
             >
               {i.title}
               <span className="block text-xs font-normal text-muted-foreground">
-                {i.format} · {i.variants.map(v=>channels[v.channel]).join(", ")}
+                {i.format} · <span className="inline-flex gap-1.5">{i.variants.map(v=><PlatformLogo key={v.channel} channel={v.channel}/>)}</span>
               </span>
             </button>
             <span>{person(i.ownerId)}</span>
@@ -278,7 +279,7 @@ export function Feed({ rows, download, onOpen }: { rows: Row[]; download: boolea
   const [limit, more] = useState(12);
   return (
     <section aria-label="Instagram grid preview" className="mx-auto max-w-xl space-y-3">
-      <h3 className="font-semibold">Instagram grid · {posts.length}</h3>
+      <h3 className="font-semibold"><PlatformLogo channel="instagram"/> Grid · {posts.length}</h3>
       <p className="text-xs text-muted-foreground">
         Planned order, newest first. Uses saved images, draft covers and the first storyboard still for Reels. Stories and pinned positions are excluded.
         Select a tile to edit.

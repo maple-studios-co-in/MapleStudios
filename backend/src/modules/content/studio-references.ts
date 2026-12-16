@@ -11,7 +11,7 @@ import {ProviderResultError} from './automation-provider.js';
 import {assertScope,settings,marketingProject} from './automation.js';
 import {normalizeGeneration,overRunLimit} from './generation-settings.js';
 import {prepareStudioCall,releaseUnsentStudioCall,settleStudioCall} from './studio-budget.js';
-import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imagePromptLimit,referenceImageLimit,referenceImageBounds,type ImageOptions} from './studio-settings.js';
+import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imagePromptLimit,referenceImageLimit,referenceImageBounds,type ImageOptions,noImageService} from './studio-settings.js';
 /**
  * Reference images for image generation: a style's approved references today, a character's later.
  * A reference is always an image already stored in Maple (a content asset), named by project and asset ID.
@@ -170,7 +170,7 @@ export async function generateReferencedImage(req:PolicyRequest,value:{projectId
  const allowed=async()=>{
   assertScope(projectId);await assertPermission(req,'generation','run',{projectId});await deps.beforeSend?.();
   const config=await settings().findOne({_id:projectId});if(!config?.enabled)throw AppError.conflict('Enable content generation in Settings first.');
-  const ic=await imageConfig();if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');
+  const ic=await imageConfig();if(!ic.imageEnabled||!await imageKey())throw AppError.conflict(noImageService);
   return {config,generation:normalizeGeneration(config),ic,references:await assertReferences(req,input.references,projectId)};
  };
  return withWrite(async()=>{

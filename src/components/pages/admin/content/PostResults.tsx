@@ -6,6 +6,7 @@ import { channels, dayKey, formatInstant, type Channel, type ItemSummary } from 
 import { CampaignStudio } from "./CampaignStudio";
 import { nextMonth } from "./month-plan";
 import { performance } from "./planner-tools";
+import { PlatformLogo } from "./PlatformLogo";
 
 export type Entry = { publishedAt: string; views: number; interactions: number };
 export function ResultEntry({
@@ -110,7 +111,7 @@ export function Results({
       {groups.map((g) => (
         <div key={g.channel + g.format} className="grid grid-cols-[1fr_auto] gap-2 text-sm">
           <span>
-            {channels[g.channel]} · {g.format} · {g.posts} posts · {g.views.toLocaleString()} views
+            <PlatformLogo channel={g.channel} /> · {g.format} · {g.posts} posts · {g.views.toLocaleString()} views
           </span>
           <strong>{g.rate.toFixed(2)}%</strong>
           <div className="col-span-2 h-2 rounded bg-muted">
@@ -139,7 +140,7 @@ export function Results({
         return (
           <article key={month + first.channel} className="space-y-3 rounded-xl bg-accent p-4 text-sm">
             <strong>
-              {channels[first.channel]} · {first.format} led by {(first.rate - next.rate).toFixed(2)} percentage points
+              <PlatformLogo channel={first.channel} /> · {first.format} led by {(first.rate - next.rate).toFixed(2)} percentage points
             </strong>
             <p>{goal}</p>
             {run && (

@@ -162,7 +162,7 @@ test("an automatic count steps back to none only on a refusal that is about the 
   for (const about of [
     "There are not enough empty, unprotected slides for new illustrations. Reduce the image count or remove an existing image.",
     "This style opens on a collage cover, which is made from the other slides' pictures and takes no illustration of its own, so this deck has room for 0 new illustrations. Reduce the image count or remove an existing image.",
-    "Enable the OpenAI image connector in Settings.", "Private media recovery must be ready first.",
+    "AI pictures are not switched on here. Use your own pictures, or ask an owner to connect the image service in Settings.", "Private media recovery must be ready first.",
   ]) assert.equal(illustrationsUnavailable(about), true, about);
   for (const other of [undefined, "", "Enable content generation in Settings first.", "This could cost more than the project allows for one AI run. Choose fewer pictures or a quick draft, or ask the project’s owner to raise the limit.", "Forbidden", "Save or reload the latest deck first."]) assert.equal(illustrationsUnavailable(other), false, String(other));
 });

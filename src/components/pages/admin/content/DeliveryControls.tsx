@@ -4,9 +4,10 @@ import { useState } from "react";
 import { ArrowRightLeft, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { channels, type Channel, type Item } from "./api";
+import { type Channel, type Item } from "./api";
 import type { Person } from "../business/api";
 import { Choice, channelOptions, option } from "./views";
+import { PlatformLogo } from "./PlatformLogo";
 
 export const formatOptions = [option("reel","Reel"),option("carousel","Carousel"),option("story","Story"),option("image","Image post"),option("text","Text post")];
 export const formatsFor = (channel:string) => formatOptions.filter(f=>channel==="x"?["image","text"].includes(f.value):channel==="linkedin"?!["reel","story"].includes(f.value):channel==="instagram"?f.value!=="text":true);
@@ -20,7 +21,7 @@ export default function DeliveryControls({item,channel,people,disabled,onDeliver
   const canChange=item.capabilities?.update&&!item.archived&&!item.publishingLock;
   const hasPublished=variant?.status==="published"||!!variant?.publications.length;
   return <div className="rounded-lg border bg-muted/20 p-3">
-    <div className="flex flex-wrap items-center gap-2"><Badge variant="outline">{channels[channel]}</Badge><Badge variant="secondary">{formatOptions.find(f=>f.value===item.format)?.label||item.format||"Format not set"}</Badge><span className="ml-auto text-xs text-muted-foreground">{people.find(p=>p.id===item.ownerId)?.name??"Unassigned"}</span></div>
+    <div className="flex flex-wrap items-center gap-2"><Badge variant="outline"><PlatformLogo channel={channel}/></Badge><Badge variant="secondary">{formatOptions.find(f=>f.value===item.format)?.label||item.format||"Format not set"}</Badge><span className="ml-auto text-xs text-muted-foreground">{people.find(p=>p.id===item.ownerId)?.name??"Unassigned"}</span></div>
     {canChange&&<details className="mt-3"><summary className="flex cursor-pointer items-center gap-2 text-xs font-medium"><Settings2 className="size-3.5"/>Change format, platform or owner</summary>
       <fieldset disabled={disabled} className="mt-4 space-y-4">
         {disabled&&<p className="text-xs text-muted-foreground">Save your draft changes before changing delivery or owner.</p>}

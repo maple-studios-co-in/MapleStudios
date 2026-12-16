@@ -16,6 +16,7 @@ import {directions} from "./planner-tools";
 import { nextMonth } from "./month-plan";
 import { workspaceTheme } from "./workspace-theme";
 import { ProjectStrip } from "./MediaLibrary";
+import { PlatformLogo } from "./PlatformLogo";
 
 type Quote = { token: string; maximum?: number; model: string; stages: (keyof typeof steps)[] };
 type Page = "brand" | "brief" | "results";
@@ -359,7 +360,7 @@ export function CampaignStudio({
                   <p className="text-lg font-medium">{campaign.goal}</p>
                   {campaign.artDirection&&<p>{campaign.artDirection}</p>}
                   <p>
-                    {count} {count === 1 ? "idea" : "ideas"} {monthly ? "for " + new Date(start).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) : "for the week from " + new Date(start).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })} · {platforms.map((p) => channels[p]).join(", ")}
+                    {count} {count === 1 ? "idea" : "ideas"} {monthly ? "for " + new Date(start).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) : "for the week from " + new Date(start).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })} · <span className="inline-flex gap-1.5">{platforms.map((p) => <PlatformLogo key={p} channel={p} />)}</span>
                   </p>
                   <p>
                     {profile.planning.sources.length} saved sources · {profile.planning.competitors.length} competitor
@@ -471,7 +472,7 @@ export function CampaignStudio({
                             size(Math.max(count, next.length));
                           }}
                         >
-                          {channels[p]}
+                          <PlatformLogo channel={p} className="size-4.5" />
                         </button>
                       ))}
                     </div>

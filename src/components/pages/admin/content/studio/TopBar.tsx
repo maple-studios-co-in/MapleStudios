@@ -7,6 +7,8 @@ import { primaryAction } from "./editor-shell";
 import { setEditorTheme, warnText, type EditorTheme } from "./editor-theme";
 import { Menu, MenuChoice, MenuItem, MenuLabel, MenuSeparator } from "./Menu";
 import type { StudioController } from "./useCarouselStudio";
+import { PlatformLogo } from "../PlatformLogo";
+import type { Channel } from "../api";
 
 /** What the item view tells the editor about the item around it, so the top bar can lead everywhere the item's own tabs did. */
 export type EditorFrame = {
@@ -79,7 +81,7 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
             <>
               <MenuSeparator />
               <MenuLabel>Platform · slides are 4:5 on each</MenuLabel>
-              {frame.platform.options.map((option) => <MenuChoice key={option.value} chosen={option.value === frame.platform!.value} disabled={frame.disabled && option.value !== frame.platform!.value} onSelect={() => { if (option.value !== frame.platform!.value) frame.platform!.onChange(option.value); }}>{option.label}</MenuChoice>)}
+              {frame.platform.options.map((option) => <MenuChoice key={option.value} chosen={option.value === frame.platform!.value} disabled={frame.disabled && option.value !== frame.platform!.value} onSelect={() => { if (option.value !== frame.platform!.value) frame.platform!.onChange(option.value); }}><span className="flex items-center gap-2"><PlatformLogo channel={option.value as Channel} decorative />{option.label}</span></MenuChoice>)}
             </>
           )}
           <MenuSeparator />
@@ -98,19 +100,6 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
         </p>
       </div>
 
-      <nav aria-label="Steps of this item" className="shrink-0 max-xl:hidden">
-        <ol className="flex items-center gap-1 max-xl:hidden">
-          {frame.stages.map((stage) => (
-            <li key={stage.id}>
-              <button type="button" aria-current={stage.id === "design" ? "step" : undefined} disabled={frame.disabled && stage.id !== "design"} title={stage.fact ? `${stage.label}: ${stage.fact}` : undefined} onClick={() => { if (stage.id !== "design") frame.onStage(stage.id); }}
-                className={cn("h-9 rounded-lg px-3 text-[13px] font-medium outline-offset-1 focus-visible:outline-2 focus-visible:outline-[var(--studio-select)] disabled:opacity-45", stage.id === "design" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
-                {stage.label}
-              </button>
-            </li>
-          ))}
-        </ol>
-      </nav>
-
       <div className="flex min-w-max flex-1 basis-0 items-center justify-end gap-1 max-md:flex-none">
         <button type="button" className={icon} aria-label={theme === "light" ? "Use dark theme" : "Use white theme"}
           title={theme === "light" ? "Use dark theme" : "Use white theme"} onClick={() => setEditorTheme(theme === "light" ? "dark" : "light")}>
@@ -126,11 +115,11 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
         <button type="button" className={cn(quiet, "max-md:hidden")} aria-label="Preview the slides" title="Preview the slides one at a time" onClick={onPreview}><Play aria-hidden="true" /><span className="max-lg:sr-only">Preview</span></button>
         {frame.platform && platform && (
           frame.platform.options.length > 1 ? (
-            <Menu align="end" label="Platform" trigger={<button type="button" className={cn(quiet, "max-[899px]:hidden")} aria-label={`Platform: ${platform}, 4:5. Change platform`}>{platform}<span className="font-normal text-muted-foreground"> · 4:5</span><ChevronDown className="text-muted-foreground" aria-hidden="true" /></button>}>
+            <Menu align="end" label="Platform" trigger={<button type="button" className={cn(quiet, "max-[899px]:hidden")} aria-label={`Platform: ${platform}, 4:5. Change platform`}><PlatformLogo channel={frame.platform.value as Channel} decorative /><span className="font-normal text-muted-foreground"> · 4:5</span><ChevronDown className="text-muted-foreground" aria-hidden="true" /></button>}>
               <MenuLabel>Slides are 1080 × 1350 on every platform</MenuLabel>
-              {frame.platform.options.map((option) => <MenuChoice key={option.value} chosen={option.value === frame.platform!.value} disabled={frame.disabled && option.value !== frame.platform!.value} onSelect={() => { if (option.value !== frame.platform!.value) frame.platform!.onChange(option.value); }}>{option.label}</MenuChoice>)}
+              {frame.platform.options.map((option) => <MenuChoice key={option.value} chosen={option.value === frame.platform!.value} disabled={frame.disabled && option.value !== frame.platform!.value} onSelect={() => { if (option.value !== frame.platform!.value) frame.platform!.onChange(option.value); }}><span className="flex items-center gap-2"><PlatformLogo channel={option.value as Channel} decorative />{option.label}</span></MenuChoice>)}
             </Menu>
-          ) : <p className="px-2 text-xs font-medium text-muted-foreground max-[1370px]:hidden">{platform}<span className="font-normal text-muted-foreground"> · 4:5</span></p>
+          ) : <p className="px-2 text-xs font-medium text-muted-foreground max-[1370px]:hidden"><PlatformLogo channel={frame.platform.value as Channel} /><span className="font-normal text-muted-foreground"> · 4:5</span></p>
         )}
         <div className="flex shrink-0 items-stretch" role="group" aria-label={primary === "save" ? "Save and export" : "Export"}>
           {primary === "save" ? (

@@ -39,7 +39,8 @@ import {
   localInput, readAsset, statuses, toInstant, uploadAsset, cancelAssetUpload, validateUploadFile, UploadPendingError,
   type Asset, type Channel, type Item, type ReviewAction, type Snapshot, type Variant, type UploadProgress, type UploadResume,
 } from "./api";
-import { Choice, option, StatusBadge, type Row } from "./views";
+import { Choice, option, StatusBadge, type Row, platformOption } from "./views";
+import { PlatformLogo } from "./PlatformLogo";
 
 type EditorProps = {
   backLabel?: string;
@@ -109,7 +110,7 @@ function AssetPreviewBody({ asset, projectId }: { asset: Asset; projectId: strin
   );
 }
 
-function PostPreview({assets,caption,projectId,channel}:{assets: Asset[];caption:string;projectId:string;channel:Channel}) {
+function PostPreview({assets,caption,projectId}:{assets: Asset[];caption:string;projectId:string}) {
   const {download}=useContext(ItemPermissions);
   const [index,select]=useState(0);
   const files=download ? assets.filter(file=>file.mime!=="application/pdf") : [];
@@ -124,7 +125,7 @@ function PostPreview({assets,caption,projectId,channel}:{assets: Asset[];caption
       </div>}
     </div>}
     <div className={active?"min-w-0":"sm:col-span-2"}>
-      <h4 className="mb-2 text-sm font-semibold">{channels[channel]} · Saved post</h4>
+      <h4 className="mb-2 text-sm font-semibold">Saved post</h4>
       <p className="wrap-anywhere whitespace-pre-wrap text-sm">{caption||"No caption saved."}</p>
       {assets.length!==files.length && <p className="mt-3 text-xs text-muted-foreground">{assets.length-files.length} attachments without a preview</p>}
     </div>
@@ -340,7 +341,7 @@ function BriefForm({ item, projectId, people, canEdit, canAssign, onSubmit, init
             <Label className="cursor-pointer" key={channel}>
               <Checkbox checked={selectedChannels.includes(channel)} onCheckedChange={(checked) =>
                 setSelectedChannels((current) => checked ? [...current, channel] : current.filter((entry) => entry !== channel))} />
-              {channels[channel]}
+              <PlatformLogo channel={channel} className="size-4.5" />
             </Label>
           ))}
         </fieldset>
@@ -487,7 +488,7 @@ function VariantPanel({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-medium">{channels[channel]}</h3>
+        <h3 className="text-base font-medium"><PlatformLogo channel={channel} className="size-5" /></h3>
         <StatusBadge row={{ item, variant }} />
       </div>
       {change && section!=="publish" && section!=="brief" && <section aria-label="Changes asked for" className="space-y-2 rounded-xl border border-primary/40 bg-accent p-4 text-sm text-accent-foreground">
@@ -496,7 +497,7 @@ function VariantPanel({
         {section==="review" && canEdit && <div className="flex flex-wrap gap-2"><Button type="button" size="sm" onClick={onDesign}>{item.format==="carousel"?"Edit the slides":"Open design"}</Button><Button type="button" size="sm" variant="outline" onClick={onCopy}>Edit the caption</Button></div>}
       </section>}
       {variant && (section==="review"||section==="publish") && <>
-        <PostPreview key={variant.revision} assets={variant.snapshot?.assets??variant.assets} caption={variant.snapshot?.caption??variant.caption} projectId={projectId} channel={channel}/>
+        <PostPreview key={variant.revision} assets={variant.snapshot?.assets??variant.assets} caption={variant.snapshot?.caption??variant.caption} projectId={projectId}/>
         {section==="review" && !!gaps.length && <section aria-label="Worth adding first" className="space-y-2 rounded-xl border bg-accent p-4 text-sm text-accent-foreground">
           <h4 className="font-semibold">{canSubmit?"Check before you send it":"Missing from this post"}</h4>
           <ul className="list-disc space-y-1 pl-5">{gaps.map(gap=><li key={gap.id}>{gap.text}</li>)}</ul>
@@ -845,16 +846,17 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
               <BriefForm projectId={project.id} key={reloadKey} item={null} initialFormat={initialFormat} people={assignable} canEdit={lead} canAssign={project.capabilities.assignContent===true}
                 onSubmit={(fields) => void mutate(() => contentApi(path, "POST", fields), "Content item created.")} />
             ) : (
-              <Tabs value={tab} className={immersive ? "min-h-0 flex-1 gap-0" : "gap-4"}>
+              <div className={immersive ? "flex min-h-0 flex-1 flex-col" : "grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-3 sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:gap-x-6"}>
+              {!immersive && <fieldset className="sticky top-0 min-w-0 self-start" disabled={working || stale}>
+                <CreativeFlow value={tab==='activity'?null:stage} facts={creativeStageFacts(item,item.variants.find(v=>v.channel===selectedChannel))} onChange={next=>navigateStage(next)}/>
+              </fieldset>}
+              <Tabs value={tab} className={immersive ? "min-h-0 flex-1 gap-0" : "min-w-0 gap-4"}>
                 <fieldset className="sticky -top-4 z-10 min-w-0 space-y-1 sm:-top-6 border-b bg-background py-1" hidden={immersive} disabled={working || stale}>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <Choice label="Platform" className="w-36" value={selectedChannel} onChange={channel=>navigateStage(stage,channel as Channel)} options={channelKeys.filter(channel=>canEdit||item.variants.some(v=>v.channel===channel)).map(channel=>option(channel,channels[channel]))}/>
-                    <div className="min-w-0 flex-1 basis-[540px] max-lg:order-last"><CreativeFlow compact value={tab==='activity'?null:stage} facts={creativeStageFacts(item,item.variants.find(v=>v.channel===selectedChannel))} onChange={next=>navigateStage(next)}/></div>
-                    <Button type="button" className="max-lg:ml-auto" aria-label="Activity and history" variant={tab==='activity'?'secondary':'ghost'} size="sm" aria-pressed={tab==='activity'} onClick={()=>setTab(tab==='activity'?(stage==='brief'?'brief':stage==='design'&&item.format==='carousel'?'studio':selectedChannel):'activity')}><History className="size-4" aria-hidden="true"/><span className="max-lg:hidden">Activity & history</span></Button>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium">{planLabel}</span>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <Choice label="Platform" labelHidden className="w-18" value={selectedChannel} onChange={channel=>navigateStage(stage,channel as Channel)} options={channelKeys.filter(channel=>canEdit||item.variants.some(v=>v.channel===channel)).map(platformOption)}/>
+                    <span className="min-w-0 text-xs font-medium">{planLabel}</span>
                     <Button type="button" size="sm" variant="outline" onClick={openPlan}>{canEdit?"Edit plan":"View plan"}</Button>
+                    <Button type="button" className="ml-auto" aria-label="Activity and history" variant={tab==='activity'?'secondary':'ghost'} size="sm" aria-pressed={tab==='activity'} onClick={()=>setTab(tab==='activity'?(stage==='brief'?'brief':stage==='design'&&item.format==='carousel'?'studio':selectedChannel):'activity')}><History className="size-4" aria-hidden="true"/><span className="max-lg:hidden">Activity & history</span></Button>
                   </div>
                 </fieldset>
                 <fieldset className="min-w-0 empty:hidden" hidden={immersive} disabled={working || stale}>
@@ -994,7 +996,7 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
                     <ol className="divide-y rounded-md border">
                       {[...item.history].reverse().map((entry, index) => (
                         <li key={index} className="space-y-1 p-3 text-sm">
-                          <p className="font-medium">{historyLabels[entry.action] ?? historyFallback(entry.action)}{entry.channel && ` · ${channels[entry.channel]}`}</p>
+                          <p className="font-medium">{historyLabels[entry.action] ?? historyFallback(entry.action)}{entry.channel && <> · <PlatformLogo channel={entry.channel} /></>}</p>
                           <p className="text-xs text-muted-foreground">{personName(entry.actor)} · {formatInstant(entry.at)}</p>
                           {entry.reason && <p className="wrap-anywhere whitespace-pre-wrap">{entry.reason}</p>}
                           {entry.snapshot && (
@@ -1009,6 +1011,7 @@ export default function ItemEditor({ backLabel, project, people, uploadsEnabled,
                   </section>
                 </TabsContent>
               </Tabs>
+              </div>
             )}
           </fieldset>
         </div>

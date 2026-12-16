@@ -69,9 +69,11 @@ describe('the director',()=>{
   const d=desk({'Reel director':[answer({hook:'Too long a plunge can ruin the brew'}),answer()]});
   const t=await direct(input(),'field-guide',[],d.send);expect(t).toMatchObject({id:'field-guide',hook:'How slowly do you press?',seconds:18});
   expect(d.asked[1]!.prompt).toMatch(/causes a result that the facts do not mention/);
-  await expect(direct(input(),'field-guide',[],desk({'Reel director':[answer({closing:'Press for 10 minutes'}),answer({closing:'Press for 10 minutes'})]}).send)).rejects.toThrow(/figure that is not in the facts/);
+  // The team is told what was wrong; the person is told what they can do about it.
+  const twice=desk({'Reel director':[answer({closing:'Press for 10 minutes'}),answer({closing:'Press for 10 minutes'})]});
+  await expect(direct(input(),'field-guide',[],twice.send)).rejects.toThrow(/could not be used this time. Nothing in the reel was changed/);expect(twice.asked[1]!.prompt).toMatch(/figure that is not in the facts/);
  });
- it('keeps the three directions apart',async()=>{await expect(direct(input(),'bold-type',[treatment],desk({'Reel director':[answer({beats:answer().beats.concat([{name:'More',purpose:'x'}])}),answer({beats:answer().beats.concat([{name:'More',purpose:'x'}])})]}).send)).rejects.toThrow(/too close to another direction/);});
+ it('keeps the three directions apart',async()=>{const d=desk({'Reel director':[answer({beats:answer().beats.concat([{name:'More',purpose:'x'}])}),answer({beats:answer().beats.concat([{name:'More',purpose:'x'}])})]});await expect(direct(input(),'bold-type',[treatment],d.send)).rejects.toThrow(/could not be used this time/);expect(d.asked[1]!.prompt).toMatch(/too close to another direction/);});
 });
 
 describe('the scriptwriter',()=>{
@@ -105,6 +107,13 @@ describe('pictures and changes',()=>{
  const shot=(n:number,subject:string,action:string,angle='close-up')=>({n,subject,action,environment:'a pale kitchen counter',angle,movement:'push-in',transition:'cut'});
  it('fixes the product by the name the goal gives it',async()=>{
   const d=desk({'Art director':[{...sheet,product:'A cylindrical container'},sheet]});expect((await designContinuity(input(),treatment,script,d.send)).product).toBe(sheet.product);expect(d.asked[1]!.prompt).toMatch(/name the object the way the goal does/);
+ });
+ it('keeps the paid work when the second look sheet still has an odd phrase, and takes out what may never be drawn',async()=>{
+  const odd={...sheet,setting:'A small desk, with a draft on screen'},d=desk({'Art director':[odd,{...odd,props:'A pen, a mug with a logo, a notebook'}]});
+  const c=await designContinuity(input(),treatment,script,d.send);
+  expect(d.asked).toHaveLength(2);expect(c.setting).toBe(odd.setting);expect(c.props).toBe('A pen, a notebook');
+  // A part that is nothing but what may never be drawn leaves its place to the scenes.
+  const e=desk({'Art director':[odd,{...odd,grade:'A caption in gold'}]});expect((await designContinuity(input(),treatment,script,e.send)).grade).toBe('as each scene describes it');
  });
  it('sends back a shot that repeats another, leans on another or has no action, and changes a framing used twice in a row itself',async()=>{
   const d=desk({'Storyboard artist':[{scenes:[shot(1,'a hand on the press','one hand presses the plunger slowly down'),shot(2,'the same press as before','one hand presses the plunger slowly down'),shot(3,'a mug','pour')]},{scenes:[shot(1,'changed','changed should not be used'),shot(2,'coffee grounds in a cup','dark grounds settle at the bottom of the cup'),shot(3,'a speckled mug','hot coffee pours from the press into the mug')]}]});

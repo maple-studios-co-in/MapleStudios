@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { channels, contentApi, isAccessDenied, itemCollection, toInstant, type Item, type Channel } from "./api";
 import { formatOptions, formatsFor } from "./DeliveryControls";
 import { applyPlanTimes } from "./post-plan";
+import { PlatformLogo } from "./PlatformLogo";
 
 export type PlanSeed = { day: string; format?: string; channel?: Channel };
 export function PlanPost({ projectId, ownerId, seed, onSave, onPlanned, onClose, onAccessLost, onRefresh }: {
@@ -78,7 +79,7 @@ export function PlanPost({ projectId, ownerId, seed, onSave, onPlanned, onClose,
             {(Object.keys(channels) as Channel[]).map(channel=><div key={channel} className="flex min-h-13 items-center justify-between gap-2 py-1">
               <label className="flex min-h-10 items-center gap-3 text-sm">
                 <input type="checkbox" className="size-4 accent-primary" checked={times[channel]!==undefined} disabled={!compatible(channel,format)}
-                  onChange={e=>{const next={...times};if(e.target.checked)next[channel]="10:00";else delete next[channel];setTimes(next);}}/>{channels[channel]}</label>
+                  onChange={e=>{const next={...times};if(e.target.checked)next[channel]="10:00";else delete next[channel];setTimes(next);}}/><PlatformLogo channel={channel} className="size-4.5"/></label>
               {times[channel]!==undefined ? <Input className="w-36" type="time" required aria-label={channels[channel]+" time"} value={times[channel]}
                 onChange={e=>setTimes({...times,[channel]:e.target.value})}/> : !compatible(channel,format) && <span className="text-xs text-muted-foreground">Choose another format</span>}
             </div>)}

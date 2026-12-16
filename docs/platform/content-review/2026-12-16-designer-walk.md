@@ -33,14 +33,31 @@ Walked by hand the same evening, at 1440 px, with the three made-up accounts.
 Phone (375 px) and tablet (768 px): home, Review, Publish and the slide editor fit, with nothing cut off at the side.
 Keyboard: a post opens with Enter, every control is reached in order, Escape closes one layer at a time and focus returns.
 
+## Planner, ideas and reels, the same evening
+
+| Where it broke | What changed |
+| --- | --- |
+| All 12 planned opening lines began with the brand's name, and some invented how it works | Lines speak to the reader and claim nothing about the brand that was not supplied |
+| A planned carousel stopped at "the conservative reservation exceeds the saved per-run cap" | Plain reason, and a quick draft in one press. Quick drafts now follow the planned copy |
+| Twelve posts given at once made twelve notices | One notice |
+| An idea written by hand was refused for the cost of web research it never does | Research is counted only when it can happen |
+| A stopped draft gave no reason, and trying again was hidden | The reason and Try again are beside it, for people who may generate |
+| One odd phrase discarded a whole paid reel storyboard | It is settled by rule, as the other roles' work is. Real people, logos and lettering are still taken out |
+| A post made by a designer was nobody's | Its maker owns it, unless an owner was named or left out on purpose |
+
+## Owner's design changes
+
+The steps of a post, the carousel editor and the reel workspace run from top to bottom at the left. Platforms show their
+mark instead of their name, with the name on hover, for screen readers and beside the mark in a picker.
+Before and after: `2026-12-16-vertical-steps.png`.
+
 ## Not checked
 
-- Scheduling and posting to a real account. The trial has no connected account.
-- A real slow connection for video uploads. The limits are covered by tests.
-- The caption has been tried with one real draft. The figure rule on captions is covered by tests only.
-- The planner, ideas, reels and insights screens were not walked in this round.
+- Posting to a real account, and a slow connection for video uploads.
+- AI pictures and generated video for reels. No image or video service is connected in the trial, on purpose.
+- The larger creative team run for carousels, which the trial's limit does not allow.
+- Platform names inside sentences and in two plain drop-down lists (the week filter and the generate box) are still words.
 
 ## For the owner to decide
 
-- A post made by someone who may not assign work stays "Unassigned", so it is missing from that person's My work.
 - Picture edits and the art-direction finish still need the "costs" permission, so most designers cannot use them.

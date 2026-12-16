@@ -24,5 +24,5 @@ export async function callTotals(projectId:string,jobIds:string[]){
 export async function assertRunBudget(projectId:string,jobId:string,limitMicros:number,plannedMicros:number){
  const previous=await calls().find({projectId,jobId}).toArray();
  const committed=previous.reduce((sum,call)=>sum+(call.costMicros??call.reservedMicros),0);
- if(!Number.isSafeInteger(limitMicros)||!Number.isSafeInteger(plannedMicros)||plannedMicros<0||committed+plannedMicros>limitMicros)throw AppError.conflict('Per-run budget reached. Earlier charges and uncertain calls remain counted; review the limits before retrying.');
+ if(!Number.isSafeInteger(limitMicros)||!Number.isSafeInteger(plannedMicros)||plannedMicros<0||committed+plannedMicros>limitMicros)throw AppError.conflict((committed?'What this run has already used leaves too little of the project’s limit for one AI run. Ask the project’s owner to check the limit before trying again.':'This could cost more than the project allows for one AI run. Ask the project’s owner to raise the limit in Settings.'));
 }

@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { channels, statuses } from "./api";
+import { statuses } from "./api";
 import { CreativeThumb, type Row } from "./views";
 import { FormatArt } from "./StudioArtwork";
 import { formatOptions } from "./DeliveryControls";
+import { PlatformLogo } from "./PlatformLogo";
 
 export function VisualLibrary({ rows, onOpen }: { rows: Row[]; onOpen: (row: Row) => void }) {
   const [count, show] = useState(16);
@@ -34,7 +35,7 @@ export function VisualLibrary({ rows, onOpen }: { rows: Row[]; onOpen: (row: Row
               </span>
               <span className="mt-2 block truncate text-sm font-semibold">{item.title}</span>
               <span className="block text-xs leading-5 text-muted-foreground">
-                {variant ? channels[variant.channel] + " · " + statuses[variant.status] : "Choose a platform"}
+                {variant ? <><PlatformLogo channel={variant.channel} /> · {statuses[variant.status]}</> : "Choose a platform"}
               </span>
             </button>
           </li>

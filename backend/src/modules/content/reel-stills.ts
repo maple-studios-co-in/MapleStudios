@@ -21,7 +21,7 @@ import {characterRule,noText,portableStyle} from './studio-carousel.js';
 import {resolveStudioStyle,type StyleProfile} from './studio-styles.js';
 import {creativeGenerationContext} from './creative-settings.js';
 import {generateReferencedImage,inspectReference,assertReferences,readableReferences,type AnyReference,type AssetReference} from './studio-references.js';
-import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imageSizes,imageQualities,ownerSettings,referenceImageLimit,referenceImageBounds,type ImageOptions} from './studio-settings.js';
+import {imageConfig,imageKey,imageHoldMicros,imageOptionsSchema,imageSizes,imageQualities,ownerSettings,referenceImageLimit,referenceImageBounds,type ImageOptions,noImageService} from './studio-settings.js';
 import {resolveRunCharacter,realPersonPhrase} from './studio-characters.js';
 import {readReel,stillsStatus,drawnScenes,assertStoryboardApproved} from './reel.js';
 import type {ReelScene} from './reel-schema.js';
@@ -168,7 +168,7 @@ async function stillsContext(req:PolicyRequest,projectId:string,itemId:string,ch
  const options=optionsSchema.parse(value??{});
  const config=await settings().findOne({_id:projectId});if(!config?.enabled)throw AppError.conflict('Enable content generation in Settings first.');
  const generation=normalizeGeneration(config),ic=await imageConfig();
- if(!ic.imageEnabled||!await imageKey())throw AppError.conflict('Enable the OpenAI image connector in Settings.');
+ if(!ic.imageEnabled||!await imageKey())throw AppError.conflict(noImageService);
  if(!uploadsEnabled())throw AppError.unavailable('Private media recovery must be ready first.');
  const creative=await creativeGenerationContext(req,projectId),style=await resolveStudioStyle(req,projectId,creative.profile.defaults.styleId);
  const image=imageOptionsSchema.parse({size:REEL_FRAME.size,quality:options.imageQuality??creative.profile.defaults.imageQuality});
