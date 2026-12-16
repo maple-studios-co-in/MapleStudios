@@ -14,7 +14,7 @@ export const adminPageResources:Record<string,string[]>={
 };
 export function canVisitAdmin(account:PermissionAccount,path:string){
  if(!account)return false;
- if(path==='/admin/whatsapp'||path.startsWith('/admin/whatsapp/'))return account.role==='owner';
+ if(path==='/admin/invites'||path==='/admin/whatsapp'||path.startsWith('/admin/whatsapp/'))return account.role==='owner';
  if(['/admin/connections','/admin/content/connectors/canva','/admin/content/connectors/figma','/admin/settings','/admin/my-workspace','/admin/components'].includes(path))return true;
  const base=Object.keys(adminPageResources).sort((a,b)=>b.length-a.length).find(p=>path===p||(p!=='/admin'&&path.startsWith(p+'/')));
  return !!base&&adminPageResources[base].some(resource=>canAccess(account,resource,'read'));

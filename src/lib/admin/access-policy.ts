@@ -1,3 +1,4 @@
+import { contentOrigin, isContentHost } from "@/lib/content-host";
 import { canAccess, type PermissionAccount } from "./permissions";
 export type StudioRole = "owner" | "admin" | "member";
 
@@ -22,7 +23,9 @@ export function sameOriginMutation(req: Request): boolean {
   try {
     // Proxy requests may carry an internal URL. Use the configured public
     // origin rather than trusting client-controlled forwarding headers.
-    const expected = new URL(process.env.MAPLE_PUBLIC_ORIGIN || req.url);
+    // Each address accepts changes from its own pages only: the two share a site, so cookies alone would not keep them apart.
+    const host = req.headers.get("host") ?? "";
+    const expected = new URL(isContentHost(host) ? contentOrigin(host) : process.env.MAPLE_PUBLIC_ORIGIN || req.url);
     return ["http:", "https:"].includes(expected.protocol) && origin === expected.origin;
   } catch {
     return false;

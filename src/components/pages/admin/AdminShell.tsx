@@ -42,6 +42,7 @@ import { sessionFetch } from "@/lib/admin/session-client";
 import { type StudioRole } from "@/lib/admin/access-policy";
 import LogoMark from "@/components/common/LogoMark";
 import Bell from "./notifications/Bell";
+import { isContentHost } from "@/lib/content-host";
 
 /** Individual sessions are held in HttpOnly cookies; each API checks current access. */
 type AdminCtx = {
@@ -65,7 +66,7 @@ type NavItem = { href: string; label: string; icon: typeof Gauge; exact?: boolea
 
 /** Grouped rail. Enquiries has one entry point; the legacy inbox route remains available. */
 const NAV: { group: string; items: NavItem[] }[] = [
-  {group:"Business",items:[{href:"/admin/clients",label:"Clients",icon:Handshake},{href:"/admin/projects",label:"Projects",icon:Briefcase},{href:"/admin/content",label:"Content",icon:CalendarClock},{href:"/admin/drafts",label:"Client drafts",icon:FileText},{href:"/admin/company",label:"Company & templates",icon:SettingsIcon}]},
+  {group:"Business",items:[{href:"/admin/clients",label:"Clients",icon:Handshake},{href:"/admin/projects",label:"Projects",icon:Briefcase},{href:"/admin/content",label:"Content",icon:CalendarClock},{href:"/admin/invites",label:"Invite requests",icon:Mail},{href:"/admin/drafts",label:"Client drafts",icon:FileText},{href:"/admin/company",label:"Company & templates",icon:SettingsIcon}]},
   {group:"Team",items:[{href:"/admin/my-workspace",label:"My workspace",icon:LayoutDashboard},{href:"/admin/connections",label:"My connections",icon:Link2},{href:"/admin/tasks",label:"Tasks",icon:ListTodo},{href:"/admin/team",label:"Team & attendance",icon:Users},{href:"/admin/careers",label:"Careers",icon:UserPlus},{href:"/admin/offers",label:"Offers & onboarding",icon:FileText},{href:"/admin/payroll",label:"Payroll",icon:FileText}]},
   {
     group: "Studio",
@@ -121,6 +122,9 @@ const NAV: { group: string; items: NavItem[] }[] = [
 
 
 
+// What the console holds at Maple Content's own address. The website refuses the rest there.
+const PRODUCT_PAGES = ["/admin/content", "/admin/connections", "/admin/invites"];
+
 export default function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -134,9 +138,12 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [navOpen, setNavOpen] = useState(false);
+  const [product, setProduct] = useState(false);
+  const nav = product ? NAV.map(section => ({ ...section, items: section.items.filter(item => PRODUCT_PAGES.includes(item.href)) })) : NAV;
 
   useEffect(() => {
     let alive=true;
+    if(isContentHost(window.location.host)) { setProduct(true); document.title="Maple Content"; }
     if(new URLSearchParams(window.location.search).get("forgot")==="1") setRecovering(true);
     sessionStorage.removeItem("maple-admin-key");
     void sessionFetch("/api/admin/session").then(async response=>{
@@ -193,13 +200,13 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           className="w-full max-w-[400px] rounded-[14px] border border-[#d8c3a5]/30 bg-[#fff8ed] p-8 shadow-[0_30px_80px_rgba(0,0,0,0.45)]"
         >
           <p className="font-sans-luxury text-[10px] font-bold uppercase tracking-[0.22em] text-[#741a14]">
-            Authoring console
+            {product ? "By invitation" : "Authoring console"}
           </p>
           <h1 className="mt-3 font-serif-luxury text-[32px] leading-none text-[#11100e]">
-            Sign in to Maple
+            {product ? "Sign in to Maple Content" : "Sign in to Maple"}
           </h1>
           <p className="mt-2 font-sans-luxury text-[13px] leading-[1.5] text-[#62554b]">
-            Use your individual Maple Studios account.
+            {product ? <>Use the account you were invited with. No account? <Link href="/#waitlist" className="font-semibold text-[#741a14] underline underline-offset-4">Request an invite</Link></> : "Use your individual Maple Studios account."}
           </p>
           <input type="email" value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="username" aria-label="Work email" placeholder="you@maplestudios.ai" className="mt-6 w-full rounded border border-[#d8c3a5] bg-white px-4 py-3 text-[#11100e]" />
           <input
@@ -250,13 +257,13 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           <Link href="/admin" className="flex items-center gap-2 px-5 py-5">
             <LogoMark className="h-[20px] w-auto text-foreground" />
             <span className="font-sans text-[16px] font-semibold leading-none text-foreground">
-              maple<span className="text-foreground">.</span>studios
-              <span className="text-foreground">.</span>
+              {product ? "Maple Content" : <>maple<span className="text-foreground">.</span>studios
+              <span className="text-foreground">.</span></>}
             </span>
           </Link>
 
           <nav className="flex-1 px-2.5 pb-4">
-            {NAV.filter(section=>section.items.some(item=>canVisitAdmin(account,item.href))).map((section) => (
+            {nav.filter(section=>section.items.some(item=>canVisitAdmin(account,item.href))).map((section) => (
               <div key={section.group} className="mb-4">
                 <p className="px-3 pb-1.5 font-sans text-[11px] font-medium text-muted-foreground">
                   {section.group}
@@ -297,7 +304,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           </nav>
 
           <p className="px-5 py-4 font-sans text-[11px] font-medium text-muted-foreground">
-            Admin · v1.0
+            {product ? "By invitation" : "Admin · v1.0"}
           </p>
         </aside>
 

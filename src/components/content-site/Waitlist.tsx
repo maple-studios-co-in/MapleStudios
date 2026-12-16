@@ -33,7 +33,7 @@ export function Waitlist({ consent }: { consent: string }) {
       else if (response.status === 400) setError("Check your email address and optional answer, then try again.");
       else setError("We couldn’t save your details. Please try again.");
     } catch {
-      setError("We couldn’t reach the waitlist. Check your connection and try again.");
+      setError("We couldn’t send your request. Check your connection and try again.");
     } finally {
       setPending(false);
     }
@@ -42,8 +42,8 @@ export function Waitlist({ consent }: { consent: string }) {
   return (
     <section id="waitlist" className="mc-wait" aria-labelledby="mc-invite" tabIndex={-1}>
       <div>
-        <h2 id="mc-invite" ref={confirmation} tabIndex={-1}>{joined ? "You’re on the list." : "Be first to try it."}</h2>
-        <p>{joined ? "Thanks for joining the Maple Content waitlist." : "We’re opening Maple Content to a small group of designers."}</p>
+        <h2 id="mc-invite" ref={confirmation} tabIndex={-1}>{joined ? "Request received." : "By invitation, for now."}</h2>
+        <p>{joined ? "We’ll write to you when there’s a place." : "We’re opening Maple Content to a few designers at a time. Tell us where to write."}</p>
       </div>
       {!joined && (
         <form method="post" action="/api/waitlist" onSubmit={submit} aria-describedby="mc-consent">
@@ -57,7 +57,7 @@ export function Waitlist({ consent }: { consent: string }) {
           <p id="mc-consent">{consent} <a href="/privacy" target="_top">Privacy notice</a></p>
           {error && <p role="alert">{error}</p>}
           <Button type="submit" disabled={pending} className="mc-cta">
-            {pending ? "Joining…" : "Join the waitlist"} <ArrowRight aria-hidden />
+            {pending ? "Sending…" : "Request an invite"} <ArrowRight aria-hidden />
           </Button>
         </form>
       )}

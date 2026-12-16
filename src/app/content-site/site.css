@@ -125,6 +125,15 @@ html:has(.mc-site) {
 .mc-copy p, .mc-wait > div p { max-width: 21em; }
 .mc-copy button, .mc-site a:not(.mc-cta) { text-decoration: underline; text-underline-offset: 4px; }
 .mc-copy button { margin-top: 18px; font-weight: 530; }
+.mc-enter { display: flex; align-items: center; gap: 22px; font-size: 15px; }
+.mc-how { display: grid; grid-template-columns: 2fr 3fr; gap: 6%; margin-inline: var(--gutter); padding-block: clamp(60px, 7vw, 110px); border-top: 1px solid var(--rule); }
+.mc-how > h2 { max-width: 8em; }
+.mc-how li { display: grid; grid-template-columns: 7.5em 1fr; align-items: baseline; padding-block: 24px; border-bottom: 1px solid var(--rule); }
+.mc-how li:first-child { padding-top: 0; }
+.mc-how li:last-child { border-bottom: 0; }
+.mc-how h3 { font-size: clamp(21px, 1.8vw, 26px); font-weight: 570; letter-spacing: -.04em; }
+.mc-how p { max-width: 30em; font-size: 17px; line-height: 1.5; color: #5c5c57; letter-spacing: -.015em; }
+.mc-where { display: flex; gap: 16px; margin-top: 14px; font-size: 18px; }
 .mc-wait { border-top: 1px solid var(--rule); min-height: 420px; }
 .mc-wait h2 { font-size: clamp(45px, 5.4vw, 86px); }
 .mc-wait form { display: grid; gap: 20px; max-width: 530px; }
@@ -162,6 +171,9 @@ footer.mc-row div { display: flex; gap: 20px; font-size: 14px; }
   .mc-tools label { font-size: 13px; gap: 5px; padding: 9px 2.3vw; }
   .mc-tools span { width: 15px; height: 15px; }
   .mc-step { display: none; }
+  .mc-enter { gap: 13px; font-size: 13px; }
+  .mc-how { grid-template-columns: 1fr; gap: 30px; padding-block: 55px; }
+  .mc-how li { grid-template-columns: 1fr; gap: 6px; padding-block: 20px; }
   .mc-copy, .mc-wait { flex-direction: column; gap: 38px; padding-block: 55px; }
   .mc-wait form { width: 100%; max-width: none; }
   footer.mc-row div { gap: 13px; font-size: 13px; }

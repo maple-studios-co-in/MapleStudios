@@ -8,18 +8,16 @@ const { NextRequest } = require("next/server");
 const { unstable_doesMiddlewareMatch: matches } = require("next/experimental/testing/server");
 const host = "content.maplestudios.ai";
 const redirects = [];
+const contentHost = loadModule("../../lib/content-host.ts", import.meta.url, require);
 const { config, middleware } = loadModule("../../middleware.ts", import.meta.url, name => {
+  if (name === "@/lib/content-host") return contentHost;
   if (name === "@/lib/admin/cms/redirects") return { findRedirect: async path => {
     redirects.push(path);
     return path === "/old" ? { to: "/new", code: 301 } : null;
   } };
-  if (name === "node:fs/promises") return { readFile: async () => JSON.stringify({ pages: {
-    "/layout": ["static/chunks/common.js"],
-    "/content-site/page": ["static/css/site.css"],
-    "/admin/page": ["static/chunks/private.js"],
-  } }) };
   return require(name);
 });
+const { sameOriginMutation } = loadModule("../../lib/admin/access-policy.ts", import.meta.url, name => name === "@/lib/content-host" ? contentHost : {});
 
 function check(path, method = "GET", domain = host) {
   const headers = { host: domain };
@@ -38,21 +36,48 @@ test("only the content host rewrites its root and signup POST, without query par
   assert.deepEqual(redirects, []);
 });
 
-test("the product host refuses unrelated pages, APIs, internal destinations, fonts and assets", async () => {
-  for (const path of ["/old", "/work", "/admin", "/admin/users", "/api/admin", "/api/v2/waitlist",
-    "/api/waitlist", "/api/inquiries", "/content-site", "/content-site/join", "/content-site/extra.svg",
-    "/fonts/catilde-regular.woff2", "/_next/image", "/_next/static/chunks/private.js", "/robots.txt", "/favicon.ico"]) {
+test("the product host refuses the rest of the console, its APIs, internal destinations and unrelated pages", async () => {
+  for (const path of ["/old", "/work", "/about", "/admin/clients", "/admin/leads", "/admin/tasks", "/admin/team", "/admin/payroll", "/admin/settings", "/admin/contentious",
+    "/api/admin", "/api/admin/summary", "/api/admin/cms/doc/settings", "/api/admin/session/extra", "/api/v2/admin/leads", "/api/v2/team/self/offers",
+    "/api/v2/business/clients", "/api/v2/business/projects/not-an-id", "/api/v2/access/roles", "/api/v2/Content/config", "/api/v2/team/notifications/%2e%2e%2fself",
+    "/api/connect/instagram/callback", "/api/waitlist", "/api/inquiries", "/content-site", "/content-site/join", "/content-site/extra.svg",
+    "/_next/image", "/robots.txt", "/favicon.ico"]) {
     assert.equal((await check(path)).status, 404, path);
   }
-  for (const path of ["/", "/admin", "/api/admin", "/privacy", "/terms", "/content-site/join"]) {
-    assert.equal((await check(path, "POST")).status, 404);
+  for (const path of ["/", "/admin", "/admin/content", "/api/admin", "/api/v2/waitlist", "/api/v2/business/projects", "/api/v2/admin/social/accounts", "/privacy", "/terms", "/content-site/join"]) {
+    assert.equal((await check(path, "POST")).status, 404, path);
   }
 });
 
-test("legal pages and only the product's assets pass through", async () => {
-  for (const path of ["/privacy", "/terms", "/content-site/slide-03.svg", "/content-site/icon.svg",
-    "/content-site/share.png", "/fonts/geist-sans.woff2", "/_next/static/chunks/common.js", "/_next/static/css/site.css"]) {
+test("an invited person's workspace, legal pages and the product's assets pass through", async () => {
+  for (const path of ["/admin/content", "/admin/content/settings", "/admin/content/connectors/figma", "/admin/connections", "/admin/invites", "/api/v2/waitlist", "/api/admin/session",
+    "/api/v2/team/notifications", "/api/v2/business/projects", "/api/v2/business/projects/6b0edcdd63642319d8242c9b", "/privacy", "/terms", "/content-site/slide-03.svg",
+    "/content-site/icon.svg", "/content-site/share.png", "/fonts/geist-sans.woff2", "/_next/static/chunks/common.js"]) {
     assert.equal((await check(path)).headers.get("x-middleware-next"), "1", path);
+  }
+  for (const path of ["/api/admin/session", "/api/account/forgot", "/api/v2/team/notifications/read"]) {
+    assert.equal((await check(path, "POST")).headers.get("x-middleware-next"), "1", path);
+  }
+  for (const path of ["/admin", "/admin/my-workspace"]) {
+    assert.equal((await check(path)).headers.get("location"), "http://" + host + "/admin/content");
+  }
+});
+
+test("Content's own API does not pass through the middleware, which would cut large uploads", () => {
+  assert.equal(matches({ config, url: "https://" + host + "/api/v2/content/projects/a/items/b/assets", headers: { host } }), false);
+});
+
+test("each address accepts changes from its own pages only", () => {
+  const before = process.env.MAPLE_PUBLIC_ORIGIN;
+  process.env.MAPLE_PUBLIC_ORIGIN = "https://maplestudios.ai";
+  const accepts = (domain, origin) => sameOriginMutation(new Request("http://localhost:3006/api/v2/content/x", { method: "POST", headers: { host: domain, ...(origin && { origin }) } }));
+  try {
+    assert.equal(accepts(host, "https://" + host), true);
+    assert.equal(accepts("maplestudios.ai", "https://maplestudios.ai"), true);
+    for (const [domain, origin] of [["maplestudios.ai", "https://" + host], [host, "https://maplestudios.ai"], [host, "http://" + host], [host, "https://" + host + ".example.test"],
+      [host, undefined], ["content.localhost:3006", "http://content.localhost:3006"], [host + ".example.test", "https://" + host]]) assert.equal(accepts(domain, origin), false, domain + " " + origin);
+  } finally {
+    if (before === undefined) delete process.env.MAPLE_PUBLIC_ORIGIN; else process.env.MAPLE_PUBLIC_ORIGIN = before;
   }
 });
 
@@ -64,9 +89,9 @@ test("agency CMS redirects still work and agency admin/API requests skip middlew
     assert.equal((await check("/api/v2/other", "GET", domain)).headers.get("x-middleware-next"), "1");
     assert.equal((await check("/api/v2/Waitlist", "POST", domain)).status, 403);
     assert.equal((await check("/api/v2/%77aitlist", "POST", domain)).status, 403);
-    for (const method of ["GET", "POST"]) {
-      assert.equal((await check("/api/v2/waitlist", method, domain)).status, 403);
-    }
+    assert.equal((await check("/api/v2/waitlist", "POST", domain)).status, 403);
+    // Reading the list is the server's decision: owners only.
+    assert.equal((await check("/api/v2/waitlist", "GET", domain)).headers.get("x-middleware-next"), "1");
     for (const path of ["/admin", "/api/admin", "/_next/static/chunks/private.js"]) {
       assert.equal(matches({ config, url: "https://" + domain + path, headers: { host: domain } }), false);
     }

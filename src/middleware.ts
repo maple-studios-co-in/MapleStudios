@@ -1,7 +1,7 @@
-import { readFile } from "node:fs/promises";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { findRedirect } from "@/lib/admin/cms/redirects";
+import { isContentHost } from "@/lib/content-host";
 
 /**
  * Redirects managed in the console (/admin/seo → Redirects).
@@ -17,8 +17,9 @@ export const config = {
     "/((?!_next/|api/|admin|favicon\\.ico).*)",
     // Retain the existing denial on the agency's catch-all API proxy.
     "/api/v2/:resource",
-    // Also check APIs, the console and static files on the product host only.
-    { source: "/:path*", has: [{ type: "host", value: "content\\.maplestudios\\.ai\\.?" }] },
+    // Also check APIs, the console and static files on the product host only. Content's own API is left out: all of it
+    // is allowed there, and a request that passes through here is held in memory and cut at 10 MB, which would break uploads.
+    { source: "/((?!api/v2/content/).*)", has: [{ type: "host", value: "content\\.(?:maplestudios\\.ai|localhost)\\.?" }] },
   ],
 };
 
@@ -36,28 +37,14 @@ function publicOrigin(req: NextRequest): string {
   return `${proto === "https" || proto === "http" ? proto : req.nextUrl.protocol.replace(":", "")}://${host}`;
 }
 
-const productAsset = /^\/content-site\/(?:slide-0[1-5]\.svg|share\.png|icon\.svg)$/;
-// Chunk names are hashed on every build. Derive the exact allowlist from
-// Next's build output, so unrelated chunks (including the console) stay out.
-let buildFiles: Promise<Set<string>> | undefined;
-async function loadBuildFiles() {
-  const { pages } = JSON.parse(await readFile(".next/app-build-manifest.json", "utf8"));
-  const routes = ["/layout", "/content-site/page", "/privacy/page", "/terms/page"];
-  return new Set(routes.flatMap(route => pages[route] ?? []).map(file => "/_next/" + file));
-}
+const productAsset = /^\/(?:content-site\/(?:slide-0[1-5]\.svg|share\.png|icon\.svg)|brand\/maple-mark\.png|fonts\/[\w-]+\.woff2)$/;
+// What an invited person's workspace is made of. Every address is still checked for who is asking, here as on maplestudios.ai:
+// this list only keeps clients, leads, staff, pay and the website's own console off the product's address.
+const workspacePage = /^\/admin\/(?:content(?:\/[\w/-]*)?|connections|invites)$/;
+const workspaceApi = /^\/api\/(?:admin\/session|account\/forgot|v2\/team\/notifications(?:\/[\w-]+)?)$/;
+const workspaceRead = /^\/api\/v2\/(?:waitlist|business\/projects(?:\/[a-f\d]{24})?|admin\/social\/(?:accounts|posts))$/;
 
-async function allowedAsset(path: string) {
-  if (path === "/fonts/geist-sans.woff2" || productAsset.test(path)) return true;
-  if (!path.startsWith("/_next/static/")) return false;
-  if (process.env.NODE_ENV === "development") {
-    return /^\/_next\/static\/(?:chunks|css)\/(?:[\w-]+|app\/(?:layout|(?:content-site|privacy|terms)\/page))\.(?:js|css)$/.test(path);
-  }
-  if (/^\/_next\/static\/chunks\/polyfills-[a-f0-9]+\.js$/.test(path)) return true;
-  buildFiles ??= loadBuildFiles().catch(() => new Set<string>());
-  return (await buildFiles).has(path);
-}
-
-async function productHost(req: NextRequest) {
+function productHost(req: NextRequest) {
   const path = req.nextUrl.pathname;
   const read = req.method === "GET" || req.method === "HEAD";
   if ((read && path === "/") || (req.method === "POST" && path === "/api/waitlist")) {
@@ -66,15 +53,17 @@ async function productHost(req: NextRequest) {
     url.search = "";
     return NextResponse.rewrite(url);
   }
-  if (read && (path === "/privacy" || path === "/terms" || await allowedAsset(path))) return NextResponse.next();
-  return new NextResponse(null, { status: 404 });
+  if (read && /^\/admin(?:\/my-workspace)?\/?$/.test(path)) return NextResponse.redirect(new URL("/admin/content", publicOrigin(req)), 307);
+  // An encoded slash, backslash or dot could name another address once the proxy decodes it.
+  const plain = !/%(?:2e|2f|5c)/i.test(path);
+  const allowed = plain && (workspaceApi.test(path) || (read && (path === "/privacy" || path === "/terms" || path.startsWith("/_next/static/")
+    || productAsset.test(path) || workspacePage.test(path) || workspaceRead.test(path))));
+  return allowed ? NextResponse.next() : new NextResponse(null, { status: 404 });
 }
-
-const contentHost = /^content\.maplestudios\.ai\.?(?::\d+)?$/i;
 
 export async function middleware(req: NextRequest) {
   const host = req.headers.get("host") ?? "";
-  if (contentHost.test(host)) return productHost(req);
+  if (isContentHost(host)) return productHost(req);
 
   // The catch-all proxy decodes path segments and Express ignores case.
   // Keep other API requests out of the CMS redirect lookup as before.
@@ -85,7 +74,8 @@ export async function middleware(req: NextRequest) {
     } catch {
       return NextResponse.next();
     }
-    if (!/^waitlist\/?$/i.test(resource)) return NextResponse.next();
+    // People ask for an invite on the product's own address. The owner reads the requests from the console.
+    if (!/^waitlist\/?$/i.test(resource) || req.method === "GET") return NextResponse.next();
     return NextResponse.json(
       { error: "This endpoint has no registered access policy.", code: "FORBIDDEN", requestId: crypto.randomUUID() },
       { status: 403, headers: { "Cache-Control": "no-store" } },
@@ -95,7 +85,7 @@ export async function middleware(req: NextRequest) {
   // When Next binds to 127.0.0.1 it normalizes the rewrite origin to
   // localhost and proxies the request back to itself with the original Host.
   // Only accept those two destinations on that loopback hop.
-  if (/^localhost(?::\d+)?$/.test(host) && contentHost.test(req.headers.get("x-forwarded-host") ?? "") &&
+  if (/^localhost(?::\d+)?$/.test(host) && isContentHost(req.headers.get("x-forwarded-host")) &&
     ((req.nextUrl.pathname === "/content-site" && ["GET", "HEAD"].includes(req.method)) ||
      (req.nextUrl.pathname === "/content-site/join" && req.method === "POST"))) return NextResponse.next();
 
