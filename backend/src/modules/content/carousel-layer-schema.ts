@@ -70,6 +70,8 @@ export const layersSchema = designSchema
     leading: z.number().int().min(95).max(135).optional(),
     treatment: z.enum(["poster", "folio", "guide", "product"]).optional(),
     weight: z.number().int().min(2).max(32),
+    captionBand: z.boolean().optional(),
+    masthead: z.boolean().optional(),
     showBrand: z.boolean(),
   })
   .strict();

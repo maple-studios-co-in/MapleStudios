@@ -273,6 +273,12 @@ export function LayerPanel({
         <input type="checkbox" checked={layers.showBrand} onChange={(e) => update({ showBrand: e.target.checked })} />
         Brand and page number
       </label>
+      {layers.showBrand && <label className="flex min-h-8 items-center gap-2 text-xs">
+        <input type="checkbox" checked={!!layers.masthead} onChange={(e)=>update({masthead:e.target.checked})}/> Editorial header
+      </label>}
+      {slide.assetId && <label className="flex min-h-8 items-center gap-2 text-xs">
+        <input type="checkbox" checked={!!layers.captionBand} onChange={(e)=>update({captionBand:e.target.checked})}/> Separate caption band
+      </label>}
     </section>
   );
 }

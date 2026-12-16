@@ -50,7 +50,7 @@ export function composeLayers(s, index, total, media, measure) {
       x: -X(((photo.zoom - 100) * photo.x) / 100),
       y: -Y(((photo.zoom - 100) * photo.y) / 100),
       width: X(photo.zoom),
-      height: Y(photo.zoom),
+      height: Y(photo.zoom) - (layers.captionBand ? Y(24) : 0),
     });
     if (shade !== "none") {
       const a = photo.opacity / 100;
@@ -67,6 +67,10 @@ export function composeLayers(s, index, total, media, measure) {
     }
   }
   const accent = s.accent && s.accent !== s.background ? s.accent : s.textColor;
+  if(media && layers.captionBand) {
+    ops.push({op:"rect",x:0,y:Y(68),width:W,height:H-Y(68),color:s.background});
+    ops.push({op:"rect",x:X(6),y:Y(68),width:X(11),height:9,color:accent});
+  }
   const art = layers.artwork;
   if (art) {
     const palette = { ink: s.textColor, paper: s.background, accent };
@@ -121,20 +125,34 @@ export function composeLayers(s, index, total, media, measure) {
       });
     };
     // Keep decoration outside the editable frames and away from photos.
-    if (!media && treatment === "guide") {
+    if (!layers.masthead && !media && treatment === "guide") {
       ops.push(
         { op: "rect", x: 65, y: 118, width: 950, height: 3, color: s.textColor },
         { op: "rect", x: 65, y: 114, width: Math.round((950 * (index + 1)) / total), height: 10, color: accent },
       );
     }
-    if (!media && treatment === "poster") {
+    if (!layers.masthead && !media && treatment === "poster") {
       ops.push({ op: "rect", x: 0, y: 0, width: 14, height: H, color: accent });
     }
-    if (!media && treatment === "folio") {
+    if (!layers.masthead && !media && treatment === "folio") {
       ops.push({ op: "rect", x: 72, y: 120, width: 96, height: 3, color: accent });
     }
-    if (name) badge(name, false);
-    badge(counter, true);
+    if (layers.masthead) {
+      const label = treatment==="folio" ? name : name.toUpperCase();
+      let size=treatment==="folio"?35:27;
+      while(size>16 && measure.width(label,size,700,"display")>740)size--;
+      if(measure.width(label,size,700,"display")>740)throw Error("Shorten the brand name to fit the masthead.");
+      // A narrow solid band keeps the identity readable even over a high-detail shot.
+      ops.push({op:"rect",x:0,y:0,width:W,height:104,color:s.background});
+      const type={op:"text",y:53,weight:700,baseline:"middle",color:s.textColor,family:"display",role:"chrome",part:0};
+      if(label)ops.push({...type,text:label,size,x:65,align:"left"});
+      ops.push({...type,text:counter,size:26,x:1015,align:"right"});
+      ops.push({op:"rect",x:65,y:97,width:950,height:2,color:s.textColor},
+        {op:"rect",x:65,y:94,width:Math.round(950*(index+1)/total),height:8,color:accent});
+    } else {
+      if (name) badge(name, false);
+      badge(counter, true);
+    }
   }
   const entries = ["heading", "body"].filter((key) => s[key].trim()).sort((a, b) => layers[a].y - layers[b].y);
   const boxes = entries.map((key) => {

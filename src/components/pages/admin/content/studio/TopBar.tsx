@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { ScanLine, ArrowLeft, Check, ChevronDown, Download, History, Keyboard, Moon, Play, Redo2, RefreshCw, Save, Send, Sparkles, Sun, Undo2, Upload } from "lucide-react";
+import { Palette, ScanLine, ArrowLeft, Check, ChevronDown, Download, History, Keyboard, Moon, Play, Redo2, RefreshCw, Save, Send, Sparkles, Sun, Undo2, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { primaryAction } from "./editor-shell";
 import { setEditorTheme, warnText, type EditorTheme } from "./editor-theme";
@@ -79,6 +79,7 @@ export function TopBar({ s, frame, status, theme, onHelp, onPreview }: {
           )}
           <MenuSeparator />
           {s.canGenerate && <MenuItem onSelect={() => s.openGenerate()}><Sparkles aria-hidden="true" />Generate with AI</MenuItem>}
+          {s.editable && s.studio?.capabilities.export && <MenuItem onSelect={()=>s.setDialog("direction")}><Palette aria-hidden/>Art direction</MenuItem>}
           <MenuItem onSelect={()=>s.setDialog("checks")}><ScanLine aria-hidden/>Creative review</MenuItem>
           <MenuItem onSelect={onPreview}><Play aria-hidden="true" />Preview the slides</MenuItem>
           {frame.onReview && <MenuItem disabled={frame.disabled} onSelect={frame.onReview}><Send aria-hidden="true" />Open review</MenuItem>}

@@ -1,5 +1,6 @@
 "use client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { DirectionLab } from "./DirectionLab";
 import { CreativeChecks } from "./CreativeChecks";
 import { MediaLibrary } from "../MediaLibrary";
 import type { StudioController } from "./useCarouselStudio";
@@ -16,7 +17,8 @@ export function WorkspaceTools({
 }) {
   const theme = useEditorTheme(),
     media = s.dialog === "media";
-  const open = media || s.dialog === "checks";
+  const direction = s.dialog === "direction";
+  const open = direction || media || s.dialog === "checks";
   return (
     <Dialog
       open={open}
@@ -29,18 +31,21 @@ export function WorkspaceTools({
         onCloseAutoFocus={onCloseAutoFocus}
         className={
           "maple-workspace maple-studio max-h-[90dvh] overflow-y-auto rounded-2xl bg-background p-5 text-foreground sm:p-7 " +
-          (media ? "sm:max-w-4xl " : "sm:max-w-2xl ") +
+          (direction ? "sm:max-w-5xl " : media ? "sm:max-w-4xl " : "sm:max-w-2xl ") +
           touchTargets
         }
       >
         <DialogHeader className="pr-6 text-left">
-          <DialogTitle>{media ? "Project images" : "Creative review"}</DialogTitle>
+          <DialogTitle>{direction ? "Art direction" : media ? "Project images" : "Creative review"}</DialogTitle>
           <DialogDescription>
-            {media
-              ? "Pick an image for slide " + (s.index + 1) + ". The rest of the deck stays as it is."
-              : "Local checks cover text, layout and consistency. Approval stays with your team."}
+            {direction
+              ? "Compare the same draft in three styles. Your photos and words stay editable."
+              : media
+                ? "Pick an image for slide " + (s.index + 1) + ". The rest of the deck stays as it is."
+                : "Local checks cover text, layout and consistency. Approval stays with your team."}
           </DialogDescription>
         </DialogHeader>
+        {direction && s.studio?.capabilities.export && s.editable && <DirectionLab key={s.item.id} s={s} />}
         {media && s.studio?.capabilities.export && s.slide && !s.slide.locked && s.editable && (
           <MediaLibrary
             key={s.item.id + s.slide.id}

@@ -22,6 +22,8 @@ export type Composition = {
   leading?: number;
   treatment?: "poster" | "folio" | "guide" | "product";
   weight: number;
+  captionBand?: boolean;
+  masthead?: boolean;
   showBrand: boolean;
 };
 type Card = {

@@ -24,7 +24,7 @@ import { marketingProjectId } from "./types";
 
 /** Which screen of the Generate dialog is open: the whole carousel, the copy or one illustration, or the results. */
 export type GenerateStep = "make" | "cost" | "part" | "results";
-export type StudioDialog = null | "generate" | "export" | "checks" | "media";
+export type StudioDialog = null | "generate" | "export" | "checks" | "media" | "direction";
 
 const sameSlides = (a: Slide[], b: Slide[]) => JSON.stringify(a) === JSON.stringify(b);
 const makeSlide = (heading = "", brand?: Studio["brand"]): Slide => ({
@@ -351,6 +351,14 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     setNotice("");
     setAttachConfirm(false);
     return true;
+  }
+  // An asynchronous proof belongs to the exact draft it measured. Commit all selected
+  // slides together so a single Undo also restores the original typography and crop.
+  function applyDirection(base:Slide[], replacements:Map<string,Slide>){
+    if(!replacements.size||busy||conflict)return false;
+    return commit(current=>sameSlides(current,base)?{
+      slides:current.map(s=>s.locked||s.type!=="image"?s:replacements.get(s.id)??s)
+    }:null);
   }
   function change(patch: Partial<Slide>, group?: string) {
     if (!slide) return;
@@ -891,7 +899,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     // While the item is locked every control that checks `busy` is disabled too, in the workspace and in its dialogs.
     error, notice, busy: busy || (locked ? "item" : ""), setError, setNotice,
     canUndo: editable && canUndo(history), canRedo: editable && canRedo(history), undoEdit, redoEdit,
-    change, changeSlide, changeAll, copyLookFrom, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
+    applyDirection, change, changeSlide, changeAll, copyLookFrom, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
     pictureIds, pictureScope, picturePlan, clearPicturePlan, preparePictures, placePictures,
     dialog, setDialog, partKind, canGeneratePicture, generateStep, setGenerateStep, openGenerate, setLayouts, readyJob, runningJob, dismissResult, discardEdits, keepBoxed, boxedKept: !!studio && boxedKept.includes(studio.deck.deckId),
     identity, styles, stylesError, defaultsLoading, generationOptions, illustrationsAuto: autoImages, illustrationsNote: autoNote, setGeneration, setIllustrations, imageChoice, setImageChoice, imageEstimateCurrent, characters, characterId: chosenCharacter, setCharacter, briefDraft, setBriefDraft,

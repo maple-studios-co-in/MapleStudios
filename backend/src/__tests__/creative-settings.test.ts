@@ -74,3 +74,32 @@ it('does not invalidate marketing jobs when a forbidden mutation is attempted',a
  await expect(proposeCreativeGuidance(req,marketing,{revision:0,text:'Forbidden change',reason:'Not authorized'})).rejects.toThrow(/permission/);
  expect(await db().collection('content_editorial_state').findOne({_id:marketing as never})).toBeNull();
 });
+
+const visual = {tone:{brightness:71,warmth:21},mode:'prefer',route:'field-guide',ink:'#0b2639',paper:'#fffaee',accent:'#296683',font:'serif'};
+it('stores a project-bound visual recipe, supersedes conflicting choices and honours disabled learning',async()=>{
+ let row=await proposeCreativeGuidance(req,a,{revision:0,look:visual,reason:'Approved palette'});
+ expect((await creativeGenerationContext(req,a)).guidance).toEqual([]);
+ const id=row.guidance[0]!.id;
+ row=await decideCreativeGuidance(req,a,id,{revision:1,status:'active'});
+ expect(row.guidance[0]?.look?.brand).toBe('Client A');
+ expect(row.guidance[0]?.text).toContain('warm, light photo palette');
+ expect((await creativeGenerationContext(req,a)).guidance[0]?.text).toContain('#0b2639');
+ expect((await creativeGenerationContext(req,b)).guidance).toEqual([]);
+ row=await proposeCreativeGuidance(req,a,{revision:2,look:{mode:'avoid',route:'field-guide'},reason:'Too crowded'});
+ row=await decideCreativeGuidance(req,a,row.guidance.at(-1)!.id,{revision:3,status:'active'});
+ expect(row.guidance[0]?.status).toBe('suspended');
+ expect((await creativeGenerationContext(req,a)).guidance.map(r=>r.text)).toEqual(['Avoid the Field guide direction for this brand.']);
+ row=await saveCreativeSettings(req,a,{revision:4,profile:{...row.profile,learningEnabled:false}});
+ expect((await creativeGenerationContext(req,a)).guidance).toEqual([]);
+ await expect(decideCreativeGuidance(req,a,id,{revision:5,status:'active'})).rejects.toThrow();
+ await saveCreativeSettings(req,a,{revision:5,profile:{...row.profile,learningEnabled:true,brand:{...row.profile.brand,name:'New client'}}});
+ expect((await creativeGenerationContext(req,a)).guidance).toEqual([]);
+ await expect(decideCreativeGuidance(req,a,id,{revision:6,status:'active'})).rejects.toThrow();
+});
+it('rejects forged brand or prompt fields, stale decisions and low-contrast palettes',async()=>{
+ const base={revision:0,reason:'Designer selection'};
+ for(const look of [{...visual,brand:'Client B'},{...visual,ink:'#fffdee'},{...visual,route:'bad'},{...visual,tone:{brightness:101,warmth:1}},{...visual,text:'extra'}])
+  await expect(proposeCreativeGuidance(req,a,{...base,look})).rejects.toThrow();
+ const row=await proposeCreativeGuidance(req,a,{...base,look:visual});
+ await expect(decideCreativeGuidance(req,a,row.guidance[0]!.id,{revision:0,status:'active'})).rejects.toThrow(/changed/);
+});

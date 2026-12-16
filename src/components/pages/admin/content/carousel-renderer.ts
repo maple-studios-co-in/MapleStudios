@@ -159,6 +159,40 @@ function paint(ctx: CanvasRenderingContext2D, ops: DrawOp[], serif: boolean, log
   }
   ctx.textAlign = "left";
 }
+function studioMeasure(ctx:CanvasRenderingContext2D,serif:boolean):SlideMeasure{
+  return {
+    wrap(text, width, size, weight, kind) { ctx.font = studioFont(weight, size, kind, serif); return wrapText(ctx, text, width); },
+    width(text, size, weight, kind) { ctx.font = studioFont(weight, size, kind, serif); return ctx.measureText(text).width; },
+  };
+}
+
+/** Uses the export renderer for both the bare artwork and a text-only mask. */
+export async function createProofRenderer(){
+  await loadStudioFonts();
+  const width=288,height=360;
+  const canvas=document.createElement("canvas");
+  canvas.width=width;canvas.height=height;
+  const ctx=canvas.getContext("2d",{willReadFrequently:true});
+  if(!ctx)throw Error("Image analysis needs browser canvas support.");
+  ctx.scale(width/1080,height/1350);
+  return (s:CarouselSlide,index:number,total:number,media?:Frame)=>{
+    const serif=s.font==="serif";
+    const measure=studioMeasure(ctx,serif);
+    const composed=composeSlide(s,index,total,!!media,measure);
+    if(!composed)return null;
+    const ops=composed.ops;
+    const text=ops.filter((op):op is Extract<DrawOp,{op:"text"}>=>op.op==="text"&&(op.role==="heading"||op.role==="body"));
+    if(!text.length||text.some(op=>op.color.toLowerCase()!==s.textColor.toLowerCase()))return null;
+    const shot=(list:DrawOp[])=>{
+      ctx.clearRect(0,0,1080,1350);
+      paint(ctx,list,serif,undefined,media);
+      return ctx.getImageData(0,0,width,height).data;
+    };
+    const background=shot(ops.filter(op=>op.op!=="text"));
+    const mask=shot(text);
+    return {background,mask,width,text,measure};
+  };
+}
 export async function renderSlide<A>(slide: CarouselSlide, index: number, total: number, asset: A | undefined, loadMedia: MediaLoader<A>, deck?: RenderDeck<A>) {
   const canvas = document.createElement("canvas"); canvas.width = 1080; canvas.height = 1350;
   const ctx = canvas.getContext("2d");
@@ -172,10 +206,7 @@ export async function renderSlide<A>(slide: CarouselSlide, index: number, total:
   // The original six layouts keep their own drawing code below; everything newer is drawn from the shared list.
   const studio = !!slide.layers || !!effectiveLayout && (layoutIds.indexOf(effectiveLayout) > 5 || slide.surface === "rich"), serif = slide.font === "serif";
   if (studio) await loadStudioFonts();
-  const measure: SlideMeasure = {
-    wrap(text, width, size, weight, kind) { ctx.font = studioFont(weight, size, kind, serif); return wrapText(ctx, text, width); },
-    width(text, size, weight, kind) { ctx.font = studioFont(weight, size, kind, serif); return ctx.measureText(text).width; },
-  };
+  const measure = studioMeasure(ctx,serif);
   let composed: ReturnType<typeof composeSlide> = null;
   try { composed = composeSlide({ ...slide, layout: effectiveLayout }, index, total, !!slide.assetId, measure, deck?.slides); }
   catch (e) {

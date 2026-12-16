@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
-import { ArrowUpRight, Check, ScanLine } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Palette, ArrowUpRight, Check, ScanLine } from "lucide-react";
 import { reviewCarousel } from "../../../../../../shared/carousel-review.mjs";
 import type { StudioController } from "./useCarouselStudio";
 import { SlideCanvas } from "./SlideCanvas";
@@ -25,6 +26,7 @@ export function CreativeChecks({ s, inspect }: { s: StudioController; inspect: (
           <p className="mt-1 text-sm text-muted-foreground">Choose a slide or a suggestion to open it in the editor.</p>
         </div>
       </div>
+      {s.editable&&s.studio?.capabilities.export&&<Button type="button" variant="outline" onClick={()=>s.setDialog("direction")}><Palette/>Compare art directions</Button>}
       <div role="group" aria-label="Review slides" className="flex min-w-0 gap-3 overflow-x-auto px-1 py-1">
         {slides.map((slide, i) => {
           const count = rows.filter((f) => f.index === i).length;
