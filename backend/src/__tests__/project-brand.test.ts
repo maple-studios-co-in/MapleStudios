@@ -74,3 +74,16 @@ describe('whose name a project\'s slides carry',()=>{
   expect((await carouselDeckPdf({title:'Deck',slides:slides.map(({brand:_b,...s})=>{void _b;return s;}),images:new Map()})).bytes.toString('latin1')).toContain('/Subtype /Image');
  });
 });
+
+it('uses the onboarded internal brand only after planning setup and preserves it on saved slides', async () => {
+ const collection = db().collection<{_id:string;profile:{brand:{name:string};planning?:{themes:string[]}}}>('content_studio_settings');
+ const _id='creative:'+marketingProject;
+ await collection.insertOne({_id,profile:{brand:{name:'Roastery'}}});
+ expect(await projectBrand(marketingProject)).toBeNull();
+ await collection.updateOne({_id},{$set:{'profile.planning':{themes:['Brewing']}}});
+ const brand=await projectBrand(marketingProject);
+ expect(brand).toEqual({name:'Roastery',footer:'Roastery'});
+ const saved=brandSlides([{id:'new'},{id:'original'}],[{id:'original'}],brand);
+ expect(saved).toEqual([{id:'new',brand:'Roastery',footer:'Roastery'},{id:'original'}]);
+ expect(brandSlides([{id:'new',brand:'Changed'}],saved,null)[0]?.brand).toBe('Roastery');
+});

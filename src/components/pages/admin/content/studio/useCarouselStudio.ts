@@ -828,12 +828,18 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   const runningJob = jobs.find((job) => ["queued", "running"].includes(job.state));
   // The one-box start opens the cost check straight away for someone who may generate.
   useEffect(() => {
-    if (!start || startOpened.current || !studio || defaultsLoading || !active) return;
+    if (!start) { startOpened.current = false; return; }
+    if (startOpened.current || !studio || defaultsLoading || !active) return;
     startOpened.current = true;
-    if (opensGenerate(start, { canGenerate, savedSlides: studio.deck.slides.length, stylesFailed: !!stylesError })) { setGenerateStep("make"); setDialog("generate"); }
+    if (start.agentChannel && canGenerate) {
+      setGenerationOptions(current => ({ ...current, agentChannel: start.agentChannel }));
+      dropEstimate();
+      setGenerateStep("make");
+      setDialog("generate");
+    } else if (opensGenerate(start, { canGenerate, savedSlides: studio.deck.slides.length, stylesFailed: !!stylesError })) { setGenerateStep("make"); setDialog("generate"); }
     // Used once: the item view forgets it, so a studio that is mounted again does not open the dialog a second time.
     callbacks.current.onStartUsed?.();
-  }, [start, studio, defaultsLoading, active, canGenerate, stylesError]);
+  }, [start, studio, defaultsLoading, active, canGenerate, stylesError, dropEstimate]);
   const previewVersion = studio?.deck.versions?.find((version) => version.revision === previewRevision);
   // With the Generate screen open and no cost on it, the cost is checked without being asked: on opening,
   // and again a moment after a choice changes. A check asks the server for a figure; it sets nothing aside.

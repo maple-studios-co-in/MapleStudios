@@ -98,3 +98,14 @@ test("a character is part of an illustrated request only, and no choice sends no
   assert.equal(sameRequest(withCharacter, none), false, "choosing or removing a character makes the estimate stale");
   assert.equal(sameRequest(withCharacter, carouselRequest({ ...options, characterId: "fedcba9876543210fedcba98" }, {}, automatic)), false);
 });
+
+test("team estimates belong to one saved channel and cannot confirm quick generation", () => {
+  const options = { slideCount: 6, imageCount: 3, styleId: "maple-editorial" };
+  const skills = { automatic: true, selected: [] };
+  const quick = carouselRequest(options, {}, skills);
+  const team = carouselRequest({ ...options, agentChannel: "instagram" }, {}, skills);
+  assert.equal(new URLSearchParams(estimateQuery(team)).get("agentChannel"), "instagram");
+  assert.equal(sameRequest(quick, team), false);
+  assert.equal(sameRequest(team, { ...team, agentChannel: "linkedin" }), false);
+  assert.equal(sameRequest(team, team), true);
+});

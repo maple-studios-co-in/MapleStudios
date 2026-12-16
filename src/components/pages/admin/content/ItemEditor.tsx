@@ -1,6 +1,7 @@
 "use client";
 
 import CreativeFlow, {creativeStages} from "./CreativeFlow";
+import { marketingProjectId } from "./studio/types";
 import {allowCreativeTransition, creativeStageFacts, initialCreativeStage, losesCreativeDraft, type CreativeStage} from "./creative-flow";
 import {protectContentNavigation} from "./content-navigation";
 import ReviewFeedback from "./ReviewFeedback";
@@ -47,7 +48,7 @@ type EditorProps = {
   initial: Row | null;
   initialFormat?: string;
   /** Set when the item was just made from the one-box start: open the carousel studio, full screen, with this style, and the cost check where the box offered generating. */
-  start?: { styleId?: string; generate?: boolean };
+  start?: { styleId?: string; generate?: boolean; agentChannel?: Channel };
   onSave: (item: Item) => void;
   onClose: () => void;
   onAccessLost: (error: unknown) => void;
@@ -783,7 +784,15 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                   {tab !== 'activity' && tab !== 'studio' && <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
                     {tab !== 'studio' && <div className="min-w-0"><h3 className="text-lg font-semibold">{currentStage.label}</h3><p className="mt-1 text-sm text-muted-foreground">{currentStage.description}</p></div>}
                     {designMethod}
-                    {nextStage && <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => navigateStage(nextStage.id)}>{nextStage.action} →</Button>}
+                    {stage === "script" && canEdit && item?.projectId === marketingProjectId && item.format === "carousel" && item.variants.some(v => v.channel === selectedChannel && v.script?.trim()) ? (
+                      <div className="ml-auto flex flex-wrap items-center gap-2">
+                        {hasUnsaved && <span className="text-xs text-muted-foreground">Save changes to use this script.</span>}
+                        <Button type="button" size="sm" disabled={hasUnsaved || working || stale} onClick={() => {
+                          setStudioStart({generate: true, agentChannel: selectedChannel});
+                          navigateStage("design");
+                        }}>Design from script →</Button>
+                      </div>
+                    ) : nextStage && <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => navigateStage(nextStage.id)}>{nextStage.action} →</Button>}
                   </div>}
                 </fieldset>
                 <TabsContent value="brief" forceMount className="space-y-5 data-[state=inactive]:hidden">

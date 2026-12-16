@@ -1,0 +1,45 @@
+"use client";
+
+import { Camera, LayoutTemplate, PenLine } from "lucide-react";
+import { channels } from "../api";
+import type { Job } from "./types";
+
+const team = [
+  { name: "Copywriter", icon: PenLine },
+  { name: "Art director", icon: Camera },
+  { name: "Designer", icon: LayoutTemplate },
+] as const;
+
+/** The same order before confirmation, in progress and after applying the deck. */
+export function CreativeTeam({ slides, pictures, job }: { slides: number; pictures: number; job?: Job }) {
+  const channel = job?.options?.agentChannel;
+  const tasks = [
+    `Shapes the script into ${slides} slides.`,
+    pictures ? `Plans ${pictures} ${pictures === 1 ? "picture" : "pictures"}.` : "Sets a type-only direction.",
+    "Chooses layouts and colours.",
+  ];
+  const active = job?.state === "running";
+  return (
+    <div className="space-y-2 rounded-xl bg-muted/60 p-3 text-sm">
+      {channel && <h5 className="font-semibold">{channels[channel]} · Creative team</h5>}
+      <ol className={job?.notes ? "space-y-3" : "grid gap-3 sm:grid-cols-3"}>
+        {team.map(({ name, icon: Icon }, index) => {
+          const current = active && job?.progress?.stage === name;
+          const complete = job?.steps?.some(step => step.stage === name && step.state === "complete");
+          const note = job?.notes?.decisions.find(line => line.startsWith(name + " · "))?.slice(name.length + 3);
+          return (
+            <li key={name} aria-current={current ? "step" : undefined} className="flex items-start gap-2">
+              <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--studio-select)]" />
+              <div className="min-w-0">
+                <strong className="font-semibold">{name}</strong>
+                <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                  {note || (!job ? tasks[index] : current ? "Working…" : complete ? "Finished" : active || job.state === "queued" ? "Waiting" : "No notes")}
+                </p>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}

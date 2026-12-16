@@ -21,7 +21,8 @@ export type Deck = {
 export type Studio = { deck: Deck; /** Whose slides these are, for a project other than Maple's own. */ brand?: { name: string; footer: string }; capabilities: { edit: boolean; export: boolean; generate: boolean }; assets?: Asset[] };
 export type JobKind = "storyboard" | "image" | "carousel";
 export type Job = {
-  options?: { picture?: ImageRequest["picture"] };
+  options?: { picture?: ImageRequest["picture"]; agentChannel?: Channel; slideCount?: number; imageCount?: number };
+  steps?: {stage: string; state: "sent" | "complete"}[];
   _id: string; kind: JobKind; slideId?: string;
   state: "queued" | "running" | "generated" | "applied" | "failed" | "uncertain" | "cancelled";
   revision?: number; error?: string; result?: Slide[]; assets?: Asset[];
@@ -68,7 +69,7 @@ export type StudioProps = {
    * Set when the item was just made from the one-box start: the style chosen there, and, for someone
    * who may generate, the cost check opened straight away. Nothing is set aside or spent by opening it.
    */
-  start?: { styleId?: string; generate?: boolean };
+  start?: { styleId?: string; generate?: boolean; agentChannel?: Channel };
   /** Called once the studio has acted on `start`, so the item view can forget it. */
   onStartUsed?: () => void;
 };

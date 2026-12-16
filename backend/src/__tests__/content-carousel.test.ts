@@ -5,7 +5,7 @@ import {Project} from '../modules/business/business.model.js';
 import {items,db} from '../modules/content/storage.js';
 import {createItem} from '../modules/content/workflow.js';
 import {settings,marketingProject} from '../modules/content/automation.js';
-import {studioEstimate,queueStudio,processStudioJob,studioJobs,applyStudioJob,cancelStudioJob,recoverStudioJobs} from '../modules/content/studio-jobs.js';
+import {listStudioJobs,studioEstimate,queueStudio,processStudioJob,studioJobs,applyStudioJob,cancelStudioJob,recoverStudioJobs} from '../modules/content/studio-jobs.js';
 import {saveDeck} from '../modules/content/studio.js';
 import {imageReservationMicros} from '../modules/content/studio-settings.js';
 import type {PolicyRequest} from '../modules/access/policy.js';
@@ -158,4 +158,94 @@ it('holds a fixed, documented amount per illustration so six fit under the defau
  // The writing request differs a little between the two (which slots are marked illustrated, and one sentence telling a run with pictures to describe photographs), so allow for that.
  expect(Math.abs(six.reservationMicros!-none.reservationMicros!-6*imageReservationMicros)).toBeLessThan(2000);
  expect(six.reservationMicros!).toBeLessThan(5000000);
+});
+
+const agentOptions = { ...options, agentChannel: "instagram" as const, slideCount: 3, imageCount: 1 };
+async function saveScript(text = "A saved hook for this channel") {
+  await items().updateOne({ _id: new mongoose.mongo.ObjectId(itemId) }, { $set: { "variants.0.script": text } });
+}
+function teamResponses() {
+  const ids: string[] = [];
+  return vi.fn(async (_provider: unknown, prompt: string) => {
+    const data = JSON.parse(prompt.split("INPUT_DATA\n")[1]!);
+    let output;
+    if (prompt.startsWith("Copywriter")) {
+      ids.push(...data.editableIds);
+      output = {
+        takeaway: "Plan a first brew", decision: "Start with a question.",
+        slides: ids.map((id, i) => ({ id, heading: ["What makes a good brew?", "Try a timer", "Remember your recipe"][i], body: i === 2 ? "Save this for your next brew." : "Make coffee at home.", sourceIds: [] })),
+      };
+    } else if (prompt.startsWith("Art director")) {
+      output = { decision: "Warm natural light.", pictures: [{ id: ids[0], visualPrompt: "A ceramic mug on a table." }] };
+    } else {
+      output = { decision: "Open on the mug.", slides: ids.map((id,i)=>({id,layout:["panel-bottom","headline","closing"][i],tone:i===1?"reverse":"base"})) };
+    }
+    return { output, model: "test", usage: { input_tokens: 10, output_tokens: 10 }, costMicros: 100 };
+  });
+}
+it("carries saved copy through art direction and layout, then applies an editable deck", async () => {
+  await saveScript();
+  const job = await queue(agentOptions);
+  const generate = teamResponses();
+  await processStudioJob(job._id, {generate, generateImage:image});
+  const row = await studioJobs().findOne({_id:job._id});
+  expect(row?.state, row?.error).toBe("generated");
+  expect(generate.mock.calls[0]![1]).toContain("A saved hook for this channel");
+  expect(generate.mock.calls[1]![1]).toContain("Try a timer");
+  expect(generate.mock.calls[2]![1]).toContain("A ceramic mug");
+  expect(row?.steps?.slice(0,3).map(s=>s.stage)).toEqual(["Copywriter","Art director","Designer"]);
+  expect(row?.notes?.decisions).toHaveLength(3);
+  expect(row?.costMicros).toBe(500);
+  const applied = await applyStudioJob(req, marketingProject, itemId,job._id,{revision:0});
+  expect(applied.deck.slides[1]).toMatchObject({heading:"Try a timer",layout:"headline"});
+  const [history] = await listStudioJobs(req,marketingProject,itemId);
+  expect(history?.state).toBe("applied");
+  expect(history?.notes?.decisions).toHaveLength(3);
+  expect(history?.error).toBeUndefined();
+  expect(applied.deck.slides[1]?.background).toBe(applied.deck.slides[0]?.textColor);
+});
+it("requires a saved variant and binds the estimate to its exact script",async()=>{
+  await expect(queue(agentOptions)).rejects.toThrow(/script/i);
+  await saveScript();
+  const estimate = await studioEstimate(req,marketingProject,itemId,"carousel",undefined,agentOptions);
+  const quick = await studioEstimate(req,marketingProject,itemId,"carousel",undefined,{...agentOptions,agentChannel:undefined});
+  expect(estimate.reservationMicros!).toBeGreaterThan(quick.reservationMicros!);
+  await saveScript("Changed after the cost check");
+  await expect(queueStudio(req,marketingProject,itemId,{revision:0,eventId:crypto.randomUUID(),kind:"carousel",options:agentOptions,contextToken:estimate.contextToken})).rejects.toThrow(/estimate/i);
+});
+it("stops and settles only the completed step on a malformed agent handoff",async()=>{
+  await saveScript();
+  const job = await queue(agentOptions);
+  const generate = vi.fn(async()=>({...await image(),output:{slides:[]}}));
+  const generateImage=vi.fn(image);
+  await processStudioJob(job._id,{generate,generateImage});
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(generateImage).not.toHaveBeenCalled();
+  expect(await studioJobs().findOne({_id:job._id})).toMatchObject({state:"failed",costMicros:200});
+});
+
+it("limits citations to the matching brand source and rejects competitor claims before design",async()=>{
+  await saveScript();
+  const url="https://example.org/guide";
+  await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{"variants.0.sourceUrl":url}});
+  const {readCreativeSettings,saveCreativeSettings}=await import("../modules/content/creative-settings.js");
+  const {profile,revision}=await readCreativeSettings(req,marketingProject);
+  const source={url,title:"Press guide",excerpt:"Plunge slowly."};
+  await saveCreativeSettings(req,marketingProject,{revision,profile:{...profile,planning:{
+    offer:"Coffee",audience:"Home brewers",goal:"Teach",themes:["Brewing"],example:"A short question",avoid:"Promises",sources:[source],
+    competitors:[{...source,url:"https://example.org/other",excerpt:"Unrelated rival claim"}]
+  }}});
+  const job=await queue(agentOptions);
+  const generate=vi.fn(async(provider:unknown,prompt:string)=>{
+    const reply=await teamResponses()(provider,prompt);
+    const copy=reply.output as {slides:{sourceIds:string[]}[]};
+    copy.slides[0]!.sourceIds=["competitor"];
+    return reply;
+  });
+  await processStudioJob(job._id,{generate,generateImage:image});
+  expect(generate).toHaveBeenCalledTimes(1);
+  const input=generate.mock.calls[0]![1];
+  expect(input).toContain(source.excerpt);
+  expect(input).not.toContain("Unrelated rival claim");
+  expect(await studioJobs().findOne({_id:job._id})).toMatchObject({state:"failed",costMicros:100});
 });

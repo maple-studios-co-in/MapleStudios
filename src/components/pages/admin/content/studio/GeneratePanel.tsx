@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { briefFieldValue, briefSourceLabel, editableBrief, guidanceSummary, skillSummary } from "../carousel-brief";
+import { channels, type Channel } from "../api";
 import { costDisplay } from "./cost-display";
 import { PictureStudio } from "./PictureStudio";
 import { AssistedCreation, PartConfirm } from "./AssistedCreation";
@@ -16,6 +17,7 @@ import { CharacterPicker } from "./CharacterPicker";
 import { characterEstimateLine } from "./character-options";
 import { ImageChoiceFields } from "./ImageChoiceFields";
 import { automaticIllustrations, illustrationChoices, illustrationRoomMessage, imageEstimateLines, isIllustrationRoomRefusal } from "./image-options";
+import { CreativeTeam } from "./CreativeTeam";
 import { ResultsPanel, usableResult } from "./ResultsPanel";
 import { resultBlock } from "./generate-flow";
 import { StudioAlerts } from "./StudioAlerts";
@@ -39,6 +41,8 @@ const automaticLabel = (count: number) => count ? `Automatic · ${count} illustr
 
 export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: StudioController; styleList: StyleView[]; layouts?: LayoutOption[]; onCloseAutoFocus?: (event: Event) => void }) {
   const field = useId();
+  const scripts = s.item.variants.filter(v => v.script?.trim());
+  const source = scripts.find(v => v.channel === s.generationOptions.agentChannel);
   const theme = useEditorTheme();
   const [moreOpen, setMoreOpen] = useState(false);
   const { studio, item, estimate, busy, pending, generationOptions, briefDraft, skillChoice, defaultsLoading, hasRunningJob, generationClean } = s;
@@ -119,6 +123,25 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                 {price && <p className="mt-4 border-t pt-3 text-sm text-muted-foreground">You pay only for what’s used. The rest returns to the project budget.</p>}
                 {carousel && carousel.reservationMicros === undefined && <p role="status" className="mt-3 text-sm">Your role cannot see costs. Ask an owner to check this request.</p>}
               </div>
+              {(!!scripts.length || !!generationOptions.agentChannel) && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor={field + "-team"}>Starting point</Label>
+                    <select id={field + "-team"} className={cn(selectClass,"max-w-full")} disabled={locked} value={generationOptions.agentChannel ?? ""}
+                      onChange={event => s.setGeneration({agentChannel: (event.target.value || undefined) as Channel | undefined})}>
+                      <option value="">Quick draft from brief</option>
+                      {scripts.map(v => <option key={v.channel} value={v.channel}>Creative team · {channels[v.channel]} script</option>)}
+                    </select>
+                  </div>
+                  {source && <>
+                    <details className="rounded-xl border p-3 text-sm">
+                      <summary className="cursor-pointer font-medium break-words">{source.script?.split("\n")[0]?.slice(0,95)} · View saved script</summary>
+                      <p className="mt-2 whitespace-pre-wrap break-words text-muted-foreground">{source.script}</p>
+                    </details>
+                    <CreativeTeam slides={generationOptions.slideCount} pictures={generationOptions.imageCount} />
+                  </>}
+                </div>
+              )}
               {!carousel && (checking || s.costCheckDue) && (
                 <div role="status" className="space-y-2 rounded-lg border p-4">
                   <p className="text-sm text-muted-foreground">Checking the cost…</p>

@@ -1,6 +1,7 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
+import { CreativeTeam } from "./CreativeTeam";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CarouselResultPreview } from "../CarouselResultPreview";
@@ -56,7 +57,10 @@ export function ResultsPanel({ s, layouts = [], pinnedId }: { s: StudioControlle
               {["queued", "running"].includes(job.state) && s.canApply && (
                 <Button size="sm" variant="outline" disabled={!!busy || job.cancelRequested} onClick={() => s.cancelJob(job)}>Cancel request</Button>
               )}
-              {job.progress && (
+              {job.options?.agentChannel && (
+                <CreativeTeam slides={job.options.slideCount ?? 0} pictures={job.options.imageCount ?? 0} job={job} />
+              )}
+              {job.progress && job.state !== "applied" && (
                 <div className="space-y-1">
                   <p role="status" className="text-xs text-muted-foreground">{sentence(job.progress.stage)} · {job.progress.completedImages} of {job.progress.totalImages} illustrations</p>
                   {["queued", "running"].includes(job.state) && job.progress.totalImages > 0 && (
@@ -73,10 +77,10 @@ export function ResultsPanel({ s, layouts = [], pinnedId }: { s: StudioControlle
               {job.notes && (!!job.notes.takeaway || !!job.notes.assumptions.length || !!job.notes.proofWanted.length || !!job.notes.decisions.length) && (
                 <div className="space-y-2 rounded-md border p-3 text-xs">
                   <p className="text-sm font-medium">For your review</p>
-                  {job.notes.takeaway && <p><span className="text-muted-foreground">Takeaway it wrote toward:</span> {job.notes.takeaway}</p>}
+                  {job.notes.takeaway && <p><span className="text-muted-foreground">Key message ·</span> {job.notes.takeaway}</p>}
                   {!!job.notes.assumptions.length && <div><p className="text-muted-foreground">Assumptions made</p><ul className="list-disc space-y-1 pl-4">{job.notes.assumptions.map((note, n) => <li key={n}>{note}</li>)}</ul></div>}
                   {!!job.notes.proofWanted.length && <div><p className="text-muted-foreground">Proof that would strengthen it</p><ul className="list-disc space-y-1 pl-4">{job.notes.proofWanted.map((note, n) => { const position = job.result?.findIndex((value) => value.id === note.slideId) ?? -1; return <li key={n}>{position >= 0 ? `Slide ${position + 1}: ` : ""}{note.need}</li>; })}</ul></div>}
-                  {!!job.notes.decisions.length && <div><p className="text-muted-foreground">Decisions for you</p><ul className="list-disc space-y-1 pl-4">{job.notes.decisions.map((note, n) => <li key={n}>{note}</li>)}</ul></div>}
+                  {!job.options?.agentChannel && !!job.notes.decisions.length && <div><p className="text-muted-foreground">Decisions for you</p><ul className="list-disc space-y-1 pl-4">{job.notes.decisions.map((note, n) => <li key={n}>{note}</li>)}</ul></div>}
                 </div>
               )}
               {job.costMicros !== undefined && <p className="text-xs text-muted-foreground">Recorded cost: {usd(job.costMicros)}</p>}

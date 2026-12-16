@@ -4,12 +4,12 @@ import {deepTone,checkCarouselFit,extrasFit,layoutGeometry,layoutCatalog,layoutI
 import {slidesSchema,layoutSchema,type Slide,type StudioItem} from './studio.js';
 import type {StyleProfile} from './studio-styles.js';
 import {imageQualities,type ImageOptions} from './studio-settings.js';
-import {id} from './workflow.js';
+import {channel,id} from './workflow.js';
 const briefText=z.string().trim().max(300);
 /** What the requester states about the post. Anything omitted is resolved from the item or project, assumed, or reported as missing. */
 export const carouselBriefSchema=z.object({audience:briefText,goal:briefText,takeaway:briefText,callToAction:briefText}).partial().strict();
 export type CarouselBriefInput=z.infer<typeof carouselBriefSchema>;
-export const carouselOptionsSchema=z.object({slideCount:z.number().int().min(2).max(10).default(6),imageCount:z.number().int().min(0).max(10).default(2),styleId:z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).default('maple-editorial'),imageSize:z.enum(['square','portrait']).default('square'),imageQuality:z.enum(imageQualities).default('low'),skillIds:z.array(z.string().uuid()).max(6).refine(v=>new Set(v).size===v.length,'Choose each skill once.').optional(),brief:carouselBriefSchema.optional(),
+export const carouselOptionsSchema=z.object({agentChannel:channel.optional(),slideCount:z.number().int().min(2).max(10).default(6),imageCount:z.number().int().min(0).max(10).default(2),styleId:z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).default('maple-editorial'),imageSize:z.enum(['square','portrait']).default('square'),imageQuality:z.enum(imageQualities).default('low'),skillIds:z.array(z.string().uuid()).max(6).refine(v=>new Set(v).size===v.length,'Choose each skill once.').optional(),brief:carouselBriefSchema.optional(),
  // One approved character of the same project. Its reference images travel with every image request of the run.
  characterId:id.optional()}).strict();
 export type CarouselOptions=z.infer<typeof carouselOptionsSchema>;
