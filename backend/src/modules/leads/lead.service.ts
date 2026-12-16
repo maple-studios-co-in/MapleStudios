@@ -295,6 +295,8 @@ const HEADER_ALIASES: Record<string, LeadImportField> = {
   tags: "tags", tag: "tags", labels: "tags", label: "tags",
   source: "source", leadsource: "source", origin: "source", channel: "source",
   owner: "owner", assignedto: "owner", assignee: "owner", rep: "owner", salesrep: "owner",
+  followupon: "followUpOn", followupdate: "followUpOn", nextfollowup: "followUpOn", nextactionat: "followUpOn",
+  followupnote: "followUpNote", nextaction: "followUpNote", nextstep: "followUpNote",
 };
 
 /**
@@ -329,8 +331,16 @@ interface Column {
   target: ColumnTarget;
 }
 
-type ScalarField = Exclude<LeadImportField, "tags">;
-const SCALAR_FIELDS = LEAD_IMPORT_FIELDS.filter((f): f is ScalarField => f !== "tags");
+type ScalarField = Exclude<LeadImportField, "tags" | "followUpOn" | "followUpNote">;
+const SCALAR_FIELDS = LEAD_IMPORT_FIELDS.filter((f): f is ScalarField => f !== "tags" && f !== "followUpOn" && f !== "followUpNote");
+
+/** A plain date means late morning in India, when a call is welcome. Our own export writes the full time, which is kept. */
+function followUpDate(value: string): Date | null {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  if (!day && !/^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})$/.test(value)) return null;
+  const at = DateTime.fromISO(day ? `${value}T11:00` : value, { zone: "Asia/Kolkata" });
+  return at.isValid ? at.toJSDate() : null;
+}
 
 /** Schema maxlengths. bulkWrite validates, and one over-long cell would fail the whole batch instead of one row. */
 const MAX_LEN: Record<ScalarField, number> = {
@@ -343,6 +353,7 @@ interface Candidate {
   fields: Partial<Record<ScalarField, string>>;
   tags: string[];
   custom: Record<string, string>;
+  nextAction?: { at: Date; note: string };
 }
 type ParsedRow = { ok: true; candidate: Candidate } | { ok: false; reason: string };
 
@@ -352,6 +363,7 @@ function parseRow(cells: string[], columns: Column[], row: number, splitName: bo
   const fields: Partial<Record<ScalarField, string>> = {};
   const custom: Record<string, string> = {};
   const tags: string[] = [];
+  let followUpOn = "", followUpNote = "";
 
   for (const { index, target } of columns) {
     const value = (cells[index] ?? "").trim();
@@ -365,6 +377,8 @@ function parseRow(cells: string[], columns: Column[], row: number, splitName: bo
       tags.push(...splitTags(value));
       continue;
     }
+    if (target === "followUpOn") { followUpOn = value; continue; }
+    if (target === "followUpNote") { followUpNote = value.slice(0, 400); continue; }
     fields[target] = value.slice(0, MAX_LEN[target]);
   }
 
@@ -388,7 +402,11 @@ function parseRow(cells: string[], columns: Column[], row: number, splitName: bo
   }
   if (!fields.email && !fields.phone) return { ok: false, reason: "No email or phone" };
 
-  return { ok: true, candidate: { row, fields, tags, custom } };
+  const at = followUpOn ? followUpDate(followUpOn) : null;
+  if (followUpOn && !at) return { ok: false, reason: `Invalid follow-up date "${followUpOn.slice(0, 40)}". Use YYYY-MM-DD` };
+  if (followUpNote && !at) return { ok: false, reason: "A follow-up note needs a date" };
+
+  return { ok: true, candidate: { row, fields, tags, custom, ...(at ? { nextAction: { at, note: followUpNote } } : {}) } };
 }
 
 /** Every existing lead sharing an email or phone with the file, in a few round trips rather than one per row. */
@@ -430,6 +448,7 @@ function newLeadDoc(c: Candidate, batchId: string, opts: ImportQuery): Record<st
     source: sourceOf(c, opts),
     tags: tagsOf(c, opts),
     custom: c.custom,
+    nextAction: c.nextAction,
     stage: "new",
     ownerId: opts.ownerId,
     importBatchId: batchId,
@@ -446,6 +465,10 @@ function fillPending(doc: Record<string, unknown>, c: Candidate, opts: ImportQue
       doc[f] = value;
       changed = true;
     }
+  }
+  if (c.nextAction && !doc.nextAction) {
+    doc.nextAction = c.nextAction;
+    changed = true;
   }
   const custom = doc.custom as Record<string, string>;
   for (const [k, v] of Object.entries(c.custom)) {
@@ -470,6 +493,12 @@ function fillExisting(fill: Fill, c: Candidate, opts: ImportQuery): boolean {
   if (opts.ownerId && !fill.lead.ownerId && !fill.set.ownerId) {
     fill.set.ownerId = opts.ownerId;
     fill.filled.push("ownerId");
+    changed = true;
+  }
+  // A plan someone made, or work that is finished, is never given a new date by a file.
+  if (c.nextAction && !fill.lead.nextAction?.at && !fill.set.nextAction && !["won", "lost", "unsubscribed"].includes(fill.lead.stage)) {
+    fill.set.nextAction = c.nextAction;
+    fill.filled.push("nextAction");
     changed = true;
   }
   for (const f of SCALAR_FIELDS) {

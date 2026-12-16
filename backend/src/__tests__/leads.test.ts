@@ -420,6 +420,20 @@ describe("CSV import", () => {
     expect(await Lead.countDocuments()).toBe(2);
   });
 
+  it("plans a first follow-up from the file, in India time, without moving one already planned", async () => {
+    const planned = await create({ firstName: "Planned", email: "planned@example.com", nextAction: { at: "2026-12-20T05:30:00.000Z", note: "Ours" } });
+    const won = await create({ firstName: "Won", email: "won@example.com", stage: "won" });
+    const csv = ["Contact,Email,Follow up on,Follow up note", "Reception,new@example.com,2026-12-18,Call about the menu", "Planned,planned@example.com,2026-12-18,Theirs", "Won,won@example.com,2026-12-18,Again", "Bad,bad@example.com,18/12/2026,Call", "Loose,loose@example.com,,Call", "Plain,plain@example.com,,"].join("\n");
+    const res = await importCsv("/api/v1/admin/leads/import", csv, { dedupe: "update" });
+    expect(res.status).toBe(200);
+    expect(res.body.invalid).toEqual([{ row: 5, reason: 'Invalid follow-up date "18/12/2026". Use YYYY-MM-DD' }, { row: 6, reason: "A follow-up note needs a date" }]);
+    const made = await Lead.findOne({ email: "new@example.com" }).exec();
+    expect([made?.nextAction?.at.toISOString(), made?.nextAction?.note]).toEqual(["2026-12-18T05:30:00.000Z", "Call about the menu"]);
+    expect((await Lead.findOne({ email: "plain@example.com" }).exec())?.nextAction ?? null).toBeNull();
+    expect((await Lead.findById(planned.id).exec())?.nextAction?.note).toBe("Ours");
+    expect((await Lead.findById(won.id).exec())?.nextAction ?? null).toBeNull();
+  });
+
   it("imports with dedupe=update, filling only empty fields", async () => {
     const existing = await create({ firstName: "Asha", email: "asha@example.com", city: "Udaipur", tags: ["vip"] });
     const csv = [

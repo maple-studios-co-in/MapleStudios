@@ -123,6 +123,8 @@ export const LEAD_IMPORT_FIELDS = [
   "tags",
   "source",
   "owner",
+  "followUpOn",
+  "followUpNote",
 ] as const;
 
 export type LeadFilter = {

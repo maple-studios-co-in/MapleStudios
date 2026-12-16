@@ -32,12 +32,12 @@ export function whyEmpty({ queue, filtered, total, matching }: { queue: Queue; f
 export type Chip = { key: string; label: string; without: Partial<Filters> | "owner" };
 const list = (s: string) => s.split(",").map((t) => t.trim()).filter(Boolean);
 /** Every filter in force, one by one, so a closed filter panel never hides why a list is short. Search shows itself. */
-export function chips(f: Filters, owner: string, stageLabel: (s: string) => string): Chip[] {
+export function chips(f: Filters, owner: string, stageLabel: (s: string) => string, offer: (tag: string) => string | undefined = () => undefined): Chip[] {
   return [
     ...f.stage.map((s) => ({ key: `stage:${s}`, label: stageLabel(s), without: { stage: f.stage.filter((x) => x !== s) } })),
     ...(owner ? [{ key: "owner", label: `Owner: ${owner}`, without: "owner" as const }] : []),
     ...(f.owner.trim() ? [{ key: "legacy-owner", label: `Earlier owner: ${f.owner.trim()}`, without: { owner: "" } }] : []),
-    ...list(f.tags).map((t) => ({ key: `tag:${t}`, label: `Tag: ${t}`, without: { tags: list(f.tags).filter((x) => x !== t).join(", ") } })),
+    ...list(f.tags).map((t) => ({ key: `tag:${t}`, label: offer(t) ?? `Tag: ${t}`, without: { tags: list(f.tags).filter((x) => x !== t).join(", ") } })),
     ...(f.industry.trim() ? [{ key: "industry", label: `Industry: ${f.industry.trim()}`, without: { industry: "" } }] : []),
     ...(f.city.trim() ? [{ key: "city", label: `City: ${f.city.trim()}`, without: { city: "" } }] : []),
     ...(f.hasEmail ? [{ key: "email", label: "Has email", without: { hasEmail: false } }] : []),

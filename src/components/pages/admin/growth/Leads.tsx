@@ -16,6 +16,8 @@ import ImportWizard from "./ImportWizard";
 import LeadDrawer from "./LeadDrawer";
 import LeadList from "./LeadList";
 import { plain, quiet, solid } from "./LeadPanel";
+import OfferPicker from "./OfferPicker";
+import { asOffer, offers, splitOffers } from "./offers";
 import SegmentsManager from "./Segments";
 import { ErrorText, Pager, cap, useDebounced } from "./shared";
 import { EMPTY_FILTERS, filterParams, fromLeadFilter, toLeadFilter, type Filters } from "./leadFilter";
@@ -137,7 +139,7 @@ export default function Leads() {
     );
 
   const ownerName = ownerId ? (ownerId === account?.id ? "you" : assignees.items.find((a) => a.id === ownerId)?.name ?? "another account") : "";
-  const shown = chips(filters, ownerName, (s) => cap(s));
+  const shown = chips(filters, ownerName, (s) => cap(s), asOffer);
   const empty = whyEmpty({ queue, filtered, total: everything.meta?.total, matching: elsewhere.meta?.total });
   const stages = filters.stage.length > 1 ? "__several" : filters.stage[0] ?? "";
   const extras = [
@@ -178,10 +180,11 @@ export default function Leads() {
 
         {more ? (
           <section id={panelId} aria-label="Filters" className="mt-3 grid gap-3 rounded-xl bg-[#f8f5f7] p-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="sm:col-span-2 lg:col-span-3"><p className="mb-2 text-sm font-medium">Could use any of</p><OfferPicker tags={splitCsv(filters.tags)} onChange={(v) => change({ tags: v.join(", ") })} className="grid gap-x-8 gap-y-3 space-y-0 lg:grid-cols-[auto_1fr]" /></div>
             <Box label="Stage"><select value={stages} onChange={(e) => { if (e.target.value !== "__several") change({ stage: e.target.value ? [e.target.value as LeadStage] : [] }); }} className={control}>{filters.stage.length > 1 ? <option value="__several">{filters.stage.length} stages</option> : null}<option value="">Any stage</option>{LEAD_STAGES.map((s) => <option key={s} value={s}>{cap(s)}</option>)}</select></Box>
             <Box label="Owner"><select value={ownerId} onChange={(e) => { setOwnerId(e.target.value); setSelected(new Set()); setPage(1); }} className={control}><option value="">Anyone</option>{account ? <option value={account.id}>You</option> : null}{assignees.items.filter((a) => a.id !== account?.id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Box>
             {segments.items.length ? <Box label="Use a saved segment"><select value="" onChange={(e) => { const s = segments.items.find((x) => x.id === e.target.value); if (s) applySegment(s); }} className={control}><option value="">Choose one</option>{segments.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Box> : null}
-            <Box label="Tags"><input value={filters.tags} onChange={(e) => change({ tags: e.target.value })} placeholder="Any of these, with commas" className={control} /></Box>
+            <Box label="Other tags"><OtherTags value={filters.tags} onChange={(tags) => change({ tags })} /></Box>
             <Box label="Industry"><input value={filters.industry} onChange={(e) => change({ industry: e.target.value })} className={control} /></Box>
             <Box label="City"><input value={filters.city} onChange={(e) => change({ city: e.target.value })} className={control} /></Box>
             <div className="flex flex-wrap items-end gap-x-5">{([["hasEmail", "Has an email"], ["hasPhone", "Has a phone number"]] as const).map(([key, label]) => <label key={key} className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={filters[key]} onChange={(e) => change({ [key]: e.target.checked })} className="size-[18px] accent-primary" />{label}</label>)}</div>
@@ -272,6 +275,13 @@ export default function Leads() {
   );
 }
 
+/** Offers have their own buttons, so this holds only the tags people make up. A comma being typed must not vanish. */
+function OtherTags({ value, onChange }: { value: string; onChange: (tags: string) => void }) {
+  const { offers: on, others } = splitOffers(splitCsv(value));
+  const [text, setText] = useState(others.join(", "));
+  if (splitCsv(text).join() !== others.join()) setText(others.join(", "));
+  return <input value={text} onChange={(e) => { setText(e.target.value); onChange([...on, ...splitCsv(e.target.value)].join(", ")); }} placeholder="Any of these, with commas" className={control} />;
+}
 const Box = ({ label, children }: { label: string; children: ReactNode }) => <label className="block min-w-0 text-sm font-medium"><span className="mb-1.5 block">{label}</span>{children}</label>;
 
 /* ————— bulk bar ————— */
@@ -341,8 +351,10 @@ function BulkBar({
               value={add}
               onChange={(e) => setAdd(e.target.value)}
               placeholder="Add tags, comma-separated"
+              list="lead-offers"
             />
           </div>
+          <datalist id="lead-offers">{offers.flatMap((o) => o.items).map((name) => <option key={name} value={name} />)}</datalist>
           <Btn
             disabled={!splitCsv(add).length || busy || !canUpdate}
             onClick={() => {

@@ -226,6 +226,8 @@ export const LEAD_IMPORT_FIELDS = [
   "tags",
   "source",
   "owner",
+  "followUpOn",
+  "followUpNote",
 ] as const;
 export type LeadImportField = (typeof LEAD_IMPORT_FIELDS)[number];
 /** Where a CSV column goes: a lead field, a custom field, or nowhere. */
