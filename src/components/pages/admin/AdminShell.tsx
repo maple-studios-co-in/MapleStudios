@@ -316,7 +316,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               >
                 Menu
               </button>
-              <span className="font-sans text-[12px] font-medium text-muted-foreground">
+              <span className="font-sans text-[12px] font-medium text-muted-foreground max-sm:hidden">
                 {account?.name} · {account?.role}
               </span>
             </div>

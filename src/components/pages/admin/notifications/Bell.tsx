@@ -84,7 +84,7 @@ export default function Bell() {
           </div>
           {error ? <p role="alert" className="px-4 pb-2 text-sm text-destructive">{error}</p> : null}
           <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-            {feed?.items.length ? <ul>{feed.items.map((n) => (
+            {feed?.items.length ? <ul className="space-y-1">{feed.items.map((n) => (
               <li key={n.id}>
                 <a href={n.href} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return void mark({ about: n.about }, (x) => x.about === n.about); e.preventDefault(); void go(n); }} className={cn("flex gap-3 rounded-xl p-2.5 outline-none transition-colors hover:bg-[#f6f3f5] focus-visible:ring-2 focus-visible:ring-ring", n.unread && "bg-[#fcf5f7]")}>
                   {n.actor ? <Avatar person={n.actor} size={34} /> : <span aria-hidden="true" className="flex size-[34px] shrink-0 items-center justify-center rounded-[10px] bg-[#e0ead9] text-[#3a5a25]"><UserPlus className="size-4" /></span>}
