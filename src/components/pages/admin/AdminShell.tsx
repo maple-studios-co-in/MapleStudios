@@ -143,7 +143,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     let alive=true;
-    if(isContentHost(window.location.host)) { setProduct(true); document.title="Maple Content"; }
+    if(isContentHost(window.location.host)) setProduct(true);
     if(new URLSearchParams(window.location.search).get("forgot")==="1") setRecovering(true);
     sessionStorage.removeItem("maple-admin-key");
     void sessionFetch("/api/admin/session").then(async response=>{
@@ -187,8 +187,11 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   }
 
   if (!authed) {
+    // At the product's address the form follows the landing page it is reached from.
+    const eyebrow = product ? "font-sans text-[13px] text-[#5c5c57]" : "font-sans-luxury text-[10px] font-bold uppercase tracking-[0.22em] text-[#741a14]";
+    const field = product ? "w-full rounded-[10px] border border-[#a8a8a2] bg-white px-4 py-3 font-sans text-[15px] text-[#191a18] outline-none focus:border-[#191a18]" : "";
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#11100e] px-6">
+      <div className={`flex min-h-screen items-center justify-center px-6 ${product ? "bg-[#faf9f6]" : "bg-[#11100e]"}`}>
         {recovering ? <RecoverAccount email={email} onEmail={setEmail} onBack={()=>{
           setRecovering(false);
           if(new URLSearchParams(window.location.search).get("forgot")==="1") router.replace(pathname);
@@ -197,18 +200,18 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full max-w-[400px] rounded-[14px] border border-[#d8c3a5]/30 bg-[#fff8ed] p-8 shadow-[0_30px_80px_rgba(0,0,0,0.45)]"
+          className={product ? "w-full max-w-[400px]" : "w-full max-w-[400px] rounded-[14px] border border-[#d8c3a5]/30 bg-[#fff8ed] p-8 shadow-[0_30px_80px_rgba(0,0,0,0.45)]"}
         >
-          <p className="font-sans-luxury text-[10px] font-bold uppercase tracking-[0.22em] text-[#741a14]">
+          <p className={eyebrow}>
             {product ? "By invitation" : "Authoring console"}
           </p>
-          <h1 className="mt-3 font-serif-luxury text-[32px] leading-none text-[#11100e]">
+          <h1 className={product ? "mt-2 font-sans text-[34px] font-medium leading-[1.08] tracking-[-0.045em] text-[#191a18]" : "mt-3 font-serif-luxury text-[32px] leading-none text-[#11100e]"}>
             {product ? "Sign in to Maple Content" : "Sign in to Maple"}
           </h1>
-          <p className="mt-2 font-sans-luxury text-[13px] leading-[1.5] text-[#62554b]">
-            {product ? <>Use the account you were invited with. No account? <Link href="/#waitlist" className="font-semibold text-[#741a14] underline underline-offset-4">Request an invite</Link></> : "Use your individual Maple Studios account."}
+          <p className={product ? "mt-3 font-sans text-[15px] leading-[1.5] text-[#5c5c57]" : "mt-2 font-sans-luxury text-[13px] leading-[1.5] text-[#62554b]"}>
+            {product ? <>Use the account you were invited with. No account? <Link href="/#waitlist" className="font-medium text-[#191a18] underline underline-offset-4">Request an invite</Link></> : "Use your individual Maple Studios account."}
           </p>
-          <input type="email" value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="username" aria-label="Work email" placeholder="you@maplestudios.ai" className="mt-6 w-full rounded border border-[#d8c3a5] bg-white px-4 py-3 text-[#11100e]" />
+          <input type="email" value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="username" aria-label="Work email" placeholder={product ? "you@studio.com" : "you@maplestudios.ai"} className={product ? `mt-7 ${field}` : "mt-6 w-full rounded border border-[#d8c3a5] bg-white px-4 py-3 text-[#11100e]"} />
           <input
             required
             autoComplete="current-password"
@@ -221,7 +224,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             placeholder="Password"
             aria-label="Password"
             autoFocus
-            className="mt-6 w-full rounded-[7px] border border-[#d8c3a5] bg-white/70 px-4 py-3 font-sans-luxury text-[14px] text-[#11100e] outline-none focus:border-[#741a14]"
+            className={product ? `mt-3 ${field}` : "mt-6 w-full rounded-[7px] border border-[#d8c3a5] bg-white/70 px-4 py-3 font-sans-luxury text-[14px] text-[#11100e] outline-none focus:border-[#741a14]"}
           />
           {error ? (
             <p role="alert" className="mt-2 font-sans-luxury text-[12.5px] text-[#a3231b]">
@@ -231,13 +234,13 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           <button
             disabled={signingIn}
             type="submit"
-            className="mt-5 w-full cursor-pointer rounded-full bg-[#741a14] px-4 py-3 font-sans-luxury text-[12px] font-bold uppercase tracking-[0.18em] text-[#fff8ed] transition-opacity hover:opacity-90"
+            className={product ? "mt-5 h-12 w-full cursor-pointer rounded-full bg-[#191a18] font-sans text-[16px] font-medium text-white transition-colors hover:bg-[#404139] disabled:opacity-60" : "mt-5 w-full cursor-pointer rounded-full bg-[#741a14] px-4 py-3 font-sans-luxury text-[12px] font-bold uppercase tracking-[0.18em] text-[#fff8ed] transition-opacity hover:opacity-90"}
           >
             {signingIn ? "Signing in…" : "Sign in"}
           </button>
           <button type="button" disabled={signingIn}
             onClick={()=>{setError(null);setDraft("");setRecovering(true);}}
-            className="mx-auto mt-2 block min-h-11 cursor-pointer font-sans-luxury text-sm font-semibold text-[#741a14] underline-offset-4 hover:underline">
+            className={product ? "mt-2 block min-h-11 cursor-pointer font-sans text-sm font-medium text-[#191a18] underline-offset-4 hover:underline" : "mx-auto mt-2 block min-h-11 cursor-pointer font-sans-luxury text-sm font-semibold text-[#741a14] underline-offset-4 hover:underline"}>
             Forgot password?
           </button>
         </motion.form>}
@@ -264,10 +267,10 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
           <nav className="flex-1 px-2.5 pb-4">
             {nav.filter(section=>section.items.some(item=>canVisitAdmin(account,item.href))).map((section) => (
-              <div key={section.group} className="mb-4">
-                <p className="px-3 pb-1.5 font-sans text-[11px] font-medium text-muted-foreground">
+              <div key={section.group} className={product ? "" : "mb-4"}>
+                {!product && <p className="px-3 pb-1.5 font-sans text-[11px] font-medium text-muted-foreground">
                   {section.group}
-                </p>
+                </p>}
                 <ul>
                   {section.items.filter(item =>
                     canVisitAdmin(account,item.href)

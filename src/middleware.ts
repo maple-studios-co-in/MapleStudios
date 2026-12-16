@@ -37,7 +37,7 @@ function publicOrigin(req: NextRequest): string {
   return `${proto === "https" || proto === "http" ? proto : req.nextUrl.protocol.replace(":", "")}://${host}`;
 }
 
-const productAsset = /^\/(?:content-site\/(?:slide-0[1-5]\.svg|share\.png|icon\.svg)|brand\/maple-mark\.png|fonts\/[\w-]+\.woff2)$/;
+const productAsset = /^\/(?:content-site\/(?:slide-0[1-5]\.svg|share\.png|icon\.svg)|brand\/maple-mark\.png|downloads\/maple-content-figma\.zip|fonts\/[\w-]+\.woff2)$/;
 // What an invited person's workspace is made of. Every address is still checked for who is asking, here as on maplestudios.ai:
 // this list only keeps clients, leads, staff, pay and the website's own console off the product's address.
 const workspacePage = /^\/admin\/(?:content(?:\/[\w/-]*)?|connections|invites)$/;

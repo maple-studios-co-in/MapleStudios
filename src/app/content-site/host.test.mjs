@@ -52,7 +52,7 @@ test("the product host refuses the rest of the console, its APIs, internal desti
 test("an invited person's workspace, legal pages and the product's assets pass through", async () => {
   for (const path of ["/admin/content", "/admin/content/settings", "/admin/content/connectors/figma", "/admin/connections", "/admin/invites", "/api/v2/waitlist", "/api/admin/session",
     "/api/v2/team/notifications", "/api/v2/business/projects", "/api/v2/business/projects/6b0edcdd63642319d8242c9b", "/privacy", "/terms", "/content-site/slide-03.svg",
-    "/content-site/icon.svg", "/content-site/share.png", "/fonts/geist-sans.woff2", "/_next/static/chunks/common.js"]) {
+    "/content-site/icon.svg", "/content-site/share.png", "/downloads/maple-content-figma.zip", "/fonts/geist-sans.woff2", "/_next/static/chunks/common.js"]) {
     assert.equal((await check(path)).headers.get("x-middleware-next"), "1", path);
   }
   for (const path of ["/api/admin/session", "/api/account/forgot", "/api/v2/team/notifications/read"]) {
