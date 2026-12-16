@@ -203,3 +203,9 @@ test("an area estimate binds the ordered selection files to their slides", () =>
   const approved = imageRequest(choice, undefined, plan);
   assert.equal(imageEstimateStale(approved, choice, undefined, { ...plan, maskIds: [...maskIds].reverse() }), true);
 });
+test("the first photo is billed once and the later references are included in the total",()=>{
+ const summary=imageEstimateLines({count:2,continuity:true,holdMicros:300000,totalHoldMicros:680000},m=>"$"+(m/1e6).toFixed(2));
+ assert.ok(summary.some(line=>line.includes("$0.68")));
+ assert.ok(summary.some(line=>line.includes("first as a visual reference")));
+ assert.ok(!summary.some(line=>line.includes("each")));
+});

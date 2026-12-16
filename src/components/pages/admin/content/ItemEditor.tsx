@@ -1,6 +1,7 @@
 "use client";
 
 import CreativeFlow, {creativeStages} from "./CreativeFlow";
+import { marketingProjectId } from "./studio/types";
 import {allowCreativeTransition, creativeStageFacts, initialCreativeStage, losesCreativeDraft, type CreativeStage} from "./creative-flow";
 import {protectContentNavigation} from "./content-navigation";
 import ReviewFeedback from "./ReviewFeedback";
@@ -45,8 +46,9 @@ type EditorProps = {
   uploadsEnabled: boolean;
   currentUser: { id: string; role: string };
   initial: Row | null;
+  initialFormat?: string;
   /** Set when the item was just made from the one-box start: open the carousel studio, full screen, with this style, and the cost check where the box offered generating. */
-  start?: { styleId?: string; generate?: boolean };
+  start?: { styleId?: string; generate?: boolean; agentChannel?: Channel };
   onSave: (item: Item) => void;
   onClose: () => void;
   onAccessLost: (error: unknown) => void;
@@ -235,7 +237,8 @@ function ReviewSnapshot({ snapshot, projectId, person }: {
   );
 }
 
-function BriefForm({ item, projectId, people, canEdit, canAssign, onSubmit }: {
+function BriefForm({ item, projectId, people, canEdit, canAssign, onSubmit, initialFormat }: {
+  initialFormat?: string;
   projectId:string;
   item: Item | null;
   people: Person[];
@@ -243,9 +246,9 @@ function BriefForm({ item, projectId, people, canEdit, canAssign, onSubmit }: {
   canAssign: boolean;
   onSubmit: (changes: Record<string,unknown>) => void;
 }) {
-  const [preferredFormat,setPreferredFormat]=useState(item?.format??'');
+  const [preferredFormat,setPreferredFormat]=useState(item?.format ?? initialFormat ?? '');
   const formatTouched=useRef(false);
-  useEffect(()=>{if(item)return;let live=true;void contentApi<{defaults:{format:string}}>(`/projects/${projectId}/creative-defaults`).then(r=>{if(live&&!formatTouched.current)setPreferredFormat(r.defaults.format);}).catch(()=>{});return()=>{live=false;};},[projectId,item]);
+  useEffect(()=>{if(item || initialFormat)return;let live=true;void contentApi<{defaults:{format:string}}>(`/projects/${projectId}/creative-defaults`).then(r=>{if(live&&!formatTouched.current)setPreferredFormat(r.defaults.format);}).catch(()=>{});return()=>{live=false;};},[projectId,item,initialFormat]);
   const [owner, setOwner] = useState(item?.ownerId ?? "unassigned");
   const [contributors, setContributors] = useState(item?.contributorIds ?? []);
   const [selectedChannels, setSelectedChannels] = useState<Channel[]>([]);
@@ -558,7 +561,7 @@ type ActiveUpload={path:string;file:File;resume:UploadResume;resolve:(asset:Asse
 type UploadView=UploadProgress & {name:string;state:'running'|'paused'|'failed'|'checking'|'cancelling'|'cancel_failed';error?:string};
 const uploadSize=(bytes:number)=>bytes>=1024**3?(bytes/1024**3).toFixed(1)+' GiB':(bytes/1024**2).toFixed(1)+' MiB';
 
-export default function ItemEditor({ project, people, uploadsEnabled, currentUser, initial, start, onSave, onClose, onAccessLost, restoreFocus }: EditorProps) {
+export default function ItemEditor({ project, people, uploadsEnabled, currentUser, initial, initialFormat, start, onSave, onClose, onAccessLost, restoreFocus }: EditorProps) {
   const opening = useRef(start);
   // Handed to the studio once. After the studio has acted on it, a studio that is mounted again starts as usual.
   const [studioStart, setStudioStart] = useState(start);
@@ -625,7 +628,8 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
         const variant = item.variants.find(entry => entry.channel === openingChannel.current);
         const suggested = initialCreativeStage(variant?.status, variant, item.format);
         // A carousel's copy is written on its slides, so a carousel still in production opens in the designer.
-        const next = item.format === 'carousel' && suggested === 'script' ? 'design' : suggested;
+        const hasOutline = variant?.status === 'idea' && variant.revision === 0 && variant.script?.trim();
+        const next = hasOutline ? 'script' : item.format === 'carousel' && suggested === 'script' ? 'design' : suggested;
         const nextTab = next === 'brief' ? 'brief' : next === 'design' && item.format === 'carousel' ? 'studio' : openingChannel.current;
         // Straight from the one-box start: the studio, full screen, whatever stage the new item is at.
         if (opening.current && item.format === 'carousel') { setStage('design'); setTab('studio'); setStudioOpened(true); return; }
@@ -767,7 +771,7 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
             ) : initialId && !item ? (
               <Button variant="outline" onClick={() => { setInitialLoading(true); setFailure(""); setInitialAttempt((current) => current + 1); }}>Retry loading item</Button>
             ) : !item ? (
-              <BriefForm projectId={project.id} key={reloadKey} item={null} people={assignable} canEdit={lead} canAssign={project.capabilities.assignContent===true}
+              <BriefForm projectId={project.id} key={reloadKey} item={null} initialFormat={initialFormat} people={assignable} canEdit={lead} canAssign={project.capabilities.assignContent===true}
                 onSubmit={(fields) => void mutate(() => contentApi(path, "POST", fields), "Content item created.")} />
             ) : (
               <Tabs value={tab} className={immersive ? "min-h-0 flex-1 gap-0" : "gap-4"}>
@@ -780,7 +784,15 @@ export default function ItemEditor({ project, people, uploadsEnabled, currentUse
                   {tab !== 'activity' && tab !== 'studio' && <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
                     {tab !== 'studio' && <div className="min-w-0"><h3 className="text-lg font-semibold">{currentStage.label}</h3><p className="mt-1 text-sm text-muted-foreground">{currentStage.description}</p></div>}
                     {designMethod}
-                    {nextStage && <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => navigateStage(nextStage.id)}>{nextStage.action} →</Button>}
+                    {stage === "script" && canEdit && item?.projectId === marketingProjectId && item.format === "carousel" && item.variants.some(v => v.channel === selectedChannel && v.script?.trim()) ? (
+                      <div className="ml-auto flex flex-wrap items-center gap-2">
+                        {hasUnsaved && <span className="text-xs text-muted-foreground">Save changes to use this script.</span>}
+                        <Button type="button" size="sm" disabled={hasUnsaved || working || stale} onClick={() => {
+                          setStudioStart({generate: true, agentChannel: selectedChannel});
+                          navigateStage("design");
+                        }}>Design from script →</Button>
+                      </div>
+                    ) : nextStage && <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => navigateStage(nextStage.id)}>{nextStage.action} →</Button>}
                   </div>}
                 </fieldset>
                 <TabsContent value="brief" forceMount className="space-y-5 data-[state=inactive]:hidden">

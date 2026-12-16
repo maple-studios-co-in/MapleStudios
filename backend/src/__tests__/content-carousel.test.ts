@@ -5,7 +5,7 @@ import {Project} from '../modules/business/business.model.js';
 import {items,db} from '../modules/content/storage.js';
 import {createItem} from '../modules/content/workflow.js';
 import {settings,marketingProject} from '../modules/content/automation.js';
-import {studioEstimate,queueStudio,processStudioJob,studioJobs,applyStudioJob,cancelStudioJob,recoverStudioJobs} from '../modules/content/studio-jobs.js';
+import {listStudioJobs,studioEstimate,queueStudio,processStudioJob,studioJobs,applyStudioJob,cancelStudioJob,recoverStudioJobs} from '../modules/content/studio-jobs.js';
 import {saveDeck} from '../modules/content/studio.js';
 import {imageReservationMicros} from '../modules/content/studio-settings.js';
 import type {PolicyRequest} from '../modules/access/policy.js';
@@ -158,4 +158,305 @@ it('holds a fixed, documented amount per illustration so six fit under the defau
  // The writing request differs a little between the two (which slots are marked illustrated, and one sentence telling a run with pictures to describe photographs), so allow for that.
  expect(Math.abs(six.reservationMicros!-none.reservationMicros!-6*imageReservationMicros)).toBeLessThan(2000);
  expect(six.reservationMicros!).toBeLessThan(5000000);
+});
+
+const agentOptions = { ...options, direction:"field-guide" as const, agentChannel: "instagram" as const, slideCount: 3, imageCount: 1 };
+async function saveScript(text = "A saved hook for this channel") {
+  await items().updateOne({ _id: new mongoose.mongo.ObjectId(itemId) }, { $set: { "variants.0.script": text } });
+}
+function teamResponses(badFirst=false) {
+  let writes=0;
+  const ids: string[] = [];
+  return vi.fn(async (_provider: unknown, prompt: string, opts?:{reviewImage?:Buffer}) => {
+    const data = JSON.parse(prompt.split("INPUT_DATA\n")[1]!);
+    let output;
+    if(prompt.startsWith("Fact checker")) output={approved:data.facts.map((f:{id:string})=>f.id),decision:"Checked the evidence."};
+    else if(prompt.startsWith("Editorial director")) output={concepts:["Time the brew","Start with the cup","How long?"],selected:1,angle:"A simple brew",closing:"Try a timer.",decision:"Show one step."};
+    else if(prompt.startsWith("Evidence review")) output={onBrief:true,direction:"Follows the script.",checks:ids.map(id=>({id,status:"no-claim",reason:"No factual claim."}))};
+    else if(prompt.startsWith("Design critic")){
+      expect(opts?.reviewImage?.subarray(1,4).toString()).toBe("PNG");
+      output={summary:"Clear contrast.",changes:[]};
+    } else if (prompt.startsWith("Copywriter")) {
+      writes++;
+      ids.splice(0,ids.length,...data.sequence.map((s:{id:string})=>s.id));
+      output = {
+        takeaway: "Plan a first brew", decision: "Start with a question.",
+        slides: ids.map((id, i) => ({ id, heading: ["What makes a good brew?", "Try a timer", "Remember your recipe"][i], body: i === 2 ? badFirst&&writes===1?"Watch our video.":"Save this for your next brew." : i?"Make coffee at home.":"", facts: [] })),
+      };
+    } else if (prompt.startsWith("Art director")) {
+      output = { scene:"Blue table by a window.",decision: "Warm natural light.", pictures: [{ id: ids[0], visualPrompt: "A ceramic mug on a table." }] };
+    } else {
+      output = { decision: "Open on the mug.", slides: ids.map((id,i)=>({id,layout:["panel-bottom","headline","closing"][i],tone:i===1?"reverse":"base",design:{heading:{x:6,y:18,width:86,size:106},body:{x:6,y:60,width:85,size:45},align:"left",shade:i?"none":"bottom",strokes:[]}})) };
+    }
+    return { output, model: "test", usage: { input_tokens: 10, output_tokens: 10 }, costMicros: 100 };
+  });
+}
+it("carries saved copy through art direction and layout, then applies an editable deck", async () => {
+  await saveScript();
+  const job = await queue(agentOptions);
+  const generate = teamResponses();
+  await processStudioJob(job._id, {generate, generateImage:image});
+  const row = await studioJobs().findOne({_id:job._id});
+  expect(row?.state, row?.error).toBe("generated");
+  expect(generate.mock.calls[1]![1]).toContain("A saved hook for this channel");
+  expect(generate.mock.calls[4]![1]).toContain("Try a timer");
+  expect(generate.mock.calls[5]![1]).toContain("A ceramic mug");
+  expect(row?.steps?.slice(0,6).map(s=>s.stage)).toEqual(["Fact checker","Editorial director","Copywriter","Evidence review","Art director","Designer"]);
+  expect(row?.notes?.decisions).toHaveLength(7);
+  expect(row?.costMicros).toBe(900);
+  const applied = await applyStudioJob(req, marketingProject, itemId,job._id,{revision:0});
+  expect(applied.deck.slides[1]).toMatchObject({heading:"Try a timer",layout:"headline"});
+  const [history] = await listStudioJobs(req,marketingProject,itemId);
+  expect(history?.state).toBe("applied");
+  expect(history?.notes?.decisions).toHaveLength(7);
+  expect(history?.error).toBeUndefined();
+  expect(applied.deck.slides[1]?.background).toBe(applied.deck.slides[0]?.textColor);
+});
+it("requires a saved variant and binds the estimate to its exact script",async()=>{
+  await expect(queue(agentOptions)).rejects.toThrow(/script/i);
+  await saveScript();
+  const estimate = await studioEstimate(req,marketingProject,itemId,"carousel",undefined,agentOptions);
+  const quick = await studioEstimate(req,marketingProject,itemId,"carousel",undefined,{...agentOptions,agentChannel:undefined});
+  expect(estimate.reservationMicros!).toBeGreaterThan(quick.reservationMicros!);
+  await saveScript("Changed after the cost check");
+  await expect(queueStudio(req,marketingProject,itemId,{revision:0,eventId:crypto.randomUUID(),kind:"carousel",options:agentOptions,contextToken:estimate.contextToken})).rejects.toThrow(/estimate/i);
+});
+it("stops and settles only the completed step on a malformed agent handoff",async()=>{
+  await saveScript();
+  const job = await queue(agentOptions);
+  const generate = vi.fn(async()=>({...await image(),output:{slides:[]}}));
+  const generateImage=vi.fn(image);
+  await processStudioJob(job._id,{generate,generateImage});
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(generateImage).not.toHaveBeenCalled();
+  expect(await studioJobs().findOne({_id:job._id})).toMatchObject({state:"failed",costMicros:200});
+});
+
+it("limits citations to the matching brand source and rejects competitor claims before design",async()=>{
+  await saveScript();
+  const url="https://example.org/guide";
+  await items().updateOne({_id:new mongoose.mongo.ObjectId(itemId)},{$set:{"variants.0.sourceUrl":url}});
+  const {readCreativeSettings,saveCreativeSettings}=await import("../modules/content/creative-settings.js");
+  const {profile,revision}=await readCreativeSettings(req,marketingProject);
+  const source={url,title:"Press guide",excerpt:"Plunge slowly."};
+  await saveCreativeSettings(req,marketingProject,{revision,profile:{...profile,planning:{
+    offer:"Coffee",audience:"Home brewers",goal:"Teach",themes:["Brewing"],example:"A short question",avoid:"Promises",sources:[source],
+    competitors:[{...source,url:"https://example.org/other",excerpt:"Unrelated rival claim"}]
+  }}});
+  const job=await queue(agentOptions);
+  const generate=vi.fn(async(provider:unknown,prompt:string)=>{
+    const reply=await teamResponses()(provider,prompt);
+    const copy=reply.output as {slides:{facts:string[]}[]};
+    if (prompt.startsWith("Copywriter")) copy.slides[0]!.facts=["competitor"];
+    return reply;
+  });
+  await processStudioJob(job._id,{generate,generateImage:image});
+  expect(generate).toHaveBeenCalledTimes(3);
+  const input=generate.mock.calls[0]![1];
+  expect(input).toContain(source.excerpt);
+  expect(input).not.toContain("Unrelated rival claim");
+  expect(await studioJobs().findOne({_id:job._id})).toMatchObject({state:"failed",costMicros:300});
+});
+
+it("requires direction approval and refuses a token for a different treatment",async()=>{
+  await saveScript();
+  const est=await studioEstimate(req,marketingProject,itemId,"carousel",undefined,agentOptions);
+  for(const direction of [undefined,"bold-type"]){
+    await expect(queueStudio(req,marketingProject,itemId,{revision:0,eventId:crypto.randomUUID(),kind:"carousel",options:{...agentOptions,direction},contextToken:est.contextToken})).rejects.toThrow(/direction|estimate/i);
+  }
+  expect(await studioJobs().countDocuments()).toBe(0);
+});
+
+it("sends an invented video CTA back to the writer before commissioning art",async()=>{
+  await saveScript();
+  const job=await queue(agentOptions),generate=teamResponses(true),generateImage=vi.fn(image);
+  await processStudioJob(job._id,{generate,generateImage});
+  const row=await studioJobs().findOne({_id:job._id});
+  expect(row?.state,row?.error).toBe("generated");
+  expect(row?.quality?.repairs?.join(" ")).toMatch(/destination/i);
+  expect(generate.mock.calls.filter(call=>call[1].startsWith("Copywriter"))).toHaveLength(2);
+  expect(generateImage).toHaveBeenCalledTimes(1);
+  expect(row?.result?.at(-1)?.body).toMatch(/Save this/);
+});
+
+it("keeps approved copy intact while revising and rechecking the flagged slide",async()=>{
+  await saveScript();
+  const job=await queue(agentOptions), respond=teamResponses();
+  let reviews=0;
+  const generate=async(provider:unknown,prompt:string,opts?:{reviewImage?:Buffer})=>{
+    const reply=await respond(provider,prompt,opts);
+    if(prompt.startsWith("Evidence review")&&reviews++===0){
+      const checks=(reply.output as {checks:{status:string;reason:string}[]}).checks;
+      checks[1]={...checks[1]!,status:"unsupported",reason:"Use a direct action."};
+    }
+    if(prompt.startsWith("Copywriter")&&reviews===1){
+      const rows=(reply.output as {slides:{heading:string}[]}).slides;
+      rows[0]!.heading="Unrequested rewrite";
+      rows[1]!.heading="Set your timer";
+    }
+    return reply;
+  };
+  await processStudioJob(job._id,{generate,generateImage:image});
+  const row=await studioJobs().findOne({_id:job._id});
+  expect(row?.state,row?.error).toBe("generated");
+  expect(reviews).toBe(2);
+  expect(row?.result?.[0]?.heading).toBe("What makes a good brew?");
+  expect(row?.result?.[1]?.heading).toBe("Set your timer");
+});
+
+it("reserves the shared shoot, sends only the first frame as reference and persists layer edits",async()=>{
+  const {readFileSync}=await import('node:fs');
+  const {referenceImageHoldMicros}=await import('../modules/content/studio-settings.js');
+  const bytes=readFileSync(new URL('../../assets/carousel/maple-mark.png',import.meta.url));
+  await saveScript("Get the entryway ready.");
+  const opts={...agentOptions,imageCount:2};
+  const est=await studioEstimate(req,marketingProject,itemId,"carousel",undefined,opts);
+  expect(est.image).toMatchObject({continuity:true,totalHoldMicros:imageReservationMicros*2+referenceImageHoldMicros});
+  const job=await queue(opts),respond=teamResponses();
+  const generate=async(provider:unknown,prompt:string,options?:{reviewImage?:Buffer})=>{
+    const reply=await respond(provider,prompt,options);
+    if(prompt.startsWith("Art director")){
+      const {pictureIds}=JSON.parse(prompt.split("INPUT_DATA\n")[1]!);
+      Object.assign(reply.output,{pictures:[{id:pictureIds[0],visualPrompt:"A wide view of the whole entrance in sunlight."},{id:pictureIds[1],visualPrompt:"A close detail of an open shoe cabinet below a bag."}]});
+    }
+    if(prompt.startsWith("Designer"))Object.assign((reply.output as {slides:object[]}).slides[1]!,{layout:"panel-right"});
+    return reply;
+  };
+  const generateImage=vi.fn(async()=>({...await image(),bytes}));
+  await processStudioJob(job._id,{generate,generateImage});
+  const row=await studioJobs().findOne({_id:job._id});
+  expect(row?.state,row?.error).toBe('generated');
+  expect(generateImage).toHaveBeenCalledTimes(2);
+  expect(generateImage).toHaveBeenNthCalledWith(1,expect.any(String),expect.anything(),expect.objectContaining({references:[]}));
+  expect(generateImage).toHaveBeenNthCalledWith(2,expect.stringContaining("LAST attached photograph"),expect.anything(),expect.objectContaining({references:[{bytes,mime:"image/png",generated:true}]}));
+  const applied=await applyStudioJob(req,marketingProject,itemId,job._id,{revision:0});
+  const slides=applied.deck.slides;
+  expect(slides[0]?.layers?.heading.x).toBe(6);
+  slides[0]!.layers!.heading.x=10;
+  await saveDeck(req,marketingProject,itemId,applied.deck.revision,slides);
+  const saved=await items().findOne({_id:new mongoose.mongo.ObjectId(itemId)});
+  expect(saved?.studio?.slides?.[0]?.layers?.heading.x).toBe(10);
+});
+
+it("sends an off-brief deck back before paying for images",async()=>{
+  await saveScript("Keep the floor clear.");
+  const job=await queue(agentOptions),respond=teamResponses();
+  const generate=async(provider:unknown,prompt:string,options?:{reviewImage?:Buffer})=>{
+    const reply=await respond(provider,prompt,options);
+    if(prompt.startsWith("Evidence review"))Object.assign(reply.output,{onBrief:false,direction:"Return to the hallway."});
+    return reply;
+  };
+  const generateImage=vi.fn(image);
+  await processStudioJob(job._id,{generate,generateImage});
+  expect(respond.mock.calls.filter(([,p])=>p.startsWith("Copywriter"))).toHaveLength(2);
+  expect(respond.mock.calls.at(-2)?.[1]).toContain("Return to the hallway.");
+  expect(generateImage).not.toHaveBeenCalled();
+  expect(await studioJobs().findOne({_id:job._id})).toMatchObject({state:"failed"});
+});
+
+it("keeps an evidence rejection across editorial revisions and blocks art if the final claim fails", async () => {
+  await saveScript("The timer uses an unverified feature.");
+  const url = "https://example.org/guide";
+  await items().updateOne({ _id: new mongoose.mongo.ObjectId(itemId) }, { $set: { "variants.0.sourceUrl": url } });
+  const { readCreativeSettings, saveCreativeSettings } = await import("../modules/content/creative-settings.js");
+  const { profile, revision } = await readCreativeSettings(req, marketingProject);
+  await saveCreativeSettings(req, marketingProject, { revision, profile: { ...profile, planning: {
+    offer: "Coffee", audience: "Home brewers", goal: "Teach", themes: ["Brewing"], example: "", avoid: "",
+    sources: [{ url, title: "Press guide", excerpt: "Plunge slowly." }], competitors: [],
+  } } });
+  const provider = await import("../modules/content/automation-provider.js");
+  const mock = vi.spyOn(provider, "generate").mockImplementationOnce(async (_p, _q, o) => {
+    await o!.beforeSend!();
+    return { output: { recommended: "field-guide", concepts: ["field-guide","photo-essay","bold-type"].map(direction =>
+      ({ direction, hook: "Try " + direction, story: "Start " + direction, art: "Draw " + direction })) },
+      model: "test", costMicros: 100, usage: { input_tokens: 10, output_tokens: 10 } };
+  });
+  const { pitchCarousel } = await import("../modules/content/carousel-pitches.js");
+  const { token } = await pitchCarousel(req, marketingProject, itemId, { channel: "instagram" });
+  const pitchId = "bb20179c-76a4-442b-8692-741e97ab2ea8";
+  await pitchCarousel(req, marketingProject, itemId, { channel: "instagram", confirm: { token, eventId: pitchId } });
+  mock.mockRestore();
+  const opts = { ...agentOptions, pitchId };
+  const job = await queue(opts);
+  const respond = teamResponses(), generateImage = vi.fn(image);
+  let reviews = 0;
+  const generate = async (provider: unknown, prompt: string, opts?: { reviewImage?: Buffer }) => {
+    const reply = await respond(provider, prompt, opts);
+    if (prompt.startsWith("Evidence review")) {
+      reviews++;
+      Object.assign(reply.output, { editorial: { pass: reviews !== 2, reason: "Check the close.", revision: "Try a new close." } });
+      const { checks } = reply.output as { checks: {status: string;reason: string}[] };
+      if (reviews !== 2) Object.assign(checks[2]!, { status: "unsupported", reason: "Unsupported timer feature." });
+    }
+    return reply;
+  };
+  await processStudioJob(job._id, { generate, generateImage });
+  const row = await studioJobs().findOne({ _id: job._id });
+  expect(reviews, row?.error).toBe(3);
+  const last = respond.mock.calls.filter(c => c[1].startsWith("Copywriter")).at(-1)![1];
+  expect(last).toContain("Unsupported timer feature.");
+  expect(last).toContain("Plunge slowly.");
+  expect(last).not.toContain("The timer uses an unverified feature.");
+  expect(row?.state).toBe("failed");
+  expect(generateImage).not.toHaveBeenCalled();
+});
+
+it("holds alternate shots and the selection call, rechecks the model choice, and only stores the chosen take", async () => {
+  await saveScript();
+  const opts = { ...agentOptions, finish: "premium" as const, takes: 2 as const };
+  const single = await studioEstimate(req, marketingProject, itemId, "carousel", undefined, { ...opts, takes: undefined });
+  const quote = await studioEstimate(req, marketingProject, itemId, "carousel", undefined, opts);
+  expect(quote).toMatchObject({ model: "claude-opus-5-5", imageModel: "gpt-image-2.5-sunburst", photoRequests: 2 });
+  expect(quote.reservationMicros! - single.reservationMicros!).toBeGreaterThan(quote.image!.holdMicros!);
+  await expect(queueStudio(req, marketingProject, itemId, {
+    revision: quote.revision, eventId: crypto.randomUUID(), kind: "carousel", options: opts, contextToken: single.contextToken
+  })).rejects.toThrow(/estimate changed/i);
+  const { PNG } = await import("pngjs");
+  const photo = new PNG({width: 100, height: 125});
+  const respond = teamResponses();
+  const generate = async (provider: unknown, prompt: string, options?: {reviewImage?:Buffer;model?:string}) => {
+    expect(options?.model).toBe("claude-opus-5-5");
+    const reply = await respond(provider, prompt, options);
+    if(prompt.startsWith("Evidence review"))Object.assign(reply.output,{editorial:{pass:true,reason:"Enough detail."}});
+    if(prompt.startsWith("Photo editor")) {
+      expect(options?.reviewImage).toBeDefined();
+      Object.assign(reply.output,{pick:2,reason:"Better light.",concern:""});
+    }
+    if(prompt.startsWith("Visual designer")){
+      const sheet=PNG.sync.read(options!.reviewImage!);
+      expect(sheet.data[(Math.floor(sheet.height/2)*sheet.width+100)*4]).toBe(232);
+      const {pages}=JSON.parse(prompt.split("INPUT_DATA\n")[1]!);
+      Object.assign(reply.output,{decision:"Keep the left margin.",slides:pages.map(({position}:{position:number})=>({
+        position,heading:{x:6,y:16,width:58,size:116},body:{x:6,y:70,width:80,size:48},shade:"none",tone:"base",align:"left",opacity:0,leading:104,headingWeight:700
+      }))});
+    }
+    if(prompt.startsWith("Design critic"))Object.assign(reply.output,{concerns:["Use a closer camera position."]});
+    return reply;
+  };
+  let n=0;
+  const generateImage=async (_prompt:string,expected?:{model?:string;sunburst?:boolean;beforeSend?:()=>Promise<void>})=>{
+    await expected?.beforeSend?.();
+    expect(expected).toMatchObject({model:"gpt-image-2.5-sunburst",sunburst:true});
+    photo.data.fill(++n===1?50:232);
+    for(let i=3;i<photo.data.length;i+=4)photo.data[i]=255;
+    return {...await image(),bytes:PNG.sync.write(photo)};
+  };
+  const job=await queue(opts);
+  await processStudioJob(job._id,{generate,generateImage});
+  const row=await studioJobs().findOne({_id:job._id});
+  expect(row?.state,row?.error).toBe("generated");
+  expect(row?.result?.filter(s=>s.assetId)).toHaveLength(1);
+  expect(row?.result?.[0]?.layers?.headingWeight).toBe(700);
+  expect(row?.quality?.warnings).toContain("Use a closer camera position.");
+  expect(row?.steps?.filter(s=>s.stage.startsWith("image:"))).toHaveLength(2);
+  expect((await db().collection("content_studio_settings").findOne({_id:"company" as never}))?.imageModel).toBe("gpt-image-2.5-flare");
+});
+it("refuses premium requests outside saved scripts, unauthorized owners and unpriced extra takes",async()=>{
+  await saveScript();
+  const estimate=(opts:object,r=req)=>studioEstimate(r,marketingProject,itemId,"carousel",undefined,{...agentOptions,...opts});
+  await expect(estimate({takes:3})).rejects.toThrow(/script/);
+  await expect(estimate({finish:"premium",agentChannel:undefined})).rejects.toThrow(/script/);
+  await expect(estimate({finish:"premium",imageCount:0})).rejects.toThrow(/photo/);
+  await expect(estimate({finish:"premium"},{admin:{...req.admin!,id:"200000000000000000000002"}})).rejects.toThrow();
+  expect(await db().collection("content_ai_calls").countDocuments()).toBe(0);
 });

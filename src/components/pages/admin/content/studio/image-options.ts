@@ -108,7 +108,7 @@ export type ImageEstimate = {
   targets?: { slideId: string; editing: boolean; masked?: boolean; references: number; displaced: number; holdMicros?: number; layout?: string; boxed?: string }[];
   /** One picture only: the layout its slide moves to so the picture fills it, or `boxed` when the copy is too long for that. */
   layout?: string; boxed?: "copy" | "layout";
-  size?: string; quality?: string; pixels?: string; count?: number; references?: number; referencesSkipped?: number;
+  size?: string; quality?: string; pixels?: string; count?: number; continuity?: boolean; references?: number; referencesSkipped?: number;
   /** How many of `references` are the chosen character's. */
   characterReferences?: number;
   /** Style reference images left out to make room for the character's. Present only when some were. */
@@ -129,9 +129,10 @@ export function imageEstimateLines(image: ImageEstimate | undefined, money: (mic
   if (!image || !image.count) return [];
   const count = image.count, plural = count === 1 ? "" : "s";
   const lines = [`${count} illustration${plural}: ${describeChoice(image.size, image.quality, image.pixels)}.`];
+  if (image.continuity) lines.push("Later photos use the first as a visual reference. This is included in the estimate.");
   if (image.holdMicros !== undefined) {
     const total = image.totalHoldMicros ?? image.holdMicros * count;
-    lines.push(count === 1 ? `Set aside for it: ${money(image.holdMicros)}.` : `Set aside for them: ${money(image.holdMicros)} each, ${money(total)} in total.`);
+    lines.push(image.continuity ? `Set aside for all photos including references: ${money(total)}.` : count === 1 ? `Set aside for it: ${money(image.holdMicros)}.` : `Set aside for them: ${money(image.holdMicros)} each, ${money(total)} in total.`);
   }
   if (image.references) {
     const fromCharacter = Math.min(image.characterReferences ?? 0, image.references), fromStyle = image.references - fromCharacter;

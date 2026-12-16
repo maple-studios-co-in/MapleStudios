@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { briefFieldValue, briefSourceLabel, editableBrief, guidanceSummary, skillSummary } from "../carousel-brief";
+import { channels, type Channel } from "../api";
 import { costDisplay } from "./cost-display";
 import { PictureStudio } from "./PictureStudio";
 import { AssistedCreation, PartConfirm } from "./AssistedCreation";
@@ -16,6 +17,9 @@ import { CharacterPicker } from "./CharacterPicker";
 import { characterEstimateLine } from "./character-options";
 import { ImageChoiceFields } from "./ImageChoiceFields";
 import { automaticIllustrations, illustrationChoices, illustrationRoomMessage, imageEstimateLines, isIllustrationRoomRefusal } from "./image-options";
+import { ArtDirection } from "./ArtDirection";
+import {ConceptStudio,ProductPhoto} from "./ConceptStudio";
+import { CreativeTeam } from "./CreativeTeam";
 import { ResultsPanel, usableResult } from "./ResultsPanel";
 import { resultBlock } from "./generate-flow";
 import { StudioAlerts } from "./StudioAlerts";
@@ -39,6 +43,8 @@ const automaticLabel = (count: number) => count ? `Automatic · ${count} illustr
 
 export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: StudioController; styleList: StyleView[]; layouts?: LayoutOption[]; onCloseAutoFocus?: (event: Event) => void }) {
   const field = useId();
+  const scripts = s.item.variants.filter(v => v.script?.trim());
+  const source = scripts.find(v => v.channel === s.generationOptions.agentChannel);
   const theme = useEditorTheme();
   const [moreOpen, setMoreOpen] = useState(false);
   const { studio, item, estimate, busy, pending, generationOptions, briefDraft, skillChoice, defaultsLoading, hasRunningJob, generationClean } = s;
@@ -50,7 +56,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   const screen = !s.canGenerate || s.generateStep === "results" ? "results" : s.generateStep === "part" ? "part" : "generate";
   // The choices stay usable while the cost is being checked: a check that starts by itself must not take
   // the control out of the hand that is using it. Anything else that is running does lock them.
-  const locked = defaultsLoading || (!!busy && busy !== "estimate") || !!pending || hasRunningJob;
+  const locked = s.preparing || defaultsLoading || (!!busy && busy !== "estimate") || !!pending || hasRunningJob;
   const carousel = estimate?.kind === "carousel" && !pending ? estimate : null;
   const imageLines = imageEstimateLines(carousel?.image, (amount) => costDisplay(amount).exact);
   const characterLine = characterEstimateLine(carousel?.character);
@@ -70,7 +76,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
   const checking = busy === "estimate";
   // The slides have edits of the person's own that only need saving, and they may save them here.
   const saveFirst = !generationClean && s.dirty && !s.otherDirty && !s.conflict && s.canSave;
-  const cannotCheck = defaultsLoading || !generationClean || !!busy || !!pending || hasRunningJob || !!s.stylesError || !styleList.length;
+  const cannotCheck = s.preparing || defaultsLoading || !generationClean || !!busy || !!pending || hasRunningJob || !!s.stylesError || !styleList.length;
   // The options open by themselves when one of them is what stands in the way.
   // When the check is refused before there is a cost to show, the brief lines it may be about are in there too.
   const price = carousel?.reservationMicros !== undefined && s.estimateCurrent ? costDisplay(carousel.reservationMicros) : null;
@@ -88,11 +94,11 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
     { id: "results", label: `Results${hasRunningJob ? " · Running" : s.hasReadyJob ? " · Ready" : ""}` },
   ];
   return (
-    <Dialog open={s.dialog === "generate"} onOpenChange={(open) => s.setDialog(open ? "generate" : null)}>
+    <Dialog open={s.dialog === "generate"} onOpenChange={(open) => { if (!s.preparing) s.setDialog(open ? "generate" : null); }}>
       <DialogContent style={surface(theme)} className={cn("maple-workspace maple-studio flex max-h-[92dvh] flex-col gap-0 overflow-hidden bg-background p-0 text-foreground rounded-2xl sm:max-w-2xl", touchTargets)} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader className="border-b p-4 text-left sm:p-5 sm:pr-12">
           <DialogTitle className="flex items-center gap-2 pr-8"><Sparkles className="size-5 text-[var(--studio-select)]" aria-hidden="true" />{screen === "generate" ? "Review your carousel" : screen === "part" ? (s.partKind === "image" ? `Generate picture for slide ${s.index + 1}` : "Rewrite carousel text") : "Results and versions"}</DialogTitle>
-          <DialogDescription>{screen === "results" ? "Generated results and saved versions for this carousel." : "Nothing is spent until you confirm."}</DialogDescription>
+          <DialogDescription>{screen === "results" ? "Generated results and saved versions for this carousel." : "Concepts and slides have separate cost confirmations."}</DialogDescription>
           {s.canGenerate && screen !== "part" && (
             <div className="studio-segments mt-2 inline-flex max-w-full flex-wrap gap-1 self-start rounded-lg p-1 max-sm:[&_button]:px-1.5 max-sm:[&_button]:text-xs" role="group" aria-label="Carousel or results">
               {tabs.map((tab) => (
@@ -119,6 +125,39 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                 {price && <p className="mt-4 border-t pt-3 text-sm text-muted-foreground">You pay only for what’s used. The rest returns to the project budget.</p>}
                 {carousel && carousel.reservationMicros === undefined && <p role="status" className="mt-3 text-sm">Your role cannot see costs. Ask an owner to check this request.</p>}
               </div>
+              {(!!scripts.length || !!generationOptions.agentChannel) && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor={field + "-team"}>Starting point</Label>
+                    <select id={field + "-team"} className={cn(selectClass,"max-w-full")} disabled={locked} value={generationOptions.agentChannel ?? ""}
+                      onChange={event => {s.setConcepts(undefined);s.setGeneration({finish:undefined,takes:undefined,pitchId:undefined,productId:undefined,productMode:undefined,direction: undefined, agentChannel: (event.target.value || undefined) as Channel | undefined})}}>
+                      <option value="">Quick draft from brief</option>
+                      {scripts.map(v => <option key={v.channel} value={v.channel}>Creative team · {channels[v.channel]} script</option>)}
+                    </select>
+                  </div>
+                  {source && <>
+                    <details className="rounded-xl border p-3 text-sm">
+                      <summary className="cursor-pointer font-medium break-words">{source.script?.split("\n")[0]?.slice(0,95)} · View saved script</summary>
+                      <p className="mt-2 whitespace-pre-wrap break-words text-muted-foreground">{source.script}</p>
+                    </details>
+                    <ConceptStudio key={source.channel} path={s.path} channel={source.channel} options={generationOptions}
+                        identity={s.identity?.styleId===generationOptions.styleId?s.identity:undefined}
+                        sample={styleList.find(style => style.id === generationOptions.styleId)?.sample}
+                        disabled={locked||!generationClean} onChange={s.setGeneration} setBusy={s.setPreparing}
+                        concepts={s.concepts} onResult={s.setConcepts}/>
+                    {s.canAddProduct&&generationOptions.imageCount>0&&<ProductPhoto projectId={s.projectId} itemId={item.id}
+                       assets={s.allAssets} options={generationOptions} onChange={s.setGeneration} onUpload={s.addProduct}
+                       disabled={locked} setBusy={s.setPreparing}/>}
+                    {studio.capabilities.artDirection&&generationOptions.imageCount>0&&<ArtDirection value={{...generationOptions,...s.imageChoice}} onQuality={s.setImageChoice}
+                       owner={!!studio.capabilities.modelOverride} disabled={locked} onChange={s.setGeneration}
+                       estimate={s.estimateCurrent?carousel??undefined:undefined}/>}
+                    <details className="text-sm">
+                      <summary className="cursor-pointer font-medium">How the team writes and reviews your slides</summary>
+                      <CreativeTeam slides={generationOptions.slideCount} pictures={generationOptions.imageCount} />
+                    </details>
+                  </>}
+                </div>
+              )}
               {!carousel && (checking || s.costCheckDue) && (
                 <div role="status" className="space-y-2 rounded-lg border p-4">
                   <p className="text-sm text-muted-foreground">Checking the cost…</p>
@@ -142,7 +181,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                         {imageLines.length > 0 && <ul className="mt-2 space-y-0.5 text-sm leading-6" aria-label="Illustrations in this run">{imageLines.map((line) => <li key={line}>{line}</li>)}</ul>}
                         {characterLine && <p className="mt-1 text-sm leading-6">{characterLine}</p>}
                         {carousel.collageCover && <p className="mt-1 text-sm leading-6">This style&apos;s cover is made from the other slides&apos; pictures, so every illustration here goes to the other slides.</p>}
-                        <p className="mt-2 text-xs text-muted-foreground">Written by {carousel.model}.</p>
+                        <p className="mt-2 text-xs text-muted-foreground">Text and review · {carousel.model}{carousel.imageCount&&carousel.imageModel?" · Photos · "+carousel.imageModel:""}</p>
                       </div>
                     )}
 
@@ -199,11 +238,12 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                     </fieldset>
                     {generationOptions.imageCount > 0 && (
                       <div className="space-y-2">
+                        {source && !generationOptions.productId && generationOptions.imageCount>1 && <p className="text-xs leading-5 text-muted-foreground">For a consistent shoot, photo decks reuse the first generated photo when a reference slot is free. Choose high quality for a final review.</p>}
                         <ImageChoiceFields value={s.imageChoice} disabled={locked} onChange={s.setImageChoice} />
                         <p className="text-xs leading-5 text-muted-foreground">Larger and higher-quality illustrations cost more. The cost check shows the amount for each one and in total.</p>
                       </div>
                     )}
-                    {generationOptions.imageCount > 0 && s.characters && (
+                    {generationOptions.imageCount > 0 && s.characters && !generationOptions.productId && (
                       <div className="space-y-2">
                         <CharacterPicker projectId={s.projectId} characters={s.characters} value={s.characterId} disabled={locked} onChoose={s.setCharacter} />
                         <p className="text-xs leading-5 text-muted-foreground">A character is an invented figure that stays recognisable across the deck. Its reference images are sent with every illustration, which costs more; the cost check shows by how much.</p>
@@ -250,7 +290,7 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
                 </details>
               </div>
               <p className="text-xs leading-5 text-muted-foreground">
-                {studio.deck.slides.length ? "You’ll review the result before replacing saved slides. Protected slides and videos stay unchanged." : "Your first draft opens in the editor when it’s ready."} Nothing is published.
+                {studio.deck.slides.length ? "You’ll review the result before replacing saved slides. Protected slides and videos stay unchanged." : source ? "Flagged drafts wait in Results for your review." : "Your first draft opens in the editor when it’s ready."} Nothing is published.
               </p>
             </section>
           )}
@@ -287,8 +327,8 @@ export function GeneratePanel({ s, styleList, layouts, onCloseAutoFocus }: { s: 
               {saveFirst
                 ? <Button className="w-48 max-sm:w-full" disabled={!!busy} onClick={s.save}>{busy === "save" ? "Saving…" : "Save and check the cost"}</Button>
                 : <Button variant="outline" className="w-36 max-sm:flex-1" disabled={cannotCheck} onClick={() => void s.getEstimate("carousel")}>{checking ? "Checking…" : carousel ? "Recheck cost" : "Check cost"}</Button>}
-              <Button variant="ghost" disabled={busy === "generation"} onClick={() => s.setDialog(null)}>Not now</Button>
-              <Button className="ml-auto max-sm:w-full" disabled={!carousel || !s.estimateCurrent || !!busy || !generationClean || hasRunningJob || carousel.reservationMicros === undefined || !carousel.contextToken || carousel.ready === false || !!s.requiredQuestion} onClick={confirm}>
+              <Button variant="ghost" disabled={s.preparing || busy === "generation"} onClick={() => s.setDialog(null)}>Not now</Button>
+              <Button className="ml-auto max-sm:w-full" disabled={s.preparing || !!generationOptions.agentChannel && !generationOptions.direction || !carousel || !s.estimateCurrent || !!busy || !generationClean || hasRunningJob || carousel.reservationMicros === undefined || !carousel.contextToken || carousel.ready === false || !!s.requiredQuestion} onClick={confirm}>
                 <Sparkles className="size-4" aria-hidden="true" />{busy === "generation" ? "Starting…" : `Generate${price ? ` · up to ${price.ceiling}` : ""}`}
               </Button>
             </div>

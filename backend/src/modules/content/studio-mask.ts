@@ -10,7 +10,7 @@ const invalid=(what:string)=>AppError.badRequest(what);
 
 // Check allocation bounds before decoding. pngjs bounds inflation on non-interlaced
 // files. Never accept an animation, a second header or an implicit 16-to-8 bit conversion.
-function decode(bytes:Buffer,colourChunks?:Buffer[]){
+export function decode(bytes:Buffer,colourChunks?:Buffer[]){
  const bad=()=>invalid('Use a static, non-interlaced 8-bit PNG up to 4096 pixels per side and 6 megapixels.');
  if(!validSignature('image/png',bytes)||bytes.length<33||bytes.readUInt32BE(8)!==13||bytes.toString('ascii',12,16)!=='IHDR')throw bad();
  const w=bytes.readUInt32BE(16),h=bytes.readUInt32BE(20);

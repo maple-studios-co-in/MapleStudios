@@ -71,8 +71,8 @@ function drawnRegions(slide: Slide, layout: string | undefined, index: number, t
   try { composed = compose({ ...slide, layout }, index, total, hasMedia, measure, deck); } catch { return []; }
   const extra = slide as Slide & { spec?: string; button?: string };
   return composedRegions(composed?.ops as never, { heading: slide.heading, body: slide.body, spec: extra.spec, button: extra.button, footer: slideFooter(slide) },
-    { heading: plan.heading?.width, body: plan.body?.width, spec: plan.spec?.width }, (op) => measure.width(op.text, op.size, op.weight, op.family),
-    { skip: bodyMode && bodyMode !== "plain" ? ["body"] : [], leading: { heading: plan.heading?.leading, body: plan.body?.leading } })
+    { heading: slide.layers ? slide.layers.heading.width*10.8 : plan.heading?.width, body: slide.layers ? slide.layers.body.width*10.8 : plan.body?.width, spec: plan.spec?.width }, (op) => measure.width(op.text, op.size, op.weight, op.family),
+    { skip: bodyMode && bodyMode !== "plain" ? ["body"] : [], leading: { heading: slide.layers ? 1.04 : plan.heading?.leading, body: slide.layers ? 1.22 : plan.body?.leading } })
     .map((region) => ({ field: region.field, x: region.x, y: region.y, width: region.width, height: region.height, size: region.size,
       drawn: { weight: studioWeight(region.weight, region.family, serif), family: studioFamily(region.family, serif), align: region.align, lineHeight: region.lineHeight, color: region.color } }));
 }
@@ -122,7 +122,7 @@ function SlideSurface({ slide, index, total, asset, loadMedia, previewAllowed, d
     try {
       const plan = composition(drawnLayout as Slide["layout"], hasMedia);
       // Fixed boxes for the original layouts; for the newer ones, and for an original layout on a rich slide, wherever the copy was actually drawn.
-      const value = JSON.parse(slideKey) as Slide, composed = styled && value.surface === "rich";
+      const value = JSON.parse(slideKey) as Slide, composed = !!value.layers || styled && value.surface === "rich";
       const drawn = hasFixedText(plan) && !composed ? [] : drawnRegions(value, drawnLayout, index, total, hasMedia, plan as never, around);
       return !drawn.length && hasFixedText(plan) ? editRegions(plan, styled, footerTextBox(drawnLayout, hasMedia)) : drawn;
     } catch {

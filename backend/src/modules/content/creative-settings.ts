@@ -1,3 +1,6 @@
+import {describeLook,replacesLook,type Look} from '../../../../shared/carousel-memory.mjs';
+import {contrastRatio} from '../../../../shared/carousel-layout.mjs';
+import {brandPlanning} from "./planning-brand.js";
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {AppError} from '../../lib/AppError.js';
@@ -15,9 +18,16 @@ export const creativeProfileInput=z.object({
   // The project's default image size and quality. Optional so profiles saved before the choice existed keep today's values.
   imageSize:z.enum(['square','portrait']).default('square'),imageQuality:z.enum(['low','medium','high']).default('low')}).strict().refine(v=>v.imageCount<=v.slideCount,'New illustrations cannot exceed the number of slides.'),
  learningEnabled:z.boolean(),
+ planning:brandPlanning.optional(),
 }).strict();
 export type CreativeProfile=z.infer<typeof creativeProfileInput>;
-type Guidance={id:string;text:string;reason:string;status:'proposed'|'active'|'suspended';createdBy:string;createdAt:string;decidedBy?:string;decidedAt?:string};
+const route=z.enum(["field-guide","photo-essay","bold-type"]);
+const hex=z.string().regex(/^#[0-9a-f]{6}$/i);
+const lookInput=z.discriminatedUnion("mode",[
+ z.object({mode:z.literal("avoid"),route}).strict(),
+ z.object({mode:z.literal("prefer"),route,tone:z.object({brightness:z.number().int().min(0).max(100),warmth:z.number().int().min(-100).max(100)}).strict().optional(),ink:hex,paper:hex,accent:hex,font:z.enum(["serif","sans"])}).strict()
+]).refine(v=>v.mode==="avoid"||contrastRatio(v.ink,v.paper)>=4.5,"Choose a more readable pair of colours.");
+type Guidance={id:string;look?:Look;text:string;reason:string;status:'proposed'|'active'|'suspended';createdBy:string;createdAt:string;decidedBy?:string;decidedAt?:string};
 type Stored={_id:string;projectId:string;revision:number;profile:CreativeProfile;guidance:Guidance[];history:{action:string;actor:string;at:string;revision:number}[]};
 // This collection is already included in encrypted backups and restore inventory verification.
 // Distinct IDs keep profiles separate from the company provider credentials record.
@@ -55,14 +65,17 @@ export async function saveCreativeSettings(req:PolicyRequest,projectId:string,va
  return mutate(projectId,async()=>{const p=await project(req,projectId,'update',true),old=await current(projectId,p.title);if(old.revision!==input.revision)throw AppError.conflict('Creative settings changed. Reload first.');
  // Validate the selected style without using credentials or making provider calls.
  await resolveStudioStyle(req,projectId,input.profile.defaults.styleId,'update');
- await project(req,projectId,'update',true);return commit(req,old,{...old,profile:input.profile},'profile_saved');});
+ await project(req,projectId,'update',true);return commit(req,old,{...old,profile:{...input.profile,planning:input.profile.planning??old.profile.planning}},'profile_saved');});
 }
 export async function proposeCreativeGuidance(req:PolicyRequest,projectId:string,value:unknown){
- const input=z.object({revision,text:z.string().trim().min(5).max(600),reason:z.string().trim().min(1).max(600)}).strict().parse(value);
+ const reason=z.string().trim().min(1).max(600);
+ const input=z.union([z.object({revision,text:z.string().trim().min(5).max(600),reason}).strict(),z.object({revision,look:lookInput,reason}).strict()]).parse(value);
  await project(req,projectId,'propose',true,'learning');await assertPermission(req,'generation','read',{projectId});
  return mutate(projectId,async()=>{const p=await project(req,projectId,'propose',true,'learning');await assertPermission(req,'generation','read',{projectId});const old=await current(projectId,p.title);if(input.revision!==old.revision)throw AppError.conflict('Creative settings changed. Reload first.');
  if(old.guidance.filter(r=>r.status!=='suspended').length>=50)throw AppError.conflict('Review or dismiss existing proposals before adding more guidance.');
- const rule:Guidance={id:randomUUID(),text:input.text,reason:input.reason,status:'proposed',createdBy:req.admin!.id,createdAt:new Date().toISOString()};
+ const look='look' in input?{...input.look,brand:old.profile.brand.name}:undefined;
+ if(look&&!old.profile.learningEnabled)throw AppError.conflict("Enable brand learning first.");
+ const rule:Guidance={id:randomUUID(),...('text' in input?{text:input.text}:{look,text:describeLook(look!)}),reason:input.reason,status:'proposed',createdBy:req.admin!.id,createdAt:new Date().toISOString()};
  await project(req,projectId,'propose',true,'learning');return commit(req,old,{...old,guidance:[...old.guidance.filter(r=>r.status!=='suspended'),...old.guidance.filter(r=>r.status==='suspended').slice(-49),rule]},'guidance_proposed');});
 }
 export async function decideCreativeGuidance(req:PolicyRequest,projectId:string,ruleId:string,value:unknown){
@@ -70,11 +83,13 @@ export async function decideCreativeGuidance(req:PolicyRequest,projectId:string,
  await project(req,projectId,'activate',true,'learning');await assertPermission(req,'generation','read',{projectId});await assertPermission(req,'learning','read',{projectId});
  return mutate(projectId,async()=>{const p=await project(req,projectId,'activate',true,'learning');await assertPermission(req,'generation','read',{projectId});await assertPermission(req,'learning','read',{projectId});const old=await current(projectId,p.title);if(input.revision!==old.revision)throw AppError.conflict('Creative settings changed. Reload first.');const rule=old.guidance.find(r=>r.id===ruleId);if(!rule)throw AppError.notFound('Guidance not found.');
  if(input.status==='active'&&rule.status==='active')throw AppError.conflict('Guidance is already active.');
- if(input.status==='active'&&old.guidance.filter(r=>r.status==='active').length>=20)throw AppError.conflict('Suspend an active preference before approving another.');
- await project(req,projectId,'activate',true,'learning');return commit(req,old,{...old,guidance:old.guidance.map(r=>r.id===ruleId?{...r,status:input.status,decidedBy:req.admin!.id,decidedAt:new Date().toISOString()}:r)},'guidance_'+input.status);});
+ if(input.status==='active'&&rule.look&&(!old.profile.learningEnabled||rule.look.brand!==old.profile.brand.name))throw AppError.conflict('Check the current brand and learning settings first.');
+ const conflicts=(r:Guidance)=>input.status==='active'&&r.status==='active'&&r.look&&rule.look&&replacesLook(rule.look,r.look);
+ if(input.status==='active'&&old.guidance.filter(r=>r.status==='active'&&!conflicts(r)).length>=20)throw AppError.conflict('Suspend an active preference before approving another.');
+ await project(req,projectId,'activate',true,'learning');return commit(req,old,{...old,guidance:old.guidance.map(r=>r.id===ruleId||conflicts(r)?{...r,status:r.id===ruleId?input.status:'suspended' as const,decidedBy:req.admin!.id,decidedAt:new Date().toISOString()}:r)},'guidance_'+input.status);});
 }
 export async function creativeGenerationContext(req:PolicyRequest,projectId:string){
  const p=await project(req,projectId,'run'),row=await current(projectId,p.title);
  if(['archived','completed'].includes(p.status))throw AppError.conflict('Reopen the project before generating.');
- return {revision:row.revision,profile:row.profile,guidance:row.profile.learningEnabled&&await can(req,'learning','read',{projectId})?row.guidance.filter(r=>r.status==='active').map(({id,text})=>({id,text})):[]};
+ return {revision:row.revision,profile:row.profile,guidance:row.profile.learningEnabled&&await can(req,'learning','read',{projectId})?row.guidance.filter(r=>r.status==='active'&&(!r.look||r.look.brand===row.profile.brand.name)).map(({id,text})=>({id,text})):[]};
 }

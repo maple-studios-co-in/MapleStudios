@@ -98,3 +98,45 @@ test("a character is part of an illustrated request only, and no choice sends no
   assert.equal(sameRequest(withCharacter, none), false, "choosing or removing a character makes the estimate stale");
   assert.equal(sameRequest(withCharacter, carouselRequest({ ...options, characterId: "fedcba9876543210fedcba98" }, {}, automatic)), false);
 });
+
+test("team estimates belong to one saved channel and cannot confirm quick generation", () => {
+  const options = { slideCount: 6, imageCount: 3, styleId: "maple-editorial" };
+  const skills = { automatic: true, selected: [] };
+  const quick = carouselRequest(options, {}, skills);
+  const team = carouselRequest({ ...options, agentChannel: "instagram" }, {}, skills);
+  assert.equal(new URLSearchParams(estimateQuery(team)).get("agentChannel"), "instagram");
+  assert.equal(sameRequest(quick, team), false);
+  assert.equal(sameRequest(team, { ...team, agentChannel: "linkedin" }), false);
+  assert.equal(sameRequest(team, team), true);
+});
+
+test("creative direction belongs to a saved channel and changes the estimate", () => {
+  const request = carouselRequest({...options, agentChannel: "instagram", direction: "field-guide"}, {}, automatic);
+  assert.equal(new URLSearchParams(estimateQuery(request)).get("direction"), "field-guide");
+  assert.equal(sameRequest(request, {...request, direction: "photo-essay"}), false);
+  assert.equal(carouselRequest({...options, direction:"bold-type"}, {}, automatic).direction, undefined);
+});
+
+test("the estimate is bound to the pitch, photograph and placement choice", () => {
+  const selection = { ...options, agentChannel: "instagram", direction: "field-guide", pitchId: "pitch", productId: "photo", productMode: "place" };
+  const request = carouselRequest(selection, {}, automatic);
+  const params = new URLSearchParams(estimateQuery(request));
+  for (const k of ["productMode", "productId", "pitchId"]) {
+    assert.equal(params.get(k), selection[k]);
+    assert.equal(sameRequest(request, { ...request, [k]: "different" }), false);
+  }
+  assert.deepEqual(carouselRequest({ ...selection, agentChannel: undefined }, {}, automatic), options);
+  assert.equal(carouselRequest({ ...selection, imageCount: 0 }, {}, automatic).productId, undefined);
+});
+
+test("photography passes are opt-in, reflected in the estimate, and cleared for a brief or text only",()=>{
+ const opts={...options,agentChannel:"instagram",direction:"field-guide",finish:"premium",takes:3};
+ const row=carouselRequest(opts,{},automatic);
+ const query=new URLSearchParams(estimateQuery(row));
+ assert.equal(query.get("finish"),"premium");
+ assert.equal(query.get("takes"),"3");
+ assert.equal(sameRequest(row,{...row,finish:"directed"}),false);
+ assert.equal(sameRequest(row,{...row,takes:undefined}),false);
+ assert.equal(carouselRequest({...opts,agentChannel:undefined},{},automatic).finish,undefined);
+ assert.equal(carouselRequest({...opts,imageCount:0},{},automatic).takes,undefined);
+});

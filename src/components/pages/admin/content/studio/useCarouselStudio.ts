@@ -1,5 +1,6 @@
 "use client";
 
+import {initialStyle, type Identity} from "../brand-identity";
 import { patchPictures, type PictureScope } from "./picture-tools";
 import { collageInfo } from "./layout-module";
 import { fileStem, slideFile } from "./file-names";
@@ -23,7 +24,7 @@ import { marketingProjectId } from "./types";
 
 /** Which screen of the Generate dialog is open: the whole carousel, the copy or one illustration, or the results. */
 export type GenerateStep = "make" | "cost" | "part" | "results";
-export type StudioDialog = null | "generate" | "export";
+export type StudioDialog = null | "generate" | "export" | "checks" | "media" | "direction";
 
 const sameSlides = (a: Slide[], b: Slide[]) => JSON.stringify(a) === JSON.stringify(b);
 const makeSlide = (heading = "", brand?: Studio["brand"]): Slide => ({
@@ -89,6 +90,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   const [confirmRefusal, setConfirmRefusal] = useState<{ kind: JobKind; text: string } | null>(null);
   // Whether the project keeps a slide's existing image in a new run. It decides how many slides can take a new illustration.
   const [reuseFirst, setReuseFirst] = useState(false);
+  const [concepts,setConcepts]=useState<import("./ConceptStudio").SetOfConcepts>();
+  const [preparing,setPreparing]=useState(false);
   const [chosenOptions, setGenerationOptions] = useState<CarouselOptions>({ slideCount: 5, imageCount: 0, styleId: "maple-retro-editorial" });
   // Until someone picks a number, a run asks for as many illustrations as suit the deck. A project that saved a number starts from it.
   const [autoImages, setAutoImages] = useState(true);
@@ -106,6 +109,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   const [skillChoice, setSkillChoice] = useState<SkillChoice>({ automatic: true, selected: [] });
   /** The styles API's active entries, kept whole so the picker can read whatever each one carries. */
   const [styles, setStyles] = useState<unknown[]>([]);
+  const [identity,setIdentity]=useState<Identity>();
   const [stylesError, setStylesError] = useState("");
   const [defaultsLoading, setDefaultsLoading] = useState(true);
   const generationTouched = useRef(false);
@@ -199,16 +203,17 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     setDefaultsLoading(true);
     void Promise.all([
       contentApi<{ styles: unknown[] }>(`/studio/styles?projectId=${item.projectId}`),
-      contentApi<{ defaults: CarouselOptions }>(`/projects/${item.projectId}/creative-defaults`),
+      contentApi<{ defaults: CarouselOptions; identity?:Identity }>(`/projects/${item.projectId}/creative-defaults`),
     ]).then(([result, saved]) => {
       if (!live) return;
       const activeStyles = (Array.isArray(result.styles) ? result.styles : []).filter((style): style is { id: string; active: boolean } =>
         !!style && typeof style === "object" && typeof (style as { id?: unknown }).id === "string" && (style as { active?: unknown }).active === true);
+      setIdentity(saved.identity);
       setStyles(activeStyles);
       if (!generationTouched.current) {
         setGenerationOptions({
           slideCount: saved.defaults.slideCount, imageCount: clampIllustrations(saved.defaults.imageCount, saved.defaults.slideCount),
-          styleId: activeStyles.some((s) => s.id === startStyle.current) ? startStyle.current! : activeStyles.some((s) => s.id === saved.defaults.styleId) ? saved.defaults.styleId : activeStyles[0]?.id ?? "",
+          styleId: initialStyle(activeStyles, startStyle.current ?? undefined, saved.identity?.styleId, saved.defaults.styleId),
         });
         setAutoImages(!(saved.defaults.imageCount > 0));
         setImageChoiceState(defaultImageChoice(saved.defaults));
@@ -347,6 +352,14 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     setAttachConfirm(false);
     return true;
   }
+  // An asynchronous proof belongs to the exact draft it measured. Commit all selected
+  // slides together so a single Undo also restores the original typography and crop.
+  function applyDirection(base:Slide[], replacements:Map<string,Slide>){
+    if(!replacements.size||busy||conflict)return false;
+    return commit(current=>sameSlides(current,base)?{
+      slides:current.map(s=>s.locked||s.type!=="image"?s:replacements.get(s.id)??s)
+    }:null);
+  }
   function change(patch: Partial<Slide>, group?: string) {
     if (!slide) return;
     const id = slide.id;
@@ -448,7 +461,7 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   // Someone who cannot add media here, or a server whose uploads are not ready, would be refused any illustration: automatic asks for none.
   const imageCount = autoImages ? (canUpload && uploadsEnabled ? automaticIllustrations(chosenOptions.slideCount, room.free) : 0) : chosenOptions.imageCount;
   const generationOptions = useMemo(() => ({ ...chosenOptions, imageCount }), [chosenOptions, imageCount]);
-  const requestOptions = { ...generationOptions, ...imageChoice, characterId: chosenCharacter };
+  const requestOptions = { ...generationOptions, ...imageChoice, characterId: generationOptions.productId ? undefined : chosenCharacter };
   const currentRequest = carouselRequest(requestOptions, briefDraft, skillChoice);
   const latestRequest = useRef(currentRequest);
   latestRequest.current = currentRequest;
@@ -519,6 +532,8 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
     });
   }
   async function queue() {
+    if(preparing)return;
+    if (!pending && estimate?.kind === "carousel" && (!estimateCurrent || (currentRequest.agentChannel && !currentRequest.direction))) return;
     if (!pending && estimate && (estimate.reservationMicros === undefined || estimate.revision !== studio?.deck.revision)) return;
     if (!pending && generateStep === "part" && estimate?.kind !== partKind) return;
     if ((!estimate && !pending)
@@ -828,12 +843,18 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   const runningJob = jobs.find((job) => ["queued", "running"].includes(job.state));
   // The one-box start opens the cost check straight away for someone who may generate.
   useEffect(() => {
-    if (!start || startOpened.current || !studio || defaultsLoading || !active) return;
+    if (!start) { startOpened.current = false; return; }
+    if (startOpened.current || !studio || defaultsLoading || !active) return;
     startOpened.current = true;
-    if (opensGenerate(start, { canGenerate, savedSlides: studio.deck.slides.length, stylesFailed: !!stylesError })) { setGenerateStep("make"); setDialog("generate"); }
+    if (start.agentChannel && canGenerate) {
+      setGenerationOptions(current => ({ ...current, agentChannel: start.agentChannel, direction: undefined }));
+      dropEstimate();
+      setGenerateStep("make");
+      setDialog("generate");
+    } else if (opensGenerate(start, { canGenerate, savedSlides: studio.deck.slides.length, stylesFailed: !!stylesError })) { setGenerateStep("make"); setDialog("generate"); }
     // Used once: the item view forgets it, so a studio that is mounted again does not open the dialog a second time.
     callbacks.current.onStartUsed?.();
-  }, [start, studio, defaultsLoading, active, canGenerate, stylesError]);
+  }, [start, studio, defaultsLoading, active, canGenerate, stylesError, dropEstimate]);
   const previewVersion = studio?.deck.versions?.find((version) => version.revision === previewRevision);
   // With the Generate screen open and no cost on it, the cost is checked without being asked: on opening,
   // and again a moment after a choice changes. A check asks the server for a figure; it sets nothing aside.
@@ -856,6 +877,10 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
   useEffect(() => {
     if (!arrived || busy || !studio) return;
     autoApply.current.delete(arrived._id);
+    if (arrived.options?.agentChannel && arrived.quality?.warnings.length) {
+      setNotice("Your draft needs a closer look. Open Results to review the flagged slides before applying.");
+      return;
+    }
     const forThisDeck = (job: Job) => job.revision === undefined || job.revision === studio.deck.revision;
     const others = jobs.filter((job) => job._id !== arrived._id);
     if (!forThisDeck(arrived) || !arrivesApplied({
@@ -868,14 +893,16 @@ export function useCarouselStudio({ item, projectId, active, canEdit, canUpload,
 
   return {
     item, projectId, path, studio, slides, selected, slide, index, allAssets, assetFor, loadMedia,
+    concepts,setConcepts,preparing,setPreparing,canAddProduct:canUpload&&uploadsEnabled&&!!studio?.capabilities.export,
+    addProduct:(asset:Asset)=>setAssets(previous=>previous.some(a=>a.id===asset.id)?previous:[...previous,asset]),
     dirty, unsavedDeck, editable, mayEdit, locked, canEditDeck, canGenerate, canApply: canEdit, generationClean, clean, otherDirty, conflict, pending,
     // While the item is locked every control that checks `busy` is disabled too, in the workspace and in its dialogs.
     error, notice, busy: busy || (locked ? "item" : ""), setError, setNotice,
     canUndo: editable && canUndo(history), canRedo: editable && canRedo(history), undoEdit, redoEdit,
-    change, changeSlide, changeAll, copyLookFrom, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
+    applyDirection, change, changeSlide, changeAll, copyLookFrom, selectSlide, step, reorder, moveTo, add, duplicate, remove, applyStyleLook, reload, save, canSave, restoredRevision,
     pictureIds, pictureScope, picturePlan, clearPicturePlan, preparePictures, placePictures,
     dialog, setDialog, partKind, canGeneratePicture, generateStep, setGenerateStep, openGenerate, setLayouts, readyJob, runningJob, dismissResult, discardEdits, keepBoxed, boxedKept: !!studio && boxedKept.includes(studio.deck.deckId),
-    styles, stylesError, defaultsLoading, generationOptions, illustrationsAuto: autoImages, illustrationsNote: autoNote, setGeneration, setIllustrations, imageChoice, setImageChoice, imageEstimateCurrent, characters, characterId: chosenCharacter, setCharacter, briefDraft, setBriefDraft,
+    identity, styles, stylesError, defaultsLoading, generationOptions, illustrationsAuto: autoImages, illustrationsNote: autoNote, setGeneration, setIllustrations, imageChoice, setImageChoice, imageEstimateCurrent, characters, characterId: chosenCharacter, setCharacter, briefDraft, setBriefDraft,
     skillLibrary, skillChoice, setSkillChoice, activeSkills,
     estimate, estimateError, confirmRefusal, costCheckDue, resultStake: resultAtStake(jobs, studio?.deck.revision), illustrationRoom: room, estimateCurrent, requiredQuestion, getEstimate, queue, requestInProgress, hasRunningJob, hasReadyJob,
     jobs, jobsError, loadJobs, expandedResultId, setExpandedResultId, applyJob, cancelJob,

@@ -155,6 +155,20 @@ describe('the provider request',()=>{
   vi.stubGlobal('fetch',vi.fn(async()=>new Response('<html>Bad request</html>',{status:403})));
   await expect(generateImage('A lamp')).rejects.toMatchObject({message:'Image request was rejected (HTTP 403). Review the prompt or provider account.',costMicros:0});
  });
+ it('uses the confirmed Sunburst model for one request, checks the revision and preserves project defaults',async()=>{
+  const send=vi.fn(async(_url:string,_init:RequestInit)=>reply({input_tokens:100,output_tokens:100}));
+  vi.stubGlobal('fetch',send);
+  const opts={model:'gpt-image-2.5-sunburst',revision:1,sunburst:true,beforeSend:vi.fn(async()=>{})};
+  await expect(generateImage('A lamp',{...opts,revision:0})).rejects.toMatchObject({usage:{notSent:true}});
+  await expect(generateImage('A lamp',{...opts,sunburst:false})).rejects.toMatchObject({usage:{notSent:true}});
+  expect(send).not.toHaveBeenCalled();
+  await generateImage('A lamp',opts,{size:'portrait',quality:'high'});
+  await generateImage('A lamp');
+  expect(opts.beforeSend).toHaveBeenCalledTimes(1);
+  const [first,second]=send.mock.calls.map(([,init])=>JSON.parse(init.body as string));
+  expect(first).toMatchObject({model:opts.model,quality:'high',size:'1024x1536'});
+  expect(second.model).toBe('gpt-image-2.5-flare');
+ });
  it('asks for exactly the size and quality chosen, sends no complexity, and costs text-only usage at the published rates',async()=>{
   const fetchMock=vi.fn(async(..._args:unknown[])=>reply({input_tokens:1000,output_tokens:2000}));vi.stubGlobal('fetch',fetchMock);
   const waits=vi.spyOn(AbortSignal,'timeout');

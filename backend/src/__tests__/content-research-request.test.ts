@@ -22,3 +22,11 @@ it.each(['max_tokens','pause_turn'])('records why research stopped at %s without
  await expect(researchWeb(config,now)).rejects.toMatchObject({costMicros:34049,usage:{stop_reason:reason}});
  expect(network.mock.calls.filter(([url])=>String(url).includes('/messages'))).toHaveLength(1);
 });
+it('uses a brand-specific focus instead of requesting technology news for a saved brand',async()=>{
+ const network=provider();
+ await researchWeb(config,now,'French press for home brewers',true);
+ const call=network.mock.calls.find(([url])=>String(url).includes('/messages'));
+ const prompt=JSON.parse(String(call?.[1]?.body)).messages[0].content;
+ expect(prompt).toContain('French press for home brewers');
+ expect(prompt).not.toContain('AI/technology developments');
+});

@@ -1,4 +1,6 @@
 import { contentNotices, contentState } from "../notify/content-notices.js";
+import {projectMedia,curateMedia,reuseMedia} from "./project-media.js";
+import {campaignRoutes} from "./campaigns.routes.js";
 import {copywritingRoutes} from './copywriting.routes.js';
 import {creativeConnectorRoutes} from './creative-connectors.routes.js';
 import {uploadCanvaExport,releaseCanvaExport} from './creative-connectors.js';
@@ -63,6 +65,7 @@ contentRoutes.use((_req, _res, next) => {
 });
 contentRoutes.use(studioRoutes);
 contentRoutes.use(copywritingRoutes);
+contentRoutes.use(campaignRoutes);
 contentRoutes.use(creativeConnectorRoutes);
 contentRoutes.use(reelRoutes);
 contentRoutes.use(videoRoutes);
@@ -372,6 +375,32 @@ contentRoutes.post(path + "/archive", async (req, res) => {
       event(item, req, "archive");
     }),
   );
+});
+contentRoutes.get("/projects/:projectId/media", async (req,res)=>{
+  const {projectId}=await context(req);
+  res.set("Cache-Control","private, no-store").json(await projectMedia(req,projectId));
+});
+contentRoutes.patch(path+"/media/:assetId",async(req,res)=>{
+  const result=await withWrite(async()=>{
+    const ctx=await read(req);
+    await writeAccess(ctx,req,"update");
+    await writeAccess(ctx,req,"download");
+    return curateMedia(req,ctx.projectId,String(ctx.item._id),String(req.params.assetId));
+  });
+  res.json(result);
+});
+contentRoutes.post(path+"/media/copy",async(req,res)=>{
+  const asset=await withWrite(async()=>{
+    const ctx=await read(req);
+    for(const action of ["upload","update","download"])await writeAccess(ctx,req,action);
+    if(ctx.item.publishingLock || ["completed","archived"].includes(ctx.project.status))throw AppError.conflict("Choose an editable item.");
+    return reuseMedia(req,ctx.projectId,String(ctx.item._id),async()=>{
+      await uploadRecheck(req,["upload","update","download"])();
+      const current=await read(req);
+      if(current.item.publishingLock||["completed","archived"].includes(current.project.status))throw AppError.conflict("Choose an editable item.");
+    });
+  });
+  res.json({asset});
 });
 contentRoutes.post(path + "/assets", async (req, res) => {
   const asset = await withWrite(async () => {

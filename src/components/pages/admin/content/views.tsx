@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { channels, dayKey, formatDate, formatInstant, statuses, type ItemSummary, type VariantSummary } from "./api";
+import { platformColors, calendarDate } from "./post-plan";
 import { DeckThumbnail } from "./studio/DeckThumbnail";
 
 export type Row = { item: ItemSummary; variant?: VariantSummary };
@@ -63,7 +64,7 @@ const formatIcon = (format: string) => format === "reel" ? Film : format === "ca
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
 
 /** The first slide where the item has a carousel deck, otherwise a tile for its format. */
-function CreativeThumb({ row, className }: { row: Row; className?: string }) {
+export function CreativeThumb({ row, className }: { row: Row; className?: string }) {
   const Icon = formatIcon(row.item.format);
   const tile = <Icon className="size-4 text-accent-foreground" aria-hidden="true" />;
   if (row.item.format !== "carousel") return <span className={cn("flex aspect-[4/5] shrink-0 items-center justify-center rounded-md bg-accent", className)}>{tile}</span>;
@@ -91,7 +92,7 @@ export function WorkList({ rows, onOpen, person }: Props) {
               <CreativeThumb row={row} className="w-11" />
               <span className="min-w-0 flex-1 space-y-1">
                 <span className="wrap-anywhere line-clamp-2 block text-sm font-medium">{row.item.title}</span>
-                <span className="block text-xs text-muted-foreground">{channelText(row)} · {person(row.item.ownerId)}{scheduled(row) ? ` · ${formatDate(scheduled(row)!)}` : " · Unscheduled"}</span>
+                <span className="block text-xs text-muted-foreground">{channelText(row)} · {person(row.item.ownerId)}{scheduled(row) ? ` · ${formatDate(scheduled(row)!)}` : " · No date"}</span>
                 <StatusBadge row={row} />
               </span>
             </button>
@@ -106,7 +107,7 @@ export function WorkList({ rows, onOpen, person }: Props) {
             <TableHead scope="col">Platform</TableHead>
             <TableHead scope="col">Status</TableHead>
             <TableHead scope="col">Owner</TableHead>
-            <TableHead scope="col">Scheduled</TableHead>
+            <TableHead scope="col">Planned (IST)</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -124,7 +125,7 @@ export function WorkList({ rows, onOpen, person }: Props) {
               <TableCell>{channelText(row)}</TableCell>
               <TableCell><StatusBadge row={row} /></TableCell>
               <TableCell><Owner name={person(row.item.ownerId)} className="text-sm text-foreground" /></TableCell>
-              <TableCell>{row.variant?.intendedAt ? <time dateTime={row.variant.intendedAt}>{formatDate(row.variant.intendedAt)}</time> : "Unscheduled"}</TableCell>
+              <TableCell>{row.variant?.intendedAt ? <time dateTime={row.variant.intendedAt}>{formatDate(row.variant.intendedAt)}</time> : "No date"}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -148,14 +149,14 @@ export function WorkBoard({ rows, onOpen, person }: Props) {
   ];
   return <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">{lanes.map(lane=>{
     const grouped=rows.filter(row=>lane.states.includes(row.item.archived?"archived":row.variant?.status??"unplanned"));
-    return <section key={lane.key} aria-label={lane.title} className="studio-board-lane min-w-0 rounded-xl p-3" data-lane={lane.key}>
-      <div className="studio-lane-heading mb-4 flex items-center gap-2"><span className={cn("size-2 rounded-full",lane.color)}/><h3 className="text-xs font-semibold">{lane.title}</h3><span className="ml-auto text-xs tabular-nums text-muted-foreground">{grouped.length}</span></div>
+    return <section key={lane.key} aria-label={lane.title} className="min-w-0 rounded-xl border bg-muted/65 p-3" data-lane={lane.key}>
+      <div className="studio-lane-heading mb-3 flex items-center gap-2"><span className={cn("size-2 rounded-full",lane.color)}/><h3 className="text-xs font-semibold">{lane.title}</h3><span className="ml-auto text-xs tabular-nums text-muted-foreground">{grouped.length}</span></div>
       <div className="studio-lane-items space-y-3 max-md:max-h-none! max-md:overflow-visible!">{grouped.map(row=>{
         return <button key={rowKey(row)} type="button" onClick={()=>onOpen(row)} aria-label={`${row.item.title}, ${channelText(row)}, ${row.item.archived ? "Archived" : row.variant ? statuses[row.variant.status] : "No channel"}, ${person(row.item.ownerId)}`} className="studio-creative-card flex w-full cursor-pointer flex-col gap-3 rounded-xl border bg-card p-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
-          <span className="line-clamp-3 w-full text-sm font-medium leading-5">{row.item.title}</span>
+          <span className="line-clamp-3 w-full text-sm leading-5 font-semibold wrap-anywhere">{row.item.title}</span>
           <span className="flex w-full items-center gap-2.5">
-            <CreativeThumb row={row} className="w-9" />
-            <span className="min-w-0 flex-1 text-xs text-muted-foreground">{row.item.format ? <span className="capitalize">{row.item.format}</span> : "No format yet"} · {channelText(row)}</span>
+            <CreativeThumb row={row} className="w-12" />
+            <span className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">{row.item.format ? <span className="capitalize">{row.item.format}</span> : "No format yet"} · {channelText(row)}</span>
           </span>
           <span className="flex w-full flex-wrap items-center justify-between gap-2 border-t pt-2">
             <StatusBadge row={row} />
@@ -168,6 +169,7 @@ export function WorkBoard({ rows, onOpen, person }: Props) {
   })}</div>;
 }
 
+const timeLabel = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const dateLabel = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const dateRange = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const monthLabel = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -191,10 +193,11 @@ function weekStart(key: string) {
   return shift(key, -((new Date(`${key}T00:00:00Z`).getUTCDay() + 6) % 7));
 }
 
-export function WorkCalendar({ rows, onOpen, person }: Props) {
+export function WorkCalendar({ rows, onOpen, person, onPlan, initialDay }: Props & {initialDay:string|null; onPlan?:(day:string)=>void}) {
   const [today] = useState(() => dayKey(new Date()));
-  const [day, setDay] = useState(today);
+  const [day, setDay] = useState(() => calendarDate(initialDay,today));
   const [mode, setMode] = useState<"month" | "week">("month");
+  const [agenda, showAgenda] = useState(false);
   const calendar = useRef<HTMLDivElement>(null);
   const month = `${day.slice(0, 7)}-01`;
   const start = weekStart(mode === "month" ? month : day);
@@ -208,6 +211,7 @@ export function WorkCalendar({ rows, onOpen, person }: Props) {
     const key = dayKey(date);
     grouped.set(key, [...(grouped.get(key) ?? []), row]);
   }
+  const agendaDays = visible.filter(date => grouped.has(date) && (mode === "week" || date.slice(0,7) === month.slice(0,7)));
   const backlog = rows.filter((row) => !scheduled(row) && !row.item.archived);
   const selected = [...(grouped.get(day) ?? [])].sort((a, b) => (scheduled(a) ?? "").localeCompare(scheduled(b) ?? ""));
 
@@ -242,6 +246,7 @@ export function WorkCalendar({ rows, onOpen, person }: Props) {
             <Button aria-label={`Previous ${mode}`} size="icon-sm" variant="outline" onClick={() => navigate(-1)}><ChevronLeft aria-hidden="true" /></Button>
             <Button size="sm" variant="outline" onClick={() => setDay(today)}>Today</Button>
             <Button aria-label={`Next ${mode}`} size="icon-sm" variant="outline" onClick={() => navigate(1)}><ChevronRight aria-hidden="true" /></Button>
+            <Button variant={agenda ? "secondary" : "outline"} size="sm" aria-pressed={agenda} onClick={()=>showAgenda(!agenda)}>Agenda</Button>
             <div className="ml-1 flex gap-1 rounded-md bg-muted p-0.5" aria-label="Calendar range" role="group">
               <Button size="sm" variant={mode === "month" ? "outline" : "ghost"} aria-pressed={mode === "month"} onClick={() => setMode("month")}>Month</Button>
               <Button size="sm" variant={mode === "week" ? "outline" : "ghost"} aria-pressed={mode === "week"} onClick={() => setMode("week")}>Week</Button>
@@ -249,6 +254,20 @@ export function WorkCalendar({ rows, onOpen, person }: Props) {
           </div>
         </CardHeader>
         <CardContent className="space-y-5 px-4 sm:px-6">
+          {agenda ? <section className="divide-y" aria-label="Planned posts">
+            {onPlan && <Button size="sm" variant="outline" onClick={()=>onPlan(day)}>Plan a post</Button>}
+            {!agendaDays.length && <p className="py-6 text-sm text-muted-foreground">No posts planned for this {mode}.</p>}
+            {agendaDays.map(date => <div key={date} className="grid items-start gap-2 py-4 md:grid-cols-[12rem_minmax(0,1fr)]">
+              <h3 className="text-sm font-semibold">{dateLabel.format(new Date(date))}</h3>
+              <ul className="divide-y">{grouped.get(date)!.map(row =>
+                <li key={rowKey(row)}><button onClick={()=>onOpen(row)} className="flex w-full flex-wrap items-center gap-3 rounded-md p-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+                  <time className="text-xs tabular-nums text-muted-foreground" dateTime={scheduled(row)!}>{timeLabel.format(new Date(scheduled(row)!))}</time>
+                  <CreativeThumb row={row} className="w-9"/>
+                  <span className="min-w-24 flex-1 font-medium wrap-anywhere">{row.item.title}<span className="block text-xs font-normal text-muted-foreground">{channelText(row)} · {person(row.item.ownerId)}</span></span>
+                  <StatusBadge row={row}/>
+                </button></li>)}</ul>
+            </div>)}
+          </section> : <>
           <div aria-label="Calendar dates" role="group" className="overflow-hidden rounded-lg border">
             <div className="grid grid-cols-7 border-b bg-muted/50" aria-hidden="true">
               {weekdays.map((weekday) => <span key={weekday} className="p-2 text-center text-xs text-muted-foreground md:text-left">{weekday}</span>)}
@@ -265,7 +284,7 @@ export function WorkCalendar({ rows, onOpen, person }: Props) {
                       className="mx-auto flex size-8 max-w-full md:mx-0"
                       data-date={date}
                       tabIndex={selected ? 0 : -1}
-                      aria-label={`${dateLabel.format(new Date(date))}, ${events.length} scheduled`}
+                      aria-label={`${dateLabel.format(new Date(date))}, ${events.length} planned`}
                       aria-current={date === today ? "date" : undefined}
                       aria-pressed={selected}
                       onClick={() => setDay(date)}
@@ -275,8 +294,8 @@ export function WorkCalendar({ rows, onOpen, person }: Props) {
                     </Button>
                     <div className="hidden space-y-1 pt-1 md:block">
                       {events.slice(0, 2).map((row) => (
-                        <button key={rowKey(row)} type="button" onClick={() => onOpen(row)} className="block w-full cursor-pointer truncate rounded-sm bg-muted px-1 text-left text-xs leading-5 hover:bg-secondary focus-visible:outline-2" aria-label={`${row.item.title}, ${channelText(row)}`}>
-                          {row.item.title}
+                        <button key={rowKey(row)} type="button" onClick={() => onOpen(row)} className={cn("block w-full cursor-pointer truncate rounded-sm border-l-2 px-1 text-left text-xs leading-5 text-slate-900 hover:brightness-95 focus-visible:outline-2",platformColors[row.variant!.channel])} title={channelText(row)+" · "+row.item.title} aria-label={`${row.item.title}, ${channelText(row)}`}>
+                          <span className="mr-1 font-semibold">{channelText(row)}</span>{row.item.title}
                         </button>
                       ))}
                       {events.length > 2 && <button type="button" onClick={() => setDay(date)} className="w-full cursor-pointer truncate px-1 text-left text-xs underline">+{events.length - 2} more</button>}
@@ -288,13 +307,17 @@ export function WorkCalendar({ rows, onOpen, person }: Props) {
             </div>
           </div>
           <section className="space-y-3" aria-label="Selected date">
-            <h3 className="flex items-center gap-2 text-sm font-medium"><CalendarDays size={16} aria-hidden="true" />{dateLabel.format(new Date(day))}</h3>
-            {!selected.length ? <p className="text-sm text-muted-foreground">No items scheduled for this date.</p> : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-medium"><CalendarDays size={16} aria-hidden="true" />{dateLabel.format(new Date(day))}</h3>
+              {onPlan && <Button size="sm" variant="outline" onClick={()=>onPlan(day)}>Plan a post</Button>}
+            </div>
+            {!selected.length ? <p className="text-sm text-muted-foreground">No items planned for this date.</p> : (
               <ul className="divide-y rounded-md border">
                 {selected.map((row) => (
                   <li key={rowKey(row)}>
                     <button type="button" onClick={() => onOpen(row)} className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2">
                       <span className="min-w-0 wrap-anywhere"><strong>{row.item.title}</strong> · {channelText(row)}</span>
+                      <StatusBadge row={row}/>
                       <time className="text-muted-foreground" dateTime={row.variant!.intendedAt!}>{formatInstant(row.variant!.intendedAt!)}</time>
                     </button>
                   </li>
@@ -302,10 +325,11 @@ export function WorkCalendar({ rows, onOpen, person }: Props) {
               </ul>
             )}
           </section>
+          </>}
         </CardContent>
       </Card>
       <section className="space-y-2" aria-labelledby="content-backlog">
-        <h2 id="content-backlog" className="font-medium">Unscheduled backlog</h2>
+        <h2 id="content-backlog" className="font-medium">Without a planned date</h2>
         {backlog.length ? <WorkList rows={backlog} onOpen={onOpen} person={person} /> : <p className="text-sm text-muted-foreground">No unscheduled items match these filters.</p>}
       </section>
     </div>
