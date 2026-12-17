@@ -72,6 +72,7 @@ export const layersSchema = designSchema
     weight: z.number().int().min(2).max(32),
     captionBand: z.boolean().optional(),
     masthead: z.boolean().optional(),
+    mark: z.boolean().optional(),
     showBrand: z.boolean(),
   })
   .strict();

@@ -3,7 +3,7 @@ import {chooseCover,directLayout,selectionLimit,visualLimit,type VisionRole} fro
 import {selectedPitch} from './carousel-pitches.js';
 import {placeProduct,productCutout,stageProduct} from './carousel-product.js';
 import {inspectReference} from './studio-references.js';
-import {critique} from './carousel-critic.js';
+import {accentsOf,critique} from './carousel-critic.js';
 import {DECK_IMAGE_BUDGET_BYTES,type DeckImage} from './carousel-deck-pdf.js';
 import {answerLimit,carouselTeam,roles,teamSystem,type Role,type Send} from './carousel-team.js';
 import {loadMask,validateMask} from './studio-mask.js';
@@ -160,7 +160,9 @@ INPUT_DATA\n${JSON.stringify(base)}`;
   brandDirection:style?.id===visualId(projectId)?style.markdown:undefined,
   writing:{script,planning:planning&&{offer:planning.offer,themes:planning.themes,example:planning.example,avoid:planning.avoid,goal:planning.goal},brand:creative.profile.brand,voiceRules:creative.guidance,project,resolvedBrief,skills:skillSet?.skills,editorialRules,brandReferences:brand,
     protectedCopy:slides.filter(s=>s.locked||s.type==='video').map(({id,heading,body})=>({id,heading,body}))},
-  structure:structure!,style:base.style!,brand:creative.profile.brand.name,treatment:creative.profile.defaults.imageTreatment,character:character?.name,slots:slides,imageCount:selectedOptions!.imageCount
+  structure:structure!,style:base.style!,brand:creative.profile.brand.name,treatment:creative.profile.defaults.imageTreatment,character:character?.name,slots:slides,imageCount:selectedOptions!.imageCount,
+   // As for a quick draft: a post that has no caption yet gets one with its slides.
+   ...(item.variants.some(v=>!v.caption.trim())?{captionWords:{short:50,medium:100,long:200}[creative.profile.defaults.captionLength]}:{})
  }):undefined;
  const postDesign=!!selectedOptions?.finish&&productMode!=='place';
  // Only as long an answer as each role's work needs is asked and paid for. The Visual designer returns the same frames as the Designer.
@@ -442,6 +444,7 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
   const composed=carouselFinish(draft,check,{brief:c.brief,repaired,notices});
   const written=carouselCaption(draft.caption,composed.slides,c.direction);
   if(written.note)composed.quality.warnings.push(written.note);
+  if('captionNote' in text)for(const note of [text.captionNote,text.openingNote])if(note)composed.quality.warnings.push(note);
   if(portableStyle(c.style!).truncated)composed.quality.warnings.push('Style guidance was limited to the first 6,000 bytes; keep your key aesthetic rules near the top.');
   // Validate every complete image prompt before starting the image stage.
   if(c.referencesSkipped)composed.quality.warnings.push(`${c.referencesSkipped} of this style's reference images ${c.referencesSkipped===1?'was':'were'} left out because ${c.referencesSkipped===1?'it is':'they are'} not available to you in this project.`);
@@ -498,13 +501,14 @@ async function processCarouselJob(job:StudioJob,deps:{generate:typeof generate;g
   await recheck();
   owed-=c.imagesReserve;
   if(c.team&&'revisions' in text){
+   const accents=accentsOf(c.style?.tokens.accent,c.plannedSlides);
    if(c.postDesign){
-     const revised=await directLayout(composed.slides,media,c.options!.brief?.goal||c.item.title,dispatch);
+     const revised=await directLayout(composed.slides,media,c.options!.brief?.goal||c.item.title,dispatch,c.options!.direction,accents);
      composed.slides=revised.slides;
      composed.notes?.decisions.push('Visual designer · '+revised.decision);
      composed.quality.warnings.push(...revised.warnings);
    }
-   const reviewed=await critique(composed.slides,media,c.options!.direction!, (prompt,image)=>dispatch('Design critic',prompt,image),c.options!.finish?c.options!.brief?.goal||c.item.title:undefined,()=>covers(c.stepHold('Design critic')));
+   const reviewed=await critique(composed.slides,media,c.options!.direction!, (prompt,image)=>dispatch('Design critic',prompt,image),c.options!.finish?c.options!.brief?.goal||c.item.title:undefined,()=>covers(c.stepHold('Design critic')),accents);
    composed.slides=reviewed.slides;
    composed.notes?.decisions.push('Design critic · '+reviewed.notes.at(-1));
    composed.quality.checks.push('Evidence review','Rendered design review');

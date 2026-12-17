@@ -134,6 +134,27 @@ export function unsupportedNumber(text: string, proof: string, script = "") {
   const allowed = new Set(quantities(proof));
   return quantities(withoutScenery(text, script)).find((n) => !allowed.has(n));
 }
+/**
+ * The saved script's own first line, when it is short enough to be a headline: "10:15 am. One question in mind." Numbering and labels
+ * such as "Slide 1:" are left off. Empty when the script starts with a paragraph or a note about the draft, which are not headlines.
+ */
+export function openingLine(script: string) {
+  const lines = script.split("\n").map((l) => l.replace(/^[\s#>*_-]+|[\s*_]+$/g, "")).filter(Boolean);
+  const numbered = lines.some((l) => /^2\s+\p{L}/u.test(l));
+  for (const line of lines.slice(0, 4)) {
+    if (/^(?:(?:slide|card|page)\s*)?\d{1,2}\s*[.):–—-]*$/i.test(line) || /^(?:cover|hook|opening|headline|heading|title)\s*:?$/i.test(line)) continue;
+    const text = line
+      .replace(/^(?:slide|card|page)\s*\d{1,2}\s*[.):–—-]*\s*/i, "")
+      .replace(/^1[.)]\s+/, "")
+      .replace(numbered ? /^1\s+(?=\p{L})/u : /^$/, "")
+      .replace(/^(?:cover|hook|opening|headline|heading|title)\s*[:–—-]\s*/i, "")
+      .replace(/^["“](.*)["”]$/, "$1")
+      .trim();
+    if (/^(?:carousel|reel|post|instagram|linkedin|caption)\b.*(?:draft|script|:)/i.test(text)) return "";
+    return text.length >= 3 && text.length <= 60 ? text : "";
+  }
+  return "";
+}
 export function pictureIssue(prompts: string[]) {
   for (const [i, p] of prompts.entries()) {
     if (

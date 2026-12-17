@@ -97,7 +97,10 @@ export function composeLayers(s, index, total, media, measure) {
       commands: stroke.map(([x, y], i) => [i === 0 ? "M" : "L", X(x), Y(y)]),
     });
   const treatment = layers.treatment;
-  const brand = s.brand?.trim(),
+  // Maple's own slides carry no brand name of their own. One that asks for the mark is signed with Maple's mark and name; a slide made
+  // for a brand never is, whatever it asks for.
+  const signed = !!layers.mark && s.brand === undefined,
+    brand = signed ? "Maple Studios" : s.brand?.trim(),
     top = layers.showBrand ? 132 : 27;
   if (layers.showBrand) {
     const name = brand || "",
@@ -106,7 +109,7 @@ export function composeLayers(s, index, total, media, measure) {
       let size = right ? 29 : 34;
       while (size > 20 && measure.width(text, size, 700, "display") > 745) size--;
       const w = Math.ceil(measure.width(text, size, 700, "display")) + 44,
-        x = right ? W - 56 - w : 56;
+        x = right ? W - 56 - w : signed ? 132 : 56;
       if (media)
         ops.push({ op: "pill", x, y: 46, width: w, height: 66, radius: 33, color: s.background, filled: true });
       ops.push({
@@ -135,7 +138,7 @@ export function composeLayers(s, index, total, media, measure) {
       ops.push({ op: "rect", x: 0, y: 0, width: 14, height: H, color: accent });
     }
     if (!layers.masthead && !media && treatment === "folio") {
-      ops.push({ op: "rect", x: 72, y: 120, width: 96, height: 3, color: accent });
+      ops.push({ op: "rect", x: signed ? 56 : 72, y: signed ? 124 : 120, width: 96, height: 3, color: accent });
     }
     if (layers.masthead) {
       const label = treatment==="folio" ? name : name.toUpperCase();
@@ -145,11 +148,13 @@ export function composeLayers(s, index, total, media, measure) {
       // A narrow solid band keeps the identity readable even over a high-detail shot.
       ops.push({op:"rect",x:0,y:0,width:W,height:104,color:s.background});
       const type={op:"text",y:53,weight:700,baseline:"middle",color:s.textColor,family:"display",role:"chrome",part:0};
-      if(label)ops.push({...type,text:label,size,x:65,align:"left"});
+      if(signed)ops.push({op:"logo",x:65,y:20,size:64});
+      if(label)ops.push({...type,text:label,size,x:signed?147:65,align:"left"});
       ops.push({...type,text:counter,size:26,x:1015,align:"right"});
       ops.push({op:"rect",x:65,y:97,width:950,height:2,color:s.textColor},
         {op:"rect",x:65,y:94,width:Math.round(950*(index+1)/total),height:8,color:accent});
     } else {
+      if (signed) ops.push({ op: "logo", x: 56, y: media ? 49 : 46, size: 60 });
       if (name) badge(name, false);
       badge(counter, true);
     }

@@ -221,7 +221,7 @@ export async function carouselDeckPdf(input: { title: string; slides: Slide[]; i
         picture(index, (image) => doc.image(image, pt(op.x), pt(op.y), { cover: [pt(op.width), pt(op.height)], align: "center", valign: "center" }));
       } else if (op.op === "logo") {
         fill("#FFFFFF", op.x, op.y, op.size, op.size);
-        doc.image(logo(), pt(op.x + 8), pt(op.y + 8), { fit: [pt(48), pt(48)], align: "center", valign: "center" });
+        doc.image(logo(), pt(op.x + (op.size - 48) / 2), pt(op.y + (op.size - 48) / 2), { fit: [pt(48), pt(48)], align: "center", valign: "center" });
       } else draw(op.text, op.x, op.y, op.size, op.weight, op.color, op.baseline, op.align, { role: op.role, part: op.part, source: sourceOf(slide, op.role, op.part) });
     }
   };

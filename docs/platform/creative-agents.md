@@ -88,3 +88,16 @@ Before, the team's writer had to prove every number, so "9:40 pm" and "10 checks
 - A time, a count or any other number that neither the script nor a fact gives is sent back, and the writer is told which one.
 
 The reviewer is given the same rule.
+
+## How a finished slide looks, and what opens the deck
+
+Five rules of the creative team, each kept by the application and not only asked of a model:
+
+- **The script opens the deck.** The script's first line, when it is short enough to be a headline (`openingLine` in `carousel-review.ts`), is the heading of the first slide word for word. The writer opens instead when the person chose a concept with its own hook, when the line has a statistic no fact gives or breaks an editorial rule, or when the evidence review finds it unsupported. The last case is reported with the result.
+- **Type sits on the calm part of a photo and reads there.** After the pictures are made, `calmType` moves heading and body together off a busy part, such as a face or hands, and `balancePhoto` picks whichever of the slide's two colours needs the lightest wash. Both measure the picture; neither costs anything. They run for every deck, before each look by the critic and after its last change.
+- **Headlines are bold.** The photo essay was drawn in weight 400. New decks carry 700. Saved decks do not change.
+- **The accent is for details.** Only the bold type direction fills a slide with it, and then with the colour saved in the style. On dark slides a lightened version of it is used for thin lines only.
+- **Slides are signed.** Maple's own new slides carry `layers.mark`, which draws the mark and the name. A slide made for a brand carries that brand's name and never Maple's mark, whatever is saved on it. A brand's own logo picture is not drawn yet.
+
+The writer also returns the caption when the post has none. It is checked with the slides. One that claims something no fact gives, or that was not checked, is left out with the reason, and never costs the run its slides. A reviewer's remark that is too long is shortened; it used to end the run.
+

@@ -14,6 +14,7 @@ import {
 import {
   evidenceBank,
   editorialIssue,
+  openingLine,
   pictureIssue,
   similarity,
   treatments,
@@ -21,7 +22,7 @@ import {
   type Source,
   type Direction,
 } from "./carousel-review.js";
-import { layoutChoices, setTone, tones } from "./carousel-critic.js";
+import { accentsOf, layoutChoices, paper, setTone, tones } from "./carousel-critic.js";
 
 const id = z.string().min(1).max(128),
   line = z.string().trim().min(1).max(200);
@@ -39,6 +40,7 @@ const writer = z
   .object({
     takeaway: line,
     decision: line,
+    caption: z.string().trim().max(1500).optional(),
     slides: z
       .array(
         z
@@ -53,18 +55,20 @@ const writer = z
       .max(10),
   })
   .strict();
+/** A reviewer's remark, cut to the room there is for it. A long one is no reason to lose a run that has been paid for. */
+const remark = (max: number) => z.string().trim().min(1).transform((text) => text.slice(0, max));
 const audit = z
   .object({
     onBrief: z.boolean(),
-    revision: z.string().max(400).optional(),
-    direction: line,
+    revision: z.string().transform((text) => text.slice(0, 400)).optional(),
+    direction: remark(200),
     editorial: z
-      .object({ pass: z.boolean(), reason: line, revision: z.string().max(400).optional() })
+      .object({ pass: z.boolean(), reason: remark(200), revision: z.string().transform((text) => text.slice(0, 400)).optional() })
       .strict()
       .optional(),
     checks: z
-      .array(z.object({ id, status: z.enum(["supported", "no-claim", "unsupported"]), reason: line }).strict())
-      .max(10),
+      .array(z.object({ id, status: z.enum(["supported", "no-claim", "unsupported"]), reason: remark(200) }).strict())
+      .max(11),
   })
   .strict();
 const art = z
@@ -99,8 +103,8 @@ export type Role = (typeof roles)[number];
 const answers: Record<Role, [base: number, perSlide: number]> = {
   "Fact checker": [2000, 0],
   "Editorial director": [2500, 0],
-  Copywriter: [2400, 300],
-  "Evidence review": [1800, 250],
+  Copywriter: [2900, 300],
+  "Evidence review": [1900, 250],
   "Art director": [1500, 250],
   Designer: [2400, 700],
   "Design critic": [2000, 400],
@@ -133,8 +137,12 @@ type Input = {
   direction: Direction;
   goal: string;
   sources: Source[];
+  /** The most words the caption under the post may have. Absent when the post already has one, so none is asked for. */
+  captionWords?: number;
 };
 export type Send = (role: Role, prompt: string, image?: Buffer) => Promise<unknown>;
+/** The caption's row in the evidence review. No slide has it: theirs are made by the application. */
+const captionId = "post-caption";
 const sameIds = (rows: { id: string }[], ids: string[]) =>
   rows.length === ids.length && rows.every((s, i) => s.id === ids[i]);
 const bytes = (d: unknown) => Buffer.byteLength(JSON.stringify(d));
@@ -168,10 +176,12 @@ export function carouselTeam(input: Input) {
     context: input.writing,
   };
   const script = input.writing.script, told = (script as { text?: string } | undefined)?.text ?? "";
+  // The person's own first line opens the deck, unless they chose another hook or it breaks a rule (see `opening` in `run`).
+  const first = slots[0]!, scripted = input.pitch || protectedSlide(first) ? "" : openingLine(told);
   const limits: Record<Role, number> = {
     "Fact checker": bytes(facts) + bytes(script) + 2500,
     "Editorial director": bytes(editorial) + bytes(facts) + 4000,
-    Copywriter: bytes(editorial) + bytes(facts) + 8500,
+    Copywriter: bytes(editorial) + bytes(facts) + 10000,
     "Evidence review": bytes(facts) + bytes(script) + 18000,
     "Art director": bytes(input.writing.voiceRules ?? []) + bytes(style) + bytes(approach) + 22000,
     Designer:
@@ -275,6 +285,15 @@ export function carouselTeam(input: Input) {
       if (facts.length && !bank.length)
         throw AppError.conflict("No supplied evidence supports this topic. Check the source before writing.");
       const proof = bank.map((x) => x.text).join(" ");
+      // Kept word for word when it makes no claim of its own, no rule refuses it and it can be set on the first slide.
+      const cover = { ...first, body: "", heading: scripted, ...(indices.includes(0) ? { assetId: "planned" } : {}) };
+      let opening =
+        scripted && !editorialIssue(scripted) && !unsupportedNumber(scripted, proof, told) &&
+        (collageSlot(first, 0) || layoutChoices(cover, 0, slots.length).length)
+          ? scripted
+          : "";
+      const opened = opening;
+      let caption = "", captionNote = "";
       const plan = await ask(
         "Editorial director",
         (input.directed
@@ -283,8 +302,9 @@ export function carouselTeam(input: Input) {
           (input.pitch
             ? "The person selected chosenPitch. Develop three variations on that one concept. Keep its narrative and hook if supported by the saved script. "
             : "") +
-          "Pitch three genuinely different concepts for the SAME saved post. The script is the brief. The campaign goal is background. The evidence bank limits factual claims, never the story order. Preserve the promised action, cut unrelated facts even when interesting. Return concepts (three short alternative hooks, each under 50 characters), selected (1-based integer), angle (develop only that hook), closing (one practical action from the script), decision (why this route wins). Use a concrete reader tension and a visual reveal. No unsupported claims, promises or generic slogans.",
-        { ...editorial, bank },
+          "Pitch three genuinely different concepts for the SAME saved post. The script is the brief. The campaign goal is background. The evidence bank limits factual claims, never the story order. Preserve the promised action, cut unrelated facts even when interesting. Return concepts (three short alternative hooks, each under 50 characters), selected (1-based integer), angle (develop only that hook), closing (one practical action from the script), decision (why this route wins). Use a concrete reader tension and a visual reveal. No unsupported claims, promises or generic slogans." +
+          (opening ? " The deck opens on the line in opening, which stays as the person wrote it. Choose the route that follows from it." : ""),
+        { ...editorial, bank, ...(opening ? { opening } : {}) },
         director,
         (r) =>
           (new Set(r.concepts.map((c) => c.toLowerCase())).size !== 3 ? "Pitch three different hooks." : "") ||
@@ -292,7 +312,7 @@ export function carouselTeam(input: Input) {
           (unsupportedNumber(r.angle + " " + r.closing, proof, told) ? "Use only supported figures. A time of day or a count of the post's own points may come from the script." : ""),
       );
       const concept = {
-        hook: input.pitch?.hook ?? plan.concepts[plan.selected - 1]!,
+        hook: input.pitch?.hook || opening || plan.concepts[plan.selected - 1]!,
         angle: input.pitch?.story ?? plan.angle,
         closing: plan.closing,
       };
@@ -325,9 +345,17 @@ export function carouselTeam(input: Input) {
         (input.directed
           ? "You are the copy chief. Plan this as a campaign with one memorable observation. Write in the reader's voice, with specific nouns and an original turn of phrase. Treat goal and script as a SINGLE promise. Make it felt on the cover. Never drift into an adjacent tutorial. Let the middle explain the cause or stakes, then close with the payoff. Read adjacent lines aloud together and delete echoes. Write a compact spoken opening with tension, ideally 2–5 words. A title that identifies a topic is not a hook. The source restricts facts, it is not a checklist. Include no number, duration, additional effect or side topic absent from the script. Retain the original degree of certainty (can, might, may). Keep the cause and consequence on the same card. The closing title is a memorable line of at most five words. Its body tells the reader what to do at the precise moment the story ends. Never send them back to the start, even if the original CTA does. Target 32 words for three slides. Avoid semicolons and generic invitations. Body copy adds meaning. For the last picture include one useful short body. "
           : "") +
-          "Lead with the actual topic. Where a saved call to action repeats the first step, close on its consequence instead. Write final carousel copy for the reader in their language. Write like a senior magazine editor. Open with a concrete, self-contained line naming the subject or tension. Cut throat-clearing, generic questions, slogans and filler such as try it today. Use a different specific verb at each turn. The final line must pay off the opening without restarting a completed action. Preserve qualifications. Prefer a useful detail to an adjective. Use exactly three top-level keys: takeaway, decision, slides. Omit concept fields. Stay faithful to the chosen concept and script. Use only relevant bank facts as evidence, in story order. Make the first slide deliver the premise. Keep each slide distinct. Use headlines a person would say. Use a different short, specific heading on every card. On non-final picture slides use a complete heading under 32 characters and leave body empty. On text slides aim for 18 to 85 characters of body. If the last slide is a picture use a heading of 22 characters or fewer and a body of 20 to 42 characters including spaces. The last slide must include one self-contained action in its body. No references to external content, production notes, claims without evidence, or invented details. Return takeaway and decision strings and slides in sequence order, each with id, heading, body, facts (array of supporting bank IDs). " +
-          instructions,
+          "Lead with the actual topic. Where a saved call to action repeats the first step, close on its consequence instead. Write final carousel copy for the reader in their language. Write like a senior magazine editor. Open with a concrete, self-contained line naming the subject or tension. Cut throat-clearing, generic questions, slogans and filler such as try it today. Use a different specific verb at each turn. The final line must pay off the opening without restarting a completed action. Preserve qualifications. Prefer a useful detail to an adjective. Use exactly these top-level keys: takeaway, decision, slides" + (input.captionWords ? ", caption" : "") + ". Omit concept fields. Stay faithful to the chosen concept and script. Use only relevant bank facts as evidence, in story order. Make the first slide deliver the premise. Keep each slide distinct. Use headlines a person would say. Use a different short, specific heading on every card. On non-final picture slides use a complete heading under 32 characters and leave body empty. On text slides aim for 18 to 85 characters of body. If the last slide is a picture use a heading of 22 characters or fewer and a body of 20 to 42 characters including spaces. The last slide must include one self-contained action in its body. No references to external content, production notes, claims without evidence, or invented details. Return takeaway and decision strings and slides in sequence order, each with id, heading, body, facts (array of supporting bank IDs). " +
+          instructions +
+          (opening ? " The heading of the first slide is the line in opening, word for word. Write every other line to follow from it, and do not repeat it." : "") +
+          (input.captionWords
+            ? " Also return caption: the text a reader sees under the post, at most " +
+              input.captionWords +
+              " words in short paragraphs. Put the point in the first 120 characters, add context the slides leave out instead of repeating them, keep every limit on a claim and end with the same single next step as the last slide. The same rules on facts apply: no number, result or promise that the bank does not give, and nothing about what most people or businesses do. Keep to this one scene and speak to the reader. No links, and no mention of a bio, a website link or a video. Hashtags only where project.editorial.hashtags asks for them, as the very last line, after that next step."
+            : ""),
         {
+          ...(opening ? { opening } : {}),
+          ...(input.captionWords ? { project: input.writing.project } : {}),
           brand,
           goal,
           voice: identity.voice,
@@ -344,7 +372,17 @@ export function carouselTeam(input: Input) {
         async (r) => {
           if (!sameIds(r.slides, ids)) return "Keep every editable ID once in sequence order.";
           r.slides = r.slides.map((row) => accepted.get(row.id) ?? row);
-          const all = choices(r.slides);
+          let all = choices(r.slides);
+          if (opening && r.slides[0]!.id === first.id) {
+            // Put back here rather than asked for again. A line that no longer fits beside it gives way to the person's own.
+            r.slides[0] = { ...r.slides[0]!, heading: opening };
+            all = choices(r.slides);
+            if (!all[0]!.allowed.length) {
+              r.slides[0] = { ...r.slides[0]!, body: "" };
+              all = choices(r.slides);
+            }
+          }
+          const under = input.captionWords ? (r.caption ?? "") : "";
           for (const [n, row] of r.slides.entries()) {
             const text = row.heading + " " + row.body,
               position = slots.findIndex((s) => s.id === row.id);
@@ -393,11 +431,15 @@ export function carouselTeam(input: Input) {
               "Evidence review",
               auditPrompt(
                 bank,
-                r.slides.map(({ id, heading, body }) => ({ id, text: [heading, body].filter(Boolean).join(" ") })),
+                [
+                  ...r.slides.map(({ id, heading, body }) => ({ id, text: [heading, body].filter(Boolean).join(" ") })),
+                  ...(under ? [{ id: captionId, text: under }] : []),
+                ],
                 limits["Evidence review"],
                 {
                   script,
                   concept,
+                  ...(opening ? { opening } : {}),
                   ...(input.directed
                     ? {
                         goal,
@@ -409,6 +451,8 @@ export function carouselTeam(input: Input) {
               ),
             ),
           );
+          const underPost = review.success ? review.data.checks.find((c) => c.id === captionId) : undefined;
+          if (review.success) review.data.checks = review.data.checks.filter((c) => c !== underPost);
           if (!review.success || !sameIds(review.data.checks, ids))
             throw AppError.conflict("The evidence review was incomplete.");
           if ((input.pitch || input.directed) && !review.data.editorial)
@@ -416,6 +460,21 @@ export function carouselTeam(input: Input) {
           for (const check of review.data.checks) {
             if (check.status === "unsupported") evidenceFaults.add(check.reason);
           }
+          // The person's line is theirs, but a claim no source supports is not shown. The writer then opens the deck.
+          if (opening && review.data.checks.some((c) => c.id === first.id && c.status === "unsupported")) opening = "";
+          const reopen = opened && !opening ? " Do not use the line in opening or concept.hook: no source supports it. Write a new first heading." : "";
+          // The caption is an extra, so approved slides are never sent back over it: one that is unread or refused is left out, with the
+          // reason. When the slides go back anyway, the writer is told what was wrong with it too.
+          const problem = !input.captionWords
+            ? ""
+            : !under
+              ? "none was returned"
+              : editorialIssue(under) ||
+                (unsupportedNumber(under, proof, told) ? "it has a number no fact gives" : "") ||
+                (!underPost ? "it was not checked" : underPost.status === "unsupported" ? underPost.reason : "");
+          caption = problem ? "" : under;
+          captionNote = problem ? "The caption was left out: " + problem.replace(/\.$/, "") + ". Write one in Copy." : "";
+          const recap = problem ? " Caption · " + problem : "";
           const again = writerPass === attemptsFor("Copywriter");
           if (again && review.data.onBrief && review.data.editorial?.pass === false) {
             editorialWarning = "Editor · " + review.data.editorial.reason;
@@ -432,17 +491,18 @@ export function carouselTeam(input: Input) {
                 ? " Prior evidence vetoes still apply. The bank overrides the script and editor. Omit disputed claims and end on a useful reader action that needs no extra facts. " +
                   [...evidenceFaults].join(" ").slice(0, 540)
                 : "") +
-              " Override any conflicting hook. Revise this prior copy: " +
+              (opening ? "" : " Override any conflicting hook.") + reopen + recap +
+              " Revise this prior copy: " +
               JSON.stringify(r.slides.map((s) => [s.heading, s.body])).slice(0, 1200)
             );
           }
           if (!review.data.onBrief) {
             accepted.clear();
-            return "Restore the approved post from the first slide. " + review.data.direction;
+            return "Restore the approved post from the first slide. " + review.data.direction + reopen + recap;
           }
           // An exact approved sentence with a heading taken from its opening
           // words is mechanically verifiable, even if the reviewer misreads it.
-          return review.data.checks
+          const flagged = review.data.checks
             .filter((c, i) => {
               const row = r.slides[i]!;
               const verbatim = bank.some(
@@ -455,6 +515,8 @@ export function carouselTeam(input: Input) {
             .map((p) => p.id + " · " + p.reason)
             .join(" ")
             .slice(0, 900);
+          const faults = flagged && flagged + reopen + recap;
+          return faults;
         },
       );
       const layoutOptions = choices(copy.slides);
@@ -488,7 +550,9 @@ export function carouselTeam(input: Input) {
       );
       const layouts = await ask(
         "Designer",
-        "Return decision and slides in choices order. Each slide requires id, layout from allowed, tone (base, reverse or accent), design. Act as an editorial graphic designer on a 1080x1350 portrait. Design is {heading:{x,y,width,size},body:{x,y,width,size},align,shade,strokes}. Each frame uses INTEGER percentages x,y from top left and width (24 to 92, x+width <= 98); size in pixels (heading 80-180, body 40-66). Supply both frames even when blank. Reserve the top 12% for folios. Headline first, body below, with enough space for all lines. Use tight headlines, asymmetric scale, intentional negative space. Align is left, center or right. For photos pick a layout that matches the planned free space, shade left, right, top or bottom behind type, keep the subject clear. For plain cards shade none. Strokes is an array of up to 12 open polylines of 2-24 [x,y] integer percent points each, e.g. [[[6,56],[25,54],[31,56]]]. Draw an original simple line diagram on a text card in free space between heading and body if it helps explain a step. No text or numbers in strokes. Otherwise use []. Never cover words. Follow the chosen concept and vary rhythm. No editing the words.",
+        "Return decision and slides in choices order. Each slide requires id, layout from allowed, tone (" +
+          (direction === "bold-type" ? "base, reverse or accent" : "base or reverse; the accent colour is only for strokes and small details") +
+          "), design. Act as an editorial graphic designer on a 1080x1350 portrait. Design is {heading:{x,y,width,size},body:{x,y,width,size},align,shade,strokes}. Each frame uses INTEGER percentages x,y from top left and width (24 to 92, x+width <= 98); size in pixels (heading 80-180, body 40-66). Supply both frames even when blank. Reserve the top 12% for folios. Headline first, body below, with enough space for all lines. Use tight headlines, asymmetric scale, intentional negative space. Align is left, center or right. For photos pick a layout that matches the planned free space, shade left, right, top or bottom behind type, keep the subject clear. For plain cards shade none. Strokes is an array of up to 12 open polylines of 2-24 [x,y] integer percent points each, e.g. [[[6,56],[25,54],[31,56]]]. Draw an original simple line diagram on a text card in free space between heading and body if it helps explain a step. No text or numbers in strokes. Otherwise use []. Never cover words. Follow the chosen concept and vary rhythm. No editing the words.",
         {
           approach,
           approvedPreferences: voiceRules,
@@ -514,10 +578,11 @@ export function carouselTeam(input: Input) {
           return "";
         },
       );
+      const accents = accentsOf(style.tokens.accent, slots);
       const planned = slots.map((s) => {
         const choice = layouts.slides.find((l) => l.id === s.id);
         if (!choice || protectedSlide(s)) return s;
-        const slide = setTone(s, choice.tone);
+        const slide = setTone(s, paper(direction, choice.tone, "reverse"), accents);
         if (!canLayer({ ...slide, layout: choice.layout })) return slide;
         const treatment =
           direction === "bold-type"
@@ -532,6 +597,9 @@ export function carouselTeam(input: Input) {
             ...startComposition(s),
             ...design,
             treatment,
+            // The folio treatment is drawn in the thin weight unless a slide says otherwise, and that is lost on a phone.
+            ...(treatment === "folio" ? { headingWeight: 700 as const } : {}),
+            ...(s.brand === undefined ? { mark: true } : {}),
             heading: {
               ...heading,
               size:
@@ -551,14 +619,17 @@ export function carouselTeam(input: Input) {
           planned[i]!.background === planned[i - 1]!.background &&
           (direction === "field-guide" || planned[i - 2]?.background === planned[i]!.background)
         ) {
-          planned[i] = setTone(planned[i]!, "reverse");
+          planned[i] = setTone(planned[i]!, "reverse", accents);
           revisions.push("Designer · Adjusted contrast on slide " + (i + 1) + ".");
         }
       return {
         slots: planned,
         editorialWarning,
+        captionNote,
+        openingNote: opened && !opening ? "The script's first line was replaced, because no source supports what it says." : "",
         revisions,
         output: {
+          ...(caption ? { caption } : {}),
           slides: slots.map((s) => {
             if (protectedSlide(s)) return { id: s.id };
             const row = copy.slides.find((c) => c.id === s.id)!;
@@ -577,7 +648,7 @@ export function carouselTeam(input: Input) {
             takeaway: copy.takeaway,
             decisions: [
               "Fact checker · " + checked.decision,
-              input.pitch
+              input.pitch || opening
                 ? "Concept · " + concept.hook + " — " + concept.angle
                 : "Concept " + plan.selected + " of 3 · " + concept.hook + " — " + plan.decision.slice(0, 148),
               "Alternatives · " + plan.concepts.filter((_, i) => i !== plan.selected - 1).join(" / "),
@@ -593,7 +664,9 @@ export function carouselTeam(input: Input) {
 }
 function auditPrompt(bank: unknown, slides: unknown, limit: number, brief: object) {
   const prompt =
-    "Evidence review. Evaluate script scope separately from style. onBrief means the topic and actions are correct. A weak hook or a repetitive call to action is an editorial fault, not a change of topic. An improved final action can omit a repeated CTA. Act as an independent editor. Include editorial:{pass:boolean,reason:string} assessing specificity, repetition and narrative continuity. Reject generic filler, an opener without context, and a close that restarts an action already completed. Give one concrete revision in under 130 characters. Do not reject stylistic preferences. First check the whole story against the chosen script: does the opening lead into the promised action, without getting sidetracked by other facts? Return onBrief (boolean), direction (short explanation or actionable rewrite guidance), and checks. Separately check factual errors using the supplied facts as a whole. Brief headlines without a claim are fine. No need for citations or further details. Only flag false or unsupported visible claims. Equivalent quantities using different time units are valid. A time within the stated range is valid. Ignore reused citations. A time of day and a count of the post's own points that brief.script gives only set the scene: they are no-claim. A percentage, an amount, a duration or a result is a claim and needs a fact, even when the script states it. Return checks for every slide in order with id, status and a short reason. Use supported for claims matching the facts, no-claim for questions, opinions or ordinary calls to save, unsupported only for genuinely false or unsubstantiated claims.\nINPUT_DATA\n" +
+    "Evidence review. Evaluate script scope separately from style. onBrief means the topic and actions are correct. A weak hook or a repetitive call to action is an editorial fault, not a change of topic. An improved final action can omit a repeated CTA. Act as an independent editor. Include editorial:{pass:boolean,reason:string} assessing specificity, repetition and narrative continuity. Reject generic filler, an opener without context, and a close that restarts an action already completed. Give one concrete revision in under 130 characters. Do not reject stylistic preferences. First check the whole story against the chosen script: does the opening lead into the promised action, without getting sidetracked by other facts? Return onBrief (boolean), direction (short explanation or actionable rewrite guidance), and checks. Separately check factual errors using the supplied facts as a whole. Brief headlines without a claim are fine. No need for citations or further details. Only flag false or unsupported visible claims. Equivalent quantities using different time units are valid. A time within the stated range is valid. Ignore reused citations. A time of day and a count of the post's own points that brief.script gives only set the scene: they are no-claim. A percentage, an amount, a duration or a result is a claim and needs a fact, even when the script states it. " +
+    ("opening" in brief ? "brief.opening is the person's own first line and is kept: do not ask for another opener, judge whether the rest follows from it. " : "") +
+    "The row with id " + captionId + ", when there is one, is the text under the post: check its facts like a slide, and leave it out of editorial. Return checks for every row in order with id, status and a short reason. Use supported for claims matching the facts, no-claim for questions, opinions or ordinary calls to save, unsupported only for genuinely false or unsubstantiated claims.\nINPUT_DATA\n" +
     JSON.stringify({ brief, bank, slides });
   if (Buffer.byteLength(teamSystem + "\n" + prompt) > limit)
     throw AppError.badRequest("Evidence review exceeds its confirmed limit.");

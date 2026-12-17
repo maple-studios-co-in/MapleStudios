@@ -24,6 +24,8 @@ export type Composition = {
   weight: number;
   captionBand?: boolean;
   masthead?: boolean;
+  /** Signs the slide with Maple's mark and name. Ignored on a slide made for a brand. */
+  mark?: boolean;
   showBrand: boolean;
 };
 type Card = {

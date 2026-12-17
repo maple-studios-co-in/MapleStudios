@@ -280,7 +280,8 @@ it("sends an invented video CTA back to the writer before commissioning art",asy
 });
 
 it("keeps approved copy intact while revising and rechecking the flagged slide",async()=>{
-  await saveScript();
+  // A script that starts with a paragraph, not a headline, so the writer opens the deck.
+  await saveScript("A good brew starts before the kettle boils, and most people skip the one step that matters.");
   const job=await queue(agentOptions), respond=teamResponses();
   let reviews=0;
   const generate=async(provider:unknown,prompt:string,opts?:{reviewImage?:Buffer})=>{
@@ -495,7 +496,7 @@ it("sends back a statistic without a fact, even one the script states, and names
   expect(writes[1]![1]).toContain("unsupported quantity (40%)");
 });
 it("stops before any picture when the writer insists on a number nobody gave", async () => {
-  await saveScript("9:40 pm. Someone wants to buy.");
+  await saveScript("9:40 pm. Someone wants to buy. They write to your business, ready to go ahead.");
   const job = await queue(agentOptions), draw = vi.fn(image);
   await processStudioJob(job._id, { generate: openingWith("7 in 10 buyers leave"), generateImage: draw });
   expect((await studioJobs().findOne({ _id: job._id }))?.state).toBe("failed");
