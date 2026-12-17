@@ -1,6 +1,8 @@
 # Creative team: how the slides look, the opening line and the caption
 
-**Prepared on 17 December 2026. Not released.** Branch `fix/creative-team-design`, built on the live version `285b67e`, which must still be live when this goes out.
+**Live since 17 December 2026, 08:12 UTC** at `bb6d744`, from `release/2026-12-17-creative-design`. Previous live version: `285b67e`. Approved by the owner in session ("Yes, release").
+
+**The next release must be built on `bb6d744`.** Scripts and receipt: `/home/deploy/private/creative-design-release/`. Backup: `pre-carousel-bb6d7446`.
 
 Asked for by the owner in session ("Yes, fix all five"), after the first real carousel on the live site. The rules are in `docs/platform/creative-agents.md`.
 
@@ -23,8 +25,10 @@ No change to saved decks, to the database or to settings. One new optional field
 - Full server suite on the Mac: 1,657 passed, 1 skipped, 1 failed. The failure was an empty 404 from another program on the test's port; that file then passed three times alone. 162 slide drawing tests passed. Types, lint and both builds pass.
 - With the photo rule, the bold weight or the opening line taken out on purpose, the new tests fail.
 
-## Not verified
+- Server candidate, first run: 1,611 passed, none failed, but two files could not start their test database within 10 seconds. Ubuntu's automatic updates had restarted every program on the server seconds before. Those files then passed alone, and the whole set was run again: 1,657 passed, 2 skipped, none failed, both builds passed. The logs of the first run are in `first-try/`.
+- Live: the release's own checks passed, all 33 posts open, no server errors. One real carousel with three high-quality pictures: $4.40 set aside, $0.47 used. It kept the opening line, carries the mark, and has a caption. It is a draft.
 
-- The server candidate and the live site. One real carousel there should follow the release.
+## Known
+
+- A headline can still touch the top of someone's hair (slide 3 of the live test), or leave one word alone on a line.
 - A photo with no calm area at all: the type stays where the designer put it, and the critic is the only check.
-
