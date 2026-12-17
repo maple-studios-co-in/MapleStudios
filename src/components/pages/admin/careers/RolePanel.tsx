@@ -11,9 +11,9 @@ import { slugify } from "../cms/ui";
 import RoleQuestions, { tidyQuestions } from "./RoleQuestions";
 import SidePanel, { quiet, solid } from "./SidePanel";
 
-export type RoleDraft = Pick<Career, "role" | "slug" | "department" | "location" | "type" | "applyEmail" | "description" | "requirements" | "published"> & { responsibilities: string[]; benefits: string[]; questions: RoleQuestion[] };
+export type RoleDraft = Pick<Career, "role" | "slug" | "department" | "location" | "type" | "applyEmail" | "description" | "requirements" | "published"> & { responsibilities: string[]; benefits: string[]; qualification: string; questions: RoleQuestion[] };
 const types: Career["type"][] = ["Full-time", "Part-time", "Contract", "Internship", "Freelance"];
-export const draftOf = (r?: Career): RoleDraft => ({ role: r?.role ?? "", slug: r?.slug ?? "", department: r?.department ?? "", location: r?.location ?? "", type: r?.type ?? "Full-time", applyEmail: r?.applyEmail ?? "", description: r?.description ?? "", responsibilities: r?.responsibilities ?? [], requirements: r?.requirements ?? [], benefits: r?.benefits ?? [], questions: tidyQuestions(r?.questions ?? []), published: r?.published ?? false });
+export const draftOf = (r?: Career): RoleDraft => ({ role: r?.role ?? "", slug: r?.slug ?? "", department: r?.department ?? "", location: r?.location ?? "", type: r?.type ?? "Full-time", applyEmail: r?.applyEmail ?? "", description: r?.description ?? "", responsibilities: r?.responsibilities ?? [], requirements: r?.requirements ?? [], benefits: r?.benefits ?? [], qualification: r?.qualification ?? "", questions: tidyQuestions(r?.questions ?? []), published: r?.published ?? false });
 const bare = "w-full rounded-lg bg-transparent px-2 outline-none transition-colors placeholder:text-[#9b9096] hover:bg-[#f6f3f4] focus:bg-white focus:ring-2 focus:ring-ring read-only:hover:bg-transparent";
 
 /**
@@ -26,7 +26,7 @@ export default function RolePanel({ item, can, save, remove, onClose }: {
   const [start, setStart] = useState(() => draftOf(item)), [draft, setDraft] = useState(start);
   const [ownSlug, setOwnSlug] = useState(!!item), [busy, setBusy] = useState(false), [error, setError] = useState(""), [asking, setAsking] = useState<"leave" | "delete">();
   const set = (patch: Partial<RoleDraft>) => setDraft((d) => ({ ...d, ...patch }));
-  const tidy = (d: RoleDraft): RoleDraft => ({ ...d, role: d.role.trim(), slug: d.slug.trim(), description: d.description.trim(), responsibilities: d.responsibilities.map((s) => s.trim()).filter(Boolean), requirements: d.requirements.map((s) => s.trim()).filter(Boolean), benefits: d.benefits.map((s) => s.trim()).filter(Boolean), questions: tidyQuestions(d.questions) });
+  const tidy = (d: RoleDraft): RoleDraft => ({ ...d, role: d.role.trim(), slug: d.slug.trim(), description: d.description.trim(), qualification: d.qualification.trim(), responsibilities: d.responsibilities.map((s) => s.trim()).filter(Boolean), requirements: d.requirements.map((s) => s.trim()).filter(Boolean), benefits: d.benefits.map((s) => s.trim()).filter(Boolean), questions: tidyQuestions(d.questions) });
   const changes = Object.fromEntries(Object.entries(tidy(draft)).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(start[k as keyof RoleDraft]))) as Partial<RoleDraft>;
   const dirty = Object.keys(changes).length > 0;
   const close = () => (dirty && can.edit ? setAsking("leave") : onClose());
@@ -68,8 +68,9 @@ export default function RolePanel({ item, can, save, remove, onClose }: {
         {item && start.published && changes.slug !== undefined ? <p className="mt-1 text-sm text-[#8f5a0c]">Links you have already shared will stop working.</p> : null}
         <dl className="mt-5 space-y-0.5">
           <Property label="Type"><Picker label={`Type: ${draft.type}`} value={draft.type} options={types.map((t) => ({ value: t, label: t }))} onPick={(v) => set({ type: v as Career["type"] })} className="inline-flex min-h-9 items-center rounded-lg px-2 text-sm outline-none hover:bg-[#f0ecee] focus-visible:ring-2 focus-visible:ring-ring">{draft.type}</Picker></Property>
-          <Property label="Place"><input value={draft.location} maxLength={200} aria-label="Place" placeholder="City, and whether it is on-site or remote" onChange={(e) => set({ location: e.target.value })} className={cn(bare, "min-h-9 text-sm")} /></Property>
+          <Property label="Location"><input value={draft.location} maxLength={200} aria-label="Location" placeholder="City, and whether it is on-site or remote" onChange={(e) => set({ location: e.target.value })} className={cn(bare, "min-h-9 text-sm")} /></Property>
           <Property label="Team"><input value={draft.department} maxLength={120} aria-label="Team" placeholder="Design" onChange={(e) => set({ department: e.target.value })} className={cn(bare, "min-h-9 text-sm")} /></Property>
+          <Property label="Qualification"><input value={draft.qualification} maxLength={200} aria-label="Qualification" placeholder="Bachelor's degree (optional)" onChange={(e) => set({ qualification: e.target.value })} className={cn(bare, "min-h-9 text-sm")} /></Property>
           <Property label="Questions to"><input type="email" value={draft.applyEmail} maxLength={200} aria-label="Email for questions" placeholder="An email shown to visitors (optional)" onChange={(e) => set({ applyEmail: e.target.value })} className={cn(bare, "min-h-9 text-sm")} /></Property>
         </dl>
         <section className="mt-7"><h3 className="text-sm font-semibold">The role</h3><p className="mt-0.5 text-sm text-muted-foreground">The first paragraph is also shown on the careers page.</p>

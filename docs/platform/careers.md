@@ -22,4 +22,4 @@ Built and released 16 December 2026 (live revision `b1e2ee96`).
 - A role with questions asks those instead of the portfolio link and the message. A role with none has the form as it was.
 - The rules are in `src/lib/careers.ts`: `questionsFault` when a role is saved, `answerProblems` in the form and again in `/api/careers/apply`. That route reads the questions from the saved role, so a browser cannot add, reword or skip one.
 - An application keeps each question as it was worded, with its answer (`answers`). Changing a question later does not change applications already sent. Questions left empty are not kept. Applicants show them beside the resume.
-- The Sales Intern vacancy is in `src/lib/admin/cms/seed.ts`. The seed counts only until someone saves a role in the console.
+- The Sales Intern vacancy is in `src/lib/admin/cms/seed.ts`. The seed counts only until someone saves a role in the console, which happened on the live site on 17 December 2026.

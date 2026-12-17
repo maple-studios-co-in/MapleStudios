@@ -39,7 +39,7 @@ export default async function RolePage({ params }: Props) {
   const { slug } = await params;
   const role = await getOpenRole(slug);
   if (!role) notFound();
-  const facts = [["Type", role.type], ["Place", role.location], ["Team", role.department]].filter(([, value]) => value);
+  const facts = [["Type", role.type], ["Location", role.location], ["Team", role.department], ["Qualification", role.qualification]].flatMap(([label, value]) => (label && value ? [{ label, value }] : []));
 
   return (
     <main className="careers min-h-screen selection:bg-[#741a14] selection:text-white">
@@ -50,7 +50,7 @@ export default async function RolePage({ params }: Props) {
         <h1 className="mt-5 max-w-[16ch] text-[clamp(2.75rem,7.6vw,7.25rem)] leading-[0.98]">{role.role}</h1>
         <div className="mt-9 flex flex-wrap items-end justify-between gap-x-12 gap-y-8">
           <dl className="flex flex-wrap gap-x-12 gap-y-4">
-            {facts.map(([label, value]) => <div key={label}><dt className="text-[15px] text-[#fff3d3]/80">{label}</dt><dd className="text-lg font-semibold">{value.replace(/(\w)-(\w)/g, "$1\u2011$2")}</dd></div>)}
+            {facts.map(({ label, value }) => <div key={label}><dt className="text-[15px] text-[#fff3d3]/80">{label}</dt><dd className="text-lg font-semibold">{value.replace(/(\w)-(\w)/g, "$1\u2011$2")}</dd></div>)}
           </dl>
           <a href="#apply" id="apply-top" className="inline-flex min-h-14 items-center rounded-full bg-[#fff3d3] px-8 text-lg font-semibold text-[#741a14] outline-none transition-colors hover:bg-white focus-visible:ring-4 focus-visible:ring-white">Apply for this role</a>
         </div>

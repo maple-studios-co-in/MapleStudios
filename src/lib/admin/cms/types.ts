@@ -155,6 +155,8 @@ export type Career = Base & {
   slug: string;
   department: string;
   location: string;
+  /** Shown beside the type, location and team. Optional; roles saved before it have none. */
+  qualification?: string;
   type: "Full-time" | "Part-time" | "Contract" | "Internship" | "Freelance";
   applyEmail: string;
   description: string;
