@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { sameOriginMutation } from "@/lib/admin/access-policy";
 import { getOpenRole } from "@/lib/admin/cms/public";
-import { applicationProblems, MAX_APPLICATION_BYTES, portfolioAddress } from "@/lib/careers";
+import { answerProblems, applicationProblems, MAX_APPLICATION_BYTES, tidyAnswer, webLink } from "@/lib/careers";
 import { GrowthError, growthRequest } from "@/lib/growth-server";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,8 @@ export async function POST(req: Request) {
   if (!form) return fail("The application could not be read. Please try again.", 400);
   const text = (name: string) => {
     const value = form.get(name);
-    return typeof value === "string" ? value : "";
+    // A form sends each line break as two characters, so an answer of the full length would arrive too long.
+    return typeof value === "string" ? value.replace(/\r\n/g, "\n") : "";
   };
   // A field people never see. Only a script fills it in, and it is told nothing.
   if (text("website")) return NextResponse.json({ ok: true }, { status: 201 });
@@ -39,7 +40,9 @@ export async function POST(req: Request) {
     message: text("message"),
     consent: text("consent") === "yes",
   };
-  const problem = Object.values(applicationProblems(values, resume))[0];
+  // The role as saved says what was asked; the browser only supplies the answers.
+  const questions = role.questions ?? [], answers = Object.fromEntries(questions.map((q) => [q.id, text(`q-${q.id}`)]));
+  const problem = Object.values(applicationProblems(values, resume))[0] ?? Object.values(answerProblems(questions, answers))[0];
   if (problem || !resume) return fail(problem ?? "Please attach your resume.", 400);
 
   try {
@@ -47,10 +50,11 @@ export async function POST(req: Request) {
       method: "POST",
       body: JSON.stringify({
         ...values,
-        portfolioUrl: portfolioAddress(values.portfolioUrl),
+        portfolioUrl: webLink(values.portfolioUrl),
         jobId: role.id,
         jobSlug: role.slug,
         jobTitle: role.role,
+        answers: questions.map((q) => ({ question: q.label, answer: tidyAnswer(q, answers[q.id]) })).filter((a) => a.answer),
         resume: Buffer.from(await resume.arrayBuffer()).toString("base64"),
       }),
     }, false);

@@ -14,6 +14,8 @@ export interface IJobApplication {
   phone: string;
   portfolioUrl: string;
   message: string;
+  /** The role's own questions, worded as the person read them, and what they answered. Questions left empty are not kept. */
+  answers: { question: string; answer: string }[];
   consentAt: Date;
   resumeBytes: number;
   resumeSha256: string;
@@ -36,6 +38,7 @@ const schema = new Schema<IJobApplication>(
     phone: { type: String, required: true, maxlength: 30 },
     portfolioUrl: { type: String, default: "", maxlength: 500 },
     message: { type: String, default: "", maxlength: 3000 },
+    answers: { type: [new Schema({ question: { type: String, maxlength: 300 }, answer: { type: String, maxlength: 2000 } }, { _id: false })], default: [] },
     consentAt: { type: Date, required: true },
     resumeBytes: { type: Number, required: true },
     resumeSha256: { type: String, required: true },
@@ -67,6 +70,7 @@ export const applicationWire = (a: JobApplicationDoc) => ({
   phone: a.phone,
   portfolioUrl: a.portfolioUrl,
   message: a.message,
+  answers: a.answers.map(({ question, answer }) => ({ question, answer })),
   resumeBytes: a.resumeBytes,
   status: a.status,
   revision: a.revision,

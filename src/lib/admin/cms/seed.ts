@@ -233,8 +233,58 @@ export const SETTINGS_DEFAULT: Settings = {
 
 /* ————— careers ————— */
 
-/** The first vacancy. Once anyone saves a role in the console, the console's own list takes over. */
+/** The vacancies until anyone saves a role in the console. From then on the console's own list is the only one. */
 const CAREERS: Career[] = [
+  {
+    id: "sales-intern-2026",
+    createdAt: "2026-12-17T09:00:00.000Z",
+    updatedAt: "2026-12-17T09:00:00.000Z",
+    role: "Sales Intern",
+    slug: "sales-intern",
+    department: "Sales (cold calling and lead generation)",
+    location: "Kirti Nagar, New Delhi (hybrid)",
+    type: "Internship",
+    applyEmail: "contact@maplestudios.ai",
+    description:
+      "You'll be the first voice many businesses hear from Maple Studios. You'll make outbound calls, start conversations with founders and decision-makers, and turn interest into qualified opportunities for our team.\n\nThis is a 3-month internship, Monday to Friday, 10:00 AM to 6:00 PM. It suits people with 0 to 6 months of experience, and freshers are welcome.\n\nMaple Studios builds AI products and delivers AI solutions that help businesses work smarter. We also offer website design and development and other digital services for startups, SMBs and SMEs.",
+    responsibilities: [
+      "Make 70+ outbound calls a day to startups, SMBs and SMEs.",
+      "Introduce our AI products, AI solutions and website services clearly and confidently.",
+      "Qualify prospects, understand their needs and book follow-ups or meetings.",
+      "Log every call, lead and follow-up accurately in our in-house CRM.",
+      "Share market feedback and objections with the team to sharpen our pitch.",
+      "Research and build lead lists (a plus).",
+    ],
+    requirements: [
+      "Professional English proficiency, spoken and written (must have).",
+      "Confidence on the phone and comfort with rejection.",
+      "Curiosity about AI and technology.",
+      "Organised, target-driven and quick to learn.",
+      "Nice to have: lead generation experience, CRM experience, or a prior calling or sales internship.",
+    ],
+    benefits: [
+      "Hands-on sales experience at a fast-growing AI company.",
+      "Exposure to how AI products and services are sold to real businesses.",
+      "Mentorship and direct feedback from the founding team.",
+      "Internship certificate.",
+    ],
+    questions: [
+      { id: "based", label: "Where are you based?", kind: "short", required: true },
+      { id: "linkedin", label: "LinkedIn profile", kind: "link" },
+      { id: "status", label: "Current status", kind: "choice", required: true, options: ["Final-year student", "Other student", "Graduate", "Working", "Other"] },
+      { id: "college", label: "College or university, and degree", kind: "short" },
+      { id: "office", label: "This is a hybrid role. Can you work from our Kirti Nagar office on in-office days?", kind: "choice", required: true, options: ["Yes", "No"], group: "Availability" },
+      { id: "hours", label: "Are you available Monday to Friday, 10 AM to 6 PM, for 3 months?", kind: "choice", required: true, options: ["Yes", "No"], group: "Availability" },
+      { id: "start", label: "Earliest start date", kind: "date", required: true, group: "Availability" },
+      { id: "english", label: "How would you rate your spoken English?", kind: "choice", required: true, options: ["Fluent", "Good", "Basic"], group: "Experience" },
+      { id: "before", label: "Have you done cold calling, sales or lead generation before?", kind: "choice", required: true, options: ["Yes", "No, I'm a fresher"], group: "Experience" },
+      { id: "crm", label: "Which CRMs have you used, if any?", kind: "short", group: "Experience" },
+      { id: "why", label: "Why do you want this role?", kind: "long", required: true, group: "Experience" },
+      { id: "pitch", label: "You have 20 seconds on a call with a busy founder. How would you introduce Maple Studios?", kind: "long", group: "Experience" },
+      { id: "heard", label: "How did you hear about us?", kind: "choice", options: ["LinkedIn", "Instagram", "Internshala", "Referral", "Website", "Other"], group: "Experience" },
+    ],
+    published: true,
+  },
   {
     id: "ui-ux-designer-2026",
     createdAt: "2026-12-16T00:00:00.000Z",

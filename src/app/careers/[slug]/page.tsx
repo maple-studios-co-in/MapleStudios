@@ -60,9 +60,10 @@ export default async function RolePage({ params }: Props) {
           <Part title="The role">{role.description.split(/\n{2,}/).map((p, i) => <p key={i} className={i ? "mt-5 text-lg leading-relaxed" : "text-[clamp(1.2rem,1.65vw,1.55rem)] leading-[1.5]"}>{p}</p>)}</Part>
           {role.responsibilities?.length ? <Part title="What you will do"><Points items={role.responsibilities} /></Part> : null}
           {role.requirements?.length ? <Part title="What we are looking for"><Points items={role.requirements} /></Part> : null}
+          {role.benefits?.length ? <Part title="What you will get"><Points items={role.benefits} /></Part> : null}
         </div>
       </article>
-      <ApplicationForm slug={role.slug} role={role.role} contact={role.applyEmail} />
+      <ApplicationForm slug={role.slug} role={role.role} contact={role.applyEmail} questions={role.questions} />
       <ApplyBar role={role.role} />
       <Footer />
     </main>

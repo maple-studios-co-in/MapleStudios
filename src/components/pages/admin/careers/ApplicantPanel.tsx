@@ -71,6 +71,8 @@ export default function ApplicantPanel({ item, can, change, remove, onClose }: {
               ))}
             </dl>
             {item.message ? <section className="mt-6"><h3 className="text-sm font-semibold">Their message</h3><p className="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-7">{item.message}</p></section> : null}
+            {item.answers?.length ? <section className="mt-6"><h3 className="text-sm font-semibold">Their answers</h3>
+              <dl className="mt-2 space-y-3.5">{item.answers.map((a, i) => <div key={i}><dt className="text-sm leading-5 text-muted-foreground">{a.question}</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-6">{/^https?:\/\/\S+$/i.test(a.answer) ? <a href={a.answer} target="_blank" rel="noopener noreferrer nofollow" className="underline decoration-[#c9bfc5] underline-offset-4 hover:decoration-current">{a.answer.replace(/^https?:\/\/(www\.)?/i, "")}</a> : /^\d{4}-\d\d-\d\d$/.test(a.answer) ? new Date(a.answer + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : a.answer}</dd></div>)}</dl></section> : null}
             <section aria-label="Notes" className="mt-6 pb-4"><h3 className="text-sm font-semibold">Notes</h3>
               {item.history.length ? <ol className="mt-3 space-y-3.5">{item.history.map((h, i) => {
                 const moved = h.status !== (item.history[i - 1]?.status ?? "new"), who = h.by.split("@")[0];

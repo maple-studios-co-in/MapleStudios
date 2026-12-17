@@ -26,6 +26,7 @@ const applicationInput = z
     phone: z.string().trim().regex(/^[+\d][\d\s()-]{6,28}$/, "That phone number does not look right."),
     portfolioUrl: z.union([z.literal(""), webAddress]).default(""),
     message: z.string().trim().max(3000).default(""),
+    answers: z.array(z.object({ question: z.string().trim().min(1).max(300), answer: z.string().trim().min(1).max(2000) }).strict()).max(25).default([]),
     consent: z.literal(true),
     // Base64. Not matched against a pattern: on several megabytes that can exhaust the engine. The decoded file is checked instead.
     resume: z.string().min(1),

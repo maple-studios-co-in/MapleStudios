@@ -1,6 +1,6 @@
 export type Stage = "new" | "reviewing" | "shortlisted" | "interview" | "hired" | "rejected";
 export type Applicant = {
-  id: string; jobId: string; jobTitle: string; name: string; email: string; phone: string; portfolioUrl: string; message: string;
+  id: string; jobId: string; jobTitle: string; name: string; email: string; phone: string; portfolioUrl: string; message: string; answers?: { question: string; answer: string }[];
   resumeBytes: number; status: Stage; revision: number; appliedAt: string; history: { at: string; by: string; status: Stage; note: string }[];
 };
 /** The order someone moves through. "Not selected" is last, apart from the others. */

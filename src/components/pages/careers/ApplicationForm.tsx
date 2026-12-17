@@ -2,14 +2,18 @@
 
 import { useRef, useState } from "react";
 
-import { applicationProblems, type ApplicationField, type ApplicationValues } from "@/lib/careers";
+import { answerLength, answerProblems, applicationProblems, type ApplicationField, type ApplicationValues, type RoleQuestion } from "@/lib/careers";
 
 const FIELD =
   "w-full rounded-2xl border-2 border-transparent bg-white px-5 text-lg text-[#2a1a1b] shadow-[0_0_0_1px_rgba(42,26,27,0.14)] outline-none transition-[border-color,box-shadow] placeholder:text-[#2a1a1b]/50 hover:shadow-[0_0_0_1px_rgba(42,26,27,0.32)] focus:border-[#741a14] focus:shadow-none aria-[invalid=true]:border-[#b3261e] aria-[invalid=true]:shadow-none";
+const ARROW = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%23741a14' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1.5 6 6 6-6'/%3E%3C/svg%3E")`;
 const ORDER: ApplicationField[] = ["name", "email", "phone", "portfolioUrl", "resume", "message", "consent"];
 const EMPTY: ApplicationValues = { name: "", email: "", phone: "", portfolioUrl: "", message: "", consent: false };
 
-export default function ApplicationForm({ slug, role, contact }: { slug: string; role: string; contact?: string }) {
+export default function ApplicationForm({ slug, role, contact, questions = [] }: { slug: string; role: string; contact?: string; questions?: RoleQuestion[] }) {
+  const own = questions.length > 0;
+  const groups = [...new Set(questions.map((q) => q.group?.trim() ?? ""))];
+  const [answers, setAnswers] = useState<Record<string, string>>({}), [missed, setMissed] = useState<Record<string, string>>({});
   const [values, setValues] = useState(EMPTY);
   const [resume, setResume] = useState<File | null>(null);
   const [errors, setErrors] = useState<Partial<Record<ApplicationField, string>>>({});
@@ -25,15 +29,21 @@ export default function ApplicationForm({ slug, role, contact }: { slug: string;
     event.preventDefault();
     if (state !== "idle") return;
     const found = applicationProblems(values, resume);
+    const unanswered = answerProblems(questions, answers);
     setErrors(found);
-    const first = ORDER.find((field) => found[field]);
-    if (first) return document.getElementById(`apply-${first}`)?.focus();
+    setMissed(unanswered);
+    // The first one down the page, whichever kind it is: the form's own fields and the role's questions are mixed.
+    const wrong = [...ORDER.filter((field) => found[field]).map((field) => `apply-${field}`), ...Object.keys(unanswered).map((id) => `ask-${id}`)]
+      .map((id) => document.getElementById(id)).filter((el) => el !== null)
+      .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    if (wrong.length) return wrong[0].focus();
     setState("sending");
     setFailure("");
     try {
       const body = new FormData();
       body.set("role", slug);
       for (const key of ["name", "email", "phone", "portfolioUrl", "message"] as const) body.set(key, values[key]);
+      for (const q of questions) body.set(`q-${q.id}`, answers[q.id] ?? "");
       body.set("consent", "yes");
       body.set("website", trap.current?.value ?? "");
       body.set("resume", resume!);
@@ -67,6 +77,35 @@ export default function ApplicationForm({ slug, role, contact }: { slug: string;
       {error(field)}
     </div>
   );
+  const answer = (id: string, value: string) => { setAnswers((a) => ({ ...a, [id]: value })); setMissed(({ [id]: _, ...rest }) => { void _; return rest; }); };
+  const ask = (q: RoleQuestion) => {
+    const id = `ask-${q.id}`, value = answers[q.id] ?? "", wrong = missed[q.id], described = wrong ? `${id}-error` : undefined;
+    const words = <>{q.label}{q.required ? null : <span className="font-normal text-[#2a1a1b]/70"> (optional)</span>}</>;
+    const told = wrong ? <p id={`${id}-error`} role="alert" className="mt-2 text-base font-medium text-[#a3211a]">{wrong}</p> : null;
+    const shared = { id, value, "aria-required": !!q.required, "aria-invalid": !!wrong, "aria-describedby": described };
+    // Few short choices are all shown; a longer list opens.
+    if (q.kind === "choice" && (q.options?.length ?? 0) <= 4) return (
+      <fieldset key={q.id} role="radiogroup" className="sm:col-span-2" aria-required={!!q.required} aria-invalid={!!wrong} aria-describedby={described}>
+        <legend className="mb-2 block text-[17px] font-semibold">{words}</legend>
+        <div className="flex flex-wrap gap-2.5">{q.options!.map((option, i) => (
+          <label key={option} className={`flex min-h-[52px] cursor-pointer items-center gap-3 rounded-2xl bg-white px-5 text-[17px] transition-shadow has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-[#741a14]/30 ${value === option ? "shadow-[0_0_0_2px_#741a14]" : wrong ? "shadow-[0_0_0_2px_#b3261e]" : "shadow-[0_0_0_1px_rgba(42,26,27,0.14)] hover:shadow-[0_0_0_1px_rgba(42,26,27,0.32)]"}`}>
+            <input id={i ? undefined : id} type="radio" name={id} checked={value === option} onChange={() => answer(q.id, option)} className="size-5 shrink-0 accent-[#741a14] outline-none" />{option}
+          </label>
+        ))}</div>
+        {told}
+      </fieldset>
+    );
+    const wide = q.kind === "long" || q.kind !== "date" && q.kind !== "choice" && q.label.length > 40;
+    return (
+      <div key={q.id} className={`flex flex-col ${wide ? "sm:col-span-2" : ""}`}>
+        <label htmlFor={id} className="mb-2 block text-[17px] font-semibold">{words}</label>
+        {q.kind === "long" ? <textarea {...shared} rows={4} maxLength={answerLength(q.kind)} onChange={(e) => answer(q.id, e.target.value)} className={`${FIELD} field-sizing-content min-h-[132px] resize-none py-4 leading-relaxed`} />
+          : q.kind === "choice" ? <select {...shared} onChange={(e) => answer(q.id, e.target.value)} className={`${FIELD} h-[58px] cursor-pointer appearance-none bg-no-repeat pr-12`} style={{ backgroundImage: ARROW, backgroundPosition: "right 20px center" }}><option value="">Choose one</option>{q.options!.map((option) => <option key={option}>{option}</option>)}</select>
+          : <input {...shared} type={q.kind === "date" ? "date" : q.kind === "link" ? "url" : "text"} inputMode={q.kind === "link" ? "url" : undefined} maxLength={q.kind === "date" ? undefined : answerLength(q.kind)} onChange={(e) => answer(q.id, e.target.value)} className={`${FIELD} h-[58px]`} />}
+        {told}
+      </div>
+    );
+  };
   const choose = (file: File | null | undefined) => { if (file) { setResume(file); clear("resume"); } };
 
   return (
@@ -82,14 +121,15 @@ export default function ApplicationForm({ slug, role, contact }: { slug: string;
           <form onSubmit={submit} noValidate className="grid gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]">
             <div>
               <h2 id="apply-title" className="text-[clamp(2.25rem,4.4vw,4rem)] leading-none text-[#741a14]">Apply for this role</h2>
-              <p className="mt-5 max-w-[34ch] text-lg leading-relaxed">Send us your details and a resume. A portfolio link helps us see how you work.</p>
+              <p className="mt-5 max-w-[34ch] text-lg leading-relaxed">{own ? "Tell us about yourself and attach your resume. It takes about five minutes." : "Send us your details and a resume. A portfolio link helps us see how you work."}</p>
               {contact && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) ? <p className="mt-5 text-lg">Questions? Email <a href={`mailto:${contact}`} className="inline-block max-w-full break-words font-semibold text-[#741a14] underline underline-offset-4">{contact}</a></p> : null}
             </div>
             <div className="grid content-start gap-6 sm:grid-cols-2">
               {input("name", "Full name", { type: "text", autoComplete: "name", maxLength: 120 })}
               {input("email", "Email", { type: "email", autoComplete: "email", maxLength: 200 })}
-              {input("phone", "Phone", { type: "tel", autoComplete: "tel", maxLength: 30 })}
-              {input("portfolioUrl", "Portfolio link", { type: "url", inputMode: "url", autoComplete: "url", maxLength: 500, placeholder: "behance.net/yourname" }, true)}
+              {input("phone", own ? "Phone number (WhatsApp preferred)" : "Phone", { type: "tel", autoComplete: "tel", maxLength: 30 })}
+              {questions.filter((q) => !q.group?.trim()).map(ask)}
+              {own ? null : input("portfolioUrl", "Portfolio link", { type: "url", inputMode: "url", autoComplete: "url", maxLength: 500, placeholder: "behance.net/yourname" }, true)}
               <div className="sm:col-span-2">
                 {label("resume", "Resume")}
                 {/* The whole area is the file control: click it, or drop a file on it. */}
@@ -104,12 +144,18 @@ export default function ApplicationForm({ slug, role, contact }: { slug: string;
                 </div>
                 {error("resume")}
               </div>
-              <div className="sm:col-span-2">
+              {groups.filter(Boolean).map((group) => (
+                <div key={group} role="group" aria-label={group} className="mt-4 grid content-start gap-6 border-t border-[#2a1a1b]/15 pt-8 sm:col-span-2 sm:grid-cols-2">
+                  <h3 className="text-[clamp(1.4rem,1.9vw,1.75rem)] leading-tight text-[#741a14] sm:col-span-2">{group}</h3>
+                  {questions.filter((q) => q.group?.trim() === group).map(ask)}
+                </div>
+              ))}
+              {own ? null : <div className="sm:col-span-2">
                 {label("message", "Anything you would like us to know", true)}
                 <textarea id="apply-message" rows={4} maxLength={3000} value={values.message} aria-invalid={Boolean(errors.message)} aria-describedby={describe("message")}
                   onChange={(e) => { setValues((v) => ({ ...v, message: e.target.value })); clear("message"); }} className={`${FIELD} field-sizing-content min-h-[132px] resize-none py-4 leading-relaxed`} />
                 {error("message")}
-              </div>
+              </div>}
               <div className="sm:col-span-2">
                 <label className="flex cursor-pointer gap-4 text-[17px] leading-relaxed">
                   <input id="apply-consent" type="checkbox" checked={values.consent} aria-required="true" aria-invalid={Boolean(errors.consent)} aria-describedby={describe("consent")}

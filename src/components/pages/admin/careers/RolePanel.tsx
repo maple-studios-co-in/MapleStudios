@@ -3,16 +3,17 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { ExternalLink, GripVertical, Plus, X } from "lucide-react";
 import type { Career } from "@/lib/admin/cms/types";
-import { isRoleSlug } from "@/lib/careers";
+import { isRoleSlug, questionsFault, type RoleQuestion } from "@/lib/careers";
 import { cn } from "@/lib/utils";
 import { Picker } from "../tasks/Picker";
 import { Property } from "../tasks/fields";
 import { slugify } from "../cms/ui";
+import RoleQuestions, { tidyQuestions } from "./RoleQuestions";
 import SidePanel, { quiet, solid } from "./SidePanel";
 
-export type RoleDraft = Pick<Career, "role" | "slug" | "department" | "location" | "type" | "applyEmail" | "description" | "requirements" | "published"> & { responsibilities: string[] };
+export type RoleDraft = Pick<Career, "role" | "slug" | "department" | "location" | "type" | "applyEmail" | "description" | "requirements" | "published"> & { responsibilities: string[]; benefits: string[]; questions: RoleQuestion[] };
 const types: Career["type"][] = ["Full-time", "Part-time", "Contract", "Internship", "Freelance"];
-export const draftOf = (r?: Career): RoleDraft => ({ role: r?.role ?? "", slug: r?.slug ?? "", department: r?.department ?? "", location: r?.location ?? "", type: r?.type ?? "Full-time", applyEmail: r?.applyEmail ?? "", description: r?.description ?? "", responsibilities: r?.responsibilities ?? [], requirements: r?.requirements ?? [], published: r?.published ?? false });
+export const draftOf = (r?: Career): RoleDraft => ({ role: r?.role ?? "", slug: r?.slug ?? "", department: r?.department ?? "", location: r?.location ?? "", type: r?.type ?? "Full-time", applyEmail: r?.applyEmail ?? "", description: r?.description ?? "", responsibilities: r?.responsibilities ?? [], requirements: r?.requirements ?? [], benefits: r?.benefits ?? [], questions: tidyQuestions(r?.questions ?? []), published: r?.published ?? false });
 const bare = "w-full rounded-lg bg-transparent px-2 outline-none transition-colors placeholder:text-[#9b9096] hover:bg-[#f6f3f4] focus:bg-white focus:ring-2 focus:ring-ring read-only:hover:bg-transparent";
 
 /**
@@ -25,7 +26,7 @@ export default function RolePanel({ item, can, save, remove, onClose }: {
   const [start, setStart] = useState(() => draftOf(item)), [draft, setDraft] = useState(start);
   const [ownSlug, setOwnSlug] = useState(!!item), [busy, setBusy] = useState(false), [error, setError] = useState(""), [asking, setAsking] = useState<"leave" | "delete">();
   const set = (patch: Partial<RoleDraft>) => setDraft((d) => ({ ...d, ...patch }));
-  const tidy = (d: RoleDraft): RoleDraft => ({ ...d, role: d.role.trim(), slug: d.slug.trim(), description: d.description.trim(), responsibilities: d.responsibilities.map((s) => s.trim()).filter(Boolean), requirements: d.requirements.map((s) => s.trim()).filter(Boolean) });
+  const tidy = (d: RoleDraft): RoleDraft => ({ ...d, role: d.role.trim(), slug: d.slug.trim(), description: d.description.trim(), responsibilities: d.responsibilities.map((s) => s.trim()).filter(Boolean), requirements: d.requirements.map((s) => s.trim()).filter(Boolean), benefits: d.benefits.map((s) => s.trim()).filter(Boolean), questions: tidyQuestions(d.questions) });
   const changes = Object.fromEntries(Object.entries(tidy(draft)).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(start[k as keyof RoleDraft]))) as Partial<RoleDraft>;
   const dirty = Object.keys(changes).length > 0;
   const close = () => (dirty && can.edit ? setAsking("leave") : onClose());
@@ -35,6 +36,8 @@ export default function RolePanel({ item, can, save, remove, onClose }: {
     if (!next.role) return setError("Give the role a title.");
     if (!isRoleSlug(next.slug)) return setError("The page address needs lowercase words joined by hyphens, such as ui-ux-designer.");
     if (next.published && !next.description) return setError("Describe the role before opening it.");
+    const fault = questionsFault(next.questions);
+    if (fault) return setError(fault);
     setBusy(true);
     setError("");
     try {
@@ -73,6 +76,8 @@ export default function RolePanel({ item, can, save, remove, onClose }: {
           <textarea value={draft.description} rows={4} maxLength={6000} aria-label="Description" placeholder="What this person will do, for whom, and the working hours" onChange={(e) => set({ description: e.target.value })} className={cn(bare, "-mx-2 mt-2 field-sizing-content min-h-24 w-[calc(100%+16px)] resize-none py-2 text-[15px] leading-7")} /></section>
         <Lines title="What they will do" items={draft.responsibilities} onChange={(responsibilities) => set({ responsibilities })} />
         <Lines title="What we are looking for" items={draft.requirements} onChange={(requirements) => set({ requirements })} />
+        <Lines title="What they will get" items={draft.benefits} onChange={(benefits) => set({ benefits })} />
+        <RoleQuestions items={draft.questions} onChange={(questions) => set({ questions })} />
       </fieldset>
     </SidePanel>
   );

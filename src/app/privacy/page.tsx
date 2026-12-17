@@ -24,7 +24,7 @@ export default function PrivacyPage() {
           <p>When you message our WhatsApp Business number, the inbox receives your WhatsApp identifier, message text or message type, timestamps and delivery information so an authorized operator can respond. This version does not download incoming WhatsApp media into the inbox.</p>
         </section>
         <section id="job-applications" className="space-y-3"><h2 className="text-2xl font-semibold">Job applications</h2>
-          <p>When you apply for a role on our careers page, we store the name, email, phone number, portfolio link and message you enter, the resume you attach, the role you applied for, and when you applied and agreed to this. We use them to consider you for that role and to contact you about it. Only people at Maple Studios who have been given access to job applications can see them, and they may add review notes.</p>
+          <p>When you apply for a role on our careers page, we store the name, email, phone number, portfolio link and message you enter, your answers to the questions asked for that role, the resume you attach, the role you applied for, and when you applied and agreed to this. We use them to consider you for that role and to contact you about it. Only people at Maple Studios who have been given access to job applications can see them, and they may add review notes.</p>
           <p>Applications have no fixed automatic deletion period. Email us at any time to ask for your application and resume to be deleted.</p>
         </section>
         <section id="invite-requests" className="space-y-3"><h2 className="text-2xl font-semibold">Invite requests for Maple Content</h2>

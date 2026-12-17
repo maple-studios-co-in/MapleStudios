@@ -89,3 +89,16 @@ it("records review decisions once, filters them, and deletes for good without ke
   expect(audit?.target).toBe(id);
   expect(JSON.stringify(audit)).not.toContain("asha");
 });
+
+it("keeps the answers to a role's own questions with the application, and refuses any other shape", async () => {
+  const answers = [{ question: "Where are you based?", answer: "Delhi" }, { question: "Why do you want this role?", answer: "I like\ntalking to people." }];
+  await apply({ answers }).expect(201);
+  await apply({ email: "plain@example.test" }).expect(201);
+  const list = await as("owner", "get").expect(200);
+  expect(list.body.items.map((i: { answers: unknown }) => i.answers)).toEqual([[], answers]);
+  for (const bad of ["text", [{ question: "", answer: "x" }], [{ question: "Q", answer: "" }], [{ question: "Q", answer: "x".repeat(2001) }], [{ question: "Q", answer: "A", extra: 1 }], Array.from({ length: 26 }, () => answers[0])])
+    expect((await apply({ answers: bad })).status).toBe(400);
+  // Applications saved before roles had questions hold no answers at all.
+  await JobApplication.collection.updateMany({}, { $unset: { answers: 1 } });
+  expect((await as("owner", "get").expect(200)).body.items.map((i: { answers: unknown }) => i.answers)).toEqual([[], []]);
+});

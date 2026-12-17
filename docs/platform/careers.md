@@ -15,3 +15,11 @@ Built and released 16 December 2026 (live revision `b1e2ee96`).
 - **Website.** `/careers` opens with the studio's own hiring line from the About page, then the roles, then real projects. A role page has the facts and an Apply button first, and on phones the button stays in reach. The form takes a dropped file.
 - **Admin.** Careers replaces the table editor and Job applications. Roles: written as the page reads, saved on purpose, opened and closed as a separate step. Applicants: a board by stage, with the resume, details and notes side by side. The resume opens in the browser's PDF reader and is not scanned for viruses. `/admin/applications` still works.
 - **Access** is unchanged: roles need `website.careers`, applicants need `applications`; someone with one sees only that part.
+
+## Questions of a role's own
+
+- A role can carry up to 25 **questions** and a **What you will get** list, both edited in Admin → Careers. A question is a short answer, a long answer, one choice, a date or a web link; it can be required, and can stand under a heading. Without a heading it is asked with the person's details, above the resume.
+- A role with questions asks those instead of the portfolio link and the message. A role with none has the form as it was.
+- The rules are in `src/lib/careers.ts`: `questionsFault` when a role is saved, `answerProblems` in the form and again in `/api/careers/apply`. That route reads the questions from the saved role, so a browser cannot add, reword or skip one.
+- An application keeps each question as it was worded, with its answer (`answers`). Changing a question later does not change applications already sent. Questions left empty are not kept. Applicants show them beside the resume.
+- The Sales Intern vacancy is in `src/lib/admin/cms/seed.ts`. The seed counts only until someone saves a role in the console.

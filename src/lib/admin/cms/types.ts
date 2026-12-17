@@ -6,6 +6,7 @@
  * the production console at admin.maplestudios.co.in field-for-field so the
  * two can be reconciled later without a migration.
  */
+import type { RoleQuestion } from "@/lib/careers";
 
 export type Id = string;
 
@@ -159,6 +160,9 @@ export type Career = Base & {
   description: string;
   responsibilities?: string[];
   requirements: string[];
+  benefits?: string[];
+  /** Asked on this role's form. A role with none has the plain form, with a portfolio link and a message. */
+  questions?: RoleQuestion[];
   published: boolean;
 };
 

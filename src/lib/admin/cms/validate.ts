@@ -1,4 +1,4 @@
-import { isRoleSlug } from "@/lib/careers";
+import { isRoleSlug, questionsFault } from "@/lib/careers";
 
 import { normalisePath, safeHref } from "./url";
 
@@ -57,6 +57,8 @@ export function problemWith(resource: string, row: Row, others: Row[]): string |
     if (!isRoleSlug(str("slug"))) return "Page address must be lowercase words joined by hyphens, such as ui-ux-designer.";
     if (others.some((o) => o.id !== row.id && o.slug === str("slug")))
       return `Another role already uses /careers/${str("slug")}. Choose a different page address.`;
+    const fault = questionsFault(row.questions);
+    if (fault) return fault;
   }
 
   return null;
