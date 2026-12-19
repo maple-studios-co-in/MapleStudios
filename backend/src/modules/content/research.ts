@@ -14,24 +14,36 @@ export function safeEvidenceUrl(value:string):string|null{
 const onDomain=(host:string,domain:string)=>host===domain||host.endsWith('.'+domain);
 const resultBlock=z.object({type:z.literal('web_search_result'),url:z.string(),title:z.string(),page_age:z.string().nullish()});
 const citation=z.object({type:z.literal('web_search_result_location'),url:z.string(),cited_text:z.string()});
+const relativeUnits:Record<string,number>={second:1000,minute:60000,hour:3600000,day:86400000,week:604800000,month:2592000000,year:31536000000};
+export function parsePageAge(pageAge:string|null|undefined,now:Date):Date|null{
+ const raw=pageAge?.trim();if(!raw)return null;
+ if(/^yesterday$/i.test(raw))return new Date(+now-86400000);
+ const rel=raw.match(/^(\d+|an?)\s+(second|minute|hour|day|week|month|year)s?\s+ago$/i);
+ if(rel){const amount=/^an?$/i.test(rel[1]!)?1:Number(rel[1]),unit=relativeUnits[rel[2]!.toLowerCase()];if(Number.isFinite(amount)&&unit){const ts=+now-amount*unit;return Number.isFinite(ts)&&ts>=0?new Date(ts):new Date(0);}}
+ const parsed=new Date(raw);return Number.isFinite(+parsed)?parsed:null;
+}
+export function isFreshSource(source:Pick<Source,'publishedAt'|'updatedAt'>,now:Date,freshnessHours:number):boolean{
+ const date=Date.parse(source.publishedAt||source.updatedAt||'');
+ return Number.isFinite(date)&&date<=+now&&+now-date<=freshnessHours*3600000;
+}
 export function extractSearchEvidence(blocks:unknown[],config:Research,now:Date):Source[]{
  const found=new Map<string,{title:string;updatedAt?:string}>(),quotes=new Map<string,string[]>();
  for(const raw of blocks){const b=z.object({type:z.string(),content:z.unknown().optional(),citations:z.array(z.unknown()).optional()}).parse(raw);
   if(b.type==='web_search_tool_result'){
    if(!Array.isArray(b.content))throw Error('Web search did not complete.');
    for(const item of b.content){const r=resultBlock.safeParse(item);if(!r.success)continue;const url=safeEvidenceUrl(r.data.url);if(!url)continue;const host=new URL(url).hostname;if(config.blockedDomains.some(d=>onDomain(host,d)))continue;
-    const updated=r.data.page_age?new Date(r.data.page_age):null;if(updated&&Number.isFinite(+updated)&&(+updated>+now||+now-+updated>config.freshnessHours*3600000))continue;
-    found.set(url,{title:r.data.title.slice(0,240),...(updated&&Number.isFinite(+updated)?{updatedAt:updated.toISOString()}:{} )});
+    const updated=parsePageAge(r.data.page_age,now);if(updated&&(+updated>+now||+now-+updated>config.freshnessHours*3600000))continue;
+    found.set(url,{title:r.data.title.slice(0,240),...(updated?{updatedAt:updated.toISOString()}:{} )});
    }
   }
-  for(const rawCitation of b.citations??[]){const c=citation.safeParse(rawCitation);if(!c.success)continue;const url=safeEvidenceUrl(c.data.url);if(url)quotes.set(url,[...(quotes.get(url)??[]),c.data.cited_text.slice(0,900)]);}
+  for(const rawCitation of b.citations??[]){const c=citation.safeParse(rawCitation);if(!c.success)continue;const url=safeEvidenceUrl(c.data.url),text=c.data.cited_text.trim();if(url&&text)quotes.set(url,[...(quotes.get(url)??[]),text.slice(0,900)]);}
  }
  return [...found].flatMap(([url,r])=>{const excerpts=quotes.get(url);if(!excerpts?.length)return[];return[{id:createHash('sha256').update(url).digest('hex'),url,publishedAt:'',...r,retrievedAt:now.toISOString(),excerpt:excerpts.join('\n').slice(0,1500),provenance:'web_search' as const}];}).slice(0,config.maxSources);
 }
 export function mergeEvidence(sources:Source[],config:Research,now:Date){
  const urls=new Set<string>(),titles=new Set<string>();
  const score=(s:Source)=>{const host=new URL(s.url).hostname;return (config.preferredDomains.some(d=>onDomain(host,d))?10:0)+(config.primarySources&&/^(openai\.com|anthropic\.com|blog\.google|deepmind\.google|microsoft\.com|www\.microsoft\.com)$/.test(host)?5:0)+(s.publishedAt?2:0);};
- return sources.filter(s=>{const url=safeEvidenceUrl(s.url);if(!url)return false;const host=new URL(url).hostname;if(config.blockedDomains.some(d=>onDomain(host,d)))return false;if(s.publishedAt){const date=new Date(s.publishedAt);if(!Number.isFinite(+date)||+date>+now||+now-+date>config.freshnessHours*3600000)return false;}return true;}).sort((a,b)=>score(b)-score(a)).filter(s=>{const url=safeEvidenceUrl(s.url)!;const title=s.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();if(urls.has(url)||titles.has(title))return false;urls.add(url);titles.add(title);return true;}).slice(0,config.maxSources);
+ return sources.filter(s=>{const url=safeEvidenceUrl(s.url);if(!url||!s.excerpt?.trim())return false;const host=new URL(url).hostname;if(config.blockedDomains.some(d=>onDomain(host,d)))return false;const stamp=s.publishedAt||s.updatedAt;if(stamp){const date=Date.parse(stamp);if(!Number.isFinite(date)||date>+now||+now-date>config.freshnessHours*3600000)return false;}return true;}).sort((a,b)=>score(b)-score(a)).filter(s=>{const url=safeEvidenceUrl(s.url)!;const title=s.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();if(urls.has(url)||titles.has(title))return false;urls.add(url);titles.add(title);return true;}).slice(0,config.maxSources);
 }
 export function researchReservation(config:Research){return reservationMicros(resolveModel('anthropic',config.model),10000,researchOutputTokens,config.maxSearches);}
 export async function verifyResearch(config:Research){if(!process.env.ANTHROPIC_API_KEY)throw AppError.unavailable('Web research needs the Claude API connection.');if(!(await availableModels('anthropic')).some(m=>m.id===config.model))throw AppError.unavailable('The research model is unavailable.');}

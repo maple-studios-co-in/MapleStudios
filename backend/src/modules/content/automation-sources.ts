@@ -3,7 +3,8 @@ export type Source = { id: string; title: string; url: string; publishedAt: stri
 export const feeds = ["https://openai.com/news/rss.xml", "https://blog.google/technology/ai/rss/", "https://www.microsoft.com/en-us/research/feed/", "https://deepmind.google/blog/rss.xml", "https://techcrunch.com/feed/", "https://arstechnica.com/feed/"];
 function plain(value: string) {
   return value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]*>/g, " ")
-    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").trim();
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, " ")
+    .replace(/<\/?[a-z][^>]*>/gi, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 }
 export function parseFeed(xml: string, feed: string, now: Date,freshnessHours=72): Source[] {
   // RSS extraction only: no XML entity expansion, arbitrary URLs or embedded instructions.
@@ -13,9 +14,10 @@ export function parseFeed(xml: string, feed: string, now: Date,freshnessHours=72
     try {
       if (!item) return [];
       const title=field(item,"title"), url = new URL(field(item,"link")), date=new Date(field(item,"pubDate"));
-      if (!title || url.protocol !== "https:" || url.hostname !== new URL(feed).hostname || url.username || url.password || !Number.isFinite(+date) || +date > +now || +now-+date>Math.min(168,Math.max(6,freshnessHours))*3600000) return [];
+      const excerpt=(field(item,"description")||field(item,"content:encoded")||field(item,"summary")).slice(0,900);
+      if (!title || !excerpt || url.protocol !== "https:" || url.hostname !== new URL(feed).hostname || url.username || url.password || !Number.isFinite(+date) || +date > +now || +now-+date>Math.min(168,Math.max(6,freshnessHours))*3600000) return [];
       url.hash="";
-      return [{id:createHash("sha256").update(url.href).digest("hex"),title:title.slice(0,240),url:url.href,publishedAt:date.toISOString(),retrievedAt:now.toISOString(),excerpt:field(item,"description").slice(0,900)}];
+      return [{id:createHash("sha256").update(url.href).digest("hex"),title:title.slice(0,240),url:url.href,publishedAt:date.toISOString(),retrievedAt:now.toISOString(),excerpt,provenance:"feed" as const}];
     } catch { return []; }
   });
 }

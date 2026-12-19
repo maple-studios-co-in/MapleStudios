@@ -59,3 +59,77 @@ it('counts web research for an idea only when it has sources to recheck',async()
  await processJob('job',now,{generate,researchWeb:researchWeb as never,discoverSources:async()=>[source]});
  expect(generate).not.toHaveBeenCalled();expect((await jobs().findOne({_id:'job'}))?.error).toMatch(/one AI run/i);
 });
+
+it('excludes undated and empty-excerpt sources from topic batches so Discover only emits draftable topics',async()=>{
+ await settings().updateOne({_id:marketingProject},{$set:{'generation.research.mode':'web'}});
+ await queued();
+ const generate=vi.fn(async()=>generated());
+ await processJob('job',now,{
+  generate,
+  discoverSources:async()=>[{...source,id:'blank',url:'https://openai.com/blank',excerpt:''}],
+  researchWeb:async()=>({sources:[{id:'undated',title:'Undated background',url:'https://example.com/bg',publishedAt:'',retrievedAt:now.toISOString(),excerpt:'Some background text',provenance:'web_search' as const}],costMicros:50,usage:{input_tokens:1,output_tokens:1},model:'test'}),
+ });
+ expect(generate).not.toHaveBeenCalled();
+ const saved=await jobs().findOne({_id:'job'});
+ expect(saved?.state).toBe('complete');
+ expect(saved?.result).toEqual({ideas:[]});
+
+ // Undated preferred-domain sources must not crowd out fresh sources before maxSources slicing.
+ await jobs().deleteMany({});await calls().deleteMany({});
+ await settings().updateOne({_id:marketingProject},{$set:{'generation.research.maxSources':3,'generation.research.preferredDomains':['preferred.example']}});
+ await queued({_id:'job-fresh-wins'});
+ const undatedPreferred=Array.from({length:4},(_,i)=>({id:`u-${i}`,title:`Undated ${i}`,url:`https://preferred.example/u-${i}`,publishedAt:'',retrievedAt:now.toISOString(),excerpt:`Background ${i}`,provenance:'web_search' as const}));
+ const freshStory={id:'fresh-1',title:'Fresh release',url:'https://other.example/fresh',publishedAt:'',updatedAt:now.toISOString(),retrievedAt:now.toISOString(),excerpt:'Verified launch details',provenance:'web_search' as const};
+ const generateFresh=vi.fn(async()=>({output:{ideas:[{title:'Fresh release',angle:'Useful',sourceIds:['fresh-1']}]},model:'test',usage:{input_tokens:1,output_tokens:1},costMicros:12}));
+ await processJob('job-fresh-wins',now,{generate:generateFresh,discoverSources:async()=>[],researchWeb:async()=>({sources:[...undatedPreferred,freshStory],costMicros:10,usage:{input_tokens:1,output_tokens:1},model:'test'})});
+ expect(generateFresh).toHaveBeenCalledTimes(1);
+ expect((await jobs().findOne({_id:'job-fresh-wins'}))?.sources).toEqual([freshStory]);
+});
+
+it('preserves rechecked topic evidence when unrelated higher-scoring feed items exceed maxSources',async()=>{
+ await settings().updateOne({_id:marketingProject},{$set:{'generation.research.mode':'web','generation.research.maxSources':3}});
+ const targetUrl='https://example.com/rechecked-story';
+ await ideas().insertOne({_id:'recheck-target',projectId:marketingProject,title:'Rechecked story',angle:'Useful',sources:[{id:'old-id',title:'Rechecked story',url:targetUrl,publishedAt:'',updatedAt:'2026-01-01T00:00:00Z',retrievedAt:'2026-01-01T00:00:00Z',excerpt:'Old excerpt',provenance:'web_search'}],createdAt:'2026-01-01T00:00:00Z',managerId:actor,state:'selected',provenance:{provider:'anthropic',model:'test',runId:'r'}});
+ await queued({kind:'draft',ideaId:'recheck-target',channel:'instagram',format:'reel',assigneeId:actor});
+ const unrelatedFeeds=Array.from({length:6},(_,i)=>({id:`feed-${i}`,title:`Primary feed ${i}`,url:`https://openai.com/news/${i}`,publishedAt:now.toISOString(),retrievedAt:now.toISOString(),excerpt:`Primary summary ${i}`}));
+ const freshWeb={id:'web-fresh',title:'Rechecked story',url:targetUrl,publishedAt:'',updatedAt:now.toISOString(),retrievedAt:now.toISOString(),excerpt:'Fresh verified excerpt',provenance:'web_search' as const};
+ const generate=vi.fn(async()=>({...generated(),output:{script:'Verified draft',caption:'Caption'}}));
+ await processJob('job',now,{generate,discoverSources:async()=>unrelatedFeeds,researchWeb:async()=>({sources:[freshWeb],costMicros:10,usage:{input_tokens:1,output_tokens:1},model:'test'})});
+ expect(generate).toHaveBeenCalledTimes(1);
+ expect((await jobs().findOne({_id:'job'}))?.sources).toEqual([freshWeb]);
+});
+
+it('refuses a topic with an empty excerpt or no URLs without spending research budget and avoids misleading retry guidance',async()=>{
+ await settings().updateOne({_id:marketingProject},{$set:{'generation.research.mode':'web'}});
+ await ideas().insertOne({_id:'no-urls',projectId:marketingProject,title:'No URLs',angle:'Missing evidence',sources:[],createdAt:now.toISOString(),managerId:actor,state:'selected',provenance:{provider:'anthropic',model:'test',runId:'r'}});
+ await queued({_id:'job-no-urls',kind:'draft',ideaId:'no-urls',channel:'instagram',format:'reel',assigneeId:actor});
+ const generate=vi.fn(async()=>({...generated(),output:{script:'No',caption:''}})),discoverSources=vi.fn(async()=>[]),researchWeb=vi.fn();
+ await processJob('job-no-urls',now,{generate,discoverSources,researchWeb:researchWeb as never});
+ expect(discoverSources).not.toHaveBeenCalled();expect(researchWeb).not.toHaveBeenCalled();expect(generate).not.toHaveBeenCalled();
+ const noUrlsJob=await jobs().findOne({_id:'job-no-urls'});
+ expect(noUrlsJob?.error).toMatch(/fresh verified evidence/i);
+ expect(noUrlsJob?.error).not.toMatch(/before retrying/i);
+
+ await ideas().insertOne({_id:'empty-excerpt',projectId:marketingProject,title:'Title only',angle:'Only the title is evidence',sources:[{...source,excerpt:''}],createdAt:now.toISOString(),managerId:actor,state:'selected',provenance:{provider:'anthropic',model:'test',runId:'r'}});
+ await queued({_id:'job-empty-excerpt',kind:'draft',ideaId:'empty-excerpt',channel:'instagram',format:'reel',assigneeId:actor});
+ await processJob('job-empty-excerpt',now,{generate,discoverSources:async()=>[{...source,excerpt:''}],researchWeb:async()=>({sources:[],costMicros:0,usage:{input_tokens:1,output_tokens:1},model:'test'})});
+ expect(generate).not.toHaveBeenCalled();
+ expect((await jobs().findOne({_id:'job-empty-excerpt'}))?.state).toBe('failed');
+
+ await ideas().insertOne({_id:'manual-link',projectId:marketingProject,title:'Manual brief with link',angle:'Team brief',sources:[{id:'m1',title:'example.com',url:'https://example.com/guide',publishedAt:'',retrievedAt:now.toISOString(),excerpt:'Manager-provided reference link; factual claims require independent verification.',provenance:'manual'}],createdAt:now.toISOString(),managerId:actor,state:'selected',provenance:{provider:'manual',model:'editorial-brief',runId:'m'}});
+ await queued({_id:'job-manual-link',kind:'draft',ideaId:'manual-link',channel:'instagram',format:'reel',assigneeId:actor});
+ await processJob('job-manual-link',now,{generate,discoverSources:async()=>[],researchWeb:async()=>({sources:[],costMicros:0,usage:{input_tokens:1,output_tokens:1},model:'test'})});
+ const manualJob=await jobs().findOne({_id:'job-manual-link'});
+ expect(manualJob?.error).toMatch(/linked source/i);
+ expect(manualJob?.error).not.toMatch(/Generate a new topic batch/i);
+});
+
+it('reports whether a daily topic batch was newly queued or already exists for today',async()=>{
+ const first=await request(createApp()).post(base+'/automation/run').auth(token,{type:'bearer'}).send({});
+ expect(first.status,JSON.stringify(first.body)).toBe(202);
+ expect(first.body).toMatchObject({queued:true,state:'queued'});
+ const second=await request(createApp()).post(base+'/automation/run').auth(token,{type:'bearer'}).send({});
+ expect(second.status,JSON.stringify(second.body)).toBe(200);
+ expect(second.body).toMatchObject({queued:false,state:'queued'});
+ expect(await jobs().countDocuments({projectId:marketingProject,kind:'ideas'})).toBe(1);
+});

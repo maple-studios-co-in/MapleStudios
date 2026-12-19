@@ -11,6 +11,7 @@ import {contentApi} from '../content/api';
 import {message} from '../business/api';
 import EditorialLibrary from './EditorialLibrary';
 import {stageGenerationDefaults} from './generation-form';
+import {dailyBatchNotice} from '../content/idea-recovery';
 const root='/projects/6b0edcdd63642319d8242c9b';
 type Model={id:string;name:string};
 type Generation={perRunUsd:number;dailyUsd:number;topicModel?:string;scriptModel?:string;effort:string;maxOutputTokens:number;editorial:Record<string,string|number|string[]>;research:{mode:string;model:string;freshnessHours:number;maxSearches:number;maxSources:number;preferredDomains:string[];blockedDomains:string[];primarySources:boolean;crossCheck:boolean;includeRumours:boolean;focus:string};learning:{enabled:boolean;minimumSignals:number;maxExamples:number}};
@@ -31,7 +32,7 @@ export default function ContentGenerationSettings({includeEditorial=true}:{inclu
  async function load(){const[next,quote]=await Promise.all([contentApi<Data>(root+'/automation'),contentApi<Estimate>(root+'/automation/preview')]);setData(next);setEstimate(quote);setStaged(null);setFormVersion(v=>v+1);setProvider(next.config?.provider??'anthropic');setDirty(false);}
  useEffect(()=>{void load().catch(e=>setError(message(e)));},[]);
  useEffect(()=>{const warn=(e:BeforeUnloadEvent)=>{if(dirty)e.preventDefault();};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty]);
- async function action(path:string,body:unknown={},method='POST'){setBusy(true);setError('');setNotice('');try{await contentApi(root+path,method,body);await load();if(method==='PUT'){setPreview(undefined);setPreviewEvent(undefined);}setNotice('Saved.');}catch(e){setError(message(e));}finally{setBusy(false);}}
+ async function action(path:string,body:unknown={},method='POST',describe?:(result:unknown)=>string){setBusy(true);setError('');setNotice('');try{const result=await contentApi(root+path,method,body);await load();if(method==='PUT'){setPreview(undefined);setPreviewEvent(undefined);}setNotice(describe?describe(result):'Saved.');}catch(e){setError(message(e));}finally{setBusy(false);}}
  const savedConfig:Config=data?.config??{revision:0,enabled:false,provider:'anthropic',time:'09:00',count:10,monthlyUsd:10,managerId:account?.id??'',brief:defaultBrief,generation:defaults};
  const config=staged??savedConfig;
  const generation=config.generation;const models=data?.providers.find(p=>p.id===provider)?.models??[];
@@ -67,7 +68,7 @@ export default function ContentGenerationSettings({includeEditorial=true}:{inclu
  <p className="text-sm text-muted-foreground">Proposed learning rules require your approval. Drafts always go through the team’s review workflow.</p><div className="flex flex-wrap gap-2"><Button disabled={!dirty}>Save generation settings</Button><Button type="button" variant="outline" onClick={resetDefaults}>Reset to defaults</Button></div>
  </fieldset></form>
  {data.capabilities.costs&&<p className="mt-4 text-sm text-muted-foreground">Used or reserved this month: ${((data.budgetMicros??0)/1000000).toFixed(2)} / ${config.monthlyUsd}. Research, topics and scripts share this limit.</p>}
- {data.capabilities.run&&<Button className="mt-4" variant="outline" disabled={busy||dirty||!config.enabled} onClick={()=>void action('/automation/run')}>Generate today’s suggestions</Button>}
+ {data.capabilities.run&&<Button className="mt-4" variant="outline" disabled={busy||dirty||!config.enabled} onClick={()=>void action('/automation/run',{},'POST',result=>dailyBatchNotice(result as {queued?:boolean;state?:string}))}>Generate today’s suggestions</Button>}
  <section className="mt-5 space-y-3 rounded-lg border p-4" aria-labelledby="preview-heading"><h3 id="preview-heading" className="font-medium">Preview one topic</h3><p className="text-sm text-muted-foreground">Try the saved research and editorial settings, including enabled references and approved learning rules. The sample stays here and creates no production work.</p>
  {estimate?.maxReservationMicros!==undefined?<p className="text-sm">Maximum temporary reservation: <strong>${(Math.ceil(estimate.maxReservationMicros/10000)/100).toFixed(2)}</strong>. Actual charges replace the reservation when usage is known. Remaining this month: ${((estimate.monthlyRemainingMicros??0)/1000000).toFixed(2)}; this India day: ${((estimate.dailyRemainingMicros??0)/1000000).toFixed(2)}. The saved caps stay unchanged.</p>:<p className="text-sm text-muted-foreground">The saved monthly, daily and per-run caps apply. Budget amounts require cost access.</p>}
  {dirty&&<p className="text-sm text-muted-foreground">Save your changes before previewing.</p>}{estimate?.configured&&!estimate.withinCaps&&<p className="text-sm text-destructive">The conservative reservation exceeds a saved spending limit. Ask your budget manager to review the limits.</p>}

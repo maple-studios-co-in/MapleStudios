@@ -89,7 +89,8 @@ automationRoutes.post(base+"/automation/run",async(req,res)=>withWrite(async()=>
   const {projectId}=await context(req,'generation','run',true);z.object({}).strict().parse(req.body);
   const config=await settings().findOne({_id:projectId});if(!config?.enabled)throw AppError.conflict("Enable generation first.");
   // Same daily key as the scheduler; repeated clicks cannot create another paid run.
-  await ensureDailyJob({...config,time:"00:00"},new Date(),req.admin!.id);res.status(202).json({queued:true});
+  const result=await ensureDailyJob({...config,time:"00:00"},new Date(),req.admin!.id);
+  res.status(result.queued?202:200).json(result);
 }));
 automationRoutes.post(base+"/ideas/:ideaId/select",async(req,res)=>withWrite(async()=>{
   const {projectId,project}=await context(req,'ideas','select',true);

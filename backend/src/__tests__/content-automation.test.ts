@@ -14,6 +14,18 @@ describe("content automation boundaries", () => {
     expect(sources[0].title).toBe('New model');
     expect(sources[0].url).toBe('https://openai.com/index/new');
   });
+  it("falls back to content:encoded or summary and drops title-only feed items with empty excerpts", () => {
+    const xml = `<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+      <item><title>Image-only description with body</title><link>https://openai.com/index/encoded</link><pubDate>Tue, 01 Dec 2026 00:00:00 GMT</pubDate><description><![CDATA[<img src="https://openai.com/hero.png"/>]]></description><content:encoded><![CDATA[<p>Verified launch details from the post body.</p>]]></content:encoded></item>
+      <item><title>Escaped HTML summary</title><link>https://openai.com/index/escaped</link><pubDate>Tue, 01 Dec 2026 01:00:00 GMT</pubDate><description>&lt;p&gt;Escaped summary text.&lt;/p&gt;</description></item>
+      <item><title>Title only without body</title><link>https://openai.com/index/empty</link><pubDate>Tue, 01 Dec 2026 02:00:00 GMT</pubDate><description><![CDATA[<img src="https://openai.com/only-img.png"/>]]></description></item>
+    </channel></rss>`;
+    const sources = parseFeed(xml, 'https://openai.com/news/rss.xml', new Date('2026-12-01T04:00:00Z'));
+    expect(sources).toHaveLength(2);
+    expect(sources.find(s => s.url === 'https://openai.com/index/encoded')?.excerpt).toBe('Verified launch details from the post body.');
+    expect(sources.find(s => s.url === 'https://openai.com/index/escaped')?.excerpt).toBe('Escaped summary text.');
+    expect(sources.find(s => s.url === 'https://openai.com/index/empty')).toBeUndefined();
+  });
   it("rejects model citations absent from retrieved evidence", () => {
     expect(() => validateIdeas({ideas:[{title:'Made up',angle:'Useful',sourceIds:['invented']}]}, [], 5)).toThrow();
   });

@@ -46,6 +46,7 @@ import { formatsFor } from "./DeliveryControls";
 import TopicImport from "./TopicImport";
 import TopicReferences from "./TopicReferences";
 import { PlatformLogo } from "./PlatformLogo";
+import { canInlineRetryDraft, needsFreshEvidence } from "./idea-recovery";
 
 type Idea = {
   savedAt?: string;
@@ -668,6 +669,7 @@ export default function IdeaInbox({
                 onReferencesUpdated={async () => {
                   await refresh();
                 }}
+                projectId={project.id}
               />
             </div>
           )}
@@ -814,9 +816,11 @@ function TopicDetail({
   root,
   onReferencesUpdated,
   userId,
+  projectId,
 }: {
   /** Whoever opens the idea is offered as its owner when they can hold work here. */
   userId: string;
+  projectId: string;
   idea: Idea;
   jobs: Job[];
   members: Person[];
@@ -861,7 +865,7 @@ function TopicDetail({
   const matching = jobs.find(
       (j) => j.channel === channel && j.format === chosen,
     ),
-    recoverable = matching && ["failed", "generated"].includes(matching.state);
+    recoverable = canInlineRetryDraft(matching);
   const inactive = idea.state === "dismissed" || idea.archived || idea.deleted;
   return (
     <>
@@ -926,8 +930,25 @@ function TopicDetail({
                     {j.error}
                   </p>
                 )}
+                {j.state === "failed" && needsFreshEvidence(j.error) && !inactive && (
+                  <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+                    <WorkspaceLink view="topics">Browse Discover</WorkspaceLink>
+                    {caps.retry && (
+                      <Link
+                        href={
+                          "/admin/content/settings?project=" +
+                          encodeURIComponent(projectId) +
+                          "&tab=models"
+                        }
+                        className="font-medium text-primary hover:underline"
+                      >
+                        Generation settings
+                      </Link>
+                    )}
+                  </div>
+                )}
               </div>
-              {["failed", "generated"].includes(j.state) && caps.retry && caps.select && !inactive && (
+              {canInlineRetryDraft(j) && caps.retry && caps.select && !inactive && (
                 <Button
                   size="sm"
                   disabled={busy}
@@ -1045,11 +1066,11 @@ function TopicDetail({
               >
                 {s.title}
               </a>
-              {s.publishedAt && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {formatInstant(s.publishedAt)}
-                </p>
-              )}
+              <p className="mt-1 text-xs text-muted-foreground">
+                {s.publishedAt
+                  ? formatInstant(s.publishedAt)
+                  : "Publication date unknown"}
+              </p>
             </div>
           ))}
           {!idea.sources.length && (
